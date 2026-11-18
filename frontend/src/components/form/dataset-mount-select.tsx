@@ -1,5 +1,4 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -7,41 +6,30 @@ import { Button } from '@/components/ui/button'
 import Combobox from '@/components/form/combobox'
 import DatasetItem from '@/components/form/dataset-item'
 
-import { type IDataset, apiGetDataset } from '@/services/api/dataset'
-import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
-import { datasetMountListKey } from '@/services/query/pagination-cache'
+import type { IDataset } from '@/services/api/dataset'
 
-import { useAccountListScope } from '@/hooks/use-account-list-scope'
+import type { useDatasetMountCandidates } from '@/hooks/use-dataset-mount-candidates'
 
-type DatasetMountSelectProps = {
+type DatasetMountSelectProps = ReturnType<typeof useDatasetMountCandidates> & {
   current: string
   disabled: boolean
+  pageSize?: number
   onSelect: (dataset: IDataset) => void
+  onMultiSelect: (datasets: IDataset[], parentPath: string) => void
 }
 
-export function DatasetMountSelect({ current, disabled, onSelect }: DatasetMountSelectProps) {
+export function DatasetMountSelect({
+  current,
+  disabled,
+  pageSize,
+  onSelect,
+  onMultiSelect,
+  scope,
+  isCurrentScope,
+  candidates,
+  disabledValues,
+}: DatasetMountSelectProps) {
   const { t } = useTranslation()
-  const { scope, isCurrentScope } = useAccountListScope()
-  const candidates = useQuery({
-    ...accountListQueryOptions(
-      accountListQueryKey(datasetMountListKey, scope ?? ''),
-      isCurrentScope,
-      apiGetDataset
-    ),
-    enabled: !!scope,
-    select: ({ data }) =>
-      data.map((item) => {
-        const type = t(`dataView.sourceType.${item.type}`)
-        const selectedLabel = `${item.name} · #${item.id}`
-        return {
-          value: String(item.id),
-          label: `${selectedLabel} ${type} ${item.extra.tag?.join(', ') ?? ''} ${item.userInfo.nickname} ${item.userInfo.username}`,
-          selectedLabel,
-          detail: item,
-        }
-      }),
-  })
-
   if (candidates.isError) {
     return (
       <div role="alert" className="flex items-center gap-2 text-sm">
@@ -72,17 +60,33 @@ export function DatasetMountSelect({ current, disabled, onSelect }: DatasetMount
       </p>
     )
   }
+  const items = candidates.data
+  const findSelectable = (value: string) =>
+    disabledValues.includes(value)
+      ? undefined
+      : items.find((option) => option.value === value)?.detail
+
   return (
     <Combobox
       key={scope}
-      items={candidates.data}
+      items={items}
       current={current}
       disabled={disabled}
       useDialog
+      pageSize={pageSize}
+      disabledValues={disabledValues}
       renderLabel={(item) => <DatasetItem item={item} />}
       handleSelect={(value) => {
-        const item = candidates.data.find((option) => option.value === value)
-        if (item && isCurrentScope()) onSelect(item.detail)
+        if (disabled || !isCurrentScope()) return
+        const item = findSelectable(value)
+        if (item) onSelect(item)
+      }}
+      handleMultiSelect={(values, parentPath) => {
+        if (disabled || !isCurrentScope()) return
+        const selected = values.map(findSelectable)
+        if (selected.length && selected.every((item) => item !== undefined)) {
+          onMultiSelect(selected, parentPath)
+        }
       }}
       formTitle={t('volumeMounts.dataTab')}
     />
