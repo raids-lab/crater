@@ -11,35 +11,49 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/middleware"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/jobexec"
 )
 
-func TestUserExecRejectsAdminScopeBeforeTargetLookup(t *testing.T) {
+func TestExecRouteAccess(t *testing.T) {
+	const adminRoute = "/api/v1/admin/vcjobs"
+	const userRoute = "/api/v1/vcjobs"
+	db := setupRegularJobListDB(t)
+	if err := db.Create(&model.Job{JobName: "other-job", UserID: 2, AccountID: 2, JobType: model.JobTypeCustom}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	tests := []struct {
 		name         string
-		query        string
+		path         string
 		platformRole model.Role
 		projectRole  model.Role
 		bearer       bool
 		wantStatus   int
 	}{
-		{"regular user", "?scope=admin", model.RoleUser, model.RoleUser, true, http.StatusForbidden},
-		{"project administrator", "?scope=admin", model.RoleUser, model.RoleAdmin, true, http.StatusForbidden},
-		{"query token administrator", "?scope=admin&token=fixture", model.RoleAdmin, model.RoleUser, false, http.StatusUnauthorized},
-		{"empty scope", "?scope=", model.RoleAdmin, model.RoleUser, true, http.StatusBadRequest},
-		{"unknown scope", "?scope=user", model.RoleAdmin, model.RoleUser, true, http.StatusBadRequest},
-		{"duplicate scope", "?scope=admin&scope=admin", model.RoleAdmin, model.RoleUser, true, http.StatusBadRequest},
+		{"regular user", adminRoute + "/missing/exec", model.RoleUser, model.RoleUser, true, http.StatusForbidden},
+		{"project administrator", adminRoute + "/missing/exec", model.RoleUser, model.RoleAdmin, true, http.StatusForbidden},
+		{"query token administrator", adminRoute + "/missing/exec?token=fixture", model.RoleAdmin, model.RoleUser, false, http.StatusUnauthorized},
+		{"bearer administrator", adminRoute + "/missing/exec", model.RoleAdmin, model.RoleUser, true, http.StatusNotFound},
+		{"ordinary exec requires ownership for administrators", userRoute + "/other-job/exec",
+			model.RoleAdmin, model.RoleUser, true, http.StatusForbidden},
+		{"scope query does not grant administrator access", userRoute + "/other-job/exec?scope=admin",
+			model.RoleAdmin, model.RoleUser, true, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mgr := &VolcanojobMgr{}
 			router := gin.New()
-			router.GET("/vcjobs/:name/exec", func(c *gin.Context) {
-				util.SetJWTContext(c, util.JWTMessage{RolePlatform: tt.platformRole, RoleAccount: tt.projectRole})
-				mgr.UserExec(c)
+			router.Use(func(c *gin.Context) {
+				util.SetJWTContext(c, util.JWTMessage{
+					UserID: 1, AccountID: 1, RolePlatform: tt.platformRole, RoleAccount: tt.projectRole,
+				})
+				c.Next()
 			})
-			req := httptest.NewRequest(http.MethodGet, "/vcjobs/job/exec"+tt.query, http.NoBody)
+			mgr.RegisterAdmin(router.Group(adminRoute, middleware.AuthAdmin()))
+			mgr.RegisterProtected(router.Group(userRoute))
+			req := httptest.NewRequest(http.MethodGet, tt.path, http.NoBody)
 			req.Header.Set("Upgrade", "websocket")
 			req.Header.Set("Sec-WebSocket-Protocol", jobexec.Subprotocol)
 			if tt.bearer {

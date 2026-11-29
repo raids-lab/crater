@@ -4664,6 +4664,91 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/vcjobs/{name}/exec": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Uses the same crater.exec.v1 frames, task account and environment options as user exec.\nRequires a platform administrator and an Authorization Bearer header.\nWait for X-Crater-Exec-Scope: admin on upgrade before sending start.",
+                "tags": [
+                    "VolcanoJob"
+                ],
+                "summary": "Open a shell or execute argv in a running job as a platform administrator",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Platform job name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name; required for multiple pods",
+                        "name": "pod",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Container name; required for multiple regular containers",
+                        "name": "container",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "WebSocket exec session",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "headers": {
+                            "X-Crater-Exec-Scope": {
+                                "type": "string",
+                                "description": "admin for an authorized administrator exec request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid target or subprotocol",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid credentials or missing Bearer header",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission is required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Job or pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Container is not running",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Platform failure",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/agent/chat": {
             "post": {
                 "security": [
@@ -11763,7 +11848,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Subprotocol crater.exec.v1: start, stdin/eof/resize, ready/stdout/stderr/exit/error.\nThe caller must own the job in the current project by default.\nscope=admin requires a platform administrator and a Bearer header.\nClients using scope=admin must wait for X-Crater-Exec-Scope: admin on upgrade before sending start.\nEmpty command opens a user login shell with stdin/tty.\nenv_mode=user (default) loads user shell configuration; container skips probing.\nNon-TTY commands use a bounded environment probe; TTY commands use the user login shell.\nExec resolves HOME and shell from the task account. Byte payloads use Base64 JSON strings.",
+                "description": "Subprotocol crater.exec.v1: start, stdin/eof/resize, ready/stdout/stderr/exit/error.\nThe caller must own the job in the current project.\nEmpty command opens a user login shell with stdin/tty.\nenv_mode=user (default) loads user shell configuration; container skips probing.\nNon-TTY commands use a bounded environment probe; TTY commands use the user login shell.\nExec resolves HOME and shell from the task account. Byte payloads use Base64 JSON strings.",
                 "tags": [
                     "VolcanoJob"
                 ],
@@ -11787,15 +11872,6 @@ const docTemplate = `{
                         "description": "Container name; required for multiple regular containers",
                         "name": "container",
                         "in": "query"
-                    },
-                    {
-                        "enum": [
-                            "admin"
-                        ],
-                        "type": "string",
-                        "description": "Request administrator job access",
-                        "name": "scope",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -11803,28 +11879,22 @@ const docTemplate = `{
                         "description": "WebSocket exec session",
                         "schema": {
                             "type": "string"
-                        },
-                        "headers": {
-                            "X-Crater-Exec-Scope": {
-                                "type": "string",
-                                "description": "admin for an authorized administrator exec request"
-                            }
                         }
                     },
                     "400": {
-                        "description": "Invalid target, scope or subprotocol",
+                        "description": "Invalid target or subprotocol",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "401": {
-                        "description": "Invalid credentials or missing administrator Bearer header",
+                        "description": "Invalid credentials",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "403": {
-                        "description": "Job or requested scope is outside the caller's permissions",
+                        "description": "Job is outside the caller's current user and project",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }

@@ -45,9 +45,7 @@ type execSessionTarget struct {
 //
 // @Summary Open a user shell or execute argv in a running job
 // @Description Subprotocol crater.exec.v1: start, stdin/eof/resize, ready/stdout/stderr/exit/error.
-// @Description The caller must own the job in the current project by default.
-// @Description scope=admin requires a platform administrator and a Bearer header.
-// @Description Clients using scope=admin must wait for X-Crater-Exec-Scope: admin on upgrade before sending start.
+// @Description The caller must own the job in the current project.
 // @Description Empty command opens a user login shell with stdin/tty.
 // @Description env_mode=user (default) loads user shell configuration; container skips probing.
 // @Description Non-TTY commands use a bounded environment probe; TTY commands use the user login shell.
@@ -57,36 +55,48 @@ type execSessionTarget struct {
 // @Param name path string true "Platform job name"
 // @Param pod query string false "Pod name; required for multiple pods"
 // @Param container query string false "Container name; required for multiple regular containers"
-// @Param scope query string false "Request administrator job access" Enums(admin)
 // @Success 101 {string} string "WebSocket exec session"
-// @Header 101 {string} X-Crater-Exec-Scope "admin for an authorized administrator exec request"
-// @Failure 400 {object} resputil.Response[any] "Invalid target, scope or subprotocol"
-// @Failure 401 {object} resputil.Response[any] "Invalid credentials or missing administrator Bearer header"
-// @Failure 403 {object} resputil.Response[any] "Job or requested scope is outside the caller's permissions"
+// @Failure 400 {object} resputil.Response[any] "Invalid target or subprotocol"
+// @Failure 401 {object} resputil.Response[any] "Invalid credentials"
+// @Failure 403 {object} resputil.Response[any] "Job is outside the caller's current user and project"
 // @Failure 404 {object} resputil.Response[any] "Job or pod not found"
 // @Failure 409 {object} resputil.Response[any] "Container is not running"
 // @Failure 500 {object} resputil.Response[any] "Platform failure"
 // @Router /v1/vcjobs/{name}/exec [get]
 func (mgr *VolcanojobMgr) UserExec(c *gin.Context) {
-	kind := vcjobservice.ExecSession
-	var headers http.Header
-	if scopes, present := c.GetQueryArray("scope"); present {
-		if len(scopes) != 1 || scopes[0] != execAdminScope {
-			resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("exec scope must be admin when specified"))
-			return
-		}
-		// AuthProtected validates a supplied Bearer header. Admin exec excludes its browser token fallback.
-		if c.GetHeader("Authorization") == "" {
-			resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("Administrator exec requires an Authorization Bearer header."))
-			return
-		}
-		if err := vcjobservice.CheckAdminExecAccess(util.GetToken(c).RolePlatform); err != nil {
-			resputil.HandleError(c, err)
-			return
-		}
-		kind = vcjobservice.AdminExecSession
-		headers = http.Header{execScopeHeader: {execAdminScope}}
+	mgr.serveExec(c, vcjobservice.ExecSession)
+}
+
+// AdminExec godoc
+//
+// @Summary Open a shell or execute argv in a running job as a platform administrator
+// @Description Uses the same crater.exec.v1 frames, task account and environment options as user exec.
+// @Description Requires a platform administrator and an Authorization Bearer header.
+// @Description Wait for X-Crater-Exec-Scope: admin on upgrade before sending start.
+// @Tags VolcanoJob
+// @Security Bearer
+// @Param name path string true "Platform job name"
+// @Param pod query string false "Pod name; required for multiple pods"
+// @Param container query string false "Container name; required for multiple regular containers"
+// @Success 101 {string} string "WebSocket exec session"
+// @Header 101 {string} X-Crater-Exec-Scope "admin for an authorized administrator exec request"
+// @Failure 400 {object} resputil.Response[any] "Invalid target or subprotocol"
+// @Failure 401 {object} resputil.Response[any] "Invalid credentials or missing Bearer header"
+// @Failure 403 {object} resputil.Response[any] "Platform administrator permission is required"
+// @Failure 404 {object} resputil.Response[any] "Job or pod not found"
+// @Failure 409 {object} resputil.Response[any] "Container is not running"
+// @Failure 500 {object} resputil.Response[any] "Platform failure"
+// @Router /v1/admin/vcjobs/{name}/exec [get]
+func (mgr *VolcanojobMgr) AdminExec(c *gin.Context) {
+	// AuthProtected validates the Bearer header. Admin exec requires the header even for WebSocket requests.
+	if c.GetHeader("Authorization") == "" {
+		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("Administrator exec requires an Authorization Bearer header."))
+		return
 	}
+	mgr.serveExec(c, vcjobservice.AdminExecSession)
+}
+
+func (mgr *VolcanojobMgr) serveExec(c *gin.Context, kind vcjobservice.SessionKind) {
 	target, err := mgr.execTarget(c, kind)
 	if err != nil {
 		resputil.HandleError(c, err)
@@ -97,12 +107,16 @@ func (mgr *VolcanojobMgr) UserExec(c *gin.Context) {
 		return
 	}
 	upgrader := websocket.Upgrader{Subprotocols: []string{jobexec.Subprotocol}}
+	var headers http.Header
+	if kind == vcjobservice.AdminExecSession {
+		headers = http.Header{execScopeHeader: {execAdminScope}}
+	}
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, headers)
 	if err != nil {
 		return
 	}
 	defer ws.Close()
-	mgr.runUserExec(c, ws, target, kind)
+	mgr.runExec(c, ws, target, kind)
 }
 
 func (mgr *VolcanojobMgr) execTarget(c *gin.Context, kind vcjobservice.SessionKind) (execSessionTarget, error) {
@@ -148,7 +162,7 @@ func (mgr *VolcanojobMgr) liveSessionJob(c *gin.Context, kind vcjobservice.Sessi
 	return job, live, nil
 }
 
-func (mgr *VolcanojobMgr) runUserExec(
+func (mgr *VolcanojobMgr) runExec(
 	c *gin.Context, ws *websocket.Conn, target execSessionTarget, kind vcjobservice.SessionKind,
 ) {
 	start, err := jobexec.ReadStart(ws)

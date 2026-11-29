@@ -94,7 +94,11 @@ func (s *execSocket) send(frame execFrame) error {
 }
 
 func (c *Client) dialJobExec(ctx context.Context, name string, options JobExecOptions, accessToken string) (*websocket.Conn, error) {
-	path := VCJobsPrefix + "/" + url.PathEscape(name) + "/exec"
+	prefix := VCJobsPrefix
+	if options.Admin {
+		prefix = AdminVCJobsPrefix
+	}
+	path := prefix + "/" + url.PathEscape(name) + "/exec"
 	mode := testenv.SandboxHTTPMode()
 	// Keep transport simulations on the shared HTTP client; no socket may escape
 	// the test sandbox when HTTP is configured to fail deterministically.
@@ -125,9 +129,6 @@ func (c *Client) dialJobExec(ctx context.Context, name string, options JobExecOp
 	}
 	if options.Container != "" {
 		query.Set("container", options.Container)
-	}
-	if options.Admin {
-		query.Set("scope", execAdminScope)
 	}
 	u.RawQuery = query.Encode()
 	if u.Scheme == "https" {

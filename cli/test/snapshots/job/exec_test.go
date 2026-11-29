@@ -16,26 +16,21 @@ import (
 
 func runExecSnapshots(t *testing.T, lang string) {
 	t.Helper()
+	const unconfirmedAdminPath = "/api/v1/admin/vcjobs/legacy-job/exec"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/vcjobs/cpu-job/ssh" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"code":0,"data":{"ip":"cpu.example.test","port":"30222"}}`)
 			return
 		}
+		if r.URL.Query().Has("scope") {
+			t.Errorf("unexpected scope query parameter on %q", r.URL.Path)
+		}
 		var handshake http.Header
-		scope := r.URL.Query().Get("scope")
 		switch r.URL.Path {
-		case "/api/v1/vcjobs/admin-job/exec", "/api/v1/vcjobs/legacy-job/exec":
-			if scope != "admin" {
-				t.Errorf("admin exec scope = %q, want admin", scope)
-			}
-			if r.URL.Path == "/api/v1/vcjobs/admin-job/exec" {
-				handshake = http.Header{"X-Crater-Exec-Scope": {"admin"}}
-			}
-		case "/api/v1/vcjobs/cpu-job/exec":
-			if r.URL.Query().Has("scope") {
-				t.Errorf("regular exec requested a scope: %q", scope)
-			}
+		case "/api/v1/admin/vcjobs/admin-job/exec":
+			handshake = http.Header{"X-Crater-Exec-Scope": {"admin"}}
+		case "/api/v1/vcjobs/cpu-job/exec", unconfirmedAdminPath:
 		default:
 			t.Errorf("unexpected exec path: %q", r.URL.Path)
 			http.NotFound(w, r)
@@ -51,7 +46,7 @@ func runExecSnapshots(t *testing.T, lang string) {
 		var start struct {
 			Command []string `json:"command"`
 		}
-		if r.URL.Path == "/api/v1/vcjobs/legacy-job/exec" {
+		if r.URL.Path == unconfirmedAdminPath {
 			if err := ws.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 				t.Error(err)
 				return
