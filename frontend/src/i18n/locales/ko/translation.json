@@ -1245,6 +1245,7 @@
   "operationLog.timeRange.7d": "최근 7일 로그",
   "operationLog.timeRange.all": "전체 로그",
   "operationLog.title": "Operation Logs",
+  "operationLog.type.AdminJobExec": "관리자 권한으로 작업 내 명령 실행",
   "operationLog.type.CancelExclusive": "Cancel Exclusive",
   "operationLog.type.CancelUnschedulable": "Unmark Unschedulable",
   "operationLog.type.DeleteJob": "작업 삭제",

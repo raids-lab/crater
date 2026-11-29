@@ -131,6 +131,7 @@ func (mgr *VolcanojobMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("billing/user/:username", mgr.GetUserJobBillingInDays)
 	g.GET(":name/detail", mgr.AdminGetJobDetail)
 	g.GET(":name/billing", mgr.GetJobBillingDetail)
+	g.GET(":name/exec", mgr.AdminExec)
 	// delete job
 	g.DELETE(":name", mgr.AdminDeleteJob)
 }
