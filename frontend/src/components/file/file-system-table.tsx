@@ -16,7 +16,7 @@
 // i18n-processed-v1.1.0
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@radix-ui/react-tooltip'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { ColumnDef, Row } from '@tanstack/react-table'
 import { useAtomValue, useSetAtom } from 'jotai'
 import {
@@ -27,6 +27,7 @@ import {
   Folder,
   FolderOutputIcon,
   FolderPlusIcon,
+  ListIcon,
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -703,6 +704,12 @@ export default function FileSystem({
                 })}
               />
               <LargeFileUploadRequestDialog targetDir={path} />
+              <Button asChild variant="outline" size="sm">
+                <Link to="/portal/files/upload-tasks">
+                  <ListIcon />
+                  {t('fileActions.largeUpload.tasks.title')}
+                </Link>
+              </Button>
             </ButtonGroup>
           ) : (
             <FileUpload uploadPath={path} disabled={isRoot} />

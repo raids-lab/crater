@@ -153,6 +153,11 @@ func TestLargeFileUploadPendingLimitIsPerUserAndReleasesOnReview(t *testing.T) {
 	if got := readFileUploadOrder(t, router, promotedURL, "owner").Status; got != model.ApprovalOrderStatusPending {
 		t.Fatalf("oldest queued order has status %s after approval, want Pending", got)
 	}
+	history := readFileUploadEvents(t, router, orders[1].ID)
+	if len(history) != 3 || history[1].Kind != model.FileUploadApprovalQueued ||
+		history[2].Kind != model.FileUploadPendingApproval {
+		t.Fatalf("queued order history = %+v, want submitted, queued and pending approval", history)
+	}
 	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodPost,
 		uploadOrderURL, testUploadRequest, "owner"), http.StatusOK)
 }
@@ -194,6 +199,56 @@ func TestRejectedFileUploadOrderDoesNotCreateSession(t *testing.T) {
 	assertFileUploadSessionCount(t, db, id, 0)
 }
 
+func TestFileUploadTasksShowProgressAndKeepHistoryPrivate(t *testing.T) {
+	db, router := newFileUploadFixture(t)
+	id := submitFileUploadOrder(t, router)
+	adminURL := fmt.Sprintf("%s/%d/review", adminUploadOrderURL, id)
+	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodPut,
+		adminURL, approveUploadRequest, "reviewer"), http.StatusOK)
+
+	const offset = 16 << 20
+	if err := db.Model(&model.FileUploadSession{}).Where("order_id = ?", id).
+		Update("confirmed_bytes", offset).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.FileUploadEvent{
+		OrderID: id, Kind: model.FileUploadTransferPaused, ConfirmedBytes: offset,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	list := uploadOrderRequest(t, router, http.MethodGet, uploadOrderURL+"/uploads", "", "owner")
+	assertUploadHTTPStatus(t, list, http.StatusOK)
+	var result resputil.Response[[]FileUploadTaskResp]
+	if err := json.Unmarshal(list.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Data) != 1 || result.Data[0].ID != id ||
+		result.Data[0].UploadSession == nil || result.Data[0].UploadSession.ConfirmedBytes != offset {
+		t.Fatalf("upload tasks = %s, want the owner's task and confirmed offset %d", list.Body, offset)
+	}
+	history := readFileUploadEvents(t, router, id)
+	if len(history) != 3 || history[0].Kind != model.FileUploadSubmitted ||
+		history[1].Kind != model.FileUploadApproved || history[2].Kind != model.FileUploadTransferPaused ||
+		history[2].ConfirmedBytes != offset {
+		t.Fatalf("history = %+v, want submitted, approved and paused with %d bytes", history, offset)
+	}
+	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodGet,
+		fmt.Sprintf("%s/%d/upload-events", uploadOrderURL, id), "", "other"), http.StatusNotFound)
+}
+
+func readFileUploadEvents(t *testing.T, router *gin.Engine, id uint) []model.FileUploadEvent {
+	t.Helper()
+	url := fmt.Sprintf("%s/%d/upload-events", uploadOrderURL, id)
+	reply := uploadOrderRequest(t, router, http.MethodGet, url, "", "owner")
+	assertUploadHTTPStatus(t, reply, http.StatusOK)
+	var history resputil.Response[[]model.FileUploadEvent]
+	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil {
+		t.Fatal(err)
+	}
+	return history.Data
+}
+
 func newFileUploadFixture(t *testing.T) (*gorm.DB, *gin.Engine) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
@@ -210,7 +265,8 @@ func newFileUploadFixture(t *testing.T) (*gorm.DB, *gin.Engine) {
 			t.Error(err)
 		}
 	})
-	if err := db.AutoMigrate(&model.User{}, &model.ApprovalOrder{}, &model.FileUploadSession{}, &model.SystemConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.ApprovalOrder{}, &model.FileUploadSession{},
+		&model.FileUploadEvent{}, &model.SystemConfig{}); err != nil {
 		t.Fatal(err)
 	}
 	users := []model.User{

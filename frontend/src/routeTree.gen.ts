@@ -78,6 +78,7 @@ import { Route as PortalMoreOrdersIndexRouteImport } from './routes/portal/more/
 import { Route as PortalJobsTensorboardIndexRouteImport } from './routes/portal/jobs/tensorboard/index'
 import { Route as PortalJobsInterIndexRouteImport } from './routes/portal/jobs/inter/index'
 import { Route as PortalJobsCustomIndexRouteImport } from './routes/portal/jobs/custom/index'
+import { Route as PortalFilesUploadTasksIndexRouteImport } from './routes/portal/files/upload-tasks/index'
 import { Route as PortalEnvRegistryIndexRouteImport } from './routes/portal/env/registry/index'
 import { Route as PortalEnvImagesIndexRouteImport } from './routes/portal/env/images/index'
 import { Route as PortalDataModelsIndexRouteImport } from './routes/portal/data/models/index'
@@ -99,6 +100,7 @@ import { Route as PortalJobsNewJupyterJobRouteImport } from './routes/portal/job
 import { Route as PortalJobsNewEmiasJupyterJobRouteImport } from './routes/portal/jobs/new/emias-jupyter-job'
 import { Route as PortalJobsNewEmiasJobRouteImport } from './routes/portal/jobs/new/emias-job'
 import { Route as PortalJobsDetailNameRouteImport } from './routes/portal/jobs/detail/$name'
+import { Route as PortalFilesUploadTasksIdRouteImport } from './routes/portal/files/upload-tasks/$id'
 import { Route as PortalEnvRegistryNameRouteImport } from './routes/portal/env/registry/$name'
 import { Route as PortalDataModelsIdRouteImport } from './routes/portal/data/models/$id'
 import { Route as PortalDataDatasetsIdRouteImport } from './routes/portal/data/datasets/$id'
@@ -458,6 +460,12 @@ const PortalJobsCustomIndexRoute = PortalJobsCustomIndexRouteImport.update({
   path: '/jobs/custom/',
   getParentRoute: () => PortalRouteRoute,
 } as any)
+const PortalFilesUploadTasksIndexRoute =
+  PortalFilesUploadTasksIndexRouteImport.update({
+    id: '/files/upload-tasks/',
+    path: '/files/upload-tasks/',
+    getParentRoute: () => PortalRouteRoute,
+  } as any)
 const PortalEnvRegistryIndexRoute = PortalEnvRegistryIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -568,6 +576,12 @@ const PortalJobsDetailNameRoute = PortalJobsDetailNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => PortalJobsDetailRouteRoute,
 } as any)
+const PortalFilesUploadTasksIdRoute =
+  PortalFilesUploadTasksIdRouteImport.update({
+    id: '/files/upload-tasks/$id',
+    path: '/files/upload-tasks/$id',
+    getParentRoute: () => PortalRouteRoute,
+  } as any)
 const PortalEnvRegistryNameRoute = PortalEnvRegistryNameRouteImport.update({
   id: '/$name',
   path: '/$name',
@@ -701,6 +715,7 @@ export interface FileRoutesByFullPath {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -722,6 +737,7 @@ export interface FileRoutesByFullPath {
   '/portal/data/models/': typeof PortalDataModelsIndexRoute
   '/portal/env/images': typeof PortalEnvImagesIndexRoute
   '/portal/env/registry/': typeof PortalEnvRegistryIndexRoute
+  '/portal/files/upload-tasks': typeof PortalFilesUploadTasksIndexRoute
   '/portal/jobs/custom': typeof PortalJobsCustomIndexRoute
   '/portal/jobs/inter': typeof PortalJobsInterIndexRoute
   '/portal/jobs/tensorboard': typeof PortalJobsTensorboardIndexRoute
@@ -782,6 +798,7 @@ export interface FileRoutesByTo {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -803,6 +820,7 @@ export interface FileRoutesByTo {
   '/portal/data/models': typeof PortalDataModelsIndexRoute
   '/portal/env/images': typeof PortalEnvImagesIndexRoute
   '/portal/env/registry': typeof PortalEnvRegistryIndexRoute
+  '/portal/files/upload-tasks': typeof PortalFilesUploadTasksIndexRoute
   '/portal/jobs/custom': typeof PortalJobsCustomIndexRoute
   '/portal/jobs/inter': typeof PortalJobsInterIndexRoute
   '/portal/jobs/tensorboard': typeof PortalJobsTensorboardIndexRoute
@@ -886,6 +904,7 @@ export interface FileRoutesById {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -907,6 +926,7 @@ export interface FileRoutesById {
   '/portal/data/models/': typeof PortalDataModelsIndexRoute
   '/portal/env/images/': typeof PortalEnvImagesIndexRoute
   '/portal/env/registry/': typeof PortalEnvRegistryIndexRoute
+  '/portal/files/upload-tasks/': typeof PortalFilesUploadTasksIndexRoute
   '/portal/jobs/custom/': typeof PortalJobsCustomIndexRoute
   '/portal/jobs/inter/': typeof PortalJobsInterIndexRoute
   '/portal/jobs/tensorboard/': typeof PortalJobsTensorboardIndexRoute
@@ -991,6 +1011,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/files/upload-tasks/$id'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1012,6 +1033,7 @@ export interface FileRouteTypes {
     | '/portal/data/models/'
     | '/portal/env/images'
     | '/portal/env/registry/'
+    | '/portal/files/upload-tasks'
     | '/portal/jobs/custom'
     | '/portal/jobs/inter'
     | '/portal/jobs/tensorboard'
@@ -1072,6 +1094,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/files/upload-tasks/$id'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1093,6 +1116,7 @@ export interface FileRouteTypes {
     | '/portal/data/models'
     | '/portal/env/images'
     | '/portal/env/registry'
+    | '/portal/files/upload-tasks'
     | '/portal/jobs/custom'
     | '/portal/jobs/inter'
     | '/portal/jobs/tensorboard'
@@ -1175,6 +1199,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/files/upload-tasks/$id'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1196,6 +1221,7 @@ export interface FileRouteTypes {
     | '/portal/data/models/'
     | '/portal/env/images/'
     | '/portal/env/registry/'
+    | '/portal/files/upload-tasks/'
     | '/portal/jobs/custom/'
     | '/portal/jobs/inter/'
     | '/portal/jobs/tensorboard/'
@@ -1700,6 +1726,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalJobsCustomIndexRouteImport
       parentRoute: typeof PortalRouteRoute
     }
+    '/portal/files/upload-tasks/': {
+      id: '/portal/files/upload-tasks/'
+      path: '/files/upload-tasks'
+      fullPath: '/portal/files/upload-tasks'
+      preLoaderRoute: typeof PortalFilesUploadTasksIndexRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
     '/portal/env/registry/': {
       id: '/portal/env/registry/'
       path: '/'
@@ -1846,6 +1879,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/portal/jobs/detail/$name'
       preLoaderRoute: typeof PortalJobsDetailNameRouteImport
       parentRoute: typeof PortalJobsDetailRouteRoute
+    }
+    '/portal/files/upload-tasks/$id': {
+      id: '/portal/files/upload-tasks/$id'
+      path: '/files/upload-tasks/$id'
+      fullPath: '/portal/files/upload-tasks/$id'
+      preLoaderRoute: typeof PortalFilesUploadTasksIdRouteImport
+      parentRoute: typeof PortalRouteRoute
     }
     '/portal/env/registry/$name': {
       id: '/portal/env/registry/$name'
@@ -2340,7 +2380,9 @@ interface PortalRouteRouteChildren {
   PortalMonitorGpuRoute: typeof PortalMonitorGpuRoute
   PortalMonitorIdleRoute: typeof PortalMonitorIdleRoute
   PortalMonitorNetworkRoute: typeof PortalMonitorNetworkRoute
+  PortalFilesUploadTasksIdRoute: typeof PortalFilesUploadTasksIdRoute
   PortalEnvImagesIndexRoute: typeof PortalEnvImagesIndexRoute
+  PortalFilesUploadTasksIndexRoute: typeof PortalFilesUploadTasksIndexRoute
   PortalJobsCustomIndexRoute: typeof PortalJobsCustomIndexRoute
   PortalJobsInterIndexRoute: typeof PortalJobsInterIndexRoute
   PortalJobsTensorboardIndexRoute: typeof PortalJobsTensorboardIndexRoute
@@ -2363,7 +2405,9 @@ const PortalRouteRouteChildren: PortalRouteRouteChildren = {
   PortalMonitorGpuRoute: PortalMonitorGpuRoute,
   PortalMonitorIdleRoute: PortalMonitorIdleRoute,
   PortalMonitorNetworkRoute: PortalMonitorNetworkRoute,
+  PortalFilesUploadTasksIdRoute: PortalFilesUploadTasksIdRoute,
   PortalEnvImagesIndexRoute: PortalEnvImagesIndexRoute,
+  PortalFilesUploadTasksIndexRoute: PortalFilesUploadTasksIndexRoute,
   PortalJobsCustomIndexRoute: PortalJobsCustomIndexRoute,
   PortalJobsInterIndexRoute: PortalJobsInterIndexRoute,
   PortalJobsTensorboardIndexRoute: PortalJobsTensorboardIndexRoute,

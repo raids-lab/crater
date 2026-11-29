@@ -87,8 +87,15 @@ func (mgr *ApprovalOrderMgr) createLimitedUploadOrder(ctx context.Context, order
 		if remaining == 0 {
 			order.Status = model.ApprovalOrderStatusQueued
 		}
-		return bizerr.Internal.DatabaseError.Wrap(mgr.createApprovalOrder(ctx, tx, order, false),
-			"create the large-file upload order")
+		if err := mgr.createApprovalOrder(ctx, tx, order, false); err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "create the large-file upload order")
+		}
+		if order.Status != model.ApprovalOrderStatusQueued {
+			return nil
+		}
+		event := &model.FileUploadEvent{OrderID: order.ID, Kind: model.FileUploadApprovalQueued}
+		return bizerr.Internal.DatabaseError.Wrap(tx.FileUploadEvent.WithContext(ctx).Create(event),
+			"record the queued upload approval")
 	})
 }
 
@@ -136,7 +143,15 @@ func advanceUploadApprovalQueue(ctx context.Context, tx *query.Query, userID uin
 	}
 	result, err := matching().Where(orders.ID.In(ids...), orders.Status.Eq(string(model.ApprovalOrderStatusQueued))).
 		Update(orders.Status, string(model.ApprovalOrderStatusPending))
-	return available - int(result.RowsAffected), bizerr.Internal.DatabaseError.Wrap(err, "advance the upload approval queue")
+	if err != nil {
+		return 0, bizerr.Internal.DatabaseError.Wrap(err, "advance the upload approval queue")
+	}
+	events := make([]*model.FileUploadEvent, 0, len(ids))
+	for _, id := range ids {
+		events = append(events, &model.FileUploadEvent{OrderID: id, Kind: model.FileUploadPendingApproval})
+	}
+	err = tx.FileUploadEvent.WithContext(ctx).Create(events...)
+	return available - int(result.RowsAffected), bizerr.Internal.DatabaseError.Wrap(err, "record advanced upload approvals")
 }
 
 func withdrawLargeFileUploadOrder(ctx context.Context, order *model.ApprovalOrder) error {
@@ -233,9 +248,11 @@ func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder) {
 			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to load the upload session"))
 			return
 		}
-		result.UploadSession = &FileUploadSessionResp{
-			ID: session.ID, Status: session.Status, ConfirmedBytes: session.ConfirmedBytes,
-		}
+		result.UploadSession = fileUploadSessionResponse(session)
 	}
 	resputil.Success(c, result)
+}
+
+func fileUploadSessionResponse(session *model.FileUploadSession) *FileUploadSessionResp {
+	return &FileUploadSessionResp{ID: session.ID, Status: session.Status, ConfirmedBytes: session.ConfirmedBytes}
 }

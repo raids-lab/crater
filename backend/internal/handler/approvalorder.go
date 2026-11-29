@@ -45,8 +45,10 @@ func (mgr *ApprovalOrderMgr) RegisterPublic(_ *gin.RouterGroup) {}
 
 func (mgr *ApprovalOrderMgr) RegisterProtected(g *gin.RouterGroup) {
 	// RESTful 风格的路由设计
-	g.GET("", mgr.GetMyApprovalOrders)               // 获取我的审批工单列表
-	g.GET("/:id", mgr.GetApprovalOrder)              // 通过ID获取审批工单详情
+	g.GET("", mgr.GetMyApprovalOrders)  // 获取我的审批工单列表
+	g.GET("/:id", mgr.GetApprovalOrder) // 通过ID获取审批工单详情
+	g.GET("/uploads", mgr.ListMyFileUploadTasks)
+	g.GET("/:id/upload-events", mgr.GetMyFileUploadEvents)
 	g.POST("", mgr.CreateApprovalOrder)              // 创建审批工单
 	g.PUT("/:id", mgr.UpdateApprovalOrder)           // 更新审批工单
 	g.DELETE("/:id", mgr.DeleteApprovalOrder)        // 删除审批工单

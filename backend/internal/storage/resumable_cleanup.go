@@ -86,6 +86,9 @@ func cleanStaleResumableStage(name string, cutoff time.Time) error {
 			}).Error; err != nil {
 				return err
 			}
+			if err := recordResumableEvent(tx, &session, model.FileUploadProgressExpired); err != nil {
+				return err
+			}
 		}
 		return removeResumableStage(&session)
 	})

@@ -20,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import TooltipButton from '@/components/button/tooltip-button'
 
-import { createLargeFileUploadOrder } from '@/services/api/approvalorder'
+import { createLargeFileUploadOrder, fileUploadTasksQueryKey } from '@/services/api/approvalorder'
 import { hashUploadFile } from '@/services/api/resumable-upload'
 
 import { cn } from '@/lib/utils'
@@ -80,7 +80,8 @@ export function LargeFileUploadRequestDialog({
       setReason('')
       void queryClient.invalidateQueries({ queryKey: ['portal', 'approvalorders'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] })
-      void navigate({ to: '/portal/more/orders/$id', params: { id: String(data.id) } })
+      void queryClient.invalidateQueries({ queryKey: fileUploadTasksQueryKey })
+      void navigate({ to: '/portal/files/upload-tasks/$id', params: { id: String(data.id) } })
     },
   })
 

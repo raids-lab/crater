@@ -1764,9 +1764,10 @@ func main() {
 				return nil
 			},
 		},
-		fileUploadSessionMigration(),
+		fileUploadTableMigration("202611290001", &model.FileUploadSession{}),
 		fileUploadColumnsMigration("202611290002", "SHA256", "StagingKey"),
 		fileUploadColumnsMigration("202611290003", "QueuedAt", "LeaseUntil"),
+		fileUploadTableMigration("202611290004", &model.FileUploadEvent{}),
 	})
 
 	m.InitSchema(func(tx *gorm.DB) error {
@@ -1791,6 +1792,7 @@ func main() {
 			&model.CudaBaseImage{},
 			&model.ApprovalOrder{},
 			&model.FileUploadSession{},
+			&model.FileUploadEvent{},
 			&model.ResourceNetwork{},
 			&model.ResourceVGPU{},
 			&model.ModelDownload{},
@@ -2036,14 +2038,14 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 	}
 }
 
-func fileUploadSessionMigration() *gormigrate.Migration {
+func fileUploadTableMigration(id string, table any) *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "202611290001",
+		ID: id,
 		Migrate: func(tx *gorm.DB) error {
-			return createTableIfMissing(tx, &model.FileUploadSession{})
+			return createTableIfMissing(tx, table)
 		},
 		Rollback: func(tx *gorm.DB) error {
-			return tx.Migrator().DropTable(&model.FileUploadSession{})
+			return tx.Migrator().DropTable(table)
 		},
 	}
 }

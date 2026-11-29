@@ -50,3 +50,31 @@ type FileUploadSession struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
+
+// FileUploadEventKind identifies a user-visible transition of an upload task.
+type FileUploadEventKind string
+
+const (
+	FileUploadSubmitted        FileUploadEventKind = "Submitted"
+	FileUploadApprovalQueued   FileUploadEventKind = "ApprovalQueued"
+	FileUploadPendingApproval  FileUploadEventKind = "PendingApproval"
+	FileUploadApproved         FileUploadEventKind = "Approved"
+	FileUploadRejected         FileUploadEventKind = "Rejected"
+	FileUploadTransferQueued   FileUploadEventKind = "TransferQueued"
+	FileUploadTransferStarted  FileUploadEventKind = "Started"
+	FileUploadTransferResumed  FileUploadEventKind = "Resumed"
+	FileUploadTransferPaused   FileUploadEventKind = "Paused"
+	FileUploadSlotExpired      FileUploadEventKind = "SlotExpired"
+	FileUploadProgressExpired  FileUploadEventKind = "ProgressExpired"
+	FileUploadIntegrityFailed  FileUploadEventKind = "IntegrityFailed"
+	FileUploadTransferComplete FileUploadEventKind = "Completed"
+)
+
+// FileUploadEvent records a transition and the confirmed progress at that time.
+type FileUploadEvent struct {
+	ID             uint                `gorm:"primaryKey;index:idx_file_upload_order_events,priority:2" json:"id"`
+	OrderID        uint                `gorm:"not null;index:idx_file_upload_order_events,priority:1" json:"-"`
+	Kind           FileUploadEventKind `gorm:"type:varchar(32);not null" json:"kind"`
+	ConfirmedBytes int64               `gorm:"not null;default:0" json:"confirmedBytes"`
+	CreatedAt      time.Time           `json:"createdAt"`
+}

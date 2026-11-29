@@ -37,6 +37,21 @@ export interface FileUploadSession {
   confirmedBytes: number
 }
 
+export interface FileUploadTask
+  extends Pick<LargeFileUpload, 'fileName' | 'sizeBytes' | 'targetDir'> {
+  id: number
+  status: ApprovalOrder['status']
+  createdAt: string
+  uploadSession?: FileUploadSession
+}
+
+export interface FileUploadEvent {
+  id: number
+  kind: string
+  confirmedBytes: number
+  createdAt: string
+}
+
 export interface Content {
   approvalorderTypeID: number
   approvalorderReason: string
@@ -86,6 +101,13 @@ export const listApprovalOrders = () => {
 export const listMyApprovalOrder = () => {
   return apiV1Get<IResponse<ApprovalOrder[]>>('approvalorder')
 }
+export const fileUploadTasksQueryKey = ['portal', 'file-upload-tasks'] as const
+
+export const listMyFileUploadTasks = () =>
+  apiV1Get<IResponse<FileUploadTask[]>>('approvalorder/uploads')
+
+export const getFileUploadEvents = (id: number) =>
+  apiV1Get<IResponse<FileUploadEvent[]>>(`approvalorder/${id}/upload-events`)
 export const deleteApprovalOrder = (id: number) => {
   return apiV1Delete<IResponse<ApprovalOrder>>(`approvalorder/${id}`)
 }

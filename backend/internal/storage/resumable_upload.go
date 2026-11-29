@@ -162,8 +162,15 @@ func finishResumableUpload(c *gin.Context) {
 		}
 		session.Status = model.FileUploadSessionCompleted
 		session.LeaseUntil = nil
-		return nil
+		return recordResumableEvent(tx, session, model.FileUploadTransferComplete)
 	})
+}
+
+func recordResumableEvent(tx *gorm.DB, session *model.FileUploadSession, kind model.FileUploadEventKind) error {
+	event := model.FileUploadEvent{
+		OrderID: session.OrderID, Kind: kind, ConfirmedBytes: session.ConfirmedBytes,
+	}
+	return bizerr.Internal.DatabaseError.Wrap(tx.Create(&event).Error, "record upload activity")
 }
 
 func requireResumableUploadSlot(session *model.FileUploadSession) error {
@@ -194,6 +201,9 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 		err = mutate(tx, &session)
 		integrityMismatch = errors.Is(err, errResumableIntegrity)
 		if integrityMismatch {
+			if err := recordResumableEvent(tx, &session, model.FileUploadIntegrityFailed); err != nil {
+				return err
+			}
 			session.Status, session.ConfirmedBytes = model.FileUploadSessionWaiting, 0
 			session.LeaseUntil = nil
 		} else if err != nil {

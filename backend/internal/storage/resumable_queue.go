@@ -39,6 +39,9 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 		if err := lockResumableQueue(tx); err != nil {
 			return err
 		}
+		if err := releaseExpiredUploadLeases(tx, time.Now()); err != nil {
+			return err
+		}
 		loaded, err := loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
 		if err != nil {
 			return err
@@ -51,7 +54,7 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 		if err := setResumableQueueEntry(tx, &session, start, now); err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "save the upload queue entry")
 		}
-		if err := advanceResumableQueue(tx, now); err != nil {
+		if err := admitResumableUploads(tx, now); err != nil {
 			return err
 		}
 		session, err = loadResumableUpload(tx, id, userID)
@@ -66,18 +69,27 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 
 func setResumableQueueEntry(tx *gorm.DB, session *model.FileUploadSession, start bool, now time.Time) error {
 	if !start {
-		return tx.Model(session).Updates(map[string]any{
+		if session.Status == model.FileUploadSessionWaiting {
+			return nil
+		}
+		if err := tx.Model(session).Updates(map[string]any{
 			"status": model.FileUploadSessionWaiting, "queued_at": nil, "lease_until": nil,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return recordResumableEvent(tx, session, model.FileUploadTransferPaused)
 	}
 	lease := now.Add(uploadQueueLease)
 	if session.LeaseUntil != nil && session.LeaseUntil.After(now) &&
 		(session.Status == model.FileUploadSessionQueued || session.Status == model.FileUploadSessionUploading) {
 		return tx.Model(session).Update("lease_until", lease).Error
 	}
-	return tx.Model(session).Updates(map[string]any{
+	if err := tx.Model(session).Updates(map[string]any{
 		"status": model.FileUploadSessionQueued, "queued_at": now, "lease_until": lease,
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	return recordResumableEvent(tx, session, model.FileUploadTransferQueued)
 }
 
 func lockResumableQueue(tx *gorm.DB) error {
@@ -92,14 +104,15 @@ func WakeResumableUploadQueue(db *gorm.DB) error {
 		if err := lockResumableQueue(tx); err != nil {
 			return err
 		}
-		return advanceResumableQueue(tx, time.Now())
+		now := time.Now()
+		if err := releaseExpiredUploadLeases(tx, now); err != nil {
+			return err
+		}
+		return admitResumableUploads(tx, now)
 	})
 }
 
-func advanceResumableQueue(tx *gorm.DB, now time.Time) error {
-	if err := releaseExpiredUploadLeases(tx, now); err != nil {
-		return err
-	}
+func admitResumableUploads(tx *gorm.DB, now time.Time) error {
 	limits, err := GetLargeFileUploadLimits(tx)
 	if err != nil {
 		return err
@@ -123,14 +136,30 @@ func advanceResumableQueue(tx *gorm.DB, now time.Time) error {
 }
 
 func releaseExpiredUploadLeases(tx *gorm.DB, now time.Time) error {
-	sessions := &model.FileUploadSession{}
-	expired := tx.Model(sessions).Select("id").
+	expired := tx.Model(&model.FileUploadSession{}).Select("id").
 		Where("status IN ? AND (lease_until IS NULL OR lease_until <= ?)",
 			[]model.FileUploadSessionStatus{model.FileUploadSessionQueued, model.FileUploadSessionUploading}, now).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-	return bizerr.Internal.DatabaseError.Wrap(tx.Model(sessions).Where("id IN (?)", expired).Updates(map[string]any{
-		"status": model.FileUploadSessionWaiting, "queued_at": nil, "lease_until": nil,
-	}).Error, "release idle file upload slots")
+	var released []model.FileUploadSession
+	err := tx.Model(&released).Where("id IN (?)", expired).
+		Clauses(clause.Returning{Columns: []clause.Column{{Name: "order_id"}, {Name: "confirmed_bytes"}}}).
+		Updates(map[string]any{
+			"status": model.FileUploadSessionWaiting, "queued_at": nil, "lease_until": nil,
+		}).Error
+	if err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "release idle file upload slots")
+	}
+	if len(released) == 0 {
+		return nil
+	}
+	events := make([]model.FileUploadEvent, 0, len(released))
+	for i := range released {
+		session := &released[i]
+		events = append(events, model.FileUploadEvent{
+			OrderID: session.OrderID, Kind: model.FileUploadSlotExpired, ConfirmedBytes: session.ConfirmedBytes,
+		})
+	}
+	return bizerr.Internal.DatabaseError.Wrap(tx.Create(&events).Error, "record expired upload slots")
 }
 
 func admitNextResumableUpload(tx *gorm.DB, userSlots int, now time.Time) (bool, error) {
@@ -150,5 +179,12 @@ func admitNextResumableUpload(tx *gorm.DB, userSlots int, now time.Time) (bool, 
 	err = tx.Model(&next).Updates(map[string]any{
 		"status": model.FileUploadSessionUploading, "queued_at": nil, "lease_until": now.Add(uploadQueueLease),
 	}).Error
-	return err == nil, bizerr.Internal.DatabaseError.Wrap(err, "reserve a slot for the next file upload")
+	if err != nil {
+		return false, bizerr.Internal.DatabaseError.Wrap(err, "reserve a slot for the next file upload")
+	}
+	kind := model.FileUploadTransferStarted
+	if next.ConfirmedBytes > 0 {
+		kind = model.FileUploadTransferResumed
+	}
+	return true, recordResumableEvent(tx, &next, kind)
 }

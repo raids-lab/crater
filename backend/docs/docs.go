@@ -5683,6 +5683,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/approvalorder/uploads": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "approvalorder"
+                ],
+                "summary": "List my large-file upload tasks",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/approvalorder/{id}": {
             "get": {
                 "security": [
@@ -5835,6 +5856,36 @@ const docTemplate = `{
                         "description": "服务器错误",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/approvalorder/{id}/upload-events": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "approvalorder"
+                ],
+                "summary": "Get my large-file upload activity",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Approval order ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent"
                         }
                     }
                 }
@@ -12496,6 +12547,56 @@ const docTemplate = `{
                 "DataTypeShareFile"
             ]
         },
+        "github_com_raids-lab_crater_dao_model.FileUploadEvent": {
+            "type": "object",
+            "properties": {
+                "confirmedBytes": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEventKind"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_dao_model.FileUploadEventKind": {
+            "type": "string",
+            "enum": [
+                "Submitted",
+                "ApprovalQueued",
+                "PendingApproval",
+                "Approved",
+                "Rejected",
+                "TransferQueued",
+                "Started",
+                "Resumed",
+                "Paused",
+                "SlotExpired",
+                "ProgressExpired",
+                "IntegrityFailed",
+                "Completed"
+            ],
+            "x-enum-varnames": [
+                "FileUploadSubmitted",
+                "FileUploadApprovalQueued",
+                "FileUploadPendingApproval",
+                "FileUploadApproved",
+                "FileUploadRejected",
+                "FileUploadTransferQueued",
+                "FileUploadTransferStarted",
+                "FileUploadTransferResumed",
+                "FileUploadTransferPaused",
+                "FileUploadSlotExpired",
+                "FileUploadProgressExpired",
+                "FileUploadIntegrityFailed",
+                "FileUploadTransferComplete"
+            ]
+        },
         "github_com_raids-lab_crater_dao_model.FileUploadSessionStatus": {
             "type": "string",
             "enum": [
@@ -13244,6 +13345,24 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEvent"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_payload_TensorboardInfo": {
             "type": "object",
             "properties": {
@@ -13345,6 +13464,24 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/internal_handler.ApprovalOrderResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.FileUploadTaskResp"
                     }
                 },
                 "msg": {
@@ -15228,6 +15365,32 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.FileUploadSessionStatus"
+                }
+            }
+        },
+        "internal_handler.FileUploadTaskResp": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "sizeBytes": {
+                    "type": "integer"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderStatus"
+                },
+                "targetDir": {
+                    "type": "string"
+                },
+                "uploadSession": {
+                    "$ref": "#/definitions/internal_handler.FileUploadSessionResp"
                 }
             }
         },

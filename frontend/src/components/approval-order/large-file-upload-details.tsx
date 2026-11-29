@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -8,10 +9,35 @@ import { getFolderTitle } from '@/components/file/lazy-file-tree'
 
 import type { FileUploadSession, LargeFileUpload } from '@/services/api/approvalorder'
 
+export function formatUploadTargetDir(t: TFunction, targetDir: string) {
+  const [root, ...folders] = targetDir.split('/')
+  return [getFolderTitle(t, root), ...folders].join(' / ')
+}
+
+export function largeFileUploadProgress(confirmedBytes: number, totalBytes: number) {
+  return totalBytes > 0 ? Math.min(100, (100 * confirmedBytes) / totalBytes) : 0
+}
+
+export function fileUploadStatusLabel(t: TFunction, session: FileUploadSession) {
+  switch (session.status) {
+    case 'Waiting':
+      return t(
+        session.confirmedBytes > 0
+          ? 'fileActions.largeUpload.resumeReady'
+          : 'fileActions.largeUpload.waiting'
+      )
+    case 'Queued':
+      return t('fileActions.largeUpload.uploadQueued')
+    case 'Uploading':
+      return t('fileActions.largeUpload.sending')
+    case 'Completed':
+      return t('fileActions.largeUpload.completed')
+  }
+}
+
 export function LargeFileUploadDetails({ upload }: { upload: LargeFileUpload }) {
   const { t } = useTranslation()
-  const [root, ...folders] = upload.targetDir.split('/')
-  const directory = [getFolderTitle(t, root), ...folders].join(' / ')
+  const directory = formatUploadTargetDir(t, upload.targetDir)
 
   return (
     <dl className="space-y-2 border-t pt-2 text-sm">
@@ -39,17 +65,8 @@ export function LargeFileUploadSessionDetails({
   activity?: string
 }) {
   const { t } = useTranslation()
-  const progress = totalBytes > 0 ? Math.min(100, (100 * session.confirmedBytes) / totalBytes) : 0
-  const status = {
-    Waiting: t(
-      session.confirmedBytes > 0
-        ? 'fileActions.largeUpload.resumeReady'
-        : 'fileActions.largeUpload.waiting'
-    ),
-    Queued: t('fileActions.largeUpload.uploadQueued'),
-    Uploading: t('fileActions.largeUpload.sending'),
-    Completed: t('fileActions.largeUpload.completed'),
-  }[session.status]
+  const progress = largeFileUploadProgress(session.confirmedBytes, totalBytes)
+  const status = fileUploadStatusLabel(t, session)
   return (
     <div className="space-y-2 border-t pt-2 text-sm">
       <dl className="space-y-2">

@@ -196,6 +196,47 @@ definitions:
     - DataTypeDataset
     - DataTypeModel
     - DataTypeShareFile
+  github_com_raids-lab_crater_dao_model.FileUploadEvent:
+    properties:
+      confirmedBytes:
+        type: integer
+      createdAt:
+        type: string
+      id:
+        type: integer
+      kind:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEventKind'
+    type: object
+  github_com_raids-lab_crater_dao_model.FileUploadEventKind:
+    enum:
+    - Submitted
+    - ApprovalQueued
+    - PendingApproval
+    - Approved
+    - Rejected
+    - TransferQueued
+    - Started
+    - Resumed
+    - Paused
+    - SlotExpired
+    - ProgressExpired
+    - IntegrityFailed
+    - Completed
+    type: string
+    x-enum-varnames:
+    - FileUploadSubmitted
+    - FileUploadApprovalQueued
+    - FileUploadPendingApproval
+    - FileUploadApproved
+    - FileUploadRejected
+    - FileUploadTransferQueued
+    - FileUploadTransferStarted
+    - FileUploadTransferResumed
+    - FileUploadTransferPaused
+    - FileUploadSlotExpired
+    - FileUploadProgressExpired
+    - FileUploadIntegrityFailed
+    - FileUploadTransferComplete
   github_com_raids-lab_crater_dao_model.FileUploadSessionStatus:
     enum:
     - Waiting
@@ -735,6 +776,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEvent'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_payload_TensorboardInfo:
     properties:
       code:
@@ -803,6 +856,18 @@ definitions:
       data:
         items:
           $ref: '#/definitions/internal_handler.ApprovalOrderResp'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.FileUploadTaskResp'
         type: array
       msg:
         type: string
@@ -2066,6 +2131,23 @@ definitions:
         type: integer
       status:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadSessionStatus'
+    type: object
+  internal_handler.FileUploadTaskResp:
+    properties:
+      createdAt:
+        type: string
+      fileName:
+        type: string
+      id:
+        type: integer
+      sizeBytes:
+        type: integer
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderStatus'
+      targetDir:
+        type: string
+      uploadSession:
+        $ref: '#/definitions/internal_handler.FileUploadSessionResp'
     type: object
   internal_handler.GpuAnalysisStatusResp:
     properties:
@@ -7706,6 +7788,24 @@ paths:
       summary: 更新审批工单
       tags:
       - approvalorder
+  /v1/approvalorder/{id}/upload-events:
+    get:
+      parameters:
+      - description: Approval order ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent'
+      security:
+      - Bearer: []
+      summary: Get my large-file upload activity
+      tags:
+      - approvalorder
   /v1/approvalorder/name/{name}:
     get:
       consumes:
@@ -7742,6 +7842,18 @@ paths:
       security:
       - Bearer: []
       summary: 通过名称获取审批工单
+      tags:
+      - approvalorder
+  /v1/approvalorder/uploads:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp'
+      security:
+      - Bearer: []
+      summary: List my large-file upload tasks
       tags:
       - approvalorder
   /v1/auth/switch:
