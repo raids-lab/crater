@@ -5,6 +5,7 @@ import {
   ActivityIcon,
   BoxIcon,
   CalendarIcon,
+  CircleStopIcon,
   ServerIcon,
   TerminalIcon,
   Trash2Icon,
@@ -37,7 +38,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui-custom/alert-dialog'
 
-import { apiDeleteKthenaService, apiGetKthenaService } from '@/services/api/inference'
+import {
+  apiDeleteKthenaService,
+  apiGetKthenaService,
+  apiStopKthenaService,
+} from '@/services/api/inference'
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
@@ -60,15 +65,25 @@ function DeploymentDetail() {
   const queryClient = useQueryClient()
   const keys = useInferenceKeys()
   const apiBase = useAtomValue(configAPIBaseAtom)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [action, setAction] = useState<'stop' | 'delete' | null>(null)
   const query = useQuery({
     queryKey: keys.detail(name),
     queryFn: async () => (await apiGetKthenaService(name)).data,
     refetchInterval: REFETCH_INTERVAL,
   })
-  const deletion = useMutation({
-    mutationFn: apiDeleteKthenaService,
-    onSuccess: async () => {
+  const deploymentAction = useMutation({
+    mutationFn: (requested: 'stop' | 'delete') =>
+      requested === 'stop' ? apiStopKthenaService(name) : apiDeleteKthenaService(name),
+    onSuccess: async (_, requested) => {
+      setAction(null)
+      if (requested === 'stop') {
+        toast.success(t('kthena.stop.requested'))
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.detail(name), exact: true }),
+          queryClient.invalidateQueries({ queryKey: keys.scope, exact: true }),
+        ])
+        return
+      }
       toast.success(t('kthena.singleNode.deleteRequested'))
       await navigate({ to: '/portal/inference-services' })
       await Promise.all([
@@ -90,6 +105,10 @@ function DeploymentDetail() {
     )
   }
   const service = query.data
+  const stopping = service.phase === 'Stopping'
+  const stopped = service.phase === 'Suspended'
+  const deleting = service.phase === 'Deleting'
+  const stopAction = action === 'stop'
   const ready = (service.phase === 'Ready' || service.phase === 'Active') && !!service.access
   const base = apiBase?.replace(/\/+$/, '') ?? ''
   const url =
@@ -115,15 +134,26 @@ function DeploymentDetail() {
       <DetailPage
         currentTab={tab === 'invoke' ? tab : 'deployment'}
         setCurrentTab={(value) => void navigate(detailLinkOptions(value))}
+        infoLayout="stacked"
         header={
           <PageTitle title={name} description={t('kthena.detail.description')}>
             <Button variant="outline" asChild>
               <Link to="/portal/inference-services">{t('kthena.actions.back')}</Link>
             </Button>
+            {!stopping && !stopped && !deleting && (
+              <Button
+                variant="outline"
+                onClick={() => setAction('stop')}
+                disabled={deploymentAction.isPending}
+              >
+                <CircleStopIcon className="size-4" />
+                {t('kthena.stop.title')}
+              </Button>
+            )}
             <Button
               variant="destructive"
-              onClick={() => setDeleteOpen(true)}
-              disabled={service.phase === 'Deleting'}
+              onClick={() => setAction('delete')}
+              disabled={deleting || deploymentAction.isPending}
             >
               <Trash2Icon className="size-4" />
               {t('kthena.actions.delete')}
@@ -150,15 +180,37 @@ function DeploymentDetail() {
             icon: ServerIcon,
             label: t('kthena.singleNode.deployment'),
             children: (
-              <Card>
-                <CardContent className="space-y-3">
-                  <ResourceBadges resources={service.totalResources} />
-                  <p className="text-muted-foreground text-sm">
-                    {t('kthena.singleNode.readyReplicas', {
-                      ready: service.readyReplicas ?? '—',
-                      desired: service.desiredReplicas,
-                    })}
-                  </p>
+              <Card className="max-w-3xl">
+                <CardContent className="space-y-4">
+                  <dl className="grid gap-5 sm:grid-cols-[minmax(9rem,1fr)_2fr]">
+                    <div className="space-y-2">
+                      <dt className="text-muted-foreground text-sm">
+                        {t('kthena.singleNode.readyReplicas')}
+                      </dt>
+                      <dd className="text-2xl leading-none font-semibold tabular-nums">
+                        {service.readyReplicas ?? '—'} /{' '}
+                        {stopping || stopped ? 0 : service.desiredReplicas}
+                      </dd>
+                    </div>
+                    <div className="space-y-2 sm:border-l sm:pl-6">
+                      <dt className="text-muted-foreground text-sm">
+                        {t('kthena.detail.runtimeResources')}
+                      </dt>
+                      <dd>
+                        {stopping || stopped ? (
+                          <span className="text-sm">
+                            {t(
+                              stopping
+                                ? 'kthena.stop.resourcesReleasing'
+                                : 'kthena.stop.resourcesReleased'
+                            )}
+                          </span>
+                        ) : (
+                          <ResourceBadges resources={service.totalResources} />
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
                   {query.error && (
                     <p role="alert" className="text-destructive text-sm">
                       {query.error.message}
@@ -193,7 +245,11 @@ function DeploymentDetail() {
                     </>
                   ) : (
                     <p className="text-muted-foreground text-sm">
-                      {t('kthena.singleNode.waitingForServing')}
+                      {t(
+                        stopping || stopped
+                          ? 'kthena.stop.invokeUnavailable'
+                          : 'kthena.singleNode.waitingForServing'
+                      )}
                     </p>
                   )}
                 </CardContent>
@@ -202,26 +258,33 @@ function DeploymentDetail() {
           },
         ]}
       />
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <AlertDialog
+        open={action !== null}
+        onOpenChange={(open) => {
+          if (!open && !deploymentAction.isPending) setAction(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('kthena.delete.title')}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t(stopAction ? 'kthena.stop.title' : 'kthena.delete.title')}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t('kthena.delete.description', { name })}
+              {t(stopAction ? 'kthena.stop.description' : 'kthena.delete.description', { name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletion.isPending}>
+            <AlertDialogCancel disabled={deploymentAction.isPending}>
               {t('kthena.actions.cancel')}
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={deletion.isPending}
+              disabled={deploymentAction.isPending}
               onClick={(event) => {
                 event.preventDefault()
-                deletion.mutate(name)
+                if (action) deploymentAction.mutate(action)
               }}
             >
-              {t('kthena.actions.delete')}
+              {t(stopAction ? 'kthena.stop.title' : 'kthena.actions.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

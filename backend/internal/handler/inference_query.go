@@ -156,6 +156,11 @@ func inferenceServiceSummary(obj *unstructured.Unstructured) (*KthenaServiceResp
 	phase := kthena.Phase(obj)
 	if !obj.GetDeletionTimestamp().IsZero() {
 		phase = "Deleting"
+	} else if phase == kthenaPhaseSuspended {
+		observed, _, _ := unstructured.NestedInt64(obj.Object, "status", "observedGeneration")
+		if observed < obj.GetGeneration() {
+			phase = kthenaPhaseStopping
+		}
 	}
 	owner, userInfo := kthenaServiceOwner(obj)
 
@@ -219,10 +224,8 @@ func buildKthenaAccess(
 	return access
 }
 
-const servingPausedAnnotation = "crater.raids.io/paused-replicas"
-
 func desiredServingReplicas(obj *unstructured.Unstructured) int64 {
-	for _, key := range []string{servingPausedAnnotation, kthena.QueuedReplicasAnnotation} {
+	for _, key := range []string{kthena.PausedReplicasAnnotation, kthena.QueuedReplicasAnnotation} {
 		if raw := obj.GetAnnotations()[key]; raw != "" {
 			n, _ := strconv.ParseInt(raw, 10, 64)
 			return n

@@ -2,9 +2,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
-import { BoxIcon, ServerIcon } from 'lucide-react'
+import { useAtomValue } from 'jotai'
+import { BoxIcon, ClipboardListIcon, ServerIcon } from 'lucide-react'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -22,7 +23,7 @@ import {
 import { Input } from '@/components/ui/input'
 
 import Combobox from '@/components/form/combobox'
-import { ResourceFormFields } from '@/components/form/resource-form-field'
+import { ResourceFormFields, ResourceFormPricePreview } from '@/components/form/resource-form-field'
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 import Loading from '@/components/placeholder/loading-spinner'
@@ -43,12 +44,20 @@ import { type SingleNodeServingRequest, apiCreateKthenaService } from '@/service
 import { useInferenceKeys, useInferenceStatus } from '@/hooks/inference/use-inference-keys'
 
 import { jobNameSchema } from '@/utils/form'
+import { atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
 export const Route = createFileRoute('/portal/inference-services/new')({
   component: CreateDeployment,
   loader: () => ({ crumb: t('kthena.form.title') }),
 })
+
+const resourceFields = {
+  cpuPath: 'cpu',
+  memoryPath: 'memoryGiB',
+  gpuCountPath: 'gpuCount',
+  gpuModelPath: 'gpuModel',
+} as const
 
 function CreateDeployment() {
   const { scope } = useInferenceKeys()
@@ -76,6 +85,7 @@ function DeploymentForm() {
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
   const { scope } = useInferenceKeys()
+  const account = useAtomValue(atomUserContext)
   const [confirmation, setConfirmation] = useState<SingleNodeServingRequest | null>(null)
   const schema = z.object({
     name: jobNameSchema,
@@ -100,6 +110,8 @@ function DeploymentForm() {
     queryKey: [...scope, 'models'],
     queryFn: async () => (await apiGetDataset()).data.filter((item) => item.type === 'model'),
   })
+  const platformModelId = useWatch({ control: form.control, name: 'platformModelId' })
+  const selectedModel = models.data?.find((model) => model.id === platformModelId)
   const create = useMutation({
     mutationFn: apiCreateKthenaService,
     onSuccess: async ({ data }) => {
@@ -113,14 +125,17 @@ function DeploymentForm() {
     },
   })
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <PageTitle
         title={t('kthena.form.title')}
         description={t('kthena.singleNode.formDescription')}
       />
       <Form {...form}>
-        <form className="max-w-3xl space-y-4" onSubmit={form.handleSubmit(setConfirmation)}>
-          <Card>
+        <form
+          className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] xl:items-start"
+          onSubmit={form.handleSubmit(setConfirmation)}
+        >
+          <Card className="min-w-0 xl:col-start-1">
             <CardHeader>
               <CardTitle icon={BoxIcon}>{t('kthena.form.sections.modelSource')}</CardTitle>
             </CardHeader>
@@ -175,23 +190,43 @@ function DeploymentForm() {
               ) : null}
             </CardContent>
           </Card>
-          <Card>
+          <Card className="min-w-0 xl:col-start-1">
             <CardHeader>
               <CardTitle icon={ServerIcon}>{t('kthena.detail.runtimeResources')}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <ResourceFormFields
-                form={form}
-                cpuPath="cpu"
-                memoryPath="memoryGiB"
-                gpuCountPath="gpuCount"
-                gpuModelPath="gpuModel"
-              />
+              <ResourceFormFields form={form} {...resourceFields} inlinePricePreview={false} />
             </CardContent>
           </Card>
-          <Button type="submit" disabled={create.isPending || !models.data?.length}>
-            {t('kthena.form.submit')}
-          </Button>
+          <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1 xl:row-end-3">
+            <Card>
+              <CardHeader>
+                <CardTitle icon={ClipboardListIcon}>{t('kthena.singleNode.summary')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl className="space-y-3 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted-foreground shrink-0">{t('kthena.table.queue')}</dt>
+                    <dd className="text-right font-medium break-all">{account?.queue}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted-foreground shrink-0">{t('kthena.table.model')}</dt>
+                    <dd className="text-right font-medium break-words">
+                      {selectedModel?.name ?? t('kthena.singleNode.selectModel')}
+                    </dd>
+                  </div>
+                </dl>
+              </CardContent>
+            </Card>
+            <ResourceFormPricePreview form={form} {...resourceFields} />
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={create.isPending || !models.data?.length}
+            >
+              {t('kthena.form.submit')}
+            </Button>
+          </aside>
         </form>
       </Form>
       <AlertDialog

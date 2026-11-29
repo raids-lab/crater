@@ -31,6 +31,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/middleware"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 )
@@ -134,19 +135,40 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	}
 	configService := service.NewConfigService(query.Use(db))
 	mgr := &SystemConfigMgr{service: configService, client: nativeTestClient(), kubeClient: fake.NewClientset()}
+	deploymentMgr := &KthenaMgr{configService: configService, client: mgr.client, namespace: "workspace"}
 	router := gin.New()
-	mgr.RegisterProtected(router.Group("/v1/system-config"))
-	mgr.RegisterAdmin(router.Group("/v1/admin/system-config"))
+	role := model.RoleUser
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: model.DefaultAccountID, RolePlatform: role})
+	})
+	mgr.RegisterAdmin(router.Group("/v1/admin/system-config", middleware.AuthAdmin()))
+	deploymentMgr.RegisterProtected(router.Group("/v1/kthena"))
 
-	assertKthenaInferenceStatus(t, router, false)
+	const adminStatus = "/v1/admin/system-config/kthena-inference"
+	const portalStatus = "/v1/kthena/status"
+	setKthenaInferenceStatus(t, router, true, http.StatusForbidden)
+	assertKthenaInferenceStatus(t, router, portalStatus, false)
+	assertKthenaInferenceCreationGate(t, router, http.StatusConflict)
+
+	role = model.RoleAdmin
+	assertKthenaInferenceStatus(t, router, adminStatus, false)
 	setKthenaInferenceStatus(t, router, true, http.StatusConflict)
-	assertKthenaInferenceStatus(t, router, false)
+	assertKthenaInferenceStatus(t, router, adminStatus, false)
 	mgr.kubeClient = fake.NewClientset(servingRouterFixture())
 	setKthenaInferenceStatus(t, router, true, http.StatusOK)
-	assertKthenaInferenceStatus(t, router, true)
+	assertKthenaInferenceStatus(t, router, adminStatus, true)
+
+	role = model.RoleUser
+	assertKthenaInferenceStatus(t, router, portalStatus, true)
+	assertKthenaInferenceCreationGate(t, router, http.StatusBadRequest)
+
+	role = model.RoleAdmin
 	mgr.kubeClient = fake.NewClientset()
 	setKthenaInferenceStatus(t, router, false, http.StatusOK)
-	assertKthenaInferenceStatus(t, router, false)
+	assertKthenaInferenceStatus(t, router, adminStatus, false)
+	role = model.RoleUser
+	assertKthenaInferenceStatus(t, router, portalStatus, false)
+	assertKthenaInferenceCreationGate(t, router, http.StatusConflict)
 }
 
 func servingRouterFixture() *corev1.Service {
@@ -156,9 +178,8 @@ func servingRouterFixture() *corev1.Service {
 	}
 }
 
-func assertKthenaInferenceStatus(t *testing.T, router http.Handler, wantEnabled bool) {
+func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string, wantEnabled bool) {
 	t.Helper()
-	const path = "/v1/admin/system-config/kthena-inference"
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 	router.ServeHTTP(recorder, request)
@@ -174,6 +195,17 @@ func assertKthenaInferenceStatus(t *testing.T, router http.Handler, wantEnabled 
 	}
 	if response.Data.Enabled != wantEnabled {
 		t.Fatalf("GET %s enabled = %t, want %t", path, response.Data.Enabled, wantEnabled)
+	}
+}
+
+func assertKthenaInferenceCreationGate(t *testing.T, router http.Handler, wantStatus int) {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	// With creation enabled the request reaches payload validation.
+	request := httptest.NewRequest(http.MethodPost, "/v1/kthena/inference-services", http.NoBody)
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != wantStatus {
+		t.Fatalf("POST inference-services returned HTTP %d, want %d: %s", recorder.Code, wantStatus, recorder.Body.String())
 	}
 }
 

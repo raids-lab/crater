@@ -33,5 +33,8 @@ export const apiGetKthenaService = (name: string) =>
 export const apiCreateKthenaService = (request: SingleNodeServingRequest) =>
   apiV1Post<IResponse<{ name: string }>>(deployments, request)
 
+export const apiStopKthenaService = (name: string) =>
+  apiV1Post<IResponse<string>>(deployments + '/' + encodeURIComponent(name) + '/stop')
+
 export const apiDeleteKthenaService = (name: string) =>
   apiV1Delete<IResponse<string>>(deployments + '/' + encodeURIComponent(name))

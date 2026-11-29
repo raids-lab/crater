@@ -22,6 +22,7 @@ import (
 
 const (
 	QueuedReplicasAnnotation = "crater.raids.io/queued-replicas"
+	PausedReplicasAnnotation = "crater.raids.io/paused-replicas"
 	apiVersion               = "v1alpha1"
 	ManagedByLabel           = "crater.raids.io/managed-by"
 	ManagedByValue           = "inference-service"
@@ -251,7 +252,7 @@ func addResources(dst, src corev1.ResourceList, multiplier int64) {
 }
 
 func Phase(obj *unstructured.Unstructured) string {
-	if obj.GetAnnotations()["crater.raids.io/paused-replicas"] != "" {
+	if obj.GetAnnotations()[PausedReplicasAnnotation] != "" {
 		return "Suspended"
 	}
 	if obj.GetAnnotations()[QueuedReplicasAnnotation] != "" {

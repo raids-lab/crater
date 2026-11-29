@@ -56,6 +56,7 @@ func (mgr *KthenaMgr) RegisterProtected(g *gin.RouterGroup) {
 	services.GET("", mgr.UserListKthenaServices)
 	services.GET(":name", mgr.UserGetKthenaService)
 	services.POST(":name/openai/v1/chat/completions", mgr.UserProxyKthenaService)
+	services.POST(":name/stop", mgr.UserStopKthenaService)
 	services.DELETE(":name", mgr.UserDeleteKthenaService)
 }
 
@@ -193,6 +194,31 @@ func (mgr *KthenaMgr) UserGetKthenaService(c *gin.Context) {
 //	@Router			/v1/admin/kthena/inference-services/{name} [get]
 func (mgr *KthenaMgr) AdminGetKthenaService(c *gin.Context) {
 	mgr.getKthenaService(c, true)
+}
+
+// UserStopKthenaService godoc
+//
+//	@Summary		Stop inference service
+//	@Description	Stop inference and release its instances while keeping the deployment record.
+//	@Tags			kthena
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			name	path		string	true	"Inference service name"
+//	@Success		200		{object}	resputil.Response[string]
+//	@Failure		404		{object}	resputil.Response[any]	"Deployment not found"
+//	@Failure		409		{object}	resputil.Response[any]	"Deployment changed or cannot be stopped"
+//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Router			/v1/kthena/inference-services/{name}/stop [post]
+func (mgr *KthenaMgr) UserStopKthenaService(c *gin.Context) {
+	obj, ok := mgr.loadKthenaService(c, false)
+	if !ok {
+		return
+	}
+	if err := mgr.stopNativeKthenaService(c.Request.Context(), obj); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, "inference service stop requested")
 }
 
 // UserDeleteKthenaService godoc

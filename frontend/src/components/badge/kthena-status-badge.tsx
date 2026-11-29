@@ -6,6 +6,7 @@ import { PhaseBadge, PhaseBadgeData } from './phase-badge'
 
 export type KthenaDisplayState =
   | 'suspended'
+  | 'stopping'
   | 'deleting'
   | 'queued'
   | 'scheduling'
@@ -18,6 +19,7 @@ export const getKthenaDisplayState = (service: KthenaService): KthenaDisplayStat
   const phase = service.phase || 'Pending'
   if (phase === 'Deleting') return 'deleting'
   if (phase === 'Suspended') return 'suspended'
+  if (phase === 'Stopping') return 'stopping'
   if (phase === 'Prequeue') return 'queued'
   if (phase === 'Failed' || phase === 'Invalid') return 'failed'
   if (phase === 'Degraded') return 'degraded'
@@ -30,8 +32,14 @@ export const getKthenaStatusLabel = (state: KthenaDisplayState): PhaseBadgeData 
   switch (state) {
     case 'suspended':
       return {
-        label: t('kthena.topology.suspended'),
-        description: t('kthena.topology.resume'),
+        label: t('kthena.stop.stopped'),
+        description: t('kthena.stop.resourcesReleased'),
+        color: 'bg-highlight-slate/20 text-highlight-slate',
+      }
+    case 'stopping':
+      return {
+        label: t('kthena.stop.stopping'),
+        description: t('kthena.stop.resourcesReleasing'),
         color: 'bg-highlight-slate/20 text-highlight-slate',
       }
     case 'deleting':

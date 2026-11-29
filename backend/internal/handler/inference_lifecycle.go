@@ -116,3 +116,39 @@ func (mgr *KthenaMgr) existingServingSubmission(
 	}
 	return existing, nil
 }
+
+func (mgr *KthenaMgr) stopNativeKthenaService(ctx context.Context, serving *unstructured.Unstructured) error {
+	if !serving.GetDeletionTimestamp().IsZero() {
+		return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
+	}
+	annotations := serving.GetAnnotations()
+	if annotations[kthena.PausedReplicasAnnotation] != "" {
+		return nil
+	}
+	desired := desiredServingReplicas(serving)
+	if desired <= 0 {
+		return bizerr.Conflict.ResourceStatusError.New("deployment has no active or queued instances")
+	}
+	base := serving.DeepCopy()
+	if annotations == nil {
+		annotations = make(map[string]string)
+	}
+	// Clear admission intent and scale down in one update so an older admission cannot restore the deployment.
+	delete(annotations, kthena.QueuedReplicasAnnotation)
+	annotations[kthena.PausedReplicasAnnotation] = strconv.FormatInt(desired, 10)
+	serving.SetAnnotations(annotations)
+	if err := unstructured.SetNestedField(serving.Object, int64(0), "spec", "replicas"); err != nil {
+		return bizerr.Internal.K8sServiceError.Wrap(err, "update deployment replicas failed")
+	}
+	err := mgr.client.Patch(ctx, serving, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+	switch {
+	case err == nil:
+		return nil
+	case apierrors.IsConflict(err):
+		return bizerr.Conflict.ResourceStatusError.Wrap(err, "deployment changed, refresh and try stopping it again")
+	case apierrors.IsNotFound(err):
+		return bizerr.NotFound.K8sResourceNotFound.Wrap(err, "inference service not found")
+	default:
+		return bizerr.Internal.K8sServiceError.Wrap(err, "stop inference service failed")
+	}
+}

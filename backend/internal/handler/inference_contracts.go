@@ -36,6 +36,8 @@ const (
 	kthenaPhaseActive            = "Active"
 	kthenaPhaseDegraded          = "Degraded"
 	kthenaPhaseProgressing       = "Progressing"
+	kthenaPhaseStopping          = "Stopping"
+	kthenaPhaseSuspended         = "Suspended"
 	kthenaDiagnosticLevelWarning = "warning"
 
 	inferenceModelSourcePlatform = "platform"

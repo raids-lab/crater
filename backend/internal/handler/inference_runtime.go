@@ -86,6 +86,14 @@ func blockedContainer(statuses []corev1.ContainerStatus) (reason, message string
 }
 
 func applyServingObservation(response *KthenaServiceResp) {
+	if response.Phase == kthenaPhaseSuspended && len(response.RuntimePods) != 0 {
+		response.Phase = kthenaPhaseStopping
+	}
+	if response.Phase == kthenaPhaseStopping || response.Phase == kthenaPhaseSuspended {
+		ready := int64(0)
+		response.ReadyReplicas = &ready
+		return
+	}
 	_, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods)
 	response.ReadyReplicas = &ready
 
@@ -95,7 +103,7 @@ func applyServingObservation(response *KthenaServiceResp) {
 			Reason:  "RoutingResourcesMissing",
 			Message: "Routing resources are incomplete; retry deployment repair",
 		})
-		if response.Phase != "Suspended" && response.Phase != "Prequeue" && response.Phase != "Deleting" {
+		if response.Phase != "Prequeue" && response.Phase != "Deleting" {
 			response.Phase = kthenaPhaseProgressing
 		}
 		return

@@ -8251,6 +8251,58 @@
                 }
             }
         },
+        "/v1/kthena/inference-services/{name}/stop": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Stop inference and release its instances while keeping the deployment record.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Stop inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inference service name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Deployment changed or cannot be stopped",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/kthena/status": {
             "get": {
                 "security": [

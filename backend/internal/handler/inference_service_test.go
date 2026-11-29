@@ -82,16 +82,20 @@ func TestKthenaServiceToRespIncludesOwnerUserInfo(t *testing.T) {
 func TestServingObservationPreservesPausedAndQueuedStateWithoutRouting(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range []struct{ phase, want string }{
-		{"Suspended", "Suspended"},
-		{"Prequeue", "Prequeue"},
-		{kthenaPhaseReady, kthenaPhaseProgressing},
+	for _, test := range []struct {
+		phase, want string
+		pods        []KthenaRuntimePod
+		warnRouting bool
+	}{
+		{phase: kthenaPhaseSuspended, want: kthenaPhaseSuspended},
+		{phase: kthenaPhaseSuspended, want: kthenaPhaseStopping, pods: []KthenaRuntimePod{{Stage: runtimePodTerminating}}},
+		{phase: "Prequeue", want: "Prequeue", warnRouting: true},
+		{phase: kthenaPhaseReady, want: kthenaPhaseProgressing, warnRouting: true},
 	} {
-		t.Run(test.phase, func(t *testing.T) {
-			response := &KthenaServiceResp{Phase: test.phase}
+		t.Run(test.want, func(t *testing.T) {
+			response := &KthenaServiceResp{Phase: test.phase, RuntimePods: test.pods}
 			applyServingObservation(response)
-			if response.Phase != test.want || len(response.Diagnostics) != 1 ||
-				response.Diagnostics[0].Reason != "RoutingResourcesMissing" {
+			if response.Phase != test.want || (len(response.Diagnostics) > 0) != test.warnRouting {
 				t.Fatalf("phase = %q, diagnostics = %v", response.Phase, response.Diagnostics)
 			}
 		})
@@ -148,6 +152,70 @@ func TestKthenaDisabledOnlyRestrictsCreation(t *testing.T) {
 		if record.Code != tc.status || !strings.Contains(record.Body.String(), tc.fragment) {
 			t.Fatalf("%s %s = %d %s", tc.method, tc.path, record.Code, record.Body.String())
 		}
+	}
+}
+
+func TestKthenaStopDeployment(t *testing.T) {
+	for _, state := range []string{"active", "queued"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := t.Context()
+			root := nativeTestServing(t, nativeTestRequest(t))
+			if state == "queued" {
+				annotations := root.GetAnnotations()
+				annotations[kthena.QueuedReplicasAnnotation] = "1"
+				root.SetAnnotations(annotations)
+				if err := unstructured.SetNestedField(root.Object, int64(0), "spec", "replicas"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager := &KthenaMgr{client: nativeTestClient(root), namespace: root.GetNamespace()}
+			key := client.ObjectKeyFromObject(root)
+			before, err := kthena.GetDeployment(ctx, manager.client, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accountID := uint(3)
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: accountID})
+			})
+			manager.RegisterProtected(router.Group("/v1/kthena"))
+			path := "/v1/kthena/inference-services/" + root.GetName()
+			request := func(method, suffix string, status int) {
+				t.Helper()
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, httptest.NewRequestWithContext(ctx, method, path+suffix, http.NoBody))
+				if response.Code != status {
+					t.Fatalf("%s %s: got HTTP %d, want %d: %s", method, path+suffix, response.Code, status, response.Body)
+				}
+			}
+			request(http.MethodPost, "/stop", http.StatusNotFound)
+			accountID = 2
+			request(http.MethodPost, "/stop", http.StatusOK)
+			request(http.MethodPost, "/stop", http.StatusOK)
+			request(http.MethodPost, "/openai/v1/chat/completions", http.StatusConflict)
+
+			stopped, err := kthena.GetDeployment(ctx, manager.client, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replicas, _, _ := unstructured.NestedInt64(stopped.Object, "spec", "replicas")
+			if stopped.GetUID() != root.GetUID() || replicas != 0 || queuedServingReplicaCount(stopped) != 0 ||
+				desiredServingReplicas(stopped) != 1 || kthena.Phase(stopped) != kthenaPhaseSuspended {
+				t.Fatalf("stop did not retain the deployment and clear its replicas: %+v", stopped.Object)
+			}
+			if state == "queued" {
+				// An admission write that read the queued deployment before stop must lose the race.
+				if err := unstructured.SetNestedField(before.Object, int64(1), "spec", "replicas"); err != nil {
+					t.Fatal(err)
+				}
+				if err := manager.client.Update(ctx, before); !apierrors.IsConflict(err) {
+					t.Fatalf("stale admission update: got %v, want resource version conflict", err)
+				}
+			}
+			request(http.MethodDelete, "", http.StatusOK)
+			request(http.MethodGet, "", http.StatusNotFound)
+		})
 	}
 }
 
