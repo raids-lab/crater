@@ -21,13 +21,15 @@ import (
 
 func TestApprovalOrdersByNameRespectResourceAccess(t *testing.T) {
 	const (
-		name      = "shared-name"
-		jobFilter = "?type=job"
+		name           = "shared-name"
+		deletedJobName = "deleted-job"
+		jobFilter      = "?type=job"
 	)
-	seedApprovalOrderVisibility(t, name)
+	seedApprovalOrderVisibility(t, name, deletedJobName)
 
 	for _, tt := range []struct {
 		name      string
+		jobName   string
 		userID    uint
 		accountID uint
 		role      model.Role
@@ -35,14 +37,16 @@ func TestApprovalOrdersByNameRespectResourceAccess(t *testing.T) {
 		status    int
 		want      []uint
 	}{
-		{"job detail preserves legacy job orders", 11, 2, model.RoleUser, jobFilter, http.StatusOK, []uint{101}},
-		{"job owner in another account", 11, 3, model.RoleUser, jobFilter, http.StatusOK, nil},
-		{"another user in the same account", 12, 2, model.RoleUser, jobFilter, http.StatusOK, nil},
-		{"CLI sees job and granted datasets", 11, 2, model.RoleUser, "", http.StatusOK, []uint{101, 102, 103, 104}},
-		{"unrelated user sees only the public dataset", 13, 3, model.RoleUser, "", http.StatusOK, []uint{104}},
-		{"dataset filter keeps only granted target IDs", 11, 2, model.RoleUser, "?type=dataset", http.StatusOK, []uint{102, 103, 104}},
-		{"admin sees live targets across accounts", 12, 3, model.RoleAdmin, "", http.StatusOK, []uint{101, 102, 103, 104, 105, 107}},
-		{"invalid filter", 11, 2, model.RoleUser, "?type=invalid", http.StatusBadRequest, nil},
+		{"job detail preserves legacy job orders", name, 11, 2, model.RoleUser, jobFilter, http.StatusOK, []uint{101}},
+		{"job owner in another account", name, 11, 3, model.RoleUser, jobFilter, http.StatusOK, nil},
+		{"another user in the same account", name, 12, 2, model.RoleUser, jobFilter, http.StatusOK, nil},
+		{"CLI sees job and granted datasets", name, 11, 2, model.RoleUser, "", http.StatusOK, []uint{101, 102, 103, 104}},
+		{"unrelated user sees only the public dataset", name, 13, 3, model.RoleUser, "", http.StatusOK, []uint{104}},
+		{"dataset filter keeps granted target IDs", name, 11, 2, model.RoleUser, "?type=dataset", http.StatusOK, []uint{102, 103, 104}},
+		{"admin sees targets across accounts", name, 12, 3, model.RoleAdmin, "", http.StatusOK, []uint{101, 102, 103, 104, 105, 107}},
+		{"admin sees deleted job history", deletedJobName, 12, 3, model.RoleAdmin, jobFilter, http.StatusOK, []uint{109}},
+		{"job owner cannot list deleted job history", deletedJobName, 11, 2, model.RoleUser, jobFilter, http.StatusOK, nil},
+		{"invalid filter", name, 11, 2, model.RoleUser, "?type=invalid", http.StatusBadRequest, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			router := gin.New()
@@ -54,7 +58,9 @@ func TestApprovalOrdersByNameRespectResourceAccess(t *testing.T) {
 			mgr := &ApprovalOrderMgr{}
 			mgr.RegisterProtected(router.Group("/api/v1/approvalorder"))
 			recorder := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/approvalorder/name/"+name+tt.filter, http.NoBody)
+			req := httptest.NewRequestWithContext(
+				t.Context(), http.MethodGet, "/api/v1/approvalorder/name/"+tt.jobName+tt.filter, http.NoBody,
+			)
 			router.ServeHTTP(recorder, req)
 			if recorder.Code != tt.status {
 				t.Fatalf("HTTP status = %d, want %d: %s", recorder.Code, tt.status, recorder.Body)
@@ -84,7 +90,7 @@ func TestApprovalOrdersByNameRespectResourceAccess(t *testing.T) {
 	}
 }
 
-func seedApprovalOrderVisibility(t *testing.T, name string) {
+func seedApprovalOrderVisibility(t *testing.T, name, deletedJobName string) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	if err != nil {
@@ -107,6 +113,11 @@ func seedApprovalOrderVisibility(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO jobs (id, job_name, user_id, account_id) VALUES (40, ?, 11, 2)`, name).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(
+		`INSERT INTO jobs (id, job_name, user_id, account_id, deleted_at) VALUES (41, ?, 11, 2, CURRENT_TIMESTAMP)`, deletedJobName,
+	).Error; err != nil {
 		t.Fatal(err)
 	}
 	query.SetDefault(db)
@@ -157,6 +168,11 @@ func seedApprovalOrderVisibility(t *testing.T, name string) {
 		}
 		insert(record)
 	}
+	insert(&model.ApprovalOrder{
+		Model: gorm.Model{ID: 109}, Name: deletedJobName, Type: model.ApprovalOrderTypeJob,
+		Status: model.ApprovalOrderStatusApproved, CreatorID: 11,
+		Content: datatypes.NewJSONType(model.ApprovalOrderContent{ApprovalOrderTypeID: 41}),
+	})
 	insert(&model.ApprovalOrder{
 		Name: "unrelated-name", Type: model.ApprovalOrderTypeDataset, CreatorID: 99,
 		Content: datatypes.NewJSONType(model.ApprovalOrderContent{ApprovalOrderTypeID: 22}),

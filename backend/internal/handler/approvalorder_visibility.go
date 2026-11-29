@@ -57,12 +57,13 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 	datasetOrder := ao.Type.Eq(string(model.ApprovalOrderTypeDataset))
 	visibility := datasetOrder
 	if filter.Type != string(model.ApprovalOrderTypeDataset) {
-		// Older job orders stored a placeholder type ID. The job name is the unique key.
-		visibleJobs := vcjobservice.VisibleJobByName(c, nameReq.Name, token).Select(query.Job.JobName)
-		visibility = field.And(
-			ao.Type.Eq(string(model.ApprovalOrderTypeJob)),
-			ordersByName.Columns(ao.Name).In(visibleJobs),
-		)
+		visibility = ao.Type.Eq(string(model.ApprovalOrderTypeJob))
+		// Administrators can read approval history after the associated job is deleted.
+		if token.RolePlatform != model.RoleAdmin {
+			// Older job orders store a placeholder type ID. Match them by job name.
+			visibleJobs := vcjobservice.VisibleJobByName(c, nameReq.Name, token).Select(query.Job.JobName)
+			visibility = field.And(visibility, ordersByName.Columns(ao.Name).In(visibleJobs))
+		}
 		if filter.Type == "" {
 			visibility = field.Or(visibility, datasetOrder)
 		}

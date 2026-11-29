@@ -43,6 +43,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
+import { JobApprovalSummary } from '@/components/approval-order/job-approval-summary'
 import { ApprovalOrderStatusBadge } from '@/components/badge/approvalorder-badge'
 import NodeStatusBadge from '@/components/badge/node-status-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
@@ -66,6 +67,7 @@ import { queryNodes } from '@/services/query/node'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 
+import { formatApprovedLockDuration } from '@/utils/approval-order-history'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
@@ -108,7 +110,7 @@ function RouteComponent() {
   })
 
   // Fetch job detail if it's a job
-  const { data: jobDetail } = useQuery({
+  const { data: jobDetail, isLoading: isJobLoading } = useQuery({
     queryKey: ['job', 'detail', order?.name, 'admin'],
     queryFn: () => apiAdminGetJobDetail(order!.name),
     select: (res) => res.data,
@@ -128,7 +130,7 @@ function RouteComponent() {
   const fromTime = jobDetail?.startedAt ? new Date(jobDetail.startedAt).toISOString() : 'now-3h'
   const toTime = jobDetail?.completedAt ? new Date(jobDetail.completedAt).toISOString() : 'now'
 
-  const { data: ordersData } = useQuery({
+  const { data: ordersData, isLoading: isHistoryLoading } = useQuery({
     queryKey: ['approvalorders', 'byName', order?.name],
     queryFn: () => listJobApprovalOrders(order!.name),
     select: (res) => res.data,
@@ -269,21 +271,7 @@ function RouteComponent() {
     return <div className="text-muted-foreground p-6 text-center">工单不存在或已被删除</div>
   }
 
-  const approvedLock = order.content?.approvedLock
-  let approvedLockDuration: string | undefined
-  if (approvedLock?.isPermanent) {
-    approvedLockDuration = t('ApprovalOrderTable.detail.approvedLockPermanent')
-  } else if (approvedLock?.durationMinutes != null) {
-    const hours = Math.floor(approvedLock.durationMinutes / 60)
-    const minutes = approvedLock.durationMinutes % 60
-    if (hours === 0) {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationMinutes', { minutes })
-    } else if (minutes === 0) {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationHours', { hours })
-    } else {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationHoursMinutes', { hours, minutes })
-    }
-  }
+  const approvedLockDuration = formatApprovedLockDuration(t, order.content?.approvedLock)
 
   return (
     <>
@@ -341,6 +329,15 @@ function RouteComponent() {
             scrollable: true,
             children: (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {order.type === 'job' && (
+                  <JobApprovalSummary
+                    order={order}
+                    orders={ordersData}
+                    historyLoading={isHistoryLoading}
+                    job={jobDetail}
+                    jobLoading={isJobLoading}
+                  />
+                )}
                 {order.type === 'job' && order.status === 'Pending' && (
                   <Card className="md:col-span-2">
                     <CardHeader>
@@ -402,12 +399,14 @@ function RouteComponent() {
                         </span>
                       </div>
                     )}
-                    {approvedLockDuration && (
+                    {order.type === 'job' && order.status === 'Approved' && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-muted-foreground text-sm">
                           {t('ApprovalOrderTable.detail.approvedLockDuration')}
                         </span>
-                        <span>{approvedLockDuration}</span>
+                        <span>
+                          {approvedLockDuration ?? t('ApprovalOrderTable.history.unrecorded')}
+                        </span>
                       </div>
                     )}
                   </CardContent>
@@ -441,7 +440,7 @@ function RouteComponent() {
             key: 'order',
             icon: ClipboardListIcon,
             label: '相关工单',
-            children: <JobOrderList jobName={order.name} />,
+            children: <JobOrderList jobName={order.name} currentOrderId={order.id} />,
             scrollable: true,
             hidden: !ordersData || ordersData.length === 0,
           },

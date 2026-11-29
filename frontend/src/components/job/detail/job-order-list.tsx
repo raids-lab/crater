@@ -48,16 +48,20 @@ import useAdmin from '@/hooks/use-admin'
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 import { useAuth } from '@/hooks/use-auth'
 
+import { compareApprovalOrderCreation } from '@/utils/approval-order-history'
+
 interface JobOrderListProps {
   jobName: string
+  currentOrderId?: number
 }
 
-export default function JobOrderList({ jobName }: JobOrderListProps) {
+export default function JobOrderList({ jobName, currentOrderId }: JobOrderListProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const isAdmin = useAdmin()
   const { user } = useAuth()
   const navigate = useNavigate()
+  const showHistory = currentOrderId !== undefined
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [rejectTarget, setRejectTarget] = useState<ApprovalOrder | null>(null)
@@ -79,6 +83,8 @@ export default function JobOrderList({ jobName }: JobOrderListProps) {
     queryFn: () => listJobApprovalOrders(jobName),
     select: (res) =>
       [...(res.data ?? [])].sort((a, b) => {
+        if (showHistory) return compareApprovalOrderCreation(b, a)
+
         // 先按状态排序：待审批 > 已批准 > 已拒绝
         const statusOrder = { Pending: 0, Approved: 1, Rejected: 2, Canceled: 3 }
         const statusDiff = (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4)
@@ -216,12 +222,13 @@ export default function JobOrderList({ jobName }: JobOrderListProps) {
     <>
       <ApprovalOrderDataTable
         query={query}
-        storageKey={`job_orders_${jobName}`}
+        storageKey={`${showHistory ? 'job_order_history' : 'job_orders'}_${jobName}`}
         info={{
           title: '相关工单',
           description: `与作业 ${jobName} 相关的工单`,
         }}
         showExtensionHours={isAdmin}
+        currentOrderId={currentOrderId}
         renderActions={(order) => (
           <ApprovalOrderOperations order={order} config={createActionConfig(order)} />
         )}
