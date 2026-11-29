@@ -138,19 +138,25 @@ func approvePendingJobOrder(
 	return result, nil
 }
 
-func reviewPendingOrder(
-	ctx context.Context, orderID, reviewerID uint, orderType model.ApprovalOrderType, req ReviewApprovalOrderReq,
-) error {
-	if orderType == model.ApprovalOrderTypeLargeFileUpload && req.Status == model.ApprovalOrderStatusApproved {
+func reviewPendingOrder(ctx context.Context, order *model.ApprovalOrder, reviewerID uint, req ReviewApprovalOrderReq) error {
+	if order.Type == model.ApprovalOrderTypeLargeFileUpload {
 		return query.Q.Transaction(func(tx *query.Query) error {
-			// This guarded update serializes competing reviews before a session is created.
-			if err := updatePendingOrderReview(ctx, tx, orderID, reviewerID, orderType, req); err != nil {
+			if err := lockUploadApprovalQueue(ctx, tx, order.CreatorID); err != nil {
 				return err
 			}
-			return createFileUploadSession(ctx, tx, orderID)
+			if err := updatePendingOrderReview(ctx, tx, order.ID, reviewerID, order.Type, req); err != nil {
+				return err
+			}
+			if req.Status == model.ApprovalOrderStatusApproved {
+				if err := createFileUploadSession(ctx, tx, order.ID); err != nil {
+					return err
+				}
+			}
+			_, err := advanceUploadApprovalQueue(ctx, tx, order.CreatorID)
+			return err
 		})
 	}
-	return updatePendingOrderReview(ctx, query.Q, orderID, reviewerID, orderType, req)
+	return updatePendingOrderReview(ctx, query.Q, order.ID, reviewerID, order.Type, req)
 }
 
 func updatePendingOrderReview(

@@ -21,6 +21,7 @@ type ApprovalOrderStatus string
 
 const (
 	ApprovalOrderStatusPending   ApprovalOrderStatus = "Pending"  // 待审批
+	ApprovalOrderStatusQueued    ApprovalOrderStatus = "Queued"   // 排队中
 	ApprovalOrderStatusApproved  ApprovalOrderStatus = "Approved" // 已批准
 	ApprovalOrderStatusRejected  ApprovalOrderStatus = "Rejected" // 已拒绝
 	ApprovalOrderStatusCancelled ApprovalOrderStatus = "Canceled" // 已取消

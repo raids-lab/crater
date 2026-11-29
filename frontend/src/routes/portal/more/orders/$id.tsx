@@ -33,7 +33,7 @@ import {
 } from '@/components/badge/approvalorder-badge'
 import DetailPage from '@/components/layout/detail-page'
 
-import { getApprovalOrder } from '@/services/api/approvalorder'
+import { getApprovalOrder, isLiveUploadOrder } from '@/services/api/approvalorder'
 
 const DETAIL_QUERY_KEY = ['portal', 'approvalorder'] as const
 
@@ -55,6 +55,7 @@ function RouteComponent() {
       return res.data
     },
     enabled: orderId > 0,
+    refetchInterval: (query) => (isLiveUploadOrder(query.state.data) ? 2_000 : false),
   })
 
   const creatorName = useMemo(() => {
@@ -66,7 +67,7 @@ function RouteComponent() {
     if (!order) return '-'
     const hasReviewer = order.reviewer && order.reviewer.username
 
-    if (order.status !== 'Pending' && !hasReviewer) {
+    if (order.status !== 'Pending' && order.status !== 'Queued' && !hasReviewer) {
       return '系统'
     }
 
@@ -185,6 +186,11 @@ function RouteComponent() {
                       <ApprovalOrderStatusBadge status={order.status} />
                     </span>
                   </div>
+                  {order.status === 'Queued' && (
+                    <p className="text-muted-foreground text-sm" role="status">
+                      {t('fileActions.largeUpload.approvalQueueHint')}
+                    </p>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground text-sm">审核人</span>
                     <span className="font-medium">{reviewerName}</span>

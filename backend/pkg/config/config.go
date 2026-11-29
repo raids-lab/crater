@@ -155,7 +155,7 @@ type Config struct {
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
 		LargeFileUpload struct {
-			// Limits cover concurrent chunk writes and file verification across storage replicas.
+			// Limits cover active upload sessions across storage replicas.
 			MaxActivePerUser int `json:"maxActivePerUser,omitempty"`
 			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
 			// MaxMiBPerSecond caps each stream. Zero uses the default.

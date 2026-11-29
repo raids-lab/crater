@@ -1766,6 +1766,7 @@ func main() {
 		},
 		fileUploadSessionMigration(),
 		fileUploadIntegrityMigration(),
+		fileUploadQueueMigration(),
 	})
 
 	m.InitSchema(func(tx *gorm.DB) error {
@@ -2064,6 +2065,32 @@ func fileUploadIntegrityMigration() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error {
 			session := &model.FileUploadSession{}
 			for _, column := range []string{"SHA256", "StagingKey"} {
+				if err := tx.Migrator().DropColumn(session, column); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func fileUploadQueueMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202611290003",
+		Migrate: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			for _, column := range []string{"QueuedAt", "LeaseUntil"} {
+				if !tx.Migrator().HasColumn(session, column) {
+					if err := tx.Migrator().AddColumn(session, column); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			for _, column := range []string{"QueuedAt", "LeaseUntil"} {
 				if err := tx.Migrator().DropColumn(session, column); err != nil {
 					return err
 				}

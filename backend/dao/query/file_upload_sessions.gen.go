@@ -37,6 +37,8 @@ func newFileUploadSession(db *gorm.DB, opts ...gen.DOOption) fileUploadSession {
 	_fileUploadSession.StagingKey = field.NewString(tableName, "staging_key")
 	_fileUploadSession.ConfirmedBytes = field.NewInt64(tableName, "confirmed_bytes")
 	_fileUploadSession.Status = field.NewString(tableName, "status")
+	_fileUploadSession.QueuedAt = field.NewTime(tableName, "queued_at")
+	_fileUploadSession.LeaseUntil = field.NewTime(tableName, "lease_until")
 	_fileUploadSession.CreatedAt = field.NewTime(tableName, "created_at")
 	_fileUploadSession.UpdatedAt = field.NewTime(tableName, "updated_at")
 
@@ -58,6 +60,8 @@ type fileUploadSession struct {
 	StagingKey     field.String
 	ConfirmedBytes field.Int64
 	Status         field.String
+	QueuedAt       field.Time
+	LeaseUntil     field.Time
 	CreatedAt      field.Time
 	UpdatedAt      field.Time
 
@@ -85,6 +89,8 @@ func (f *fileUploadSession) updateTableName(table string) *fileUploadSession {
 	f.StagingKey = field.NewString(table, "staging_key")
 	f.ConfirmedBytes = field.NewInt64(table, "confirmed_bytes")
 	f.Status = field.NewString(table, "status")
+	f.QueuedAt = field.NewTime(table, "queued_at")
+	f.LeaseUntil = field.NewTime(table, "lease_until")
 	f.CreatedAt = field.NewTime(table, "created_at")
 	f.UpdatedAt = field.NewTime(table, "updated_at")
 
@@ -115,7 +121,7 @@ func (f *fileUploadSession) GetFieldByName(fieldName string) (field.OrderExpr, b
 }
 
 func (f *fileUploadSession) fillFieldMap() {
-	f.fieldMap = make(map[string]field.Expr, 11)
+	f.fieldMap = make(map[string]field.Expr, 13)
 	f.fieldMap["id"] = f.ID
 	f.fieldMap["order_id"] = f.OrderID
 	f.fieldMap["user_id"] = f.UserID
@@ -125,6 +131,8 @@ func (f *fileUploadSession) fillFieldMap() {
 	f.fieldMap["staging_key"] = f.StagingKey
 	f.fieldMap["confirmed_bytes"] = f.ConfirmedBytes
 	f.fieldMap["status"] = f.Status
+	f.fieldMap["queued_at"] = f.QueuedAt
+	f.fieldMap["lease_until"] = f.LeaseUntil
 	f.fieldMap["created_at"] = f.CreatedAt
 	f.fieldMap["updated_at"] = f.UpdatedAt
 }

@@ -17,6 +17,7 @@ import { UseQueryResult, useQuery } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { AlertTriangle, ClockIcon } from 'lucide-react'
 import { ReactNode, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -173,6 +174,7 @@ export function ApprovalOrderDataTable({
   renderActions,
   children,
 }: ApprovalOrderDataTableProps) {
+  const { t } = useTranslation()
   // 在顶层获取节点信息，避免每行重复请求
   const { data: nodes } = useQuery(queryNodes())
 
@@ -210,7 +212,10 @@ export function ApprovalOrderDataTable({
       {
         key: 'status',
         title: (getHeader || defaultGetHeader)('status'),
-        option: approvalOrderStatuses,
+        option: [
+          ...approvalOrderStatuses,
+          { value: ApprovalOrderStatus.Queued, label: t('fileActions.largeUpload.approvalQueued') },
+        ],
       },
     ],
     getHeader: getHeader || defaultGetHeader,
@@ -255,7 +260,11 @@ export function ApprovalOrderDataTable({
         const { status, reviewer } = row.original
         const hasReviewer = reviewer && reviewer.username
 
-        if (status !== ApprovalOrderStatus.Pending && !hasReviewer) {
+        if (
+          status !== ApprovalOrderStatus.Pending &&
+          status !== ApprovalOrderStatus.Queued &&
+          !hasReviewer
+        ) {
           return <span className="truncate text-sm font-normal">系统</span>
         }
         return hasReviewer ? <UserLabel info={reviewer} /> : null

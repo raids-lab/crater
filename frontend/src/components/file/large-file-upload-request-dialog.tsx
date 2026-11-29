@@ -22,8 +22,6 @@ import TooltipButton from '@/components/button/tooltip-button'
 
 import { createLargeFileUploadOrder } from '@/services/api/approvalorder'
 import { hashUploadFile } from '@/services/api/resumable-upload'
-import { getApiErrorData } from '@/services/client'
-import { ERROR_TOO_MANY_REQUESTS } from '@/services/error_code'
 
 import { cn } from '@/lib/utils'
 
@@ -70,7 +68,13 @@ export function LargeFileUploadRequestDialog({
     },
     onSettled: () => setHashProgress(undefined),
     onSuccess: ({ data }) => {
-      toast.success(t('fileActions.largeUpload.submitted'))
+      toast.success(
+        t(
+          data.status === 'Queued'
+            ? 'fileActions.largeUpload.requestQueued'
+            : 'fileActions.largeUpload.submitted'
+        )
+      )
       setOpen(false)
       setFile(undefined)
       setReason('')
@@ -158,9 +162,7 @@ export function LargeFileUploadRequestDialog({
           </div>
           {submitOrder.isError && (
             <p role="alert" className="text-destructive text-sm">
-              {getApiErrorData(submitOrder.error)?.code === ERROR_TOO_MANY_REQUESTS
-                ? t('fileActions.largeUpload.pendingLimitReached')
-                : submitOrder.error.message}
+              {submitOrder.error.message}
             </p>
           )}
           {hashProgress !== undefined && (

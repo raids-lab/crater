@@ -43,6 +43,7 @@ import { SectionCards } from '@/components/metrics/section-cards'
 
 import {
   type ApprovalOrder,
+  isLiveUploadOrder,
   listApprovalOrders,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
@@ -93,10 +94,11 @@ function RouteComponent() {
   const query = useQuery({
     queryKey: ['admin', 'approvalorders'],
     queryFn: () => listApprovalOrders(),
+    refetchInterval: (query) => (query.state.data?.data?.some(isLiveUploadOrder) ? 2_000 : false),
     select: (res) =>
       [...(res.data ?? [])].sort((a, b) => {
         // 首先按状态排序：Pending > Approved > Rejected
-        const statusOrder = { Pending: 0, Approved: 1, Rejected: 2 }
+        const statusOrder = { Pending: 0, Queued: 1, Approved: 2, Rejected: 3, Canceled: 4 }
         const aOrder = statusOrder[a.status as keyof typeof statusOrder] ?? 3
         const bOrder = statusOrder[b.status as keyof typeof statusOrder] ?? 3
 

@@ -635,7 +635,7 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 		return
 	}
 
-	if err := reviewPendingOrder(c, orderID.ID, token.UserID, existingOrder.Type, req); err != nil {
+	if err := reviewPendingOrder(c.Request.Context(), existingOrder, token.UserID, req); err != nil {
 		klog.Errorf("failed to review approval order, reviewerID: %d, orderID: %d, err: %v",
 			token.UserID, orderID.ID, err)
 		resputil.HandleError(c, err)
@@ -693,6 +693,14 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 		klog.Warningf("user attempted to delete an order not created by themselves, userID: %d, orderID: %d, creatorID: %d",
 			token.UserID, orderID, existingOrder.CreatorID)
 		resputil.Error(c, "permission denied to delete this approval order", resputil.NotSpecified)
+		return
+	}
+	if existingOrder.Type == model.ApprovalOrderTypeLargeFileUpload {
+		if err := withdrawLargeFileUploadOrder(c.Request.Context(), existingOrder); err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
+		resputil.Success(c, "upload request withdrawn")
 		return
 	}
 	if existingOrder.Status != model.ApprovalOrderStatusPending {

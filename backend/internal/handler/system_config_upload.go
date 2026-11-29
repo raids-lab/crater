@@ -2,6 +2,7 @@ package handler
 
 import (
 	"github.com/gin-gonic/gin"
+	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -43,6 +44,12 @@ func (mgr *SystemConfigMgr) UpdateAdminLargeFileUploadLimits(c *gin.Context) {
 	if err := storage.UpdateLargeFileUploadLimits(query.GetDB().WithContext(c.Request.Context()), limits); err != nil {
 		resputil.HandleError(c, err)
 		return
+	}
+	if err := reconcileUploadApprovalQueues(c.Request.Context()); err != nil {
+		klog.Errorf("advance upload approval queues after updating limits: %v", err)
+	}
+	if err := storage.WakeResumableUploadQueue(query.GetDB().WithContext(c.Request.Context())); err != nil {
+		klog.Errorf("advance the upload transfer queue after updating limits: %v", err)
 	}
 	resputil.Success(c, limits)
 }

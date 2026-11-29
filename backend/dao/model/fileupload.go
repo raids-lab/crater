@@ -29,6 +29,7 @@ type FileUploadSessionStatus string
 
 const (
 	FileUploadSessionWaiting   FileUploadSessionStatus = "Waiting"
+	FileUploadSessionQueued    FileUploadSessionStatus = "Queued"
 	FileUploadSessionUploading FileUploadSessionStatus = "Uploading"
 	FileUploadSessionCompleted FileUploadSessionStatus = "Completed"
 )
@@ -44,6 +45,8 @@ type FileUploadSession struct {
 	StagingKey     string                  `gorm:"type:varchar(32);not null;default:''"`
 	ConfirmedBytes int64                   `gorm:"not null;default:0"`
 	Status         FileUploadSessionStatus `gorm:"type:varchar(32);not null"`
+	QueuedAt       *time.Time
+	LeaseUntil     *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }

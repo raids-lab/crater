@@ -22,7 +22,8 @@ import (
 
 // CreateFileUploadOrderResp identifies the newly submitted order.
 type CreateFileUploadOrderResp struct {
-	ID uint `json:"id"`
+	ID     uint                      `json:"id"`
+	Status model.ApprovalOrderStatus `json:"status"`
 }
 
 // FileUploadSessionResp contains the transfer state displayed in order details.
@@ -71,38 +72,112 @@ func (mgr *ApprovalOrderMgr) createLargeFileUploadOrder(c *gin.Context, req *App
 		resputil.HandleError(c, err)
 		return
 	}
-	resputil.Success(c, CreateFileUploadOrderResp{ID: order.ID})
+	resputil.Success(c, CreateFileUploadOrderResp{ID: order.ID, Status: order.Status})
 }
 
 func (mgr *ApprovalOrderMgr) createLimitedUploadOrder(ctx context.Context, order *model.ApprovalOrder) error {
 	return query.Q.Transaction(func(tx *query.Query) error {
-		orders := tx.ApprovalOrder
-		db := orders.WithContext(ctx).UnderlyingDB()
-		// Serialize this user's count and insert across backend replicas.
-		if db.Name() == "postgres" {
-			key := fmt.Sprintf("large-file-upload-approval:%d", order.CreatorID)
-			if err := db.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key).Error; err != nil {
-				return bizerr.Internal.DatabaseError.Wrap(err, "reserve a large-file approval slot")
-			}
+		if err := lockUploadApprovalQueue(ctx, tx, order.CreatorID); err != nil {
+			return err
 		}
-		limits, err := storage.GetLargeFileUploadLimits(db.Session(&gorm.Session{NewDB: true}))
+		remaining, err := advanceUploadApprovalQueue(ctx, tx, order.CreatorID)
 		if err != nil {
 			return err
 		}
-		pending, err := orders.WithContext(ctx).Where(
-			orders.CreatorID.Eq(order.CreatorID),
-			orders.Type.Eq(string(model.ApprovalOrderTypeLargeFileUpload)),
-			orders.Status.Eq(string(model.ApprovalOrderStatusPending)),
-		).Count()
-		if err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "count pending large-file upload requests")
-		}
-		if pending >= int64(limits.MaxPendingPerUser) {
-			return bizerr.RateLimit.TooManyRequests.New("pending large-file upload request limit reached")
+		if remaining == 0 {
+			order.Status = model.ApprovalOrderStatusQueued
 		}
 		return bizerr.Internal.DatabaseError.Wrap(mgr.createApprovalOrder(ctx, tx, order, false),
 			"create the large-file upload order")
 	})
+}
+
+func lockUploadApprovalQueue(ctx context.Context, tx *query.Query, userID uint) error {
+	db := tx.ApprovalOrder.WithContext(ctx).UnderlyingDB()
+	if db.Name() != "postgres" {
+		return nil
+	}
+	key := fmt.Sprintf("large-file-upload-approval:%d", userID)
+	return bizerr.Internal.DatabaseError.Wrap(
+		db.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key).Error, "lock the user's upload approval queue")
+}
+
+// advanceUploadApprovalQueue must run with the owner's approval queue lock held.
+func advanceUploadApprovalQueue(ctx context.Context, tx *query.Query, userID uint) (int, error) {
+	orders := tx.ApprovalOrder
+	db := orders.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true})
+	limits, err := storage.GetLargeFileUploadLimits(db)
+	if err != nil {
+		return 0, err
+	}
+	matching := func() query.IApprovalOrderDo {
+		return orders.WithContext(ctx).Where(orders.CreatorID.Eq(userID),
+			orders.Type.Eq(string(model.ApprovalOrderTypeLargeFileUpload)))
+	}
+	pending, err := matching().Where(orders.Status.Eq(string(model.ApprovalOrderStatusPending))).Count()
+	if err != nil {
+		return 0, bizerr.Internal.DatabaseError.Wrap(err, "count pending upload approvals")
+	}
+	available := limits.MaxPendingPerUser - int(pending)
+	if available <= 0 {
+		return 0, nil
+	}
+	queued, err := matching().Where(orders.Status.Eq(string(model.ApprovalOrderStatusQueued))).
+		Select(orders.ID).Order(orders.ID).Limit(available).Find()
+	if err != nil {
+		return 0, bizerr.Internal.DatabaseError.Wrap(err, "load queued upload approvals")
+	}
+	if len(queued) == 0 {
+		return available, nil
+	}
+	ids := make([]uint, 0, len(queued))
+	for _, order := range queued {
+		ids = append(ids, order.ID)
+	}
+	result, err := matching().Where(orders.ID.In(ids...), orders.Status.Eq(string(model.ApprovalOrderStatusQueued))).
+		Update(orders.Status, string(model.ApprovalOrderStatusPending))
+	return available - int(result.RowsAffected), bizerr.Internal.DatabaseError.Wrap(err, "advance the upload approval queue")
+}
+
+func withdrawLargeFileUploadOrder(ctx context.Context, order *model.ApprovalOrder) error {
+	return query.Q.Transaction(func(tx *query.Query) error {
+		if err := lockUploadApprovalQueue(ctx, tx, order.CreatorID); err != nil {
+			return err
+		}
+		orders := tx.ApprovalOrder
+		result, err := orders.WithContext(ctx).Where(orders.ID.Eq(order.ID),
+			orders.Status.In(string(model.ApprovalOrderStatusPending), string(model.ApprovalOrderStatusQueued))).Delete()
+		if err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "withdraw the large-file upload request")
+		}
+		if result.RowsAffected == 0 {
+			return bizerr.Conflict.ResourceStatusError.New("only queued or pending upload requests can be withdrawn")
+		}
+		_, err = advanceUploadApprovalQueue(ctx, tx, order.CreatorID)
+		return err
+	})
+}
+
+func reconcileUploadApprovalQueues(ctx context.Context) error {
+	orders := query.ApprovalOrder
+	var owners []uint
+	err := orders.WithContext(ctx).Where(orders.Type.Eq(string(model.ApprovalOrderTypeLargeFileUpload)),
+		orders.Status.Eq(string(model.ApprovalOrderStatusQueued))).Distinct(orders.CreatorID).Pluck(orders.CreatorID, &owners)
+	if err != nil {
+		return err
+	}
+	for _, owner := range owners {
+		if err := query.Q.Transaction(func(tx *query.Query) error {
+			if err := lockUploadApprovalQueue(ctx, tx, owner); err != nil {
+				return err
+			}
+			_, err := advanceUploadApprovalQueue(ctx, tx, owner)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func largeFileUploadTarget(upload *model.LargeFileUpload, reason string) (string, error) {

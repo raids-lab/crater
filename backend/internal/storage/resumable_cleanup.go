@@ -82,7 +82,7 @@ func cleanStaleResumableStage(name string, cutoff time.Time) error {
 		}
 		if session.Status != model.FileUploadSessionCompleted {
 			if err := tx.Model(&session).Updates(map[string]any{
-				"status": model.FileUploadSessionWaiting, "confirmed_bytes": 0,
+				"status": model.FileUploadSessionWaiting, "confirmed_bytes": 0, "lease_until": nil, "queued_at": nil,
 			}).Error; err != nil {
 				return err
 			}

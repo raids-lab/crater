@@ -10,14 +10,16 @@ import {
   finishUpload,
   getUploadState,
   hashUploadFile,
+  pauseUpload,
   uploadFileChunk,
+  waitForUploadSlot,
 } from '@/services/api/resumable-upload'
 import { ERROR_RESOURCE_ALREADY_EXISTS } from '@/services/error_code'
 import type { IErrorResponse } from '@/services/types'
 
 import { LargeFileUploadSessionDetails } from './large-file-upload-details'
 
-type TransferPhase = 'checking' | 'sending' | 'verifying'
+type TransferPhase = 'checking' | 'queued' | 'sending' | 'verifying'
 
 export function LargeFileUploadTransfer({
   session,
@@ -33,14 +35,17 @@ export function LargeFileUploadTransfer({
   const [phase, setPhase] = useState<TransferPhase>()
   const [hashProgress, setHashProgress] = useState(0)
   const [message, setMessage] = useState<string>()
+  const [pausing, setPausing] = useState(false)
   const currentSession = latestSession ?? session
-  const statusLabel =
-    phase &&
-    {
-      checking: t('fileActions.largeUpload.checking', { progress: hashProgress }),
-      sending: t('fileActions.largeUpload.sending'),
-      verifying: t('fileActions.largeUpload.verifying'),
-    }[phase]
+  const phaseLabels = {
+    checking: t('fileActions.largeUpload.checking', { progress: hashProgress }),
+    queued: t('fileActions.largeUpload.uploadQueued'),
+    sending: t('fileActions.largeUpload.sending'),
+    verifying: t('fileActions.largeUpload.verifying'),
+  }
+  const inactiveStatus =
+    currentSession.status === 'Uploading' ? t('fileActions.largeUpload.resumeReady') : undefined
+  const statusLabel = phase ? phaseLabels[phase] : inactiveStatus
 
   useEffect(() => {
     return () => {
@@ -48,6 +53,20 @@ export function LargeFileUploadTransfer({
       inFlight.current = null
     }
   }, [])
+
+  async function pause() {
+    inFlight.current?.abort()
+    if (!phase || phase === 'checking') return
+    setPausing(true)
+    try {
+      const { data } = await pauseUpload(session.id)
+      setLatestSession(data)
+    } catch {
+      setMessage(t('fileActions.largeUpload.interrupted'))
+    } finally {
+      setPausing(false)
+    }
+  }
 
   async function transfer(file: File) {
     if (inFlight.current || !upload.sha256) return
@@ -73,6 +92,11 @@ export function LargeFileUploadTransfer({
         return
       }
 
+      progress = await waitForUploadSlot(session.id, signal, (state) => {
+        setLatestSession(state)
+        if (state.status === 'Queued') setPhase('queued')
+      })
+      if (progress.status === 'Completed') return
       setPhase('sending')
       while (progress.confirmedBytes < file.size) {
         const offset = progress.confirmedBytes
@@ -128,9 +152,11 @@ export function LargeFileUploadTransfer({
         <>
           <p className="text-muted-foreground text-sm">
             {t(
-              upload.sha256
-                ? 'fileActions.largeUpload.resumeHint'
-                : 'fileActions.largeUpload.legacyNoHash'
+              phase === 'queued'
+                ? 'fileActions.largeUpload.uploadQueueHint'
+                : upload.sha256
+                  ? 'fileActions.largeUpload.resumeHint'
+                  : 'fileActions.largeUpload.legacyNoHash'
             )}
           </p>
           {upload.sha256 && (
@@ -148,12 +174,16 @@ export function LargeFileUploadTransfer({
                 }}
               />
               {phase ? (
-                <Button variant="outline" size="sm" onClick={() => inFlight.current?.abort()}>
+                <Button variant="outline" size="sm" disabled={pausing} onClick={() => void pause()}>
                   <Pause />
-                  {t('fileActions.largeUpload.pause')}
+                  {t(
+                    phase === 'queued'
+                      ? 'fileActions.largeUpload.leaveQueue'
+                      : 'fileActions.largeUpload.pause'
+                  )}
                 </Button>
               ) : (
-                <Button size="sm" onClick={() => input.current?.click()}>
+                <Button size="sm" disabled={pausing} onClick={() => input.current?.click()}>
                   <Upload />
                   {t(
                     currentSession.confirmedBytes > 0

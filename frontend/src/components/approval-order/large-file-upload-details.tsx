@@ -41,8 +41,13 @@ export function LargeFileUploadSessionDetails({
   const { t } = useTranslation()
   const progress = totalBytes > 0 ? Math.min(100, (100 * session.confirmedBytes) / totalBytes) : 0
   const status = {
-    Waiting: t('fileActions.largeUpload.waiting'),
-    Uploading: t('fileActions.largeUpload.resumeReady'),
+    Waiting: t(
+      session.confirmedBytes > 0
+        ? 'fileActions.largeUpload.resumeReady'
+        : 'fileActions.largeUpload.waiting'
+    ),
+    Queued: t('fileActions.largeUpload.uploadQueued'),
+    Uploading: t('fileActions.largeUpload.sending'),
     Completed: t('fileActions.largeUpload.completed'),
   }[session.status]
   return (

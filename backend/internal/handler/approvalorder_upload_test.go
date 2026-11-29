@@ -131,19 +131,28 @@ func TestLargeFileUploadPendingLimitIsPerUserAndReleasesOnReview(t *testing.T) {
 		}()
 	}
 	first, second := <-statuses, <-statuses
-	if min(first, second) != http.StatusOK || max(first, second) != http.StatusTooManyRequests {
-		t.Fatalf("concurrent submissions returned %d and %d, want success and one rate limit", first, second)
+	if first != http.StatusOK || second != http.StatusOK {
+		t.Fatalf("concurrent submissions returned %d and %d, want both requests recorded", first, second)
 	}
 	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodPost,
 		uploadOrderURL, testUploadRequest, "other"), http.StatusOK)
 
-	var order model.ApprovalOrder
-	if err := db.Where("creator_id = ?", 1).Take(&order).Error; err != nil {
+	var orders []model.ApprovalOrder
+	if err := db.Where("creator_id = ?", 1).Order("id").Find(&orders).Error; err != nil {
 		t.Fatal(err)
 	}
+	if len(orders) != 2 || orders[0].Status != model.ApprovalOrderStatusPending ||
+		orders[1].Status != model.ApprovalOrderStatusQueued {
+		t.Fatalf("owner's orders = %+v, want oldest pending and second queued", orders)
+	}
+	order := &orders[0]
 	adminURL := fmt.Sprintf("%s/%d/review", adminUploadOrderURL, order.ID)
 	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodPut,
 		adminURL, approveUploadRequest, "reviewer"), http.StatusOK)
+	promotedURL := fmt.Sprintf("%s/%d", uploadOrderURL, orders[1].ID)
+	if got := readFileUploadOrder(t, router, promotedURL, "owner").Status; got != model.ApprovalOrderStatusPending {
+		t.Fatalf("oldest queued order has status %s after approval, want Pending", got)
+	}
 	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodPost,
 		uploadOrderURL, testUploadRequest, "owner"), http.StatusOK)
 }

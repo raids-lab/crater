@@ -38,7 +38,11 @@ import {
 } from '@/components/approval-order/approval-order-operations'
 import { CopyButton } from '@/components/button/copy-button'
 
-import { type ApprovalOrder, listMyApprovalOrder } from '@/services/api/approvalorder'
+import {
+  type ApprovalOrder,
+  isLiveUploadOrder,
+  listMyApprovalOrder,
+} from '@/services/api/approvalorder'
 
 export const Route = createFileRoute('/portal/more/orders/')({
   component: RouteComponent,
@@ -52,10 +56,11 @@ function RouteComponent() {
   const query = useQuery({
     queryKey: ['portal', 'approvalorders', 'me'],
     queryFn: () => listMyApprovalOrder(),
+    refetchInterval: (query) => (query.state.data?.data?.some(isLiveUploadOrder) ? 2_000 : false),
     select: (res) =>
       [...(res.data ?? [])].sort((a, b) => {
         // 先按状态排序：待审批 > 已批准 > 已拒绝
-        const statusOrder = { Pending: 0, Approved: 1, Rejected: 2, Canceled: 3 }
+        const statusOrder = { Pending: 0, Queued: 1, Approved: 2, Rejected: 3, Canceled: 4 }
         const statusDiff = (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4)
         if (statusDiff !== 0) return statusDiff
 

@@ -61,6 +61,7 @@ import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import {
   type ApprovalOrder,
   adminGetApprovalOrder,
+  isLiveUploadOrder,
   listJobApprovalOrders,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
@@ -113,6 +114,7 @@ function RouteComponent() {
       return res.data
     },
     enabled: orderId > 0,
+    refetchInterval: (query) => (isLiveUploadOrder(query.state.data) ? 2_000 : false),
   })
 
   // Fetch job detail if it's a job
@@ -222,7 +224,7 @@ function RouteComponent() {
     if (!order) return '-'
     const hasReviewer = order.reviewer && order.reviewer.username
 
-    if (order.status !== 'Pending' && !hasReviewer) {
+    if (order.status !== 'Pending' && order.status !== 'Queued' && !hasReviewer) {
       return '系统'
     }
 

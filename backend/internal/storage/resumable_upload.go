@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -41,6 +40,8 @@ type resumableUploadResponse struct {
 func registerResumableUploads(group *gin.RouterGroup) {
 	uploads := group.Group("/resumable-upload")
 	uploads.GET("/:id", readResumableUpload)
+	uploads.POST("/:id/start", queueResumableUpload)
+	uploads.POST("/:id/pause", pauseResumableUpload)
 	uploads.POST("/:id/chunk", appendResumableUpload)
 	uploads.POST("/:id/complete", finishResumableUpload)
 }
@@ -113,6 +114,9 @@ func appendResumableUpload(c *gin.Context) {
 	}
 	c.Request = c.Request.WithContext(ctx)
 	runResumableUploadMutation(c, func(tx *gorm.DB, session *model.FileUploadSession) error {
+		if err := requireResumableUploadSlot(session); err != nil {
+			return err
+		}
 		if session.Status == model.FileUploadSessionCompleted || offset != session.ConfirmedBytes ||
 			offset >= session.SizeBytes {
 			return bizerr.Conflict.ResourceStatusError.New("upload offset changed, reload the upload progress")
@@ -136,7 +140,8 @@ func appendResumableUpload(c *gin.Context) {
 			return err
 		}
 		session.ConfirmedBytes += length
-		session.Status = model.FileUploadSessionUploading
+		lease := time.Now().Add(uploadQueueLease)
+		session.LeaseUntil = &lease
 		return nil
 	})
 }
@@ -146,6 +151,9 @@ func finishResumableUpload(c *gin.Context) {
 		if session.Status == model.FileUploadSessionCompleted {
 			return nil
 		}
+		if err := requireResumableUploadSlot(session); err != nil {
+			return err
+		}
 		if session.ConfirmedBytes != session.SizeBytes {
 			return bizerr.Conflict.ResourceStatusError.New("upload the remaining bytes before checking the file")
 		}
@@ -153,8 +161,17 @@ func finishResumableUpload(c *gin.Context) {
 			return err
 		}
 		session.Status = model.FileUploadSessionCompleted
+		session.LeaseUntil = nil
 		return nil
 	})
+}
+
+func requireResumableUploadSlot(session *model.FileUploadSession) error {
+	if session.Status != model.FileUploadSessionUploading || session.LeaseUntil == nil ||
+		!session.LeaseUntil.After(time.Now()) {
+		return bizerr.Conflict.ResourceStatusError.New("the upload has not reached its turn or its slot has expired")
+	}
+	return nil
 }
 
 // runResumableUploadMutation serializes file and offset updates on the same PostgreSQL row.
@@ -169,9 +186,6 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 	var session model.FileUploadSession
 	var integrityMismatch bool
 	err = query.GetDB().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tryResumableUploadSlots(tx, userID); err != nil {
-			return err
-		}
 		loaded, err := loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
 		if err != nil {
 			return err
@@ -181,15 +195,23 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 		integrityMismatch = errors.Is(err, errResumableIntegrity)
 		if integrityMismatch {
 			session.Status, session.ConfirmedBytes = model.FileUploadSessionWaiting, 0
+			session.LeaseUntil = nil
 		} else if err != nil {
 			return err
 		}
 		return bizerr.Internal.DatabaseError.Wrap(tx.Model(&session).
-			Select("confirmed_bytes", "status", "updated_at").Updates(&session).Error, "save upload progress")
+			Select("confirmed_bytes", "status", "lease_until", "updated_at").Updates(&session).Error, "save upload progress")
 	})
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
+	}
+	if integrityMismatch || session.Status == model.FileUploadSessionCompleted {
+		wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 3*time.Second)
+		defer cancel()
+		if err := WakeResumableUploadQueue(query.GetDB().WithContext(wakeCtx)); err != nil {
+			klog.Errorf("wake queue after upload session %d released its slot: %v", session.ID, err)
+		}
 	}
 	if integrityMismatch {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("uploaded file differs from the approved size or SHA-256"))
@@ -201,36 +223,6 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 		}
 	}
 	writeResumableUploadResponse(c, &session)
-}
-
-func tryResumableUploadSlots(tx *gorm.DB, userID uint) error {
-	settings, err := GetLargeFileUploadLimits(tx)
-	if err != nil {
-		return err
-	}
-	userSlots, totalSlots := config.GetConfig().Storage.LargeFileUpload.MaxActivePerUser, settings.MaxActiveTotal
-	if userSlots <= 0 {
-		userSlots = defaultUploadUserSlots
-	}
-	if err := tryResumableUploadSlot(tx, fmt.Sprintf("user:%d", userID), min(userSlots, totalSlots)); err != nil {
-		return err
-	}
-	return tryResumableUploadSlot(tx, "global", totalSlots)
-}
-
-func tryResumableUploadSlot(tx *gorm.DB, scope string, slots int) error {
-	for index := range slots {
-		var acquired bool
-		key := fmt.Sprintf("resumable-upload:%s:%d", scope, index)
-		err := tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", key).Scan(&acquired).Error
-		if err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "reserve upload capacity")
-		}
-		if acquired {
-			return nil
-		}
-	}
-	return bizerr.RateLimit.TooManyRequests.New("concurrent upload limit reached, try again later")
 }
 
 func openResumableTarget(tx *gorm.DB, session *model.FileUploadSession) (parent *os.Root, name string, err error) {

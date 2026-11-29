@@ -10,6 +10,38 @@ type UploadState = FileUploadSession & { chunkSize: number }
 
 const uploadPath = (id: number) => `ss/resumable-upload/${id}`
 
+const postQueueAction = (id: number, action: 'start' | 'pause', signal?: AbortSignal) =>
+  apiClient.post(`${uploadPath(id)}/${action}`, { signal, retry: 0 }).json<IResponse<UploadState>>()
+
+export const pauseUpload = (id: number) => postQueueAction(id, 'pause')
+
+const waitForQueueUpdate = (signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      window.clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }, 2_000)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  })
+
+export async function waitForUploadSlot(
+  id: number,
+  signal: AbortSignal,
+  onUpdate: (state: UploadState) => void
+) {
+  while (true) {
+    const { data } = await postQueueAction(id, 'start', signal)
+    onUpdate(data)
+    if (data.status !== 'Queued') return data
+    await waitForQueueUpdate(signal)
+  }
+}
+
 export const getUploadState = (id: number, signal: AbortSignal) =>
   apiClient.get(uploadPath(id), { signal, retry: 0 }).json<IResponse<UploadState>>()
 

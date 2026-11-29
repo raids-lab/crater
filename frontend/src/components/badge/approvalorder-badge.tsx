@@ -27,6 +27,7 @@ export enum ApprovalOrderType {
 // 审批单状态枚举
 export enum ApprovalOrderStatus {
   Pending = 'Pending',
+  Queued = 'Queued',
   Approved = 'Approved',
   Rejected = 'Rejected',
   Canceled = 'Canceled',
@@ -140,6 +141,19 @@ export const ApprovalOrderTypeBadge = ({ type }: { type: ApprovalOrderType }) =>
 }
 
 export const ApprovalOrderStatusBadge = ({ status }: { status: string }) => {
+  const { t } = useTranslation()
+  if (status === ApprovalOrderStatus.Queued) {
+    return (
+      <PhaseBadge
+        phase={status}
+        getPhaseLabel={() => ({
+          label: t('fileActions.largeUpload.approvalQueued'),
+          description: t('fileActions.largeUpload.approvalQueueHint'),
+          color: 'text-highlight-blue bg-highlight-blue/10',
+        })}
+      />
+    )
+  }
   return <PhaseBadge phase={status} getPhaseLabel={getApprovalOrderStatusLabel} />
 }
 

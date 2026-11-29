@@ -12306,6 +12306,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "Pending",
+                "Queued",
                 "Approved",
                 "Rejected",
                 "Canceled"
@@ -12314,16 +12315,19 @@ const docTemplate = `{
                 "ApprovalOrderStatusApproved": "已批准",
                 "ApprovalOrderStatusCancelled": "已取消",
                 "ApprovalOrderStatusPending": "待审批",
+                "ApprovalOrderStatusQueued": "排队中",
                 "ApprovalOrderStatusRejected": "已拒绝"
             },
             "x-enum-descriptions": [
                 "待审批",
+                "排队中",
                 "已批准",
                 "已拒绝",
                 "已取消"
             ],
             "x-enum-varnames": [
                 "ApprovalOrderStatusPending",
+                "ApprovalOrderStatusQueued",
                 "ApprovalOrderStatusApproved",
                 "ApprovalOrderStatusRejected",
                 "ApprovalOrderStatusCancelled"
@@ -12496,11 +12500,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "Waiting",
+                "Queued",
                 "Uploading",
                 "Completed"
             ],
             "x-enum-varnames": [
                 "FileUploadSessionWaiting",
+                "FileUploadSessionQueued",
                 "FileUploadSessionUploading",
                 "FileUploadSessionCompleted"
             ]

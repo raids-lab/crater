@@ -33,7 +33,7 @@ export interface LargeFileUpload {
 
 export interface FileUploadSession {
   id: number
-  status: 'Waiting' | 'Uploading' | 'Completed'
+  status: 'Waiting' | 'Queued' | 'Uploading' | 'Completed'
   confirmedBytes: number
 }
 
@@ -49,7 +49,7 @@ export interface ApprovalOrder {
   id: number
   name: string
   type: string
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Canceled'
+  status: 'Pending' | 'Queued' | 'Approved' | 'Rejected' | 'Canceled'
   content: Content
   uploadSession?: FileUploadSession
   reviewNotes: string
@@ -68,6 +68,12 @@ export interface ApprovalOrderReq {
   reviewerID?: number
   reviewNotes?: string
 }
+
+export const isLiveUploadOrder = (order?: ApprovalOrder) =>
+  order?.type === 'large-file-upload' &&
+  (order.status === 'Queued' ||
+    order.status === 'Pending' ||
+    (!!order.uploadSession && order.uploadSession.status !== 'Completed'))
 
 export interface ApprovalOrderReviewReq {
   status: 'Approved' | 'Rejected' | 'Canceled'
@@ -90,7 +96,7 @@ export const createLargeFileUploadOrder = (
   largeFileUpload: LargeFileUpload & { sha256: string },
   reason: string
 ) =>
-  apiV1Post<IResponse<{ id: number }>>('approvalorder', {
+  apiV1Post<IResponse<{ id: number; status: 'Pending' | 'Queued' }>>('approvalorder', {
     type: 'large-file-upload',
     largeFileUpload,
     approvalOrderReason: reason,
