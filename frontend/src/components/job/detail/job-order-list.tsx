@@ -38,11 +38,8 @@ import {
   createViewOnlyConfig,
 } from '@/components/approval-order/approval-order-operations'
 
-import {
-  type ApprovalOrder,
-  listJobApprovalOrders,
-  reviewApprovalOrder,
-} from '@/services/api/approvalorder'
+import { type ApprovalOrder, reviewApprovalOrder } from '@/services/api/approvalorder'
+import { queryJobApprovalOrders } from '@/services/query/job'
 
 import useAdmin from '@/hooks/use-admin'
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
@@ -79,8 +76,7 @@ export default function JobOrderList({ jobName, currentOrderId }: JobOrderListPr
   } = useApprovalOrderLock()
 
   const query = useQuery({
-    queryKey: ['approvalorders', 'byName', jobName],
-    queryFn: () => listJobApprovalOrders(jobName),
+    ...queryJobApprovalOrders(jobName, { includeWithdrawn: showHistory }),
     select: (res) =>
       [...(res.data ?? [])].sort((a, b) => {
         if (showHistory) return compareApprovalOrderCreation(b, a)

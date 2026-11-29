@@ -29,6 +29,7 @@ type ApprovalOrderNameReq struct {
 //	@Security		Bearer
 //	@Param			name path string true "工单名称"
 //	@Param			type query string false "关联资源类型" Enums(job, dataset)
+//	@Param			includeWithdrawn query boolean false "管理员查询作业历史时包含已撤回的工单"
 //	@Success		200 {object} resputil.Response[[]ApprovalOrderResp] "成功返回工单列表"
 //	@Failure		400 {object} resputil.Response[any] "请求参数错误"
 //	@Failure		500 {object} resputil.Response[any] "服务器错误"
@@ -40,10 +41,11 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 		return
 	}
 	var filter struct {
-		Type string `form:"type" binding:"omitempty,oneof=job dataset"`
+		Type             string `form:"type" binding:"omitempty,oneof=job dataset"`
+		IncludeWithdrawn bool   `form:"includeWithdrawn"`
 	}
 	if err := c.ShouldBindQuery(&filter); err != nil {
-		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid approval order type"))
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid approval order filters"))
 		return
 	}
 	token := util.GetToken(c)
@@ -54,6 +56,9 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 
 	ao := query.ApprovalOrder
 	ordersByName := ao.WithContext(c).Where(ao.Name.Eq(nameReq.Name))
+	if filter.IncludeWithdrawn && filter.Type == string(model.ApprovalOrderTypeJob) && token.RolePlatform == model.RoleAdmin {
+		ordersByName = ordersByName.Unscoped()
+	}
 	datasetOrder := ao.Type.Eq(string(model.ApprovalOrderTypeDataset))
 	visibility := datasetOrder
 	if filter.Type != string(model.ApprovalOrderTypeDataset) {

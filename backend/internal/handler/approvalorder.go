@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
@@ -820,10 +821,10 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 
 	// 4. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c).
+	order, err := ao.WithContext(c).Unscoped().
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID)).
+		Where(ao.ID.Eq(orderID.ID), field.Or(ao.DeletedAt.IsNull(), ao.Type.Eq(string(model.ApprovalOrderTypeJob)))).
 		First()
 	if err != nil {
 		klog.Errorf("admin failed to query approval order, orderID: %d, err: %v", orderID.ID, err)
@@ -852,6 +853,10 @@ func convertToApprovalOrderResp(order *model.ApprovalOrder) ApprovalOrderResp {
 			Nickname: order.Creator.Nickname,
 		},
 		ReviewerID: ptr.Deref(order.ReviewerID, 0),
+	}
+
+	if order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending {
+		resp.Status = model.ApprovalOrderStatusCancelled
 	}
 
 	if (order.Status == model.ApprovalOrderStatusApproved || order.Status == model.ApprovalOrderStatusRejected) &&

@@ -82,9 +82,9 @@ export const adminApproveJobOrder = (id: number, lock: JobLockDuration) =>
     `admin/approvalorder/${id}/approve-and-lock`,
     { lock }
   )
-export const listJobApprovalOrders = (jobName: string) => {
+export const listJobApprovalOrders = (jobName: string, includeWithdrawn = false) => {
   return apiV1Get<IResponse<ApprovalOrder[]>>(`approvalorder/name/${encodeURIComponent(jobName)}`, {
-    searchParams: { type: 'job' },
+    searchParams: includeWithdrawn ? { type: 'job', includeWithdrawn: 'true' } : { type: 'job' },
   })
 }
 export const getApprovalOrder = (id: number) => {

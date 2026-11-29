@@ -17,6 +17,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
+import { HTTPError } from 'ky'
 import {
   CheckCircle,
   ClipboardListIcon,
@@ -54,7 +55,6 @@ import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import {
   type ApprovalOrder,
   adminGetApprovalOrder,
-  listJobApprovalOrders,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
 import {
@@ -63,6 +63,7 @@ import {
   apiJobGetPods,
   getJobStateType,
 } from '@/services/api/vcjob'
+import { queryJobApprovalOrders } from '@/services/query/job'
 import { queryNodes } from '@/services/query/node'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
@@ -70,6 +71,8 @@ import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 import { formatApprovedLockDuration } from '@/utils/approval-order-history'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { configGrafanaJobAtom } from '@/utils/store/config'
+
+import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import { DurationDialog } from '../../jobs/-components/duration-dialog'
 
@@ -110,11 +113,17 @@ function RouteComponent() {
   })
 
   // Fetch job detail if it's a job
-  const { data: jobDetail, isLoading: isJobLoading } = useQuery({
+  const {
+    data: jobDetail,
+    isLoading: isJobLoading,
+    isError: isJobError,
+  } = useQuery({
     queryKey: ['job', 'detail', order?.name, 'admin'],
     queryFn: () => apiAdminGetJobDetail(order!.name),
     select: (res) => res.data,
     enabled: !!order && order.type === 'job',
+    refetchInterval: ({ state: { error } }) =>
+      error instanceof HTTPError && error.response.status === 404 ? false : REFETCH_INTERVAL,
   })
 
   const jobStatus = useMemo(() => {
@@ -130,12 +139,11 @@ function RouteComponent() {
   const fromTime = jobDetail?.startedAt ? new Date(jobDetail.startedAt).toISOString() : 'now-3h'
   const toTime = jobDetail?.completedAt ? new Date(jobDetail.completedAt).toISOString() : 'now'
 
-  const { data: ordersData, isLoading: isHistoryLoading } = useQuery({
-    queryKey: ['approvalorders', 'byName', order?.name],
-    queryFn: () => listJobApprovalOrders(order!.name),
-    select: (res) => res.data,
-    enabled: !!order && order.type === 'job',
-  })
+  const { data: ordersData, isLoading: isHistoryLoading } = useQuery(
+    queryJobApprovalOrders(order?.type === 'job' ? order.name : undefined, {
+      includeWithdrawn: true,
+    })
+  )
 
   // Fetch nodes
   const { data: allNodes } = useQuery(queryNodes())
@@ -334,7 +342,7 @@ function RouteComponent() {
                     order={order}
                     orders={ordersData}
                     historyLoading={isHistoryLoading}
-                    job={jobDetail}
+                    job={isJobError ? undefined : jobDetail}
                     jobLoading={isJobLoading}
                   />
                 )}

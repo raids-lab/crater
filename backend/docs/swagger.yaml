@@ -7630,6 +7630,10 @@ paths:
         in: query
         name: type
         type: string
+      - description: 管理员查询作业历史时包含已撤回的工单
+        in: query
+        name: includeWithdrawn
+        type: boolean
       produces:
       - application/json
       responses:

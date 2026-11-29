@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -87,6 +88,93 @@ func TestApprovalOrdersByNameRespectResourceAccess(t *testing.T) {
 				t.Fatalf("order IDs = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAdminJobApprovalHistoryKeepsWithdrawnOrders(t *testing.T) {
+	const (
+		name        = "job-with-withdrawals"
+		withdrawnID = 120
+		currentID   = 121
+	)
+	seedApprovalOrderVisibility(t, name, "deleted-job")
+	for i, id := range []uint{withdrawnID, currentID} {
+		order := &model.ApprovalOrder{
+			Model: gorm.Model{ID: id, CreatedAt: time.Date(2026, time.November, 28, i+1, 0, 0, 0, time.UTC)},
+			Name:  name, Type: model.ApprovalOrderTypeJob, Status: model.ApprovalOrderStatusPending, CreatorID: 11,
+			Content: datatypes.NewJSONType(model.ApprovalOrderContent{
+				ApprovalOrderTypeID: 40, ApprovalOrderExtensionHours: 16,
+			}),
+		}
+		if err := query.ApprovalOrder.WithContext(t.Context()).Create(order); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	routerFor := func(role model.Role) *gin.Engine {
+		router := gin.New()
+		router.Use(func(c *gin.Context) {
+			util.SetJWTContext(c, util.JWTMessage{UserID: 11, AccountID: 2, RolePlatform: role})
+		})
+		mgr := &ApprovalOrderMgr{}
+		mgr.RegisterProtected(router.Group("/approvalorder"))
+		mgr.RegisterAdmin(router.Group("/admin/approvalorder"))
+		return router
+	}
+	admin, owner := routerFor(model.RoleAdmin), routerFor(model.RoleUser)
+	request := func(router *gin.Engine, method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s %s returned %d: %s", method, path, recorder.Code, recorder.Body)
+		}
+		return recorder
+	}
+	list := func(router *gin.Engine, path string) []ApprovalOrderResp {
+		t.Helper()
+		var response resputil.Response[[]ApprovalOrderResp]
+		if err := json.Unmarshal(request(router, http.MethodGet, path).Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		return response.Data
+	}
+
+	jobPath := "/approvalorder/name/" + name + "?type=job"
+	historyPath := jobPath + "&includeWithdrawn=true"
+	withdrawnPath := "/approvalorder/" + strconv.Itoa(withdrawnID)
+	before := list(admin, historyPath)
+	if len(before) != 3 || before[0].ID != currentID || before[1].ID != withdrawnID {
+		t.Fatalf("expected three orders with the current order first and the order to withdraw second, got %+v", before)
+	}
+	request(owner, http.MethodDelete, withdrawnPath)
+	after := list(admin, historyPath)
+	assertSameApprovalRequests(t, before, after)
+	if after[1].Status != model.ApprovalOrderStatusCancelled {
+		t.Fatalf("withdrawn order status = %q, want Canceled", after[1].Status)
+	}
+	if got := list(admin, jobPath); len(got) != 2 {
+		t.Fatalf("default admin listing contains %d orders, want 2", len(got))
+	}
+	if got := list(owner, historyPath); len(got) != 2 {
+		t.Fatalf("owner listing with history flag contains %d orders, want 2", len(got))
+	}
+	var detail resputil.Response[ApprovalOrderResp]
+	if err := json.Unmarshal(request(admin, http.MethodGet, "/admin"+withdrawnPath).Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Data.ID != withdrawnID || detail.Data.Status != model.ApprovalOrderStatusCancelled {
+		t.Fatalf("withdrawn order detail = (%d, %q), want (%d, Canceled)", detail.Data.ID, detail.Data.Status, withdrawnID)
+	}
+}
+
+func assertSameApprovalRequests(t *testing.T, before, after []ApprovalOrderResp) {
+	t.Helper()
+	if !slices.EqualFunc(before, after, func(a, b ApprovalOrderResp) bool {
+		return a.ID == b.ID && a.CreatedAt.Equal(b.CreatedAt) &&
+			a.Content.ApprovalOrderExtensionHours == b.Content.ApprovalOrderExtensionHours
+	}) {
+		t.Fatalf("withdrawal changed order sequence or requested hours: before=%+v after=%+v", before, after)
 	}
 }
 
