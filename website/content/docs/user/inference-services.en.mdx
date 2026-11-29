@@ -1,0 +1,13 @@
+---
+title: Model Deployments
+description: Deploy vLLM on a single node and invoke your model.
+---
+
+Install the Kthena v1.1.0 controller, Router, and CRDs in the cluster. In Crater system settings, enable **Allow new model deployments**. If billing is enabled, resource usage is metered as it is for jobs.
+
+1. In the portal, open **Model Deployments** and select **New model deployment**.
+2. Choose a vLLM-compatible model from the library. Enter a name and select CPU, memory, and GPUs. The deployment uses the current account's Volcano queue and quota.
+3. Open the deployment details. When the instance and route are ready, copy the endpoint and example from the **Invoke** tab. Use an access token for the current Crater account to send the request.
+4. Delete the deployment when you finish. Its instance and route are cleaned up, and resources are released when the instance exits. Billing is settled if enabled.
+
+Administrators can disable new deployments. Existing deployments remain available to view, invoke, and delete.

@@ -22,6 +22,7 @@ import {
   FlaskConicalIcon,
   FolderIcon,
   LayoutDashboard,
+  RocketIcon,
   SettingsIcon,
   ShoppingBagIcon,
   SquareChartGanttIcon,
@@ -31,6 +32,8 @@ import { useTranslation } from 'react-i18next'
 import AppLayout from '@/components/layout/app-layout'
 import NotFound from '@/components/placeholder/not-found'
 import { NavGroupProps } from '@/components/sidebar/types'
+
+import { useInferenceStatus } from '@/hooks/inference/use-inference-keys'
 
 import { atomUserInfo } from '@/utils/store'
 
@@ -68,6 +71,7 @@ function RouteComponent() {
 const useUserSidebarGroups = (): NavGroupProps[] => {
   const { t } = useTranslation()
   const user = useAtomValue(atomUserInfo)
+  const { data: kthenaInferenceStatus } = useInferenceStatus()
 
   return [
     {
@@ -125,6 +129,15 @@ const useUserSidebarGroups = (): NavGroupProps[] => {
           url: '/portal/templates',
           icon: ShoppingBagIcon,
         },
+        ...(kthenaInferenceStatus?.enabled || kthenaInferenceStatus?.hasDeployments
+          ? [
+              {
+                title: t('navigation.modelDeployments'),
+                url: '/portal/inference-services',
+                icon: RocketIcon,
+              },
+            ]
+          : []),
       ],
     },
     {

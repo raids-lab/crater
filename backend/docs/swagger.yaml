@@ -786,6 +786,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.KthenaServiceResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ModelDownloadResp:
     properties:
       code:
@@ -1060,6 +1072,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.KthenaInferenceStatusResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.KthenaServiceResp'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LLMConfigResp:
     properties:
       code:
@@ -1177,6 +1209,26 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.SchedulerExtenderConfigResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingCreation:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ServingCreation'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingStatus:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ServingStatus'
       msg:
         type: string
     type: object
@@ -2120,6 +2172,62 @@ definitions:
     - name
     - template
     type: object
+  internal_handler.KthenaAccess:
+    properties:
+      modelName:
+        type: string
+      proxyBaseURL:
+        type: string
+      routeName:
+        type: string
+      serverName:
+        type: string
+    type: object
+  internal_handler.KthenaDiagnostic:
+    properties:
+      level:
+        type: string
+      message:
+        type: string
+      reason:
+        type: string
+    type: object
+  internal_handler.KthenaInferenceStatusResp:
+    properties:
+      enabled:
+        type: boolean
+    type: object
+  internal_handler.KthenaServiceResp:
+    properties:
+      access:
+        $ref: '#/definitions/internal_handler.KthenaAccess'
+      createdAt:
+        type: string
+      desiredReplicas:
+        type: integer
+      diagnostics:
+        items:
+          $ref: '#/definitions/internal_handler.KthenaDiagnostic'
+        type: array
+      name:
+        type: string
+      namespace:
+        type: string
+      owner:
+        type: string
+      phase:
+        type: string
+      queue:
+        type: string
+      readyReplicas:
+        type: integer
+      servedModel:
+        type: string
+      totalResources:
+        $ref: '#/definitions/v1.ResourceList'
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
   internal_handler.LLMConfigResp:
     properties:
       apiKey:
@@ -2420,10 +2528,29 @@ definitions:
       schedulerExtenderEnabled:
         type: boolean
     type: object
+  internal_handler.ServingCreation:
+    properties:
+      name:
+        type: string
+    type: object
+  internal_handler.ServingStatus:
+    properties:
+      enabled:
+        type: boolean
+      hasDeployments:
+        type: boolean
+    type: object
   internal_handler.SetGpuAnalysisStatusReq:
     properties:
       enable:
         type: boolean
+    type: object
+  internal_handler.SetKthenaInferenceStatusReq:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
     type: object
   internal_handler.SetUserSpaceQuotaRequest:
     properties:
@@ -2455,6 +2582,28 @@ definitions:
     required:
     - datasetID
     - userIDs
+    type: object
+  internal_handler.SingleNodeServingRequest:
+    properties:
+      cpu:
+        minimum: 1
+        type: integer
+      gpuCount:
+        minimum: 1
+        type: integer
+      gpuModel:
+        type: string
+      memoryGiB:
+        minimum: 1
+        type: integer
+      name:
+        type: string
+      platformModelId:
+        type: integer
+    required:
+    - gpuModel
+    - name
+    - platformModelId
     type: object
   internal_handler.StorageCapabilities:
     properties:
@@ -5230,6 +5379,88 @@ paths:
       summary: 管理员更新镜像的任务类型
       tags:
       - ImagePack
+  /v1/admin/kthena/inference-services:
+    get:
+      consumes:
+      - application/json
+      description: List all Kthena inference services managed by Crater.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List all inference services
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{name}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete any Kthena inference service managed by Crater.
+      parameters:
+      - description: Inference service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Delete inference service as admin
+      tags:
+      - kthena
+    get:
+      consumes:
+      - application/json
+      description: Get any Kthena inference service managed by Crater.
+      parameters:
+      - description: Inference service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get inference service as admin
+      tags:
+      - kthena
   /v1/admin/models/downloads:
     get:
       consumes:
@@ -6435,6 +6666,49 @@ paths:
       security:
       - Bearer: []
       summary: 设置 GPU 分析功能开关
+      tags:
+      - SystemConfig
+  /v1/admin/system-config/kthena-inference:
+    get:
+      description: 查询当前系统是否允许用户创建和管理基于 Kthena 的在线模型部署。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 开关状态
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp'
+      security:
+      - Bearer: []
+      summary: 获取模型部署功能开关状态
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      description: Enable new deployments. Turning off creation keeps existing deployments
+        accessible.
+      parameters:
+      - description: 开关设置
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.SetKthenaInferenceStatusReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 设置成功
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 设置模型部署功能开关
       tags:
       - SystemConfig
   /v1/admin/system-config/llm:
@@ -8924,6 +9198,184 @@ paths:
       summary: 更新作业模板
       tags:
       - jobtemplate
+  /v1/kthena/inference-services:
+    get:
+      consumes:
+      - application/json
+      description: List Kthena inference services owned by the current user and account.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List my inference services
+      tags:
+      - kthena
+    post:
+      consumes:
+      - application/json
+      description: Create a Kthena ModelServing with an owned ModelServer and ModelRoute.
+      parameters:
+      - description: Create inference service request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.SingleNodeServingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingCreation'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Creation disabled, prerequisites unavailable, or name already
+            in use
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Create inference service
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{name}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a Kthena inference service owned by the current user and
+        account.
+      parameters:
+      - description: Inference service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Delete inference service
+      tags:
+      - kthena
+    get:
+      consumes:
+      - application/json
+      description: Get a Kthena inference service owned by the current user and account.
+      parameters:
+      - description: Inference service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get inference service
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{name}/openai/v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      description: Proxy an OpenAI-compatible request to kthena-router for an inference
+        service owned by the current user and account.
+      parameters:
+      - description: Inference service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: OpenAI-compatible request body
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema: {}
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Deployment not found or no runtime endpoint
+          schema: {}
+        "409":
+          description: Deployment route unavailable or deployment stopping
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Proxy OpenAI-compatible inference request
+      tags:
+      - kthena
+  /v1/kthena/status:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingStatus'
+      security:
+      - Bearer: []
+      summary: Get serving availability and existing deployment visibility
+      tags:
+      - kthena
   /v1/models/download:
     post:
       consumes:

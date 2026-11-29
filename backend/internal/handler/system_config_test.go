@@ -25,6 +25,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -119,6 +121,78 @@ func TestModelDownloadLimitConfigRoutesHideWhitelistFromProtectedUsers(t *testin
 	}
 	if !slices.Equal(whitelistUserIDs, []uint{7, 9}) {
 		t.Fatalf("admin whitelist = %v, want [7 9]", whitelistUserIDs)
+	}
+}
+
+func TestKthenaInferenceStatusRoutes(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:kthena_inference_status_handlers?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.SystemConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	configService := service.NewConfigService(query.Use(db))
+	mgr := &SystemConfigMgr{service: configService, client: nativeTestClient(), kubeClient: fake.NewClientset()}
+	router := gin.New()
+	mgr.RegisterProtected(router.Group("/v1/system-config"))
+	mgr.RegisterAdmin(router.Group("/v1/admin/system-config"))
+
+	assertKthenaInferenceStatus(t, router, false)
+	setKthenaInferenceStatus(t, router, true, http.StatusConflict)
+	assertKthenaInferenceStatus(t, router, false)
+	mgr.kubeClient = fake.NewClientset(servingRouterFixture())
+	setKthenaInferenceStatus(t, router, true, http.StatusOK)
+	assertKthenaInferenceStatus(t, router, true)
+	mgr.kubeClient = fake.NewClientset()
+	setKthenaInferenceStatus(t, router, false, http.StatusOK)
+	assertKthenaInferenceStatus(t, router, false)
+}
+
+func servingRouterFixture() *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: kthenaRouterService, Namespace: kthenaNamespace},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
+	}
+}
+
+func assertKthenaInferenceStatus(t *testing.T, router http.Handler, wantEnabled bool) {
+	t.Helper()
+	const path = "/v1/admin/system-config/kthena-inference"
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET %s returned HTTP %d: %s", path, recorder.Code, recorder.Body.String())
+	}
+
+	var response struct {
+		Data KthenaInferenceStatusResp `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Data.Enabled != wantEnabled {
+		t.Fatalf("GET %s enabled = %t, want %t", path, response.Data.Enabled, wantEnabled)
+	}
+}
+
+func setKthenaInferenceStatus(t *testing.T, router http.Handler, enabled bool, wantStatus int) {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	body := `{"enabled":false}`
+	if enabled {
+		body = `{"enabled":true}`
+	}
+	request := httptest.NewRequest(
+		http.MethodPut,
+		"/v1/admin/system-config/kthena-inference",
+		bytes.NewBufferString(body),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != wantStatus {
+		t.Fatalf("PUT returned HTTP %d, want %d: %s", recorder.Code, wantStatus, recorder.Body.String())
 	}
 }
 

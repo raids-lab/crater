@@ -1604,6 +1604,7 @@ func main() {
 				return dropColumnIfPresent(tx, "users", &User{}, "BannedTimestamp")
 			},
 		},
+		servingUsageMigration(),
 		modelDownloadSubmissionMigration(),
 		storageQuotaMigration(),
 		{
@@ -1801,6 +1802,7 @@ func main() {
 			&model.QueueQuotaLimit{},
 			&model.UserBanRecord{},
 			&model.UserSpaceSize{},
+			&model.ServingUsage{},
 			&model.UserLLMConfig{},
 			&model.AgentConversation{},
 			&model.AgentRun{},

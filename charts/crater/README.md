@@ -1,6 +1,6 @@
 # crater
 
-![Version: 1.4.4](https://img.shields.io/badge/Version-1.4.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.4.4](https://img.shields.io/badge/AppVersion-1.4.4-informational?style=flat-square)
+![Version: 1.5.0](https://img.shields.io/badge/Version-1.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.5.0](https://img.shields.io/badge/AppVersion-1.5.0-informational?style=flat-square)
 
 A comprehensive AI development platform for Kubernetes that provides GPU resource management, containerized development environments, and workflow orchestration.
 
@@ -61,6 +61,7 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | backendConfig.auth.token.accessTokenSecret | string | `""` | Secret key used to sign JWT access tokens (Required) Must be a private, randomly generated string; public example values are rejected |
 | backendConfig.auth.token.refreshTokenSecret | string | `""` | Secret key used to sign JWT refresh tokens (Required) Must be a private, randomly generated string; public example values are rejected |
 | backendConfig.enableLeaderElection | bool | `false` | Enable leader election for controller manager to ensure high availability Defaults to false if not specified |
+| backendConfig.kthena.runtimeImage | string | `""` | Optional single-node vLLM runtime image. Use a fixed tag or digest. |
 | backendConfig.modelDownload | object | `{"huggingFaceEndpoint":"https://huggingface.co","image":"ghcr.io/raids-lab/crater-model-downloader:v1.0.0","modelScopeEndpoint":"https://modelscope.cn"}` | Model download functionality configurations |
 | backendConfig.modelDownload.huggingFaceEndpoint | string | `"https://huggingface.co"` | Hugging Face Hub base URL used by model download jobs Set this to an administrator-approved mirror or gateway when the official Hub is unavailable |
 | backendConfig.modelDownload.image | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | Container image used for model download jobs Crater's public image pins source-client versions; deployments may mirror it internally |
