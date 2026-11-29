@@ -1765,8 +1765,8 @@ func main() {
 			},
 		},
 		fileUploadSessionMigration(),
-		fileUploadIntegrityMigration(),
-		fileUploadQueueMigration(),
+		fileUploadColumnsMigration("202611290002", "SHA256", "StagingKey"),
+		fileUploadColumnsMigration("202611290003", "QueuedAt", "LeaseUntil"),
 	})
 
 	m.InitSchema(func(tx *gorm.DB) error {
@@ -2048,50 +2048,27 @@ func fileUploadSessionMigration() *gormigrate.Migration {
 	}
 }
 
-func fileUploadIntegrityMigration() *gormigrate.Migration {
+func fileUploadColumnsMigration(id string, columns ...string) *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "202611290002",
+		ID: id,
 		Migrate: func(tx *gorm.DB) error {
 			session := &model.FileUploadSession{}
-			for _, column := range []string{"SHA256", "StagingKey"} {
-				if !tx.Migrator().HasColumn(session, column) {
-					if err := tx.Migrator().AddColumn(session, column); err != nil {
-						return err
-					}
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if migrator.HasColumn(session, column) {
+					continue
 				}
-			}
-			return nil
-		},
-		Rollback: func(tx *gorm.DB) error {
-			session := &model.FileUploadSession{}
-			for _, column := range []string{"SHA256", "StagingKey"} {
-				if err := tx.Migrator().DropColumn(session, column); err != nil {
+				if err := migrator.AddColumn(session, column); err != nil {
 					return err
 				}
 			}
 			return nil
 		},
-	}
-}
-
-func fileUploadQueueMigration() *gormigrate.Migration {
-	return &gormigrate.Migration{
-		ID: "202611290003",
-		Migrate: func(tx *gorm.DB) error {
-			session := &model.FileUploadSession{}
-			for _, column := range []string{"QueuedAt", "LeaseUntil"} {
-				if !tx.Migrator().HasColumn(session, column) {
-					if err := tx.Migrator().AddColumn(session, column); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		},
 		Rollback: func(tx *gorm.DB) error {
 			session := &model.FileUploadSession{}
-			for _, column := range []string{"QueuedAt", "LeaseUntil"} {
-				if err := tx.Migrator().DropColumn(session, column); err != nil {
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if err := migrator.DropColumn(session, column); err != nil {
 					return err
 				}
 			}
