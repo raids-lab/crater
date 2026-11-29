@@ -2055,6 +2055,10 @@ func (mgr *AccountMgr) getUsersOutOfAccount(c *gin.Context, accountID uint) ([]U
 	if err := exec.Scan(&resp); err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to get users out of account")
 	}
+	for i := range resp {
+		attributes := resp[i].Attributes.Data()
+		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Nickname, &attributes))
+	}
 	return resp, nil
 }
 

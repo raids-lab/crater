@@ -64,7 +64,7 @@ func TestAuthenticationIdentityPersistence(t *testing.T) {
 		{"configured empty clears value", ptr.To(""), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := mgr.updateUserIfNeeded(t.Context(), user, &model.UserAttribute{Identity: tc.incoming}); err != nil {
+			if err := mgr.updateUserIfNeeded(t.Context(), user, &model.UserAttribute{Identity: tc.incoming}, AuthMethodLDAP); err != nil {
 				t.Fatal(err)
 			}
 			var stored model.User

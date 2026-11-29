@@ -80,7 +80,7 @@ func TestUserFieldsAtomicPatchAndSelfEdit(t *testing.T) {
 	if err := service.PatchUserProfile(t.Context(), user.Name, map[string]any{"phone": "new phone"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.updateUserIfNeeded(t.Context(), &stale, &model.UserAttribute{Identity: ptr.To("new identity")}); err != nil {
+	if err := mgr.updateUserIfNeeded(t.Context(), &stale, &model.UserAttribute{Identity: ptr.To("new identity")}, AuthMethodLDAP); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(user, user.ID).Error; err != nil {

@@ -15,6 +15,7 @@
  */
 import { V1OwnerReference } from '@kubernetes/client-node'
 
+import type { JobPhase } from '@/services/api/vcjob'
 import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 import { IResponse } from '@/services/types'
 
@@ -29,6 +30,11 @@ export enum NodeRole {
 export enum NodeStatus {
   Ready = 'Ready',
   NotReady = 'NotReady',
+  Unknown = 'Unknown',
+  MemoryPressure = 'MemoryPressure',
+  DiskPressure = 'DiskPressure',
+  PIDPressure = 'PIDPressure',
+  NetworkUnavailable = 'NetworkUnavailable',
   Unschedulable = 'Unschedulable',
   Occupied = 'Occupied',
 }
@@ -38,6 +44,9 @@ export interface INodeBriefInfo {
   role: NodeRole
   arch: string
   status: NodeStatus
+  unschedulable?: boolean
+  readyStatus?: 'True' | 'False' | 'Unknown'
+  pressures?: NodeStatus[]
   vendor: string
   taints: IClusterNodeTaint[]
   capacity: V1ResourceList
@@ -62,10 +71,12 @@ export interface IClusterPodInfo {
   requestResources?: Record<string, string> // 添加 requests 资源
   locked: boolean
   permanentLocked: boolean
-  lockedTimestamp?: string
+  lockedTimestamp?: string | null
   // added by frontend
   type?: string
   // 管理员接口返回的字段
+  jobName?: string
+  jobStatus?: JobPhase
   userName?: string
   userID?: number
   userRealName?: string
@@ -86,6 +97,7 @@ export interface IClusterNodeDetail {
   kubeletVersion: string
   containerRuntimeVersion: string
   kernelVersion?: string
+  cpuModel?: string
   capacity?: V1ResourceList
   allocatable?: V1ResourceList
   used?: V1ResourceList

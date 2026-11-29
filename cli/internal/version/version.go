@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	// v8 adds user field configuration and configurable profile visibility.
-	APIVersion = 8
-	// user fields requires the v8 configuration endpoint and has no equivalent fallback.
-	MinSupportedBackendAPIVersion    = 8
+	// v10 adds user field configuration and configurable profile visibility.
+	APIVersion = 10
+	// User fields requires the v10 configuration endpoint.
+	MinSupportedBackendAPIVersion    = 10
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

@@ -9,7 +9,7 @@ description: 프로필 활성화, 공개 범위, LDAP 동기화와 표시 이름
 
 ## 설정 예
 
-설정에 포함된 필드만 활성화됩니다. 생략 또는 `{}` 는 모든 선택 필드를 비활성화합니다. 기본 values 는 nickname, email, teacher, group, phone, expiredAt 을 명시합니다. 사용자명, 권한, 상태 등의 시스템 열은 유지됩니다.
+설정에 포함된 필드만 활성화됩니다. 생략 또는 `{}` 는 모든 선택 필드를 비활성화합니다. Chart 기본값은 `userFields: {}` 이며 LDAP 이메일 매핑도 비어 있습니다. Helm 은 키별로 병합하므로 기본 필드를 미리 설정하지 않습니다. `phone: {}` 만 지정하면 전화번호만 활성화됩니다. 업그레이드 시 유지할 필드를 명시하고 이메일 알림을 사용하는 배포는 `email: {}` 를 포함해야 합니다. LDAP 동기화에는 `auth.ldap.attributeMapping.email: mail` 도 설정합니다. 사용자명, 권한, 상태 등의 시스템 열은 유지됩니다.
 
 ```yaml
 backendConfig:

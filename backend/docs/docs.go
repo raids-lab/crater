@@ -15,55 +15,6 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
-        "/admin/nodes/{name}/pods": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "description": "获取节点Pod信息，包含作业和用户信息",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Node"
-                ],
-                "summary": "获取节点Pod信息（管理员）",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "节点名称",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "成功返回值描述",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod"
-                        }
-                    },
-                    "400": {
-                        "description": "请求参数错误",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "其他错误",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            }
-        },
         "/auth/check": {
             "get": {
                 "security": [
@@ -1058,6 +1009,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/approvalorder/{id}/approve-and-lock": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "在同一事务中锁定运行中的作业、批准工单并记录实际批准时长，省略锁定参数时使用工单申请时长",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "approvalorder"
+                ],
+                "summary": "批准作业工单并锁定作业",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "工单ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "锁定时长及审核备注",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.ApproveJobOrderReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApproveJobOrderResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/approvalorder/{id}/review": {
             "put": {
                 "security": [
@@ -1065,7 +1092,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "管理员仅更新审批工单审核状态和审核备注，不覆盖申请内容",
+                "description": "审批数据集工单或拒绝、取消工单。批准作业工单使用 approve-and-lock",
                 "consumes": [
                     "application/json"
                 ],
@@ -1746,6 +1773,64 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/v1/admin/images/getbyname": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns full build configuration and pod information through the admin route.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ImagePack"
+                ],
+                "summary": "Get any image build as an administrator",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image build name",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/images/image": {
             "get": {
                 "security": [
@@ -1825,7 +1910,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "管理员模式下根据任务状态智能处理：若任务状态为 Finished/Failed/Canceled 则执行删除操作；否则执行取消操作",
+                "description": "Cancel active builds or delete terminal builds as an administrator. Omit action to choose by status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1838,19 +1923,23 @@ const docTemplate = `{
                 "summary": "管理员模式下删除或取消镜像制作任务（批量）",
                 "parameters": [
                     {
-                        "description": "镜像构建任务ID列表",
-                        "name": "idList",
+                        "description": "Build IDs and optional action",
+                        "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "integer"
-                            }
+                            "$ref": "#/definitions/internal_handler_image.DeleteKanikoByIDListRequest"
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/admin/images/tags": {
@@ -2002,6 +2091,55 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "排空节点失败",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/nodes/{name}/pods": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "获取节点Pod信息，匹配到 Crater 作业时包含 jobName、jobStatus、锁定状态和用户信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Node"
+                ],
+                "summary": "获取节点Pod信息（管理员）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点名称",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功返回值描述",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "其他错误",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -3360,6 +3498,169 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/statistics": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "按 UTC 自然日统计，最多 366 天。时间区间为左闭右开。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "statistics"
+                ],
+                "summary": "获取管理员资源统计",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开始 UTC 日，UTC 00:00 (RFC3339)",
+                        "name": "startTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束 UTC 日，不包含，必须晚于开始时间 (RFC3339)",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "day/week，默认 day",
+                        "name": "step",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "user/account/cluster",
+                        "name": "scope",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "scope=user 或 account 时必填，scope=cluster 时忽略",
+                        "name": "targetID",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/statistics/rankings": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "按 UTC 自然日统计，最多 366 天。时间区间为左闭右开。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "statistics"
+                ],
+                "summary": "获取管理员资源排名",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开始 UTC 日，UTC 00:00 (RFC3339)",
+                        "name": "startTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束 UTC 日，不包含，必须晚于开始时间 (RFC3339)",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "cluster/account",
+                        "name": "scope",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "scope=account 时必填，scope=cluster 时忽略",
+                        "name": "targetID",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "user",
+                            "account"
+                        ],
+                        "type": "string",
+                        "description": "scope=account 时仅支持 user，scope=cluster 时支持 user/account",
+                        "name": "dimension",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "usage/effectiveUsage/utilization",
+                        "name": "metric",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "asc/desc",
+                        "name": "order",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "完整资源名，与 resourceType 二选一",
+                        "name": "resourceName",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "gpu：全部整卡 GPU 资源",
+                        "name": "resourceType",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，默认 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数，默认 20，最多 100",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/storage/capabilities": {
             "get": {
                 "security": [
@@ -4332,6 +4633,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/vcjobs/{name}/detail": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "按作业名称查询作业详情和锁定状态",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "VolcanoJob"
+                ],
+                "summary": "获取作业详情（管理员）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job Name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "作业详情（含 locked、permanentLocked 和 lockedTimestamp）",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Job not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Database error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/agent/chat": {
             "post": {
                 "security": [
@@ -5245,7 +5601,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "通过名称获取所有同名审批工单（无需身份验证）",
+                "description": "按名称查询当前用户可访问的作业或数据集的审批工单",
                 "consumes": [
                     "application/json"
                 ],
@@ -5263,6 +5619,16 @@ const docTemplate = `{
                         "name": "name",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "enum": [
+                            "job",
+                            "dataset"
+                        ],
+                        "type": "string",
+                        "description": "关联资源类型",
+                        "name": "type",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -5274,12 +5640,6 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "请求参数错误",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "404": {
-                        "description": "工单不存在",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -6407,7 +6767,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功返回值描述",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate"
                         }
                     },
                     "400": {
@@ -6762,27 +7122,55 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "获取imagepackname，搜索到imagepack",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Owners receive full build details. Public and shared image readers receive configuration without pod or node information.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "ImagePack"
                 ],
-                "summary": "获取imagepack的详细信息",
+                "summary": "Get a visible image build",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "获取ImagePack的name",
+                        "description": "Image build name",
                         "name": "name",
                         "in": "query",
                         "required": true
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/grant": {
@@ -7049,7 +7437,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "根据任务状态智能处理：若任务状态为 Finished/Failed/Canceled 则执行删除操作；否则执行取消操作",
+                "description": "Cancel active builds or delete terminal builds. Omit action to choose by status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7062,19 +7450,23 @@ const docTemplate = `{
                 "summary": "删除或取消镜像制作任务（批量）",
                 "parameters": [
                     {
-                        "description": "镜像构建任务ID列表",
-                        "name": "idList",
+                        "description": "Build IDs and optional action",
+                        "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "integer"
-                            }
+                            "$ref": "#/definitions/internal_handler_image.DeleteKanikoByIDListRequest"
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/share": {
@@ -9526,7 +9918,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "获取指定时间范围、指定维度的资源使用统计（核时/卡时）",
+                "description": "按 UTC 自然日统计，最多 366 天。个人维度查询本人返回完整指标，查询他人仅返回占用量。账户管理员可查询完整指标。",
                 "consumes": [
                     "application/json"
                 ],
@@ -9540,28 +9932,27 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "开始时间 (RFC3339)",
+                        "description": "开始 UTC 自然日，必须为 UTC 00:00 (RFC3339)",
                         "name": "startTime",
                         "in": "query",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "结束时间 (RFC3339)",
+                        "description": "结束 UTC 自然日，不包含，必须为 UTC 00:00 且晚于开始时间 (RFC3339)",
                         "name": "endTime",
                         "in": "query",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "聚合粒度 (day/week)",
+                        "description": "聚合粒度 (day/week)，默认 day",
                         "name": "step",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "统计范围 (user/account/cluster)",
+                        "description": "统计范围 (user/account)",
                         "name": "scope",
                         "in": "query",
                         "required": true
@@ -9570,7 +9961,8 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "目标ID (user_id 或 account_id)",
                         "name": "targetID",
-                        "in": "query"
+                        "in": "query",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -9578,6 +9970,109 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/statistics/rankings": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "按 UTC 自然日统计，最多 366 天。利用率缺失的对象不进入利用率排名。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "statistics"
+                ],
+                "summary": "获取资源用量与利用率排名",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开始 UTC 日 (RFC3339)",
+                        "name": "startTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束 UTC 日，不包含 (RFC3339)",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "account",
+                        "name": "scope",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "账户 ID",
+                        "name": "targetID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "user"
+                        ],
+                        "type": "string",
+                        "description": "user",
+                        "name": "dimension",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "usage/effectiveUsage/utilization",
+                        "name": "metric",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "asc/desc",
+                        "name": "order",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "完整资源名，与 resourceType 二选一",
+                        "name": "resourceName",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "gpu：全部整卡 GPU 资源",
+                        "name": "resourceType",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，默认 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数，默认 20，最多 100",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp"
                         }
                     }
                 }
@@ -10196,7 +10691,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Sort fields",
+                        "description": "Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last",
                         "name": "sort",
                         "in": "query"
                     },
@@ -10230,6 +10725,33 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "Job statuses",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
                         "in": "query"
                     },
                     {
@@ -10301,7 +10823,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Sort fields",
+                        "description": "Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last",
                         "name": "sort",
                         "in": "query"
                     },
@@ -10329,6 +10851,33 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "Job statuses",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
                         "in": "query"
                     },
                     {
@@ -10367,6 +10916,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Each facet ignores its own filter. Other filters, including the other status dimension, and scopes apply.",
                 "produces": [
                     "application/json"
                 ],
@@ -10408,6 +10958,33 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Node name",
                         "name": "node",
@@ -10431,6 +11008,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Each facet ignores its own filter. Other filters, including the other status dimension, and scopes apply.",
                 "produces": [
                     "application/json"
                 ],
@@ -10469,6 +11047,33 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "Job statuses",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
                         "in": "query"
                     },
                     {
@@ -10763,7 +11368,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Sort fields",
+                        "description": "Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last",
                         "name": "sort",
                         "in": "query"
                     },
@@ -10791,6 +11396,33 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "Job statuses",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
                         "in": "query"
                     },
                     {
@@ -10841,6 +11473,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Each facet ignores its own filter. Other filters, including the other status dimension, and scopes apply.",
                 "produces": [
                     "application/json"
                 ],
@@ -10886,6 +11519,33 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "Job statuses",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
                         "in": "query"
                     },
                     {
@@ -11053,7 +11713,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "调用k8s get crd",
+                "description": "按作业名称查询作业详情和锁定状态",
                 "consumes": [
                     "application/json"
                 ],
@@ -11063,7 +11723,7 @@ const docTemplate = `{
                 "tags": [
                     "VolcanoJob"
                 ],
-                "summary": "获取jupyter详情",
+                "summary": "获取作业详情",
                 "parameters": [
                     {
                         "type": "string",
@@ -11075,7 +11735,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "任务描述",
+                        "description": "作业详情（含 locked、permanentLocked 和 lockedTimestamp）",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -11627,6 +12287,9 @@ const docTemplate = `{
                 },
                 "approvalorderTypeID": {
                     "type": "integer"
+                },
+                "approvedLock": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock"
                 }
             }
         },
@@ -11676,6 +12339,20 @@ const docTemplate = `{
                 "ApprovalOrderTypeJob"
             ]
         },
+        "github_com_raids-lab_crater_dao_model.ApprovedJobLock": {
+            "type": "object",
+            "properties": {
+                "durationMinutes": {
+                    "type": "integer"
+                },
+                "isPermanent": {
+                    "type": "boolean"
+                },
+                "lockedUntil": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_dao_model.BuildSource": {
             "type": "string",
             "enum": [
@@ -11691,6 +12368,25 @@ const docTemplate = `{
                 "Snapshot",
                 "EnvdAdvanced",
                 "EnvdRaw"
+            ]
+        },
+        "github_com_raids-lab_crater_dao_model.BuildStatus": {
+            "type": "string",
+            "enum": [
+                "Initial",
+                "Pending",
+                "Running",
+                "Finished",
+                "Failed",
+                "Canceled"
+            ],
+            "x-enum-varnames": [
+                "BuildJobInitial",
+                "BuildJobPending",
+                "BuildJobRunning",
+                "BuildJobFinished",
+                "BuildJobFailed",
+                "BuildJobCanceled"
             ]
         },
         "github_com_raids-lab_crater_dao_model.CraterResourceType": {
@@ -12145,24 +12841,155 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_payload.ResourceDetail": {
             "type": "object",
             "properties": {
+                "coverage": {
+                    "description": "评估覆盖率",
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "effectiveUsage": {
+                    "description": "估算有效用量 (核时/卡时/GiB时)",
+                    "type": "number"
+                },
                 "label": {
                     "description": "显示名称 (例如 \"NVIDIA V100\", \"CPU\", \"内存\")",
                     "type": "string"
+                },
+                "profiledUsage": {
+                    "description": "有监控摘要的分配用量 (核时/卡时/GiB时)",
+                    "type": "number"
                 },
                 "type": {
                     "description": "资源类型 (gpu, vgpu, rdma, common)",
                     "type": "string"
                 },
                 "usage": {
-                    "description": "用量 (核时/卡时/GiB时)",
+                    "description": "分配用量 (核时/卡时/GiB时)",
                     "type": "number"
+                },
+                "utilization": {
+                    "description": "加权平均利用率",
+                    "type": "number",
+                    "x-nullable": true
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_payload.StatisticsProgress": {
+            "type": "object",
+            "properties": {
+                "backfillComplete": {
+                    "description": "历史回填是否全部完成",
+                    "type": "boolean"
+                },
+                "completeBefore": {
+                    "description": "该日期之前均已完成 (YYYY-MM-DD)",
+                    "type": "string"
+                },
+                "coveredUntil": {
+                    "description": "统计数据覆盖截止时间",
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "firstDate": {
+                    "description": "最早统计日期 (YYYY-MM-DD)",
+                    "type": "string"
+                },
+                "pendingDays": {
+                    "description": "待补算天数",
+                    "type": "integer"
+                },
+                "ready": {
+                    "description": "是否已完成至少一轮可用统计",
+                    "type": "boolean"
+                },
+                "updatedAt": {
+                    "description": "最近更新时间",
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_payload.StatisticsRankingResp": {
+            "type": "object",
+            "properties": {
+                "progress": {
+                    "description": "统计聚合进度",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsProgress"
+                        }
+                    ]
+                },
+                "rows": {
+                    "description": "排行列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsRankingRow"
+                    }
+                },
+                "total": {
+                    "description": "总条数",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_payload.StatisticsRankingRow": {
+            "type": "object",
+            "properties": {
+                "coverage": {
+                    "description": "评估覆盖率",
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "effectiveUsage": {
+                    "description": "估算有效用量",
+                    "type": "number"
+                },
+                "id": {
+                    "description": "用户ID或账户ID",
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "用户名或账户名",
+                    "type": "string"
+                },
+                "nickname": {
+                    "description": "昵称",
+                    "type": "string"
+                },
+                "profiledUsage": {
+                    "description": "已评估分配用量",
+                    "type": "number"
+                },
+                "rank": {
+                    "description": "名次",
+                    "type": "integer"
+                },
+                "usage": {
+                    "description": "分配用量",
+                    "type": "number"
+                },
+                "utilization": {
+                    "description": "加权平均利用率",
+                    "type": "number",
+                    "x-nullable": true
                 }
             }
         },
         "github_com_raids-lab_crater_internal_payload.StatisticsResp": {
             "type": "object",
             "properties": {
+                "progress": {
+                    "description": "统计聚合进度",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsProgress"
+                        }
+                    ]
+                },
                 "series": {
+                    "description": "时间序列数据",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.TimePointData"
@@ -12268,11 +13095,30 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_payload.TimePointData": {
             "type": "object",
             "properties": {
+                "effectiveUsage": {
+                    "description": "估算有效用量 (Key: ResourceName)",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number",
+                        "format": "float64"
+                    }
+                },
+                "status": {
+                    "description": "统计完成状态 (complete/partial/pending)",
+                    "type": "string",
+                    "enum": [
+                        "complete",
+                        "partial",
+                        "pending"
+                    ]
+                },
                 "timestamp": {
-                    "type": "string"
+                    "description": "时间桶起始时间 (UTC)",
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "usage": {
-                    "description": "Key: ResourceName, Value: Usage",
+                    "description": "分配用量 (Key: ResourceName)",
                     "type": "object",
                     "additionalProperties": {
                         "type": "number",
@@ -12461,6 +13307,24 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.DatasetUserCandidate"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo": {
             "type": "object",
             "properties": {
@@ -12539,6 +13403,21 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.CreateTensorboardResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsRankingResp"
                 },
                 "msg": {
                     "type": "string"
@@ -12749,6 +13628,21 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.ApprovalOrderResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApproveJobOrderResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.ApproveJobOrderResp"
                 },
                 "msg": {
                     "type": "string"
@@ -13160,6 +14054,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler_image.GetKanikoResponse"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_personalLLMConfigResp": {
             "type": "object",
             "properties": {
@@ -13485,6 +14394,23 @@ const docTemplate = `{
                 "NodePortType"
             ]
         },
+        "github_com_raids-lab_crater_internal_service_vcjob.JobLockDuration": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer"
+                },
+                "hours": {
+                    "type": "integer"
+                },
+                "isPermanent": {
+                    "type": "boolean"
+                },
+                "minutes": {
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_util.VolumeMount": {
             "type": "object",
             "properties": {
@@ -13551,6 +14477,9 @@ const docTemplate = `{
                     "$ref": "#/definitions/v1.ResourceList"
                 },
                 "containerRuntimeVersion": {
+                    "type": "string"
+                },
+                "cpuModel": {
                     "type": "string"
                 },
                 "gpuArch": {
@@ -13713,6 +14642,13 @@ const docTemplate = `{
                 "ip": {
                     "type": "string"
                 },
+                "jobName": {
+                    "description": "The admin endpoint populates these fields when the Pod matches a Crater job.",
+                    "type": "string"
+                },
+                "jobStatus": {
+                    "$ref": "#/definitions/volcano_sh_apis_pkg_apis_batch_v1alpha1.JobPhase"
+                },
                 "locked": {
                     "type": "boolean"
                 },
@@ -13761,7 +14697,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "userName": {
-                    "description": "管理员接口返回的字段（omitempty 表示字段为空时不序列化）",
+                    "description": "用户昵称（用于显示）",
                     "type": "string"
                 },
                 "userRealName": {
@@ -13968,6 +14904,9 @@ const docTemplate = `{
                 "reviewNotes": {
                     "type": "string"
                 },
+                "reviewedAt": {
+                    "type": "string"
+                },
                 "reviewer": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                 },
@@ -14009,6 +14948,31 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType"
+                }
+            }
+        },
+        "internal_handler.ApproveJobOrderReq": {
+            "type": "object",
+            "properties": {
+                "lock": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_vcjob.JobLockDuration"
+                },
+                "reviewNotes": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.ApproveJobOrderResp": {
+            "type": "object",
+            "properties": {
+                "approvedLock": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock"
+                },
+                "lockMessage": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
                 }
             }
         },
@@ -14162,6 +15126,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "weburl": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DatasetUserCandidate": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nickname": {
                     "type": "string"
                 }
             }
@@ -15998,6 +16976,75 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler_image.DeleteKanikoByIDListRequest": {
+            "type": "object",
+            "required": [
+                "idList"
+            ],
+            "properties": {
+                "action": {
+                    "enum": [
+                        "cancel",
+                        "delete"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/internal_handler_image.imageBuildRemovalAction"
+                        }
+                    ]
+                },
+                "idList": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "internal_handler_image.GetKanikoResponse": {
+            "type": "object",
+            "properties": {
+                "ID": {
+                    "type": "integer"
+                },
+                "buildSource": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildSource"
+                },
+                "canManage": {
+                    "type": "boolean"
+                },
+                "canViewBuildLogs": {
+                    "type": "boolean"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "dockerfile": {
+                    "type": "string"
+                },
+                "imageLink": {
+                    "type": "string"
+                },
+                "imagepackName": {
+                    "type": "string"
+                },
+                "nodeName": {
+                    "type": "string"
+                },
+                "podName": {
+                    "type": "string"
+                },
+                "podNameSpace": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus"
+                }
+            }
+        },
         "internal_handler_image.UpdateImageArchRequest": {
             "type": "object",
             "required": [
@@ -16052,6 +17099,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.JobType"
                 }
             }
+        },
+        "internal_handler_image.imageBuildRemovalAction": {
+            "type": "string",
+            "enum": [
+                "cancel",
+                "delete"
+            ],
+            "x-enum-varnames": [
+                "cancelImageBuild",
+                "deleteImageBuild"
+            ]
         },
         "internal_handler_operations.OperationLogResp": {
             "type": "object",

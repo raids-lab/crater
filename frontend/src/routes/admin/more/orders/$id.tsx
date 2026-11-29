@@ -27,7 +27,8 @@ import {
   Type,
   User,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -52,10 +53,15 @@ import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import {
   type ApprovalOrder,
   adminGetApprovalOrder,
+  listJobApprovalOrders,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
-import { listApprovalOrdersbyName } from '@/services/api/approvalorder'
-import { JobStatus, apiJobGetDetail, apiJobGetPods, getJobStateType } from '@/services/api/vcjob'
+import {
+  JobStatus,
+  apiAdminGetJobDetail,
+  apiJobGetPods,
+  getJobStateType,
+} from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
@@ -76,6 +82,7 @@ export const Route = createFileRoute('/admin/more/orders/$id')({
 })
 
 function RouteComponent() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const grafanaJob = useAtomValue(configGrafanaJobAtom)
   const { id } = Route.useParams()
@@ -102,8 +109,8 @@ function RouteComponent() {
 
   // Fetch job detail if it's a job
   const { data: jobDetail } = useQuery({
-    queryKey: ['job', 'detail', order?.name],
-    queryFn: () => apiJobGetDetail(order!.name),
+    queryKey: ['job', 'detail', order?.name, 'admin'],
+    queryFn: () => apiAdminGetJobDetail(order!.name),
     select: (res) => res.data,
     enabled: !!order && order.type === 'job',
   })
@@ -123,7 +130,7 @@ function RouteComponent() {
 
   const { data: ordersData } = useQuery({
     queryKey: ['approvalorders', 'byName', order?.name],
-    queryFn: () => listApprovalOrdersbyName(order!.name),
+    queryFn: () => listJobApprovalOrders(order!.name),
     select: (res) => res.data,
     enabled: !!order && order.type === 'job',
   })
@@ -151,19 +158,14 @@ function RouteComponent() {
     selectedJob,
     selectedExtHours,
     isDelayDialogOpen,
-    isFetchingJob,
+    isProcessingLock,
     handleApproveWithDelay,
-    setIsDelayDialogOpen,
-    clearSelection,
+    submitApprovalLock,
+    onDelayDialogOpenChange,
   } = useApprovalOrderLock()
 
   const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
-
-  const selectedOrderRef = useRef<ApprovalOrder | null>(null)
-  useEffect(() => {
-    selectedOrderRef.current = selectedOrder ?? null
-  }, [selectedOrder])
 
   const invalidateOrderLists = () => {
     queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] })
@@ -261,10 +263,26 @@ function RouteComponent() {
   }
 
   const isPendingStatus = order?.status === 'Pending'
-  const isProcessing = approveMutation.isPending || rejectMutation.isPending || isFetchingJob
+  const isProcessing = approveMutation.isPending || rejectMutation.isPending || isProcessingLock
 
   if (!order) {
     return <div className="text-muted-foreground p-6 text-center">工单不存在或已被删除</div>
+  }
+
+  const approvedLock = order.content?.approvedLock
+  let approvedLockDuration: string | undefined
+  if (approvedLock?.isPermanent) {
+    approvedLockDuration = t('ApprovalOrderTable.detail.approvedLockPermanent')
+  } else if (approvedLock?.durationMinutes != null) {
+    const hours = Math.floor(approvedLock.durationMinutes / 60)
+    const minutes = approvedLock.durationMinutes % 60
+    if (hours === 0) {
+      approvedLockDuration = t('ApprovalOrderTable.detail.durationMinutes', { minutes })
+    } else if (minutes === 0) {
+      approvedLockDuration = t('ApprovalOrderTable.detail.durationHours', { hours })
+    } else {
+      approvedLockDuration = t('ApprovalOrderTable.detail.durationHoursMinutes', { hours, minutes })
+    }
   }
 
   return (
@@ -378,8 +396,18 @@ function RouteComponent() {
                       <div className="flex justify-between border-t pt-2">
                         <span className="text-muted-foreground text-sm">延长时间</span>
                         <span className="font-medium">
-                          {order.content.approvalorderExtensionHours} 小时
+                          {t('ApprovalOrderTable.detail.durationHours', {
+                            hours: order.content.approvalorderExtensionHours,
+                          })}
                         </span>
+                      </div>
+                    )}
+                    {approvedLockDuration && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground text-sm">
+                          {t('ApprovalOrderTable.detail.approvedLockDuration')}
+                        </span>
+                        <span>{approvedLockDuration}</span>
                       </div>
                     )}
                   </CardContent>
@@ -447,28 +475,8 @@ function RouteComponent() {
           key={`${selectedOrder.id}-${selectedExtHours}`}
           jobs={[selectedJob]}
           open={isDelayDialogOpen}
-          setOpen={(open) => {
-            setIsDelayDialogOpen(open)
-            if (!open && !approveMutation.isPending) {
-              clearSelection()
-            }
-          }}
-          onSuccess={async () => {
-            const target = selectedOrderRef.current
-            if (!target) {
-              toast.error('未找到工单，无法批准')
-              return
-            }
-            try {
-              await approveMutation.mutateAsync(target)
-            } catch {
-              // 错误提示已在 mutation onError 中处理
-            } finally {
-              clearSelection()
-              await refetch()
-            }
-          }}
-          setExtend={selectedJob.locked}
+          setOpen={onDelayDialogOpenChange}
+          submitLock={submitApprovalLock}
           defaultDays={Math.floor(selectedExtHours / 24)}
           defaultHours={selectedExtHours % 24}
         />

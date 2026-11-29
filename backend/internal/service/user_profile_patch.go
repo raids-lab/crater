@@ -11,6 +11,8 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 )
 
+const profilePostgresDialect = "postgres"
+
 // PatchUserProfile atomically merges submitted keys and preserves unrelated edits.
 func PatchUserProfile(ctx context.Context, username string, patch, columns map[string]any) error {
 	return patchUserProfile(ctx, username, patch, columns, false)
@@ -26,7 +28,7 @@ func patchUserProfile(ctx context.Context, username string, patch, columns map[s
 	if columns == nil {
 		columns = map[string]any{}
 	}
-	postgres := db.Name() == "postgres"
+	postgres := db.Name() == profilePostgresDialect
 	base := any(gorm.Expr("COALESCE(NULLIF(attributes, 'null'), '{}')"))
 	changed := false
 	if nickname, ok := patch["nickname"]; ok {

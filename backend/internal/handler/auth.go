@@ -426,7 +426,7 @@ func (mgr *AuthMgr) Login(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	if err = mgr.updateUserIfNeeded(c, user, &attributes); err != nil {
+	if err = mgr.updateUserIfNeeded(c, user, &attributes, req.AuthMethod); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "User profile synchronization could not be completed. Retry "+
 			"or contact the "+
 			"platform administrator."))
@@ -481,6 +481,7 @@ func (mgr *AuthMgr) updateUserIfNeeded(
 	c context.Context,
 	user *model.User,
 	newAttr *model.UserAttribute,
+	method AuthMethod,
 ) error {
 	currentAttr := user.Attributes.Data()
 	previous := map[string]*string{"email": currentAttr.Email, "identity": currentAttr.Identity, "teacher": currentAttr.Teacher,
@@ -498,7 +499,8 @@ func (mgr *AuthMgr) updateUserIfNeeded(
 			patch[key] = *value
 		}
 	}
-	if config.GetConfig().Auth.LDAP.AttributeMapping.ExpiredAt != "" && !ptr.Equal(previousExpiry, newAttr.ExpiredAt) {
+	if method == AuthMethodLDAP && config.GetConfig().Auth.LDAP.AttributeMapping.ExpiredAt != "" &&
+		!ptr.Equal(previousExpiry, newAttr.ExpiredAt) {
 		patch["expiredAt"] = newAttr.ExpiredAt
 	}
 	if newAttr.Nickname != "" && newAttr.Nickname != user.Nickname {

@@ -43,6 +43,8 @@ definitions:
         type: string
       approvalorderTypeID:
         type: integer
+      approvedLock:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock'
     type: object
   github_com_raids-lab_crater_dao_model.ApprovalOrderStatus:
     enum:
@@ -80,6 +82,15 @@ definitions:
     x-enum-varnames:
     - ApprovalOrderTypeDataset
     - ApprovalOrderTypeJob
+  github_com_raids-lab_crater_dao_model.ApprovedJobLock:
+    properties:
+      durationMinutes:
+        type: integer
+      isPermanent:
+        type: boolean
+      lockedUntil:
+        type: string
+    type: object
   github_com_raids-lab_crater_dao_model.BuildSource:
     enum:
     - Dockerfile
@@ -94,6 +105,22 @@ definitions:
     - Snapshot
     - EnvdAdvanced
     - EnvdRaw
+  github_com_raids-lab_crater_dao_model.BuildStatus:
+    enum:
+    - Initial
+    - Pending
+    - Running
+    - Finished
+    - Failed
+    - Canceled
+    type: string
+    x-enum-varnames:
+    - BuildJobInitial
+    - BuildJobPending
+    - BuildJobRunning
+    - BuildJobFinished
+    - BuildJobFailed
+    - BuildJobCanceled
   github_com_raids-lab_crater_dao_model.CraterResourceType:
     enum:
     - gpu
@@ -422,19 +449,113 @@ definitions:
     - Desc
   github_com_raids-lab_crater_internal_payload.ResourceDetail:
     properties:
+      coverage:
+        description: 评估覆盖率
+        type: number
+        x-nullable: true
+      effectiveUsage:
+        description: 估算有效用量 (核时/卡时/GiB时)
+        type: number
       label:
         description: 显示名称 (例如 "NVIDIA V100", "CPU", "内存")
         type: string
+      profiledUsage:
+        description: 有监控摘要的分配用量 (核时/卡时/GiB时)
+        type: number
       type:
         description: 资源类型 (gpu, vgpu, rdma, common)
         type: string
       usage:
-        description: 用量 (核时/卡时/GiB时)
+        description: 分配用量 (核时/卡时/GiB时)
         type: number
+      utilization:
+        description: 加权平均利用率
+        type: number
+        x-nullable: true
+    type: object
+  github_com_raids-lab_crater_internal_payload.StatisticsProgress:
+    properties:
+      backfillComplete:
+        description: 历史回填是否全部完成
+        type: boolean
+      completeBefore:
+        description: 该日期之前均已完成 (YYYY-MM-DD)
+        type: string
+      coveredUntil:
+        description: 统计数据覆盖截止时间
+        format: date-time
+        type: string
+        x-nullable: true
+      firstDate:
+        description: 最早统计日期 (YYYY-MM-DD)
+        type: string
+      pendingDays:
+        description: 待补算天数
+        type: integer
+      ready:
+        description: 是否已完成至少一轮可用统计
+        type: boolean
+      updatedAt:
+        description: 最近更新时间
+        format: date-time
+        type: string
+        x-nullable: true
+    type: object
+  github_com_raids-lab_crater_internal_payload.StatisticsRankingResp:
+    properties:
+      progress:
+        allOf:
+        - $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsProgress'
+        description: 统计聚合进度
+      rows:
+        description: 排行列表
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsRankingRow'
+        type: array
+      total:
+        description: 总条数
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_payload.StatisticsRankingRow:
+    properties:
+      coverage:
+        description: 评估覆盖率
+        type: number
+        x-nullable: true
+      effectiveUsage:
+        description: 估算有效用量
+        type: number
+      id:
+        description: 用户ID或账户ID
+        type: integer
+      name:
+        description: 用户名或账户名
+        type: string
+      nickname:
+        description: 昵称
+        type: string
+      profiledUsage:
+        description: 已评估分配用量
+        type: number
+      rank:
+        description: 名次
+        type: integer
+      usage:
+        description: 分配用量
+        type: number
+      utilization:
+        description: 加权平均利用率
+        type: number
+        x-nullable: true
     type: object
   github_com_raids-lab_crater_internal_payload.StatisticsResp:
     properties:
+      progress:
+        allOf:
+        - $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsProgress'
+        description: 统计聚合进度
       series:
+        description: 时间序列数据
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.TimePointData'
         type: array
@@ -513,13 +634,28 @@ definitions:
     - TensorboardStatusReasonReady
   github_com_raids-lab_crater_internal_payload.TimePointData:
     properties:
+      effectiveUsage:
+        additionalProperties:
+          format: float64
+          type: number
+        description: '估算有效用量 (Key: ResourceName)'
+        type: object
+      status:
+        description: 统计完成状态 (complete/partial/pending)
+        enum:
+        - complete
+        - partial
+        - pending
+        type: string
       timestamp:
+        description: 时间桶起始时间 (UTC)
+        format: date-time
         type: string
       usage:
         additionalProperties:
           format: float64
           type: number
-        description: 'Key: ResourceName, Value: Usage'
+        description: '分配用量 (Key: ResourceName)'
         type: object
     type: object
   github_com_raids-lab_crater_internal_resputil.FacetItem:
@@ -641,6 +777,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.DatasetUserCandidate'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo:
     properties:
       code:
@@ -694,6 +842,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.CreateTensorboardResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_payload.StatisticsRankingResp'
       msg:
         type: string
     type: object
@@ -834,6 +992,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.ApprovalOrderResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApproveJobOrderResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ApproveJobOrderResp'
       msg:
         type: string
     type: object
@@ -1107,6 +1275,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_image.GetKanikoResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_personalLLMConfigResp:
     properties:
       code:
@@ -1324,6 +1502,17 @@ definitions:
     - _
     - IngressType
     - NodePortType
+  github_com_raids-lab_crater_internal_service_vcjob.JobLockDuration:
+    properties:
+      days:
+        type: integer
+      hours:
+        type: integer
+      isPermanent:
+        type: boolean
+      minutes:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_util.VolumeMount:
     properties:
       datasetID:
@@ -1369,6 +1558,8 @@ definitions:
       capacity:
         $ref: '#/definitions/v1.ResourceList'
       containerRuntimeVersion:
+        type: string
+      cpuModel:
         type: string
       gpuArch:
         type: string
@@ -1481,6 +1672,12 @@ definitions:
         type: string
       ip:
         type: string
+      jobName:
+        description: The admin endpoint populates these fields when the Pod matches
+          a Crater job.
+        type: string
+      jobStatus:
+        $ref: '#/definitions/volcano_sh_apis_pkg_apis_batch_v1alpha1.JobPhase'
       locked:
         type: boolean
       lockedTimestamp:
@@ -1511,7 +1708,7 @@ definitions:
         description: 用户ID（用于跳转）
         type: integer
       userName:
-        description: 管理员接口返回的字段（omitempty 表示字段为空时不序列化）
+        description: 用户昵称（用于显示）
         type: string
       userRealName:
         description: 用户真实名称（用于tooltip）
@@ -1642,6 +1839,8 @@ definitions:
         type: string
       reviewNotes:
         type: string
+      reviewedAt:
+        type: string
       reviewer:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
       reviewerID:
@@ -1671,6 +1870,22 @@ definitions:
     required:
     - name
     - type
+    type: object
+  internal_handler.ApproveJobOrderReq:
+    properties:
+      lock:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_vcjob.JobLockDuration'
+      reviewNotes:
+        type: string
+    type: object
+  internal_handler.ApproveJobOrderResp:
+    properties:
+      approvedLock:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock'
+      lockMessage:
+        type: string
+      message:
+        type: string
     type: object
   internal_handler.AuthMethod:
     enum:
@@ -1777,6 +1992,15 @@ definitions:
     - describe
     - name
     - url
+    type: object
+  internal_handler.DatasetUserCandidate:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      nickname:
+        type: string
     type: object
   internal_handler.DeleteProjectResp:
     properties:
@@ -2992,6 +3216,50 @@ definitions:
     - label
     - value
     type: object
+  internal_handler_image.DeleteKanikoByIDListRequest:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/internal_handler_image.imageBuildRemovalAction'
+        enum:
+        - cancel
+        - delete
+      idList:
+        items:
+          type: integer
+        type: array
+    required:
+    - idList
+    type: object
+  internal_handler_image.GetKanikoResponse:
+    properties:
+      ID:
+        type: integer
+      buildSource:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildSource'
+      canManage:
+        type: boolean
+      canViewBuildLogs:
+        type: boolean
+      createdAt:
+        type: string
+      description:
+        type: string
+      dockerfile:
+        type: string
+      imageLink:
+        type: string
+      imagepackName:
+        type: string
+      nodeName:
+        type: string
+      podName:
+        type: string
+      podNameSpace:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus'
+    type: object
   internal_handler_image.UpdateImageArchRequest:
     properties:
       archs:
@@ -3028,6 +3296,14 @@ definitions:
       taskType:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.JobType'
     type: object
+  internal_handler_image.imageBuildRemovalAction:
+    enum:
+    - cancel
+    - delete
+    type: string
+    x-enum-varnames:
+    - cancelImageBuild
+    - deleteImageBuild
   internal_handler_operations.OperationLogResp:
     properties:
       created_at:
@@ -3749,37 +4025,6 @@ info:
   title: Crater API
   version: 1.0.0
 paths:
-  /admin/nodes/{name}/pods:
-    get:
-      consumes:
-      - application/json
-      description: 获取节点Pod信息，包含作业和用户信息
-      parameters:
-      - description: 节点名称
-        in: path
-        name: name
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: 成功返回值描述
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod'
-        "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: 其他错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: 获取节点Pod信息（管理员）
-      tags:
-      - Node
   /auth/check:
     get:
       consumes:
@@ -4398,11 +4643,60 @@ paths:
       summary: 管理员获取审批工单详情
       tags:
       - approvalorder
+  /v1/admin/approvalorder/{id}/approve-and-lock:
+    put:
+      consumes:
+      - application/json
+      description: 在同一事务中锁定运行中的作业、批准工单并记录实际批准时长，省略锁定参数时使用工单申请时长
+      parameters:
+      - description: 工单ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 锁定时长及审核备注
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.ApproveJobOrderReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApproveJobOrderResp'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 批准作业工单并锁定作业
+      tags:
+      - approvalorder
   /v1/admin/approvalorder/{id}/review:
     put:
       consumes:
       - application/json
-      description: 管理员仅更新审批工单审核状态和审核备注，不覆盖申请内容
+      description: 审批数据集工单或拒绝、取消工单。批准作业工单使用 approve-and-lock
       parameters:
       - description: 工单ID
         in: path
@@ -4851,6 +5145,44 @@ paths:
       summary: 管理员模式下更新镜像的描述
       tags:
       - ImagePack
+  /v1/admin/images/getbyname:
+    get:
+      description: Returns full build configuration and pod information through the
+        admin route.
+      parameters:
+      - description: Image build name
+        in: query
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get any image build as an administrator
+      tags:
+      - ImagePack
   /v1/admin/images/image:
     get:
       consumes:
@@ -4900,19 +5232,22 @@ paths:
     post:
       consumes:
       - application/json
-      description: 管理员模式下根据任务状态智能处理：若任务状态为 Finished/Failed/Canceled 则执行删除操作；否则执行取消操作
+      description: Cancel active builds or delete terminal builds as an administrator.
+        Omit action to choose by status.
       parameters:
-      - description: 镜像构建任务ID列表
+      - description: Build IDs and optional action
         in: body
-        name: idList
+        name: request
         required: true
         schema:
-          items:
-            type: integer
-          type: array
+          $ref: '#/definitions/internal_handler_image.DeleteKanikoByIDListRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 管理员模式下删除或取消镜像制作任务（批量）
@@ -5015,6 +5350,37 @@ paths:
       summary: 排空节点
       tags:
       - admin
+  /v1/admin/nodes/{name}/pods:
+    get:
+      consumes:
+      - application/json
+      description: 获取节点Pod信息，匹配到 Crater 作业时包含 jobName、jobStatus、锁定状态和用户信息
+      parameters:
+      - description: 节点名称
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功返回值描述
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod'
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: 其他错误
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 获取节点Pod信息（管理员）
+      tags:
+      - Node
   /v1/admin/operation-logs:
     delete:
       consumes:
@@ -5889,6 +6255,114 @@ paths:
         database
       tags:
       - Resource
+  /v1/admin/statistics:
+    get:
+      description: 按 UTC 自然日统计，最多 366 天。时间区间为左闭右开。
+      parameters:
+      - description: 开始 UTC 日，UTC 00:00 (RFC3339)
+        in: query
+        name: startTime
+        required: true
+        type: string
+      - description: 结束 UTC 日，不包含，必须晚于开始时间 (RFC3339)
+        in: query
+        name: endTime
+        required: true
+        type: string
+      - description: day/week，默认 day
+        in: query
+        name: step
+        type: string
+      - description: user/account/cluster
+        in: query
+        name: scope
+        required: true
+        type: string
+      - description: scope=user 或 account 时必填，scope=cluster 时忽略
+        in: query
+        name: targetID
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsResp'
+      security:
+      - Bearer: []
+      summary: 获取管理员资源统计
+      tags:
+      - statistics
+  /v1/admin/statistics/rankings:
+    get:
+      description: 按 UTC 自然日统计，最多 366 天。时间区间为左闭右开。
+      parameters:
+      - description: 开始 UTC 日，UTC 00:00 (RFC3339)
+        in: query
+        name: startTime
+        required: true
+        type: string
+      - description: 结束 UTC 日，不包含，必须晚于开始时间 (RFC3339)
+        in: query
+        name: endTime
+        required: true
+        type: string
+      - description: cluster/account
+        in: query
+        name: scope
+        required: true
+        type: string
+      - description: scope=account 时必填，scope=cluster 时忽略
+        in: query
+        name: targetID
+        type: integer
+      - description: scope=account 时仅支持 user，scope=cluster 时支持 user/account
+        enum:
+        - user
+        - account
+        in: query
+        name: dimension
+        required: true
+        type: string
+      - description: usage/effectiveUsage/utilization
+        in: query
+        name: metric
+        required: true
+        type: string
+      - description: asc/desc
+        in: query
+        name: order
+        required: true
+        type: string
+      - description: 完整资源名，与 resourceType 二选一
+        in: query
+        name: resourceName
+        type: string
+      - description: gpu：全部整卡 GPU 资源
+        in: query
+        name: resourceType
+        type: string
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数，默认 20，最多 100
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp'
+      security:
+      - Bearer: []
+      summary: 获取管理员资源排名
+      tags:
+      - statistics
   /v1/admin/storage/capabilities:
     get:
       description: Probe storage quota providers and return diagnostics to platform
@@ -6494,6 +6968,41 @@ paths:
       security:
       - Bearer: []
       summary: Admin delete the job
+      tags:
+      - VolcanoJob
+  /v1/admin/vcjobs/{name}/detail:
+    get:
+      consumes:
+      - application/json
+      description: 按作业名称查询作业详情和锁定状态
+      parameters:
+      - description: Job Name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 作业详情（含 locked、permanentLocked 和 lockedTimestamp）
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Job not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Database error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 获取作业详情（管理员）
       tags:
       - VolcanoJob
   /v1/agent/chat:
@@ -7170,12 +7679,19 @@ paths:
     get:
       consumes:
       - application/json
-      description: 通过名称获取所有同名审批工单（无需身份验证）
+      description: 按名称查询当前用户可访问的作业或数据集的审批工单
       parameters:
       - description: 工单名称
         in: path
         name: name
         required: true
+        type: string
+      - description: 关联资源类型
+        enum:
+        - job
+        - dataset
+        in: query
+        name: type
         type: string
       produces:
       - application/json
@@ -7186,10 +7702,6 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ApprovalOrderResp'
         "400":
           description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "404":
-          description: 工单不存在
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
@@ -7520,7 +8032,7 @@ paths:
         "200":
           description: 成功返回值描述
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate'
         "400":
           description: Request parameter error
           schema:
@@ -8025,21 +8537,40 @@ paths:
       - ImagePack
   /v1/images/getbyname:
     get:
-      consumes:
-      - application/json
-      description: 获取imagepackname，搜索到imagepack
+      description: Owners receive full build details. Public and shared image readers
+        receive configuration without pod or node information.
       parameters:
-      - description: 获取ImagePack的name
+      - description: Image build name
         in: query
         name: name
         required: true
         type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 获取imagepack的详细信息
+      summary: Get a visible image build
       tags:
       - ImagePack
   /v1/images/grant:
@@ -8207,19 +8738,22 @@ paths:
     post:
       consumes:
       - application/json
-      description: 根据任务状态智能处理：若任务状态为 Finished/Failed/Canceled 则执行删除操作；否则执行取消操作
+      description: Cancel active builds or delete terminal builds. Omit action to
+        choose by status.
       parameters:
-      - description: 镜像构建任务ID列表
+      - description: Build IDs and optional action
         in: body
-        name: idList
+        name: request
         required: true
         schema:
-          items:
-            type: integer
-          type: array
+          $ref: '#/definitions/internal_handler_image.DeleteKanikoByIDListRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 删除或取消镜像制作任务（批量）
@@ -9789,24 +10323,23 @@ paths:
     get:
       consumes:
       - application/json
-      description: 获取指定时间范围、指定维度的资源使用统计（核时/卡时）
+      description: 按 UTC 自然日统计，最多 366 天。个人维度查询本人返回完整指标，查询他人仅返回占用量。账户管理员可查询完整指标。
       parameters:
-      - description: 开始时间 (RFC3339)
+      - description: 开始 UTC 自然日，必须为 UTC 00:00 (RFC3339)
         in: query
         name: startTime
         required: true
         type: string
-      - description: 结束时间 (RFC3339)
+      - description: 结束 UTC 自然日，不包含，必须为 UTC 00:00 且晚于开始时间 (RFC3339)
         in: query
         name: endTime
         required: true
         type: string
-      - description: 聚合粒度 (day/week)
+      - description: 聚合粒度 (day/week)，默认 day
         in: query
         name: step
-        required: true
         type: string
-      - description: 统计范围 (user/account/cluster)
+      - description: 统计范围 (user/account)
         in: query
         name: scope
         required: true
@@ -9814,6 +10347,7 @@ paths:
       - description: 目标ID (user_id 或 account_id)
         in: query
         name: targetID
+        required: true
         type: integer
       produces:
       - application/json
@@ -9825,6 +10359,75 @@ paths:
       security:
       - Bearer: []
       summary: 获取资源统计信息
+      tags:
+      - statistics
+  /v1/statistics/rankings:
+    get:
+      description: 按 UTC 自然日统计，最多 366 天。利用率缺失的对象不进入利用率排名。
+      parameters:
+      - description: 开始 UTC 日 (RFC3339)
+        in: query
+        name: startTime
+        required: true
+        type: string
+      - description: 结束 UTC 日，不包含 (RFC3339)
+        in: query
+        name: endTime
+        required: true
+        type: string
+      - description: account
+        in: query
+        name: scope
+        required: true
+        type: string
+      - description: 账户 ID
+        in: query
+        name: targetID
+        required: true
+        type: integer
+      - description: user
+        enum:
+        - user
+        in: query
+        name: dimension
+        required: true
+        type: string
+      - description: usage/effectiveUsage/utilization
+        in: query
+        name: metric
+        required: true
+        type: string
+      - description: asc/desc
+        in: query
+        name: order
+        required: true
+        type: string
+      - description: 完整资源名，与 resourceType 二选一
+        in: query
+        name: resourceName
+        type: string
+      - description: gpu：全部整卡 GPU 资源
+        in: query
+        name: resourceType
+        type: string
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数，默认 20，最多 100
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_payload_StatisticsRankingResp'
+      security:
+      - Bearer: []
+      summary: 获取资源用量与利用率排名
       tags:
       - statistics
   /v1/storage/capabilities:
@@ -10204,7 +10807,8 @@ paths:
         in: query
         name: page_size
         type: integer
-      - description: Sort fields
+      - description: Sort up to 3 fields including phase and id, prefix - for descending,
+          unknown phases last
         in: query
         name: sort
         type: string
@@ -10229,6 +10833,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query
@@ -10312,7 +10940,7 @@ paths:
     get:
       consumes:
       - application/json
-      description: 调用k8s get crd
+      description: 按作业名称查询作业详情和锁定状态
       parameters:
       - description: Job Name
         in: path
@@ -10323,7 +10951,7 @@ paths:
       - application/json
       responses:
         "200":
-          description: 任务描述
+          description: 作业详情（含 locked、permanentLocked 和 lockedTimestamp）
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
@@ -10336,7 +10964,7 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 获取jupyter详情
+      summary: 获取作业详情
       tags:
       - VolcanoJob
   /v1/vcjobs/{name}/event:
@@ -10668,7 +11296,8 @@ paths:
         in: query
         name: page_size
         type: integer
-      - description: Sort fields
+      - description: Sort up to 3 fields including phase and id, prefix - for descending,
+          unknown phases last
         in: query
         name: sort
         type: string
@@ -10689,6 +11318,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query
@@ -10716,6 +11369,8 @@ paths:
       - VolcanoJob
   /v1/vcjobs/all/facets:
     get:
+      description: Each facet ignores its own filter. Other filters, including the
+        other status dimension, and scopes apply.
       parameters:
       - description: Number of days to look back, -1 for all
         in: query
@@ -10738,6 +11393,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query
@@ -10757,6 +11436,8 @@ paths:
       - VolcanoJob
   /v1/vcjobs/facets:
     get:
+      description: Each facet ignores its own filter. Other filters, including the
+        other status dimension, and scopes apply.
       parameters:
       - description: Number of days to look back, -1 for all
         in: query
@@ -10779,6 +11460,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query
@@ -10969,7 +11674,8 @@ paths:
         in: query
         name: page_size
         type: integer
-      - description: Sort fields
+      - description: Sort up to 3 fields including phase and id, prefix - for descending,
+          unknown phases last
         in: query
         name: sort
         type: string
@@ -10990,6 +11696,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query
@@ -11025,6 +11755,8 @@ paths:
       - VolcanoJob
   /v1/vcjobs/user/{username}/facets:
     get:
+      description: Each facet ignores its own filter. Other filters, including the
+        other status dimension, and scopes apply.
       parameters:
       - description: Username
         in: path
@@ -11052,6 +11784,30 @@ paths:
         items:
           type: string
         name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
         type: array
       - description: Node name
         in: query

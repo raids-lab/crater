@@ -9,7 +9,7 @@ Configure profile fields under `backendConfig.userFields`, independently of auth
 
 ## Example
 
-A listed field is enabled; an absent field is disabled. Omission or `{}` disables all optional fields. The default values explicitly enable nickname, email, teacher, group, phone and expiration time. System columns (username, role, status, bans and actions) remain available.
+A listed field is enabled; an absent field is disabled. Omission or `{}` disables all optional fields. The Chart defaults to `userFields: {}` and an empty LDAP email mapping. Helm merges maps by key, so no fields are preset; specifying only `phone: {}` enables only phone. On upgrade, explicitly list every field to retain, especially `email: {}` for deployments using email notifications. To synchronize LDAP email, also set `auth.ldap.attributeMapping.email: mail`. System columns (username, role, status, bans and actions) remain available.
 
 ```yaml
 backendConfig:

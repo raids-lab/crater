@@ -186,7 +186,7 @@ func TestAuthenticationLocalCredentialsAndProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.updateUserIfNeeded(t.Context(), uidUser, &model.UserAttribute{GID: ptr.To("2002")}); err != nil {
+	if err := mgr.updateUserIfNeeded(t.Context(), uidUser, &model.UserAttribute{GID: ptr.To("2002")}, AuthMethodLDAP); err != nil {
 		t.Fatal(err)
 	}
 	attributes := uidUser.Attributes.Data()

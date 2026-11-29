@@ -69,7 +69,7 @@ export interface IJobInfo {
   resources?: Record<string, string>
   locked: boolean
   permanentLocked: boolean
-  lockedTimestamp?: string
+  lockedTimestamp?: string | null
   billedPointsTotal: number
 }
 
@@ -169,13 +169,19 @@ export enum PodGroupPhase {
   Completed = 'Completed',
 }
 
-// Display-only stages, kept out of JobPhase so they can never reach filters or requests.
+// UI stages use the phase query parameter, never the original status parameter.
 export enum JobDisplayPhase {
   Inqueue = 'Inqueue',
   Starting = 'Starting',
 }
 
 export type JobDisplayPhaseValue = JobPhase | JobDisplayPhase
+
+// Init is a wire encoding only: the persisted job state remains empty.
+export function encodeJobFilterPhase(phase: JobDisplayPhaseValue): string {
+  if (phase === JobPhase.Init) return 'Init'
+  return phase === JobPhase.Prequeue ? JobPhase.Pending : phase
+}
 
 export enum JobStatus {
   NotStarted = 'NotStarted',
@@ -241,6 +247,11 @@ export const getJobStateType = (phase: JobPhase): JobStatus => {
   return JobStatus.Unknown
 }
 
+export const canManageJobLock = (phase: JobPhase): boolean => {
+  const status = getJobStateType(phase)
+  return status === JobStatus.Running || status === JobStatus.NotStarted
+}
+
 export const apiJobBatchList = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IJobInfo>>>(JOB_URL, {
     searchParams: buildRemoteSearchParams(toJobProtocol(withJobTypes(params, batchJobTypes))),
@@ -282,12 +293,26 @@ function withJobTypes(params: RemoteTableParams, allowed: JobType[]): RemoteTabl
 }
 
 export function toJobProtocol(params: RemoteTableParams): RemoteTableParams {
-  const { jobType, ...filters } = params.filters
+  const { jobType, status, ...filters } = params.filters
+  const sort = params.sort
+    ?.split(',')
+    .map((field) => (field === 'status' ? 'phase' : field === '-status' ? '-phase' : field))
+    .join(',')
   return {
     ...params,
+    ...(sort ? { sort } : {}),
     filters: {
       ...filters,
       ...(jobType ? { job_type: jobType } : {}),
+      ...(status
+        ? {
+            phase: [
+              ...new Set(
+                status.map((value) => encodeJobFilterPhase(value as JobDisplayPhaseValue))
+              ),
+            ],
+          }
+        : {}),
     },
   }
 }
@@ -430,6 +455,9 @@ export interface IJupyterDetail {
   createdAt: string
   startedAt: string
   completedAt: string
+  locked: boolean
+  permanentLocked: boolean
+  lockedTimestamp?: string | null
 }
 
 export interface ISSHPortDetail {
@@ -569,7 +597,14 @@ export const apiJobUnlock = (jobName: string) =>
     name: jobName,
   })
 
-export const apiJobLock = (params: object) =>
+export interface JobLockDuration {
+  isPermanent: boolean
+  days: number
+  hours: number
+  minutes: number
+}
+
+export const apiJobLock = (params: JobLockDuration & { name: string }) =>
   apiV1Put<IResponse<string>>('admin/operations/add/locktime', params)
 
 export const apiJobGetDetail = (jobName: string) =>
