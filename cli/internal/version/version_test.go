@@ -154,8 +154,8 @@ func TestFileContractCompatibility(t *testing.T) {
 }
 
 func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
-	if APIVersion < 8 || MinSupportedBackendAPIVersion != 8 {
-		t.Fatalf("atomic job approval contract = %d, minimum backend = %d, want >=8/8",
+	if APIVersion < 8 || MinSupportedBackendAPIVersion < 8 {
+		t.Fatalf("atomic job approval contract = %d, minimum backend = %d, want >=8/>=8",
 			APIVersion, MinSupportedBackendAPIVersion)
 	}
 	if got := EvaluateCompatibility(7, 3); got != CompatibilityBackendTooOld {
@@ -164,7 +164,19 @@ func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
 	if got := evaluateCompatibility(7, 7, 8, 8); got != CompatibilityCLITooOld {
 		t.Fatalf("CLI with split job approval: got %s, want %s", got, CompatibilityCLITooOld)
 	}
-	if got := EvaluateCompatibility(8, 8); got != CompatibilityCompatible {
+	if got := evaluateCompatibility(8, 8, 8, 8); got != CompatibilityCompatible {
 		t.Fatalf("backend with approve-and-lock: got %s, want %s", got, CompatibilityCompatible)
+	}
+}
+
+func TestUserFieldsContractCompatibility(t *testing.T) {
+	if APIVersion != 10 || MinSupportedBackendAPIVersion != 10 {
+		t.Fatal("user fields requires API v10")
+	}
+	if EvaluateCompatibility(9, 8) != CompatibilityBackendTooOld {
+		t.Fatal("v9 has no user fields endpoint")
+	}
+	if EvaluateCompatibility(10, 8) != CompatibilityCompatible {
+		t.Fatal("v10 should be supported")
 	}
 }

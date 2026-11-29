@@ -893,7 +893,7 @@ type UserDatasetGetResp struct {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			req	path		DatasetGetReq			true	"数据集ID"
-//	@Success		200	{object}	resputil.Response[any]	"成功返回值描述"
+//	@Success		200	{object}	resputil.Response[[]DatasetUserCandidate]	"成功返回值描述"
 //	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/dataset/{datasetId}/usersNotIn [get]
@@ -916,17 +916,20 @@ func (mgr *DatasetMgr) ListUsersOutOfDataset(c *gin.Context) {
 		resputil.Error(c, fmt.Sprintf("Failed to scan user IDs: %v", err), resputil.NotSpecified)
 		return
 	}
-	var attributes []model.UserAttributeForScan
+	resp := make([]DatasetUserCandidate, 0)
 	if err := u.WithContext(c).Where(u.Status.Eq(uint8(model.StatusActive))).
-		Where(u.ID.NotIn(uids...)).Distinct().Select(u.Attributes).Scan(&attributes); err != nil {
+		Where(u.ID.NotIn(uids...)).Distinct().Select(u.ID, u.Name, u.Nickname).Scan(&resp); err != nil {
 		resputil.Error(c, fmt.Sprintf("Get UserDataset failed, detail: %v", err), resputil.NotSpecified)
 		return
 	}
-	resp := make([]model.UserAttribute, len(attributes))
-	for i := range attributes {
-		resp[i] = attributes[i].Attributes.Data()
-	}
 	resputil.Success(c, resp)
+}
+
+// DatasetUserCandidate contains only the canonical fields required by the sharing picker.
+type DatasetUserCandidate struct {
+	ID       uint   `json:"id"`
+	Name     string `json:"name"`
+	Nickname string `json:"nickname"`
 }
 
 type UserOfDatasetResp struct {
@@ -975,11 +978,12 @@ func (mgr *DatasetMgr) ListUserOfDataset(c *gin.Context) {
 		if err != nil {
 			resputil.Error(c, fmt.Sprintf("Can't find user :%v", err), resputil.InvalidRequest)
 		}
+		attributes := user.Attributes.Data()
 		res := UserOfDatasetResp{
 			ID:       uids[i],
 			IsOwner:  uids[i] == dataset.UserID,
 			Name:     user.Name,
-			UserInfo: user.Attributes,
+			UserInfo: datatypes.NewJSONType(visibleUserAttributes(c, user.ID, user.Nickname, &attributes)),
 		}
 		resp = append(resp, res)
 	}

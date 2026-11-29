@@ -22,3 +22,9 @@ func TestAtomicJobApprovalContractVersion(t *testing.T) {
 			APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
+
+func TestUserFieldsContractVersion(t *testing.T) {
+	if APIVersion != 10 || MinSupportedCLIAPIVersion != 8 {
+		t.Fatalf("user fields contract = %d, minimum CLI = %d, want 10/8", APIVersion, MinSupportedCLIAPIVersion)
+	}
+}

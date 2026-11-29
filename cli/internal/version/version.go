@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	// v9 adds the optional CPU model to node details.
-	APIVersion = 9
-	// Job order approval requires the v8 approve-and-lock endpoint.
-	MinSupportedBackendAPIVersion    = 8
+	// v10 adds user field configuration and configurable profile visibility.
+	APIVersion = 10
+	// User fields requires the v10 configuration endpoint.
+	MinSupportedBackendAPIVersion    = 10
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"
