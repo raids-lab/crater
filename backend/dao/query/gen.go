@@ -26,6 +26,7 @@ var (
 	CronJobRecord           *cronJobRecord
 	CudaBaseImage           *cudaBaseImage
 	Dataset                 *dataset
+	FileUploadSession       *fileUploadSession
 	GpuAnalysis             *gpuAnalysis
 	Image                   *image
 	ImageAccount            *imageAccount
@@ -61,6 +62,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	CronJobRecord = &Q.CronJobRecord
 	CudaBaseImage = &Q.CudaBaseImage
 	Dataset = &Q.Dataset
+	FileUploadSession = &Q.FileUploadSession
 	GpuAnalysis = &Q.GpuAnalysis
 	Image = &Q.Image
 	ImageAccount = &Q.ImageAccount
@@ -97,6 +99,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		CronJobRecord:           newCronJobRecord(db, opts...),
 		CudaBaseImage:           newCudaBaseImage(db, opts...),
 		Dataset:                 newDataset(db, opts...),
+		FileUploadSession:       newFileUploadSession(db, opts...),
 		GpuAnalysis:             newGpuAnalysis(db, opts...),
 		Image:                   newImage(db, opts...),
 		ImageAccount:            newImageAccount(db, opts...),
@@ -134,6 +137,7 @@ type Query struct {
 	CronJobRecord           cronJobRecord
 	CudaBaseImage           cudaBaseImage
 	Dataset                 dataset
+	FileUploadSession       fileUploadSession
 	GpuAnalysis             gpuAnalysis
 	Image                   image
 	ImageAccount            imageAccount
@@ -172,6 +176,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		CronJobRecord:           q.CronJobRecord.clone(db),
 		CudaBaseImage:           q.CudaBaseImage.clone(db),
 		Dataset:                 q.Dataset.clone(db),
+		FileUploadSession:       q.FileUploadSession.clone(db),
 		GpuAnalysis:             q.GpuAnalysis.clone(db),
 		Image:                   q.Image.clone(db),
 		ImageAccount:            q.ImageAccount.clone(db),
@@ -217,6 +222,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		CronJobRecord:           q.CronJobRecord.replaceDB(db),
 		CudaBaseImage:           q.CudaBaseImage.replaceDB(db),
 		Dataset:                 q.Dataset.replaceDB(db),
+		FileUploadSession:       q.FileUploadSession.replaceDB(db),
 		GpuAnalysis:             q.GpuAnalysis.replaceDB(db),
 		Image:                   q.Image.replaceDB(db),
 		ImageAccount:            q.ImageAccount.replaceDB(db),
@@ -252,6 +258,7 @@ type queryCtx struct {
 	CronJobRecord           ICronJobRecordDo
 	CudaBaseImage           ICudaBaseImageDo
 	Dataset                 IDatasetDo
+	FileUploadSession       IFileUploadSessionDo
 	GpuAnalysis             IGpuAnalysisDo
 	Image                   IImageDo
 	ImageAccount            IImageAccountDo
@@ -287,6 +294,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		CronJobRecord:           q.CronJobRecord.WithContext(ctx),
 		CudaBaseImage:           q.CudaBaseImage.WithContext(ctx),
 		Dataset:                 q.Dataset.WithContext(ctx),
+		FileUploadSession:       q.FileUploadSession.WithContext(ctx),
 		GpuAnalysis:             q.GpuAnalysis.WithContext(ctx),
 		Image:                   q.Image.WithContext(ctx),
 		ImageAccount:            q.ImageAccount.WithContext(ctx),

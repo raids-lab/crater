@@ -157,10 +157,10 @@ function RouteComponent() {
         to: `${order.id}`,
         search: (prev) => ({ ...prev, type: 'job' }),
       })
-    } else if (orderType === 'dataset') {
+    } else if (orderType === 'dataset' || orderType === 'large-file-upload') {
       navigate({
         to: `${order.id}`,
-        search: (prev) => ({ ...prev, type: 'dataset' }),
+        search: (prev) => ({ ...prev, type: orderType }),
       })
     }
   }
@@ -190,7 +190,12 @@ function RouteComponent() {
             approveOrder(order)
           }
         },
-        label: order.type === 'job' ? '批准并锁定' : '批准',
+        label:
+          order.type === 'large-file-upload'
+            ? t('fileActions.largeUpload.approve')
+            : order.type === 'job'
+              ? '批准并锁定'
+              : '批准',
         disabled: () => isApproving || isRejecting || isProcessingLock,
       },
       reject: {

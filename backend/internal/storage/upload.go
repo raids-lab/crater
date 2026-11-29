@@ -238,6 +238,18 @@ func normalizeUploadLogicalPath(raw string) (string, error) {
 	})
 }
 
+// NormalizePersonalUploadTarget resolves the logical destination of a personal-space upload.
+func NormalizePersonalUploadTarget(directory, filename string) (string, error) {
+	const maxFilenameBytes = 255
+	if strings.TrimSpace(filename) == "" || len(filename) > maxFilenameBytes ||
+		filename == "." || filename == parentPathSegment || strings.ContainsAny(filename, `/\`) {
+		return "", errors.New("invalid filename")
+	}
+	return normalizeStorageLogicalPath(directory+"/"+filename, func(root string) bool {
+		return root == model.UserPath
+	})
+}
+
 func normalizeWebDAVMutationLogicalPath(raw string) (string, error) {
 	return normalizeStorageLogicalPath(raw, func(root string) bool {
 		switch root {

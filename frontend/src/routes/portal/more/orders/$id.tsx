@@ -18,12 +18,19 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { CheckCircle, Clock, FileText, Type, User, UserCheck } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
-import { ApprovalOrderStatusBadge } from '@/components/badge/approvalorder-badge'
+import { LargeFileUploadDetails } from '@/components/approval-order/large-file-upload-details'
+import { LargeFileUploadTransfer } from '@/components/approval-order/large-file-upload-transfer'
+import {
+  ApprovalOrderStatusBadge,
+  ApprovalOrderType,
+  ApprovalOrderTypeBadge,
+} from '@/components/badge/approvalorder-badge'
 import DetailPage from '@/components/layout/detail-page'
 
 import { getApprovalOrder } from '@/services/api/approvalorder'
@@ -36,6 +43,7 @@ export const Route = createFileRoute('/portal/more/orders/$id')({
 })
 
 function RouteComponent() {
+  const { t } = useTranslation()
   const { id } = Route.useParams()
   const navigate = useNavigate()
   const orderId = Number(id) || 0
@@ -89,6 +97,8 @@ function RouteComponent() {
     return <div className="text-muted-foreground p-6 text-center">工单不存在或已被删除</div>
   }
 
+  const isLargeFileUpload = order.type === ApprovalOrderType.LargeFileUpload
+
   return (
     <DetailPage
       header={
@@ -99,15 +109,25 @@ function RouteComponent() {
               <p className="text-muted-foreground">查看工单的详细信息</p>
             </div>
           </div>
-          <div className="flex items-center space-x-2">
-            <Button variant="secondary" onClick={handleViewDetail}>
-              {detailButtonText || '查看详情'}
-            </Button>
-          </div>
+          {!isLargeFileUpload && (
+            <div className="flex items-center space-x-2">
+              <Button variant="secondary" onClick={handleViewDetail}>
+                {detailButtonText || '查看详情'}
+              </Button>
+            </div>
+          )}
         </div>
       }
       info={[
-        { title: '类型', icon: Type, value: order.type },
+        {
+          title: '类型',
+          icon: Type,
+          value: isLargeFileUpload ? (
+            <ApprovalOrderTypeBadge type={ApprovalOrderType.LargeFileUpload} />
+          ) : (
+            order.type
+          ),
+        },
         {
           title: '状态',
           icon: CheckCircle,
@@ -135,9 +155,14 @@ function RouteComponent() {
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <div className="flex flex-col gap-1">
-                    <span className="text-muted-foreground text-sm">申请原因</span>
+                    <span className="text-muted-foreground text-sm">
+                      {isLargeFileUpload ? t('fileActions.largeUpload.reason') : '申请原因'}
+                    </span>
                     <p className="font-medium">{order.content?.approvalorderReason || '-'}</p>
                   </div>
+                  {isLargeFileUpload && order.content?.largeFileUpload && (
+                    <LargeFileUploadDetails upload={order.content.largeFileUpload} />
+                  )}
                   {order.content?.approvalorderExtensionHours ? (
                     <div className="flex justify-between border-t pt-2">
                       <span className="text-muted-foreground text-sm">延长时间</span>
@@ -168,6 +193,13 @@ function RouteComponent() {
                     <span className="text-muted-foreground text-sm">审核备注</span>
                     <p className="text-sm">{order.reviewNotes || '暂无'}</p>
                   </div>
+                  {order.uploadSession && order.content?.largeFileUpload && (
+                    <LargeFileUploadTransfer
+                      key={order.uploadSession.id}
+                      session={order.uploadSession}
+                      upload={order.content.largeFileUpload}
+                    />
+                  )}
                 </CardContent>
               </Card>
             </div>

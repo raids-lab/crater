@@ -154,6 +154,14 @@ type Config struct {
 	// Storage contains persistent volume claim and path prefix configurations.
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
+		LargeFileUpload struct {
+			// Limits cover concurrent chunk writes and file verification across storage replicas.
+			MaxActivePerUser int `json:"maxActivePerUser,omitempty"`
+			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
+			// MaxMiBPerSecond caps each stream. Zero uses the default.
+			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
+		} `json:"largeFileUpload,omitempty"`
+
 		// Quota configures how CephFS directory quotas are read and written.
 		Quota struct {
 			// Enabled explicitly enables CephFS usage and quota management.

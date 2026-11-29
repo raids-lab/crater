@@ -1764,6 +1764,8 @@ func main() {
 				return nil
 			},
 		},
+		fileUploadSessionMigration(),
+		fileUploadIntegrityMigration(),
 	})
 
 	m.InitSchema(func(tx *gorm.DB) error {
@@ -1787,6 +1789,7 @@ func main() {
 			&model.ImageUser{},
 			&model.CudaBaseImage{},
 			&model.ApprovalOrder{},
+			&model.FileUploadSession{},
 			&model.ResourceNetwork{},
 			&model.ResourceVGPU{},
 			&model.ModelDownload{},
@@ -2027,6 +2030,44 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 		Rollback: func(_ *gorm.DB) error {
 			// Keep NULL: restoring zero IDs would violate the reviewer foreign key.
 			// No schema change is needed when rolling back the Go representation.
+			return nil
+		},
+	}
+}
+
+func fileUploadSessionMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202611290001",
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, &model.FileUploadSession{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Migrator().DropTable(&model.FileUploadSession{})
+		},
+	}
+}
+
+func fileUploadIntegrityMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202611290002",
+		Migrate: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			for _, column := range []string{"SHA256", "StagingKey"} {
+				if !tx.Migrator().HasColumn(session, column) {
+					if err := tx.Migrator().AddColumn(session, column); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			for _, column := range []string{"SHA256", "StagingKey"} {
+				if err := tx.Migrator().DropColumn(session, column); err != nil {
+					return err
+				}
+			}
 			return nil
 		},
 	}

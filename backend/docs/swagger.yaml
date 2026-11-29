@@ -45,6 +45,8 @@ definitions:
         type: integer
       approvedLock:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock'
+      largeFileUpload:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.LargeFileUpload'
     type: object
   github_com_raids-lab_crater_dao_model.ApprovalOrderStatus:
     enum:
@@ -72,16 +74,20 @@ definitions:
     enum:
     - dataset
     - job
+    - large-file-upload
     type: string
     x-enum-comments:
       ApprovalOrderTypeDataset: 数据集类型
       ApprovalOrderTypeJob: 任务类型
+      ApprovalOrderTypeLargeFileUpload: 大文件上传
     x-enum-descriptions:
     - 数据集类型
     - 任务类型
+    - 大文件上传
     x-enum-varnames:
     - ApprovalOrderTypeDataset
     - ApprovalOrderTypeJob
+    - ApprovalOrderTypeLargeFileUpload
   github_com_raids-lab_crater_dao_model.ApprovedJobLock:
     properties:
       durationMinutes:
@@ -186,6 +192,16 @@ definitions:
     - DataTypeDataset
     - DataTypeModel
     - DataTypeShareFile
+  github_com_raids-lab_crater_dao_model.FileUploadSessionStatus:
+    enum:
+    - Waiting
+    - Uploading
+    - Completed
+    type: string
+    x-enum-varnames:
+    - FileUploadSessionWaiting
+    - FileUploadSessionUploading
+    - FileUploadSessionCompleted
   github_com_raids-lab_crater_dao_model.GpuAnalysis:
     properties:
       command:
@@ -253,6 +269,17 @@ definitions:
     - JobTypeOpenMPI
     - JobTypeCustom
     - JobTypeTensorboard
+  github_com_raids-lab_crater_dao_model.LargeFileUpload:
+    properties:
+      fileName:
+        type: string
+      sha256:
+        type: string
+      sizeBytes:
+        type: integer
+      targetDir:
+        type: string
+    type: object
   github_com_raids-lab_crater_dao_model.ReviewStatus:
     enum:
     - 0
@@ -920,6 +947,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_crclient_ClusterNodeDetail:
     properties:
       code:
@@ -1488,6 +1525,13 @@ definitions:
       minutes:
         type: integer
     type: object
+  github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits:
+    properties:
+      maxActiveTotal:
+        type: integer
+      maxPendingPerUser:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_util.VolumeMount:
     properties:
       datasetID:
@@ -1832,6 +1876,8 @@ definitions:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderStatus'
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType'
+      uploadSession:
+        $ref: '#/definitions/internal_handler.FileUploadSessionResp'
     type: object
   internal_handler.ApprovalOrderreq:
     properties:
@@ -1844,6 +1890,8 @@ definitions:
       approvalorderTypeID:
         description: 关联的ID，可能是数据集或任务ID
         type: integer
+      largeFileUpload:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.LargeFileUpload'
       name:
         type: string
       status:
@@ -1851,7 +1899,6 @@ definitions:
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType'
     required:
-    - name
     - type
     type: object
   internal_handler.ApproveJobOrderReq:
@@ -2005,6 +2052,15 @@ definitions:
     - NotAllowed
     - ReadOnly
     - ReadWrite
+  internal_handler.FileUploadSessionResp:
+    properties:
+      confirmedBytes:
+        type: integer
+      id:
+        type: integer
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadSessionStatus'
+    type: object
   internal_handler.GpuAnalysisStatusResp:
     properties:
       enabled:
@@ -6437,6 +6493,38 @@ paths:
       summary: 设置 GPU 分析功能开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/large-file-upload-limits:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits'
+      security:
+      - Bearer: []
+      summary: Get large-file upload limits
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Upload limits
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits'
+      security:
+      - Bearer: []
+      summary: Update large-file upload limits
+      tags:
+      - SystemConfig
   /v1/admin/system-config/llm:
     delete:
       description: 清空 LLM 配置（BaseURL, Key, Model）并强制关闭 GPU 分析功能
@@ -7496,9 +7584,9 @@ paths:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: 大文件上传返回包含工单 id 的对象，其他类型返回消息
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
           description: 请求参数错误
           schema:

@@ -103,6 +103,10 @@ postgres:
 # Persistent volume claim and path prefix configurations
 # Required: All PVC names and prefix paths must be specified
 storage:
+  largeFileUpload:
+    maxActivePerUser: 1
+    maxActiveTotal: 5
+    maxMiBPerSecond: 32
   quota:
     # CephFS-only feature. Keep false for NFS and other storage backends.
     enabled: false

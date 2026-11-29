@@ -105,6 +105,7 @@ func main() {
 		storage.RegisterQuotaRoutes(r)
 	} else {
 		go storage.StartCheckSpace()
+		go storage.StartResumableUploadCleanup()
 		storage.RegisterRoutes(r)
 	}
 

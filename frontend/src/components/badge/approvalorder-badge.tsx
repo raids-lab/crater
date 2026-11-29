@@ -13,12 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { PhaseBadge } from './phase-badge'
 
 // 审批单类型枚举
 export enum ApprovalOrderType {
   Job = 'job',
   Dataset = 'dataset',
+  LargeFileUpload = 'large-file-upload',
 }
 
 // 审批单状态枚举
@@ -37,6 +40,10 @@ export const approvalOrderTypes = [
   {
     value: 'dataset',
     label: '数据迁移',
+  },
+  {
+    value: 'large-file-upload',
+    label: '大文件上传',
   },
 ]
 
@@ -115,6 +122,20 @@ const getApprovalOrderStatusLabel = (
 }
 
 export const ApprovalOrderTypeBadge = ({ type }: { type: ApprovalOrderType }) => {
+  const { t } = useTranslation()
+  if (type === ApprovalOrderType.LargeFileUpload) {
+    const label = t('fileActions.largeUpload.type')
+    return (
+      <PhaseBadge
+        phase={type}
+        getPhaseLabel={() => ({
+          label,
+          description: label,
+          color: 'text-highlight-blue bg-highlight-blue/10',
+        })}
+      />
+    )
+  }
   return <PhaseBadge phase={type} getPhaseLabel={getApprovalOrderTypeLabel} />
 }
 

@@ -138,6 +138,43 @@ func approvePendingJobOrder(
 	return result, nil
 }
 
+func reviewPendingOrder(
+	ctx context.Context, orderID, reviewerID uint, orderType model.ApprovalOrderType, req ReviewApprovalOrderReq,
+) error {
+	if orderType == model.ApprovalOrderTypeLargeFileUpload && req.Status == model.ApprovalOrderStatusApproved {
+		return query.Q.Transaction(func(tx *query.Query) error {
+			// This guarded update serializes competing reviews before a session is created.
+			if err := updatePendingOrderReview(ctx, tx, orderID, reviewerID, orderType, req); err != nil {
+				return err
+			}
+			return createFileUploadSession(ctx, tx, orderID)
+		})
+	}
+	return updatePendingOrderReview(ctx, query.Q, orderID, reviewerID, orderType, req)
+}
+
+func updatePendingOrderReview(
+	ctx context.Context, q *query.Query, orderID, reviewerID uint,
+	orderType model.ApprovalOrderType, req ReviewApprovalOrderReq,
+) error {
+	orders := q.ApprovalOrder
+	info, err := orders.WithContext(ctx).
+		Where(orders.ID.Eq(orderID),
+			orders.Status.Eq(string(model.ApprovalOrderStatusPending)), orders.Type.Eq(string(orderType))).
+		Updates(map[string]any{
+			"status":       req.Status,
+			"reviewer_id":  reviewerID,
+			"review_notes": req.ReviewNotes,
+		})
+	if err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "failed to review approval order")
+	}
+	if info.RowsAffected == 0 {
+		return bizerr.Conflict.ResourceStatusError.New("approval order changed before it could be reviewed")
+	}
+	return nil
+}
+
 func requestedJobLock(hours uint) (*vcjobservice.JobLockDuration, error) {
 	if hours == 0 {
 		return nil, bizerr.BadRequest.MissingParameter.New("provide a positive lock duration or request a permanent lock")

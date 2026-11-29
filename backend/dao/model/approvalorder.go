@@ -11,8 +11,9 @@ import (
 type ApprovalOrderType string
 
 const (
-	ApprovalOrderTypeDataset ApprovalOrderType = "dataset" // 数据集类型
-	ApprovalOrderTypeJob     ApprovalOrderType = "job"     // 任务类型
+	ApprovalOrderTypeDataset         ApprovalOrderType = "dataset"           // 数据集类型
+	ApprovalOrderTypeJob             ApprovalOrderType = "job"               // 任务类型
+	ApprovalOrderTypeLargeFileUpload ApprovalOrderType = "large-file-upload" // 大文件上传
 )
 
 // ApprovalOrderStatus 审批订单状态
@@ -31,6 +32,7 @@ type ApprovalOrderContent struct {
 	ApprovalOrderExtensionHours uint             `json:"approvalorderExtensionHours"` // 延长小时数
 	ApprovalOrderReason         string           `json:"approvalorderReason"`         // 审批原因
 	ApprovedLock                *ApprovedJobLock `json:"approvedLock,omitempty"`
+	LargeFileUpload             *LargeFileUpload `json:"largeFileUpload,omitempty"`
 }
 
 // ApprovedJobLock records the lock applied when a job order was approved.

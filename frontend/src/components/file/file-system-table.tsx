@@ -50,6 +50,7 @@ import { Label } from '@/components/ui/label'
 import { TimeDistance } from '@/components/custom/time-distance'
 import { FileSizeComponent } from '@/components/file/file-size'
 import FileUpload from '@/components/file/file-upload'
+import { LargeFileUploadRequestDialog } from '@/components/file/large-file-upload-request-dialog'
 import { getFolderTitle } from '@/components/file/lazy-file-tree'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
@@ -65,6 +66,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
+import { ButtonGroup } from '@/components/ui-custom/button-group'
 
 import { IAccount, apiAdminAccountList } from '@/services/api/account'
 import { AccessMode } from '@/services/api/auth'
@@ -75,7 +77,11 @@ import { IResponse } from '@/services/types'
 
 import useIsAdmin from '@/hooks/use-admin'
 
-import { FILE_SIZE_LIMITS, isFileSizeExceeded } from '@/utils/file-size'
+import {
+  FILE_SIZE_LIMITS,
+  FILE_UPLOAD_GATEWAY_MAX_MIB,
+  isFileSizeExceeded,
+} from '@/utils/file-size'
 import { atomBreadcrumb, atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
@@ -114,6 +120,7 @@ const getToolbarConfig = (t: (key: string) => string): DataTableToolbarConfig =>
 interface SpacefileTableProps {
   apiGetFiles: (path: string) => Promise<IResponse<FileItem[] | undefined>>
   path: string
+  enableLargeFileUpload?: boolean
 }
 
 const FileActions = ({
@@ -321,7 +328,11 @@ const FileActions = ({
   )
 }
 
-export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
+export default function FileSystem({
+  apiGetFiles,
+  path,
+  enableLargeFileUpload,
+}: SpacefileTableProps) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -679,7 +690,23 @@ export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
           >
             <ArrowLeftIcon className="size-4" />
           </TooltipButton>
-          <FileUpload uploadPath={path} disabled={isRoot}></FileUpload>
+          {enableLargeFileUpload && path.split('/')[0] === 'user' ? (
+            <ButtonGroup>
+              <FileUpload
+                uploadPath={path}
+                disabled={isRoot}
+                uploadHelp={t('fileActions.largeUpload.uploadTooltip', {
+                  limit: Math.min(
+                    FILE_UPLOAD_GATEWAY_MAX_MIB,
+                    FILE_SIZE_LIMITS.MAX_FILE_SIZE / (1024 * 1024)
+                  ),
+                })}
+              />
+              <LargeFileUploadRequestDialog targetDir={path} />
+            </ButtonGroup>
+          ) : (
+            <FileUpload uploadPath={path} disabled={isRoot} />
+          )}
           <Dialog>
             <DialogTrigger asChild>
               <TooltipButton

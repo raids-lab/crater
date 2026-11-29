@@ -24,11 +24,25 @@ export interface ApprovedJobLock {
   lockedUntil: string
 }
 
+export interface LargeFileUpload {
+  fileName: string
+  sizeBytes: number
+  targetDir: string
+  sha256?: string
+}
+
+export interface FileUploadSession {
+  id: number
+  status: 'Waiting' | 'Uploading' | 'Completed'
+  confirmedBytes: number
+}
+
 export interface Content {
   approvalorderTypeID: number
   approvalorderReason: string
   approvalorderExtensionHours: number
   approvedLock?: ApprovedJobLock
+  largeFileUpload?: LargeFileUpload
 }
 
 export interface ApprovalOrder {
@@ -37,6 +51,7 @@ export interface ApprovalOrder {
   type: string
   status: 'Pending' | 'Approved' | 'Rejected' | 'Canceled'
   content: Content
+  uploadSession?: FileUploadSession
   reviewNotes: string
   creatorID: number
   creator: IUserInfo
@@ -71,6 +86,15 @@ export const deleteApprovalOrder = (id: number) => {
 export const createApprovalOrder = (data: ApprovalOrderReq) => {
   return apiV1Post<IResponse<ApprovalOrder>>('approvalorder', data)
 }
+export const createLargeFileUploadOrder = (
+  largeFileUpload: LargeFileUpload & { sha256: string },
+  reason: string
+) =>
+  apiV1Post<IResponse<{ id: number }>>('approvalorder', {
+    type: 'large-file-upload',
+    largeFileUpload,
+    approvalOrderReason: reason,
+  })
 export const updateApprovalOrder = (id: number, data: ApprovalOrderReq) => {
   return apiV1Put<IResponse<ApprovalOrder>>(`approvalorder/${id}`, data)
 }

@@ -185,14 +185,15 @@ func (mgr *ApprovalOrderMgr) isJobRunning(jobStatus batch.JobPhase) bool {
 }
 
 type ApprovalOrderResp struct {
-	ID          uint                       `json:"id"`
-	Name        string                     `json:"name"`
-	Type        model.ApprovalOrderType    `json:"type"`
-	Status      model.ApprovalOrderStatus  `json:"status"`
-	Content     model.ApprovalOrderContent `json:"content"`
-	ReviewNotes string                     `json:"reviewNotes"`
-	CreatedAt   time.Time                  `json:"createdAt"`
-	ReviewedAt  *time.Time                 `json:"reviewedAt,omitempty"`
+	ID            uint                       `json:"id"`
+	Name          string                     `json:"name"`
+	Type          model.ApprovalOrderType    `json:"type"`
+	Status        model.ApprovalOrderStatus  `json:"status"`
+	Content       model.ApprovalOrderContent `json:"content"`
+	UploadSession *FileUploadSessionResp     `json:"uploadSession,omitempty"`
+	ReviewNotes   string                     `json:"reviewNotes"`
+	CreatedAt     time.Time                  `json:"createdAt"`
+	ReviewedAt    *time.Time                 `json:"reviewedAt,omitempty"`
 
 	CreatorID  uint           `json:"creatorID"`
 	Creator    model.UserInfo `json:"creator"`
@@ -296,12 +297,13 @@ func (mgr *ApprovalOrderMgr) ListAllApprovalOrders(c *gin.Context) {
 }
 
 type ApprovalOrderreq struct {
-	Name           string                    `json:"name" binding:"required"`
-	Type           model.ApprovalOrderType   `json:"type" binding:"required"`
-	Status         model.ApprovalOrderStatus `json:"status"`
-	TypeID         uint                      `json:"approvalorderTypeID"`         // 关联的ID，可能是数据集或任务ID
-	Reason         string                    `json:"approvalOrderReason"`         // 审批原因
-	ExtensionHours uint                      `json:"approvalOrderExtensionHours"` // 延长小时数
+	Name            string                    `json:"name" binding:"required_unless=Type large-file-upload"`
+	Type            model.ApprovalOrderType   `json:"type" binding:"required"`
+	Status          model.ApprovalOrderStatus `json:"status"`
+	TypeID          uint                      `json:"approvalorderTypeID"`         // 关联的ID，可能是数据集或任务ID
+	Reason          string                    `json:"approvalOrderReason"`         // 审批原因
+	ExtensionHours  uint                      `json:"approvalOrderExtensionHours"` // 延长小时数
+	LargeFileUpload *model.LargeFileUpload    `json:"largeFileUpload,omitempty"`
 }
 
 // swagger
@@ -313,7 +315,7 @@ type ApprovalOrderreq struct {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			body body ApprovalOrderreq true "审批工单信息"
-//	@Success		200 {object} resputil.Response[string] "成功返回值描述"
+//	@Success		200 {object} resputil.Response[any] "大文件上传返回包含工单 id 的对象，其他类型返回消息"
 //	@Failure		400 {object} resputil.Response[any] "请求参数错误"
 //	@Failure		500 {object} resputil.Response[any] "服务器错误"
 //	@Router			/v1/approvalorder [post]
@@ -329,6 +331,11 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 	token := util.GetToken(c)
 	if token.UserID == 0 {
 		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("cannot get user id"))
+		return
+	}
+
+	if req.Type == model.ApprovalOrderTypeLargeFileUpload {
+		mgr.createLargeFileUploadOrder(c, &req, token.UserID)
 		return
 	}
 
@@ -525,6 +532,11 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 		return
 	}
 
+	if existingOrder.Type == model.ApprovalOrderTypeLargeFileUpload || req.Type == model.ApprovalOrderTypeLargeFileUpload {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("submit a new large file upload order to change its details"))
+		return
+	}
+
 	if req.Status != "" && req.Status != model.ApprovalOrderStatusPending {
 		klog.Warningf("permission denied: user %d attempted to change order %d status to %s",
 			token.UserID, orderID.ID, req.Status)
@@ -623,27 +635,13 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 		return
 	}
 
-	info, err := ao.WithContext(c).
-		Where(ao.ID.Eq(orderID.ID),
-			ao.Status.Eq(string(model.ApprovalOrderStatusPending)), ao.Type.Eq(string(existingOrder.Type))).
-		Updates(map[string]any{
-			"status":       req.Status,
-			"reviewer_id":  token.UserID,
-			"review_notes": req.ReviewNotes,
-		})
-	if err != nil {
+	if err := reviewPendingOrder(c, orderID.ID, token.UserID, existingOrder.Type, req); err != nil {
 		klog.Errorf("failed to review approval order, reviewerID: %d, orderID: %d, err: %v",
 			token.UserID, orderID.ID, err)
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to review approval order"))
+		resputil.HandleError(c, err)
 		return
 	}
-
-	if info.RowsAffected == 0 {
-		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("approval order changed before it could be reviewed"))
-		return
-	}
-	klog.Infof("reviewed approval order successfully, reviewerID: %d, orderID: %d, affected rows: %d",
-		token.UserID, orderID.ID, info.RowsAffected)
+	klog.Infof("reviewed approval order successfully, reviewerID: %d, orderID: %d", token.UserID, orderID.ID)
 	resputil.Success(c, "review approvalorder successfully")
 }
 
@@ -776,8 +774,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	result := convertToApprovalOrderResp(order)
-	resputil.Success(c, result)
+	respondApprovalOrderDetail(c, order)
 }
 
 // swagger
@@ -832,8 +829,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	result := convertToApprovalOrderResp(order)
-	resputil.Success(c, result)
+	respondApprovalOrderDetail(c, order)
 }
 
 // 新增辅助函数：将单个 ApprovalOrder 转换为 ApprovalOrderResp
