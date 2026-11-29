@@ -78,6 +78,8 @@ helm install crater oci://ghcr.io/raids-lab/crater --values values.yaml
 | Volcano             | Base job scheduling framework    |
 | StorageClass (NFS)  | Distributed storage backend      |
 
+使用模型部署的集群还需准备 Kthena。 [Kthena 安装与复用](./deploy-on-cluster.mdx#29-kthena)
+
 ### IngressClass
 
 在生产集群中，常见做法是结合负载均衡器（如 MetalLB）与 Ingress 控制器一起使用。但在最小部署场景中，我们仅需要一个基础的 **Ingress-Nginx 控制器** 即可，将外部请求路由到集群内部服务。这样避免了对底层网络插件或负载均衡功能的额外依赖。
