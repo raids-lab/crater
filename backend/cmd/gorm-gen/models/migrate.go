@@ -1985,6 +1985,8 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 
 // jobClientIdentityMigration records which client submitted a job. The value is
 // self-declared by the client and is used for display and diagnostics only.
+// Jobs created before this migration carry no client identity; they remain
+// unknown/NULL because there is no reliable historical value to backfill.
 func jobClientIdentityMigration() *gormigrate.Migration {
 	type Job struct {
 		ClientType    string  `gorm:"type:varchar(16);not null;default:unknown;comment:作业创建客户端类型"`
