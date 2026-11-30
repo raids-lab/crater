@@ -8,8 +8,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const reclaimLockFileMode os.FileMode = 0o600
+
 func lockReclaimStorage(root *os.Root) (func(), error) {
-	file, err := root.OpenFile(".crater-reclaim.lock", os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0600)
+	file, err := root.OpenFile(".crater-reclaim.lock", os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, reclaimLockFileMode)
 	if err != nil {
 		return nil, err
 	}
