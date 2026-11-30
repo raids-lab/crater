@@ -130,7 +130,7 @@ Larger clusters commonly use a mixed design: local caches avoid consuming shared
 
 In Data & Images → Idle Data Management, administrators can filter platform-downloaded models and datasets by idle duration, review linked users, and confirm cleanup. Before deleting the directory, the backend rechecks Volcano Job mounts, active downloads, and managed file operations. Successful cleanup removes the resource associations and invalidates historical download records.
 
-Reclaim is disabled by default. Before enabling it, upgrade the frontend, backend, and full-mode `storage-server`, and confirm that migration `202611241335` has completed. The backend and storage server must use the same shared root and stable `storageKey`. Enable reclaim only for a root whose access is managed by Crater. Set `backendConfig.storage.reclaim.enabled` to `true` and configure `storageKey`. Keep that key when pausing new reclaim requests so directories pending cleanup stay protected.
+Helm deployments enable idle data reclamation by default and use `crater-idle-data-reclaim` as `backendConfig.storage.reclaim.storageKey`. Before using reclamation, confirm that the frontend, backend, and full-mode `storage-server` are upgraded and migration `202611241335` has completed. The backend and storage server must use the same `storageKey` and shared root, and Crater must manage access to that root. Set `backendConfig.storage.reclaim.enabled` to `false` to pause new requests. Keep `storageKey` set to protect directories pending cleanup.
 
 Crater blocks registration and mounting of `public`, `public/Models`, and `public/Datasets` as collection roots. Use `backendConfig.storage.blockedPublicPaths` to add exact public collection paths. Specific subdirectories remain available.
 
