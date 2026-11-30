@@ -47,7 +47,6 @@ import (
 	"github.com/raids-lab/crater/internal/handler/vcjob"
 	"github.com/raids-lab/crater/internal/service"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
-	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/alert"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
@@ -411,12 +410,7 @@ func jobClientInfo(job *batch.Job) (clientType model.ClientType, clientVersion *
 	if job == nil {
 		return model.ClientTypeUnknown, nil
 	}
-	clientType = util.NormalizeClientType(job.Annotations[vcjobservice.AnnotationKeyClientType])
-	version := util.NormalizeClientVersion(job.Annotations[vcjobservice.AnnotationKeyClientVersion])
-	if clientType != model.ClientTypeCLI || version == "" {
-		return clientType, nil
-	}
-	return clientType, ptr.To(version)
+	return vcjobservice.ResolveClientInfo(job.Annotations)
 }
 
 func (r *VcJobReconciler) generateCreateJobModel(ctx context.Context, job *batch.Job) (*model.Job, error) {
@@ -506,6 +500,8 @@ func (r *VcJobReconciler) generateUpdateJobModel(
 		podGroupPhase = podGroup.Status.Phase
 	}
 	record := r.buildUpdateJobModel(ctx, job, oldRecord)
+	// Keep provenance in sync for records first written by an older reconciler.
+	vcjobservice.ApplyClientInfoToRecord(record, job)
 	// Updates skips the zero value, so a missing PodGroup leaves the last observed phase in place.
 	record.PodGroupPhase = podGroupPhase
 	return record, nil

@@ -14,6 +14,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -69,6 +70,31 @@ func ApplyClientInfoAnnotations(
 		return
 	}
 	annotations[AnnotationKeyClientVersion] = clientVersion
+}
+
+// ResolveClientInfo returns the self-declared client type and CLI version from
+// job annotations. Invalid values collapse to unknown and an empty version.
+func ResolveClientInfo(annotations map[string]string) (model.ClientType, *string) {
+	clientType := util.NormalizeClientType(annotations[AnnotationKeyClientType])
+	version := util.NormalizeClientVersion(annotations[AnnotationKeyClientVersion])
+	if clientType != model.ClientTypeCLI || version == "" {
+		return clientType, nil
+	}
+	return clientType, &version
+}
+
+// ApplyClientInfoToRecord copies the job's client provenance onto a database
+// record. It is used by both the create and update reconciliation paths.
+func ApplyClientInfoToRecord(record *model.Job, job *batch.Job) {
+	if record == nil {
+		return
+	}
+	if job == nil {
+		record.ClientType = model.ClientTypeUnknown
+		record.ClientVersion = nil
+		return
+	}
+	record.ClientType, record.ClientVersion = ResolveClientInfo(job.Annotations)
 }
 
 func CalculateJobResources(job *batch.Job) v1.ResourceList {
