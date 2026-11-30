@@ -1249,6 +1249,7 @@
   "operationLog.timeRange.7d": "Last 7 days",
   "operationLog.timeRange.all": "All logs",
   "operationLog.title": "Operation Logs",
+  "operationLog.type.AdminJobExec": "Admin Job Exec",
   "operationLog.type.CancelExclusive": "Cancel Exclusive",
   "operationLog.type.CancelUnschedulable": "Unmark Unschedulable",
   "operationLog.type.DeleteJob": "Delete Job",
