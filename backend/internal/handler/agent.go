@@ -79,6 +79,7 @@ func (mgr *AgentMgr) RegisterPublic(g *gin.RouterGroup) {
 	g.POST("/llm/chat/completions", mgr.ProxyLLMChatCompletion)
 	g.POST("/runs/:id/complete", mgr.CompleteAgentRun)
 	g.GET("/jobs/:name/diagnostic", mgr.GetAgentJobDiagnostic)
+	g.GET("/job-diagnostics", mgr.GetAgentJobDiagnostics)
 	g.GET("/jobs/:name/scheduling-diagnosis", mgr.GetAgentJobSchedulingDiagnosis)
 	g.GET("/jobs", mgr.ListAgentJobs)
 	g.GET("/nodes", mgr.ListAgentNodes)

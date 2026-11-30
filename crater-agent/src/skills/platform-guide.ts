@@ -26,6 +26,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
       "根据当前身份提出需要用户确认的页面跳转。",
     ],
     limitations: [
+      "镜像构建只提供说明和列表页面跳转，不支持自动打开或填写构建表单。",
       "不能读取原始作业日志，也不能保证调度估算等于调度器最终决策。",
       "不能创建、修改、停止、删除或重新提交平台资源。",
       "不能越过当前身份和后端对象权限。",

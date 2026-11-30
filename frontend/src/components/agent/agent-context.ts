@@ -71,6 +71,7 @@ export interface AgentFormRuntime {
   snapshot: () => Record<string, unknown>
   optionsReady: () => boolean
   options: () => Record<string, AgentFormOptionSet>
+  preview?: (patches: readonly AgentFormPatch[]) => readonly string[]
   apply: (patches: readonly AgentFormPatch[]) => Promise<string[]>
 }
 

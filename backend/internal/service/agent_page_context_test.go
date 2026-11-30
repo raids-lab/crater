@@ -1,10 +1,24 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
+
+func TestAgentFormOptionsUseJavaScriptTextLimits(t *testing.T) {
+	for _, text := range []string{strings.Repeat("中", 200), strings.Repeat("中", 512), strings.Repeat("😀", 256)} {
+		if !validAgentFormOption(AgentFormOption{Value: "image", Label: text, Tags: []string{strings.Repeat("中", 64)}}) {
+			t.Fatal("valid Unicode option rejected")
+		}
+	}
+	for _, text := range []string{strings.Repeat("a", 513), strings.Repeat("中", 513), strings.Repeat("😀", 257)} {
+		if validAgentFormOption(AgentFormOption{Value: "image", Label: text}) {
+			t.Fatal("oversized option accepted")
+		}
+	}
+}
 
 func TestValidateAgentPageContextIdentityRoute(t *testing.T) {
 	t.Parallel()

@@ -19,9 +19,13 @@ Ask, for example, “Analyze only my five latest failed jobs” or “How many G
 
 “What jobs do I have now?” defaults to unfinished jobs. Recent records or explicit failed/completed filters query the corresponding history. A successful empty result means no jobs match that scope; paginated or omitted results are not a complete list.
 
+Long batch diagnoses retain each job's name and main evidence and disclose shortened details. You can follow up about a job; additional evidence may be queried again. A scheduling-data failure means data is temporarily unavailable, not that the job is no longer waiting.
+
 Generation shows a non-expandable status for waiting, tool execution, or answer generation. It hides on completion and stops spinning on cancellation or failure. Internal model reasoning is not shown; tool cards remain expandable for results. Status is temporary page state and is not restored after a refresh or conversation switch.
 
 When you request a new job and configuration assistance from another page, the side panel stays open after navigation confirmation and continues with a proposal based on the loaded GPU and image options. Navigation-only requests do not automatically generate proposals. If you did not specify an image, it may suggest a suitable basic Python image. If nothing can be safely matched, it explains why without an empty patch card. Form assistance changes only allowlisted fields on the current form; reopening a form requires a new proposal. Available resources are point-in-time estimates based on requests, not live utilization or a scheduling guarantee. Historical failures must be interpreted using the evidence retained for that job.
+
+For image builds, the assistant provides explanations and navigation to the build list only. It does not automatically open or fill Pip/Apt, Dockerfile, Envd, or Envd Script forms. Manual entry, template import/export, and submission remain available. Image recommendations and filling in job forms are unchanged. GPU model proposals warn that RDMA and vGPU settings will also reset using the same rules as manual selection.
 
 ## Configure a personal model
 

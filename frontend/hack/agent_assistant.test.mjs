@@ -17,6 +17,7 @@ import i18next from 'i18next'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
 const source = await readFile(
@@ -29,6 +30,130 @@ const { outputText } = ts.transpileModule(source, {
 const { getAgentResponseProgress: progress } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
+const valueSource = await readFile(
+  new URL('../src/components/agent/form-patch-values.ts', import.meta.url),
+  'utf8'
+)
+const { outputText: valuesOutput } = ts.transpileModule(valueSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+})
+const { matchesValueType } = await import(
+  `data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`
+)
+test('frontend and Agent accept the same field value examples', async () => {
+  const fixtures = JSON.parse(
+    await readFile(
+      new URL('../../crater-agent/src/form-patch-values.test.json', import.meta.url),
+      'utf8'
+    )
+  )
+  for (const fixture of fixtures)
+    assert.equal(
+      matchesValueType(fixture.value, fixture.type),
+      fixture.valid,
+      JSON.stringify(fixture)
+    )
+})
+
+test('GPU proposals disclose resets and apply explicit settings after resetField', async () => {
+  const source = await readFile(
+    new URL('../src/components/agent/use-agent-form-capability.ts', import.meta.url),
+    'utf8'
+  )
+  const ast = ts.createSourceFile('capability.ts', source, ts.ScriptTarget.Latest, true)
+  let register
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === 'useEffect')
+      register = node.arguments[0]
+    ts.forEachChild(node, visit)
+  }
+  visit(ast)
+  assert.ok(register)
+  const gpu = 'task.resource.gpu.model'
+  const network = 'task.resource.network.enabled'
+  const defaults = {
+    [network]: true,
+    'task.resource.network.model': 'default-network',
+    'task.resource.vgpu.enabled': false,
+    'task.resource.vgpu.models': undefined,
+  }
+  const values = { ...defaults, [gpu]: 'old', 'task.resource.vgpu.enabled': true }
+  const resets = []
+  let runtime
+  const compiled = ts.transpileModule(`const register = ${register.getText(ast)}; register();`, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+  })
+  runInNewContext(compiled.outputText, {
+    fields: [
+      { path: gpu, label: 'GPU', valueType: 'string' },
+      { path: network, label: 'RDMA', valueType: 'boolean' },
+    ],
+    capability: { id: 'job.jupyter' },
+    pathname: '/portal/jobs/new/jupyter-job',
+    crypto: { randomUUID: () => 'instance' },
+    t: (key) => key,
+    form: {
+      getValues: (path) => values[path],
+      resetField: (path) => {
+        resets.push(path)
+        values[path] = defaults[path]
+      },
+      setValue: (path, value) => {
+        values[path] = value
+      },
+      trigger: async () => true,
+    },
+    setRuntime: (value) => {
+      runtime = value
+    },
+    resourcesRef: { current: [{ name: 'new', label: 'New GPU', amountSingleMax: 1 }] },
+    imagesRef: { current: [] },
+    resourceErrorRef: { current: false },
+    imageErrorRef: { current: false },
+    matchesValueType,
+    resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
+  })
+  const patches = [
+    { path: gpu, value: 'new', reason: 'Requested' },
+    { path: network, value: false, reason: 'Requested' },
+  ]
+  assert.equal(runtime.preview(patches)[0], 'craterAgent.gpuDependenciesReset')
+  await runtime.apply(patches)
+  assert.equal(resets.length, 4)
+  assert.equal(values[gpu], 'new')
+  assert.equal(values[network], false)
+  assert.equal(values['task.resource.network.model'], 'default-network')
+  assert.equal(values['task.resource.vgpu.enabled'], false)
+  assert.equal(runtime.preview(patches).length, 0)
+})
+
+test('default and explicit Jupyter image queries share the same cache key', async () => {
+  const source = await readFile(new URL('../src/services/query/image.ts', import.meta.url), 'utf8')
+  const ast = ts.createSourceFile('image.ts', source, ts.ScriptTarget.Latest, true)
+  let initializer
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'queryBaseImages')
+      initializer = node.initializer
+    ts.forEachChild(node, visit)
+  }
+  visit(ast)
+  assert.ok(initializer)
+  const { outputText } = ts.transpileModule(`const query = ${initializer.getText(ast)}; query;`, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+  })
+  const requested = []
+  const query = runInNewContext(outputText, {
+    JobType: { Jupyter: 'jupyter' },
+    queryOptions: (options) => options,
+    apiJTaskImageList: (type) => requested.push(type),
+  })
+  const implicit = query()
+  const explicit = query('jupyter')
+  assert.equal(JSON.stringify(implicit.queryKey), JSON.stringify(explicit.queryKey))
+  implicit.queryFn()
+  explicit.queryFn()
+  assert.deepEqual(requested, ['jupyter', 'jupyter'])
+})
 const auditSource = await readFile(
   new URL('../src/components/agent/llm-config-audit.ts', import.meta.url),
   'utf8'

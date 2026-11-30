@@ -25,8 +25,12 @@ const capabilitySource = await readFile(
   'utf8'
 )
 const { outputText } = ts.transpileModule(capabilitySource, { compilerOptions })
-const { needsAgentFormOptions, isAgentNavigationBlocked, isAgentNavigationDestination } =
-  await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+const {
+  needsAgentFormOptions,
+  agentNavigationFormTarget,
+  isAgentNavigationBlocked,
+  isAgentNavigationDestination,
+} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
 const panelSource = await readFile(
   new URL('../src/components/agent/crater-agent-panel.tsx', import.meta.url),
   'utf8'
@@ -75,8 +79,11 @@ function navigationHarness(parts, ready = true) {
     isAgentNavigationBlocked,
     isAgentNavigationDestination,
     needsAgentFormOptions,
+    agentNavigationFormTarget,
     identity: 'user',
     formRuntimeRef: { current: undefined },
+    actionContextRef: { current: undefined },
+    clearActionContext: () => {},
     withToolAction: (action) => action(),
     navigate: async ({ to }) => {
       events.push(`navigate:${to}`)
@@ -141,6 +148,63 @@ test('missing requested forms report readiness rather than invalid GPU or image 
   const harness = navigationHarness([part], false)
   await harness.navigate('answer', part, jupyter)
   assert.deepEqual(harness.notices, ['craterAgent.formNotReady'])
+  assert.equal(part.output.formReady, false)
+})
+
+test('image-build navigation never opens or waits for a form, including old cards', async () => {
+  const path = '/portal/env/registry'
+  assert.equal(needsAgentFormOptions({ assistForm: true }, path), false)
+  assert.equal(agentNavigationFormTarget({ assistForm: true }, path), undefined)
+  for (const assistForm of [false, true]) {
+    const part = navigation('build', path, assistForm)
+    const harness = navigationHarness([part])
+    await harness.navigate('answer', part, path)
+    assert.deepEqual(harness.events, [`navigate:${path}`, 'save:build'])
+    assert.deepEqual(harness.notices, [])
+    assert.equal(part.output.capabilityId, undefined)
+  }
+})
+
+test('supported forms still require the correct identity rather than only a matching route', async () => {
+  const declaration = panelAST.statements.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'waitForFormOptions'
+  )
+  assert.ok(declaration)
+  const { outputText } = ts.transpileModule(
+    `${declaration.getText(panelAST)}; waitForFormOptions;`,
+    { compilerOptions }
+  )
+  const wait = runInNewContext(outputText, {
+    normalizedRoute: (path) => path.replace(/\/+$/, ''),
+    window: { setTimeout: (callback) => callback() },
+  })
+  const runtime = {
+    current: {
+      instanceId: 'create',
+      capability: { id: 'data.model-create', route: '/portal/data/models' },
+      optionsReady: () => true,
+    },
+  }
+  assert.equal(await wait('/portal/data/models', runtime, 'data.model-download'), false)
+  runtime.current = {
+    instanceId: 'download',
+    capability: { id: 'data.model-download', route: '/portal/data/models' },
+    optionsReady: () => true,
+  }
+  assert.equal(await wait('/portal/data/models', runtime, 'data.model-download'), true)
+})
+
+test('image builds retain manual forms and template buttons without Agent registration', async () => {
+  for (const name of ['pip-apt', 'dockerfile', 'envd', 'envd-raw']) {
+    const source = await readFile(
+      new URL(`../src/components/image/registry/${name}-sheet.tsx`, import.meta.url),
+      'utf8'
+    )
+    assert.doesNotMatch(source, /useAgentFormCapability|AgentActionButton|defineAgentFormFields/)
+    assert.match(source, /FormImportButton/)
+    assert.match(source, /FormExportButton/)
+    assert.match(source, /form\.handleSubmit\(onSubmit\)/)
+  }
 })
 
 test('navigation keeps identity checks and cannot open an administrator page as a user', async () => {

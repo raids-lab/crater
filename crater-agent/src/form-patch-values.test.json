@@ -1,0 +1,45 @@
+[
+  { "type": "string", "value": "example", "valid": true },
+  { "type": "string", "value": 12, "valid": false },
+  { "type": "number", "value": 4, "valid": true },
+  { "type": "number", "value": "4", "valid": false },
+  { "type": "boolean", "value": false, "valid": true },
+  { "type": "boolean", "value": "false", "valid": false },
+  { "type": "string-array", "value": ["node"], "valid": true },
+  { "type": "string-array", "value": [1], "valid": false },
+  { "type": "option-array", "value": [{ "value": "option" }], "valid": true },
+  { "type": "option-array", "value": [{ "value": 1 }], "valid": false },
+  {
+    "type": "volume-mount-array",
+    "value": [{ "type": 1, "subPath": "user", "mountPath": "/home/user" }],
+    "valid": true
+  },
+  {
+    "type": "volume-mount-array",
+    "value": [
+      { "type": 2, "subPath": "data", "mountPath": "/data", "datasetID": 0 }
+    ],
+    "valid": true
+  },
+  {
+    "type": "volume-mount-array",
+    "value": [{ "type": 3, "subPath": "user", "mountPath": "/home/user" }],
+    "valid": false
+  },
+  { "type": "forward-array", "value": "8888", "valid": false },
+  {
+    "type": "forward-array",
+    "value": [{ "name": "demo", "port": 8888 }],
+    "valid": true
+  },
+  {
+    "type": "forward-array",
+    "value": [{ "name": "demo", "port": 65536 }],
+    "valid": false
+  },
+  {
+    "type": "forward-array",
+    "value": [{ "name": "demo", "port": "8888" }],
+    "valid": false
+  }
+]

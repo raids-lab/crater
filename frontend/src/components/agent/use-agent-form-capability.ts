@@ -19,6 +19,8 @@ import { queryBaseImages } from '@/services/query/image'
 
 import { atomAgentFormRuntime } from '@/utils/store'
 
+import { matchesValueType } from './form-patch-values'
+
 interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   capability: AgentFormCapability
   fields: readonly AgentFormFieldDescriptor[]
@@ -77,6 +79,14 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           resourcesRef.current !== undefined ||
           resourceErrorRef.current) &&
         (imageFields.length === 0 || imagesRef.current !== undefined || imageErrorRef.current),
+      preview: (patches) =>
+        patches.some(
+          (patch) =>
+            patch.path.endsWith('.resource.gpu.model') &&
+            form.getValues(patch.path as FieldPath<TValues>) !== patch.value
+        )
+          ? [t('craterAgent.gpuDependenciesReset')]
+          : [],
       options: () => {
         const options: Record<string, AgentFormOptionSet> = {}
         const gpuItems = resourcesRef.current
@@ -149,10 +159,16 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         for (const { path, value } of changes) {
           if (!path.endsWith('.resource.gpu.model') || form.getValues(path) === value) continue
           const resourcePath = path.slice(0, -'.gpu.model'.length)
-          setField(`${resourcePath}.network.enabled` as FieldPath<TValues>, false)
-          setField(`${resourcePath}.network.model` as FieldPath<TValues>, undefined)
-          setField(`${resourcePath}.vgpu.enabled` as FieldPath<TValues>, false)
-          setField(`${resourcePath}.vgpu.models` as FieldPath<TValues>, undefined)
+          for (const dependency of [
+            'network.enabled',
+            'network.model',
+            'vgpu.enabled',
+            'vgpu.models',
+          ]) {
+            const dependencyPath = `${resourcePath}.${dependency}` as FieldPath<TValues>
+            form.resetField(dependencyPath)
+            changedPaths.push(dependencyPath)
+          }
         }
         for (const { path, value } of changes) {
           setField(path, value)
@@ -223,57 +239,4 @@ function normalizeGpuName(value: string): string {
     .toLowerCase()
     .replace(/nvidia|tesla|gpu|gib|gb/g, '')
     .replace(/[^a-z0-9]/g, '')
-}
-
-function matchesValueType(value: unknown, valueType: AgentFormFieldDescriptor['valueType']) {
-  switch (valueType) {
-    case 'string':
-      return typeof value === 'string'
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value)
-    case 'boolean':
-      return typeof value === 'boolean'
-    case 'string-array':
-      return Array.isArray(value) && value.every((item) => typeof item === 'string')
-    case 'option-array':
-      return Array.isArray(value) && value.every(isAgentOption)
-    case 'volume-mount-array':
-      return Array.isArray(value) && value.every(isAgentVolumeMount)
-    case 'forward-array':
-      return Array.isArray(value) && value.every(isAgentForward)
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isAgentOption(value: unknown) {
-  return isRecord(value) && typeof value.value === 'string'
-}
-
-function isAgentVolumeMount(value: unknown) {
-  return (
-    isRecord(value) &&
-    typeof value.type === 'number' &&
-    Number.isInteger(value.type) &&
-    (value.type === 1 || value.type === 2) &&
-    typeof value.subPath === 'string' &&
-    typeof value.mountPath === 'string' &&
-    (value.datasetID === undefined ||
-      (typeof value.datasetID === 'number' &&
-        Number.isInteger(value.datasetID) &&
-        value.datasetID >= 0))
-  )
-}
-
-function isAgentForward(value: unknown) {
-  return (
-    isRecord(value) &&
-    typeof value.name === 'string' &&
-    typeof value.port === 'number' &&
-    Number.isInteger(value.port) &&
-    value.port >= 1 &&
-    value.port <= 65_535
-  )
 }

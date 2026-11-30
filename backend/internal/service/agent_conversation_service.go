@@ -722,13 +722,15 @@ func hasAcceptedAgentFormNavigation(parts []byte) bool {
 			continue
 		}
 		var output struct {
-			Status string `json:"status"`
+			Status    string `json:"status"`
+			FormReady *bool  `json:"formReady"`
 		}
 		var input struct {
 			AssistForm bool `json:"assistForm"`
 		}
 		if json.Unmarshal(part.Input, &input) == nil && input.AssistForm &&
-			json.Unmarshal(part.Output, &output) == nil && output.Status == "accepted" {
+			json.Unmarshal(part.Output, &output) == nil && output.Status == "accepted" &&
+			(output.FormReady == nil || *output.FormReady) {
 			return true
 		}
 	}

@@ -15,6 +15,7 @@ import { z } from "zod";
 import { createCraterAgent, createCraterModel } from "../agent/crater-agent.js";
 import { matchesBearerToken } from "../auth.js";
 import type { AgentConfig } from "../config.js";
+import { formPatchesSchema } from "../form-patches.js";
 import {
   agentIdentitySchema,
   pageContextSchema,
@@ -174,6 +175,7 @@ export function createChatRoutes(config: AgentConfig) {
       contextToken,
       skill,
       parsed.data.identityScope,
+      form,
     );
     const result = await agent.stream({
       messages: await convertToModelMessages(modelHistory(messages), {
@@ -314,6 +316,11 @@ function isConfirmedFormNavigation(
         part.output !== null &&
         "status" in part.output &&
         part.output.status === "accepted" &&
+        (!("formReady" in part.output) || part.output.formReady !== false) &&
+        (!("capabilityId" in part.output) ||
+          part.output.capabilityId === pageContext.form?.capabilityId) &&
+        (!("instanceId" in part.output) ||
+          part.output.instanceId === pageContext.form?.instanceId) &&
         "path" in part.output &&
         part.output.path === pageContext.route,
     )
@@ -365,45 +372,13 @@ async function generateFormProposal(
     } catch {
       continue;
     }
-    const parsed = formProposalSchema.safeParse(value);
-    if (!parsed.success || !proposalMatchesForm(parsed.data, form)) continue;
+    const parsed = formProposalSchema
+      .extend({ patches: formPatchesSchema(form) })
+      .safeParse(value);
+    if (!parsed.success) continue;
     return parsed.data;
   }
   throw new Error("model did not return a valid form proposal");
-}
-
-function proposalMatchesForm(
-  proposal: z.infer<typeof formProposalSchema>,
-  form: NonNullable<z.infer<typeof pageContextSchema>["form"]>,
-): boolean {
-  const fields = new Map(form.fields.map((field) => [field.path, field]));
-  const paths = new Set<string>();
-  for (const patch of proposal.patches) {
-    const field = fields.get(patch.path);
-    if (!field || paths.has(patch.path)) return false;
-    paths.add(patch.path);
-    if (
-      (field.valueType === "string" && typeof patch.value !== "string") ||
-      (field.valueType === "number" &&
-        (typeof patch.value !== "number" || !Number.isFinite(patch.value))) ||
-      (field.valueType === "boolean" && typeof patch.value !== "boolean")
-    ) {
-      return false;
-    }
-    if (
-      patch.path.endsWith(".resource.gpu.model") ||
-      patch.path.endsWith(".image.imageLink")
-    ) {
-      if (
-        !form.options?.[patch.path]?.items.some(
-          (item) => item.value === patch.value,
-        )
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 function pageContextMatchesIdentity(

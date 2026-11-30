@@ -11,9 +11,7 @@ import (
 	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	podresource "k8s.io/component-helpers/resource"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -274,49 +272,13 @@ func agentJobSummaries(jobs []model.Job, identity AgentIdentity) []AgentJobSumma
 }
 
 func (s *AgentPlatformReadService) ListNodes(ctx context.Context) ([]AgentNodeCapacity, error) {
-	if s.kubeClient == nil {
-		return nil, bizerr.ServiceError.ServiceUnavailable.New("Kubernetes node data is unavailable")
-	}
-	nodes, err := s.kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	snapshot, err := loadAgentNodeResources(ctx, s.kubeClient, "")
 	if err != nil {
-		return nil, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "failed to read Kubernetes nodes")
+		return nil, err
 	}
-	pods, err := s.kubeClient.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "failed to read Kubernetes pod requests")
-	}
-	requestedByNode := make(map[string]v1.ResourceList)
-	workloadsByNode := make(map[string]int)
-	for index := range pods.Items {
-		pod := &pods.Items[index]
-		if pod.Spec.NodeName == "" || pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed {
-			continue
-		}
-		requestedByNode[pod.Spec.NodeName] = utils.SumResources(
-			requestedByNode[pod.Spec.NodeName], podresource.PodRequests(pod, podresource.PodResourcesOptions{}),
-		)
-		workloadsByNode[pod.Spec.NodeName]++
-	}
-	observedAt := time.Now()
-	result := make([]AgentNodeCapacity, 0, len(nodes.Items))
-	for index := range nodes.Items {
-		node := &nodes.Items[index]
-		requested := requestedByNode[node.Name]
-		available := nonNegativeResources(utils.SubtractResource(node.Status.Allocatable, requested))
-		result = append(result, AgentNodeCapacity{
-			Name:               node.Name,
-			Role:               agentNodeRole(node),
-			Architecture:       node.Status.NodeInfo.Architecture,
-			Ready:              agentNodeReady(node),
-			Schedulable:        !node.Spec.Unschedulable,
-			Capacity:           agentResourceStrings(node.Status.Capacity),
-			Allocatable:        agentResourceStrings(node.Status.Allocatable),
-			Requested:          agentResourceStrings(requested),
-			EstimatedAvailable: agentResourceStrings(available),
-			Accelerators:       agentAcceleratorStrings(node.Status.Capacity),
-			Workloads:          workloadsByNode[node.Name],
-			ObservedAt:         observedAt,
-		})
+	result := make([]AgentNodeCapacity, 0, len(snapshot.nodes))
+	for index := range snapshot.nodes {
+		result = append(result, snapshot.nodeCapacity(&snapshot.nodes[index]))
 	}
 	sort.Slice(result, func(left, right int) bool { return result[left].Name < result[right].Name })
 	return result, nil
@@ -330,20 +292,16 @@ func (s *AgentPlatformReadService) GetNodeCapacity(
 	if name == "" {
 		return nil, bizerr.BadRequest.MissingParameter.New("node name is required")
 	}
-	nodes, err := s.ListNodes(ctx)
+	snapshot, err := loadAgentNodeResources(ctx, s.kubeClient, name)
 	if err != nil {
 		return nil, err
 	}
-	for index := range nodes {
-		if nodes[index].Name == name {
-			return &nodes[index], nil
-		}
-	}
-	return nil, bizerr.NotFound.K8sResourceNotFound.New("node not found")
+	result := snapshot.nodeCapacity(&snapshot.nodes[0])
+	return &result, nil
 }
 
 func (s *AgentPlatformReadService) GetClusterCapacity(ctx context.Context) (*AgentClusterCapacity, error) {
-	nodes, err := s.ListNodes(ctx)
+	snapshot, err := loadAgentNodeResources(ctx, s.kubeClient, "")
 	if err != nil {
 		return nil, err
 	}
@@ -351,21 +309,28 @@ func (s *AgentPlatformReadService) GetClusterCapacity(ctx context.Context) (*Age
 	requested := make(v1.ResourceList)
 	available := make(v1.ResourceList)
 	accelerators := make(v1.ResourceList)
-	result := &AgentClusterCapacity{NodeCount: len(nodes), ObservedAt: time.Now()}
-	for index := range nodes {
-		node := &nodes[index]
-		accelerators = utils.SumResources(accelerators, parseAgentResourceStrings(node.Accelerators))
-		if node.Ready {
+	result := &AgentClusterCapacity{NodeCount: len(snapshot.nodes), ObservedAt: snapshot.observedAt}
+	for index := range snapshot.nodes {
+		node := &snapshot.nodes[index]
+		for name, quantity := range node.Status.Capacity {
+			if strings.Contains(string(name), "/") {
+				accelerators = utils.SumResources(accelerators, v1.ResourceList{name: quantity})
+			}
+		}
+		ready := agentNodeReady(node)
+		if ready {
 			result.ReadyNodes++
 		}
-		if node.Ready && node.Schedulable {
+		if ready && !node.Spec.Unschedulable {
 			result.SchedulableNodes++
 		} else {
 			continue
 		}
-		allocatable = utils.SumResources(allocatable, parseAgentResourceStrings(node.Allocatable))
-		requested = utils.SumResources(requested, parseAgentResourceStrings(node.Requested))
-		available = utils.SumResources(available, parseAgentResourceStrings(node.EstimatedAvailable))
+		allocatable = utils.SumResources(allocatable, node.Status.Allocatable)
+		requested = utils.SumResources(requested, snapshot.requested[node.Name])
+		available = utils.SumResources(available, nonNegativeResources(
+			utils.SubtractResource(node.Status.Allocatable, snapshot.requested[node.Name]),
+		))
 	}
 	result.Allocatable = agentResourceStrings(allocatable)
 	result.Requested = agentResourceStrings(requested)
@@ -440,17 +405,6 @@ func nonNegativeResources(resources v1.ResourceList) v1.ResourceList {
 			continue
 		}
 		result[name] = quantity.DeepCopy()
-	}
-	return result
-}
-
-func parseAgentResourceStrings(values map[string]string) v1.ResourceList {
-	result := make(v1.ResourceList, len(values))
-	for name, value := range values {
-		quantity, err := resource.ParseQuantity(value)
-		if err == nil {
-			result[v1.ResourceName(name)] = quantity
-		}
 	}
 	return result
 }

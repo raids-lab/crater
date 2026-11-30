@@ -53,6 +53,28 @@ func (mgr *AgentMgr) GetAgentJobDiagnostic(c *gin.Context) {
 	resputil.Success(c, snapshot)
 }
 
+func (mgr *AgentMgr) GetAgentJobDiagnostics(c *gin.Context) {
+	claims, ok := mgr.getInternalAgentClaims(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		Names []string `form:"jobName" binding:"required,min=1,max=10,dive,required,max=253"`
+	}
+	if err := c.ShouldBindQuery(&request); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid Agent diagnostic job names"))
+		return
+	}
+	result, err := mgr.diagnostics.GetSnapshots(
+		c.Request.Context(), claims.UserID, claims.AccountID, claims.IdentityScope, request.Names,
+	)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, result)
+}
+
 func (mgr *AgentMgr) GetAgentJobSchedulingDiagnosis(c *gin.Context) {
 	claims, ok := mgr.getInternalAgentClaims(c)
 	if !ok {

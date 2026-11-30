@@ -54,10 +54,10 @@ export const queryBuildDetail = (name: string, isAdmin: boolean, account?: strin
     staleTime: 0,
   })
 
-export const queryBaseImages = (type?: JobType) => {
+export const queryBaseImages = (type: JobType = JobType.Jupyter) => {
   return queryOptions({
     queryKey: ['images', type],
-    queryFn: () => apiJTaskImageList(type || JobType.Jupyter),
+    queryFn: () => apiJTaskImageList(type),
     select: (res) => {
       const items = Array.from(
         new Map(res.data.images.map((item) => [item.imageLink, item])).values()

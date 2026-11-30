@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
 import { convertToModelMessages, type ToolExecutionOptions } from "ai";
 
 import { selectSkill } from "../skills/select.js";
 import { pageContextSchema } from "../page-context.js";
 import { boundToolResult, selectSkillTools } from "./registry.js";
+import { formPatchesSchema } from "../form-patches.js";
+import { boundRunCompletion } from "../routes/chat.js";
 
 const config = {
   port: 8000,
@@ -138,6 +141,57 @@ void test("all entry points share read tools; navigation stays role scoped", asy
   assert.ok(!JSON.stringify(messages).includes("partial"));
 });
 
+void test("image builds keep navigation but never enable form patches, including old contexts", () => {
+  for (const capabilityId of [
+    "image.pip-apt",
+    "image.dockerfile",
+    "image.envd",
+    "image.envd-raw",
+  ]) {
+    const skill = selectSkill("user", {
+      route: "/portal/env/registry",
+      action: "assist-form",
+      title: "Build",
+      prompt: "Fill this form",
+      form: {
+        instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+        capabilityId,
+        schemaVersion: 1,
+        title: "Build",
+        fields: [
+          { path: "description", label: "Description", valueType: "string" },
+        ],
+        currentValues: {},
+      },
+    });
+    assert.ok(!skill.activeTools.includes("propose_form_patch"));
+    assert.ok(skill.activeTools.includes("navigate_to_page"));
+    const tools = selectSkillTools(skill.activeTools, config, "signed", "user");
+    const schema = tools.navigate_to_page?.inputSchema as {
+      safeParse: (value: unknown) => { success: boolean };
+    };
+    assert.equal(
+      schema.safeParse({
+        path: "/portal/env/registry",
+        label: "Build list",
+        reason: "Requested",
+        assistForm: false,
+      }).success,
+      true,
+    );
+    assert.equal(
+      schema.safeParse({
+        path: "/portal/env/registry",
+        label: "Build",
+        reason: "Requested",
+        assistForm: true,
+        capabilityId,
+      }).success,
+      false,
+    );
+  }
+});
+
 void test("bounded batch queries preserve partial errors and stop on cancellation", async (t) => {
   const calls: string[] = [];
   const controller = new AbortController();
@@ -151,12 +205,20 @@ void test("bounded batch queries preserve partial errors and stop on cancellatio
         new Headers(init?.headers).get("X-Crater-Agent-Context"),
         "signed",
       );
-      if (url.includes("cancel")) controller.abort();
+      init?.signal?.throwIfAborted();
       return Promise.resolve(
         Response.json({
-          code: url.includes("missing") ? 404 : 0,
-          data: {},
-          msg: "not found",
+          code: 0,
+          data: {
+            status: "partial-error",
+            requested: 2,
+            succeeded: 1,
+            failed: 1,
+            results: [
+              { jobName: "first", status: "success", data: {} },
+              { jobName: "missing", status: "error", error: "not found" },
+            ],
+          },
         }),
       );
     },
@@ -173,14 +235,136 @@ void test("bounded batch queries preserve partial errors and stop on cancellatio
     { jobNames: ["first", "first", "missing"] },
     options,
   );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1);
+  const firstCall = calls[0];
+  assert.ok(firstCall);
+  assert.deepEqual(new URL(firstCall).searchParams.getAll("jobName"), [
+    "first",
+    "missing",
+  ]);
   assert.deepEqual((result as { failed: number }).failed, 1);
   calls.length = 0;
+  controller.abort();
   await assert.rejects(async () => {
     await execute(
       { jobNames: ["cancel", "never"] },
       { ...options, abortSignal: controller.signal },
     );
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 0);
+});
+
+void test("large diagnostic batches retain every job and its main evidence in saved history", async () => {
+  const batch = {
+    status: "success",
+    requested: 10,
+    succeeded: 10,
+    failed: 0,
+    results: Array.from({ length: 10 }, (_, index) => ({
+      jobName: `job-${String(index)}`,
+      status: "success",
+      data: {
+        job: {
+          jobName: `job-${String(index)}`,
+          name: `demo-${String(index)}`,
+          status: "Failed",
+        },
+        findings: [
+          {
+            code: "oom-killed",
+            confidence: "confirmed",
+            evidence: [`evidence-${String(index)}`],
+          },
+        ],
+        events: Array.from({ length: 20 }, () => ({
+          reason: "Warning",
+          message: "中".repeat(500),
+        })),
+      },
+    })),
+  };
+  const bounded = boundToolResult(batch) as typeof batch;
+  assert.ok(Buffer.byteLength(JSON.stringify(bounded)) < 48 * 1024);
+  assert.equal(bounded.results.length, 10);
+  assert.equal(bounded.results[2]?.data.findings[0]?.evidence[0], "evidence-2");
+  const completion = boundRunCompletion({
+    status: "completed",
+    message: {
+      id: "batch",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-get_job_diagnostic_snapshots",
+          toolCallId: "diagnostics",
+          state: "output-available",
+          input: { jobNames: batch.results.map((result) => result.jobName) },
+          output: bounded,
+        },
+      ],
+    },
+  });
+  assert.match(JSON.stringify(completion.message), /evidence-2/);
+  assert.ok(completion.message);
+  const followup = await convertToModelMessages([
+    completion.message,
+    {
+      role: "user",
+      parts: [{ type: "text", text: "Why did the third job fail?" }],
+    },
+  ]);
+  assert.match(JSON.stringify(followup), /evidence-2/);
+});
+
+void test("both form proposal paths use the same field value contract", async () => {
+  const fixtures = JSON.parse(
+    await readFile(
+      new URL("../form-patch-values.test.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { type: string; value: unknown; valid: boolean }[];
+  for (const fixture of fixtures) {
+    const form = pageContextSchema.parse({
+      route: "/portal/jobs/new/jupyter-job",
+      action: "assist-form",
+      title: "Form",
+      prompt: "Help",
+      form: {
+        instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+        capabilityId: "job.jupyter",
+        schemaVersion: 1,
+        title: "Form",
+        fields: [{ path: "field", label: "Field", valueType: fixture.type }],
+        currentValues: {},
+      },
+    }).form;
+    assert.ok(form);
+    const patches = [
+      { path: "field", value: fixture.value, reason: "Requested" },
+    ];
+    assert.equal(
+      formPatchesSchema(form).safeParse(patches).success,
+      fixture.valid,
+      JSON.stringify(fixture),
+    );
+    const tools = selectSkillTools(
+      ["propose_form_patch"],
+      config,
+      "signed",
+      "user",
+      form,
+    );
+    const schema = tools.propose_form_patch?.inputSchema as {
+      safeParse: (value: unknown) => { success: boolean };
+    };
+    assert.equal(
+      schema.safeParse({
+        instanceId: form.instanceId,
+        capabilityId: form.capabilityId,
+        schemaVersion: 1,
+        summary: "Requested",
+        patches,
+      }).success,
+      fixture.valid,
+    );
+  }
 });

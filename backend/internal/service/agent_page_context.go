@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 
@@ -104,8 +105,8 @@ func ValidateAgentPageContext(context *AgentPageContext, identity AgentIdentity)
 	if _, valid := validAgentActions[context.Action]; !valid {
 		return bizerr.BadRequest.ParameterError.New("Agent page action is invalid")
 	}
-	if context.Title == "" || len(context.Title) > agentMaximumContextText ||
-		context.Prompt == "" || len(context.Prompt) > agentMaximumContextText {
+	if context.Title == "" || agentTextLength(context.Title) > agentMaximumContextText ||
+		context.Prompt == "" || agentTextLength(context.Prompt) > agentMaximumContextText {
 		return bizerr.BadRequest.ParameterError.New("Agent page description is invalid")
 	}
 	if context.Action == "diagnose-job" && context.Resource == nil {
@@ -187,13 +188,13 @@ func validateAgentFormOptions(options map[string]AgentFormOptionSet, paths map[s
 }
 
 func validAgentFormOption(option AgentFormOption) bool {
-	if option.Value == "" || len(option.Value) > agentMaximumContextText ||
-		option.Label == "" || len(option.Label) > agentMaximumContextText ||
+	if option.Value == "" || agentTextLength(option.Value) > agentMaximumContextText ||
+		option.Label == "" || agentTextLength(option.Label) > agentMaximumContextText ||
 		len(option.Tags) > agentMaximumOptionTags {
 		return false
 	}
 	for _, tag := range option.Tags {
-		if len(tag) > agentMaximumOptionTagLength {
+		if agentTextLength(tag) > agentMaximumOptionTagLength {
 			return false
 		}
 	}
@@ -202,14 +203,24 @@ func validAgentFormOption(option AgentFormOption) bool {
 
 func validAgentFormHeader(form *AgentFormContext) bool {
 	return form.CapabilityID != "" && len(form.CapabilityID) <= 128 && form.SchemaVersion > 0 &&
-		form.Title != "" && len(form.Title) <= agentMaximumContextText &&
+		form.Title != "" && agentTextLength(form.Title) <= agentMaximumContextText &&
 		len(form.Fields) > 0 && len(form.Fields) <= agentMaximumContextFields
 }
 
 func validAgentFormField(field *AgentFormFieldDescriptor) bool {
 	_, validType := validAgentFieldTypes[field.ValueType]
 	return field.Path != "" && len(field.Path) <= 128 && field.Label != "" &&
-		len(field.Label) <= agentMaximumContextText && len(field.Description) <= agentMaximumContextText && validType
+		agentTextLength(field.Label) <= agentMaximumContextText &&
+		agentTextLength(field.Description) <= agentMaximumContextText && validType
+}
+
+// Match JavaScript string.length and Zod limits; payload budgets remain bytes.
+func agentTextLength(value string) int {
+	length := 0
+	for _, r := range value {
+		length += utf16.RuneLen(r)
+	}
+	return length
 }
 
 func validateAgentCurrentValues(

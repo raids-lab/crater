@@ -12,10 +12,6 @@ export const agentFormCapabilities = {
     '/portal/jobs/new/tensorflow-ps-job',
     'TensorFlow PS'
   ),
-  imageEnvd: capability('image.envd', '/portal/env/registry', 'envd Image'),
-  imageEnvdRaw: capability('image.envd-raw', '/portal/env/registry', 'envd Script Image'),
-  imagePipApt: capability('image.pip-apt', '/portal/env/registry', 'Pip/Apt Image'),
-  imageDockerfile: capability('image.dockerfile', '/portal/env/registry', 'Dockerfile Image'),
   imageImport: capability('image.import', '/portal/env/images', 'Image Import'),
   datasetCreate: capability('data.dataset-create', '/portal/data/datasets', 'Dataset'),
   modelCreate: capability('data.model-create', '/portal/data/models', 'Model'),
@@ -37,6 +33,17 @@ export function needsAgentFormOptions(input: unknown, path: string): boolean {
     'assistForm' in input &&
     input.assistForm === true
   )
+}
+
+export function agentNavigationFormTarget(input: unknown, path: string): string | undefined {
+  if (!needsAgentFormOptions(input, path)) return undefined
+  const candidates = Object.values(agentFormCapabilities).filter(
+    (capability) => capability.route === path
+  )
+  const requested = (input as { capabilityId?: unknown }).capabilityId
+  if (typeof requested === 'string')
+    return candidates.find((candidate) => candidate.id === requested)?.id
+  return candidates.length === 1 ? candidates[0]?.id : undefined
 }
 
 export function isAgentNavigationBlocked(

@@ -9,13 +9,13 @@ import (
 
 	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	podresource "k8s.io/component-helpers/resource"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/pkg/jobevents"
 	"github.com/raids-lab/crater/pkg/utils"
 	"github.com/raids-lab/crater/pkg/vcjob/admission"
 )
@@ -121,7 +121,14 @@ func (s *AgentJobDiagnosticService) GetSnapshot(
 	if err != nil {
 		return nil, err
 	}
+	return s.snapshotForJob(ctx, job, func() (*agentNodeResources, error) {
+		return loadAgentNodeResources(ctx, s.kubeClient, "")
+	}), nil
+}
 
+func (s *AgentJobDiagnosticService) snapshotForJob(
+	ctx context.Context, job *model.Job, resources func() (*agentNodeResources, error),
+) *AgentJobDiagnosticSnapshot {
 	snapshot := &AgentJobDiagnosticSnapshot{
 		ObservedAt: time.Now(),
 		Job: AgentDiagnosticJob{
@@ -153,13 +160,75 @@ func (s *AgentJobDiagnosticService) GetSnapshot(
 		snapshot.Events = mergeAgentDiagnosticEvents(snapshot.Events, liveEvents)
 		snapshot.Warnings = append(snapshot.Warnings, warnings...)
 		if isAgentSchedulingPhase(job.Status) {
-			scheduling, schedulingWarnings := s.collectSchedulingDiagnosis(ctx, volcanoJob)
+			scheduling, schedulingErr := s.collectSchedulingDiagnosis(volcanoJob, resources)
 			snapshot.Scheduling = scheduling
-			snapshot.Warnings = append(snapshot.Warnings, schedulingWarnings...)
+			if schedulingErr != nil {
+				snapshot.Warnings = append(snapshot.Warnings, "live node or pod scheduling data is unavailable")
+			}
 		}
 	}
 	snapshot.Findings = buildAgentDiagnosticFindings(snapshot)
-	return snapshot, nil
+	return snapshot
+}
+
+type AgentJobDiagnosticResult struct {
+	JobName string                      `json:"jobName"`
+	Status  string                      `json:"status"`
+	Data    *AgentJobDiagnosticSnapshot `json:"data,omitempty"`
+	Error   string                      `json:"error,omitempty"`
+}
+
+type AgentJobDiagnosticBatch struct {
+	Status    string                     `json:"status"`
+	Requested int                        `json:"requested"`
+	Succeeded int                        `json:"succeeded"`
+	Failed    int                        `json:"failed"`
+	Results   []AgentJobDiagnosticResult `json:"results"`
+}
+
+func (s *AgentJobDiagnosticService) GetSnapshots(
+	ctx context.Context, userID, accountID uint, identity AgentIdentity, names []string,
+) (*AgentJobDiagnosticBatch, error) {
+	if len(names) == 0 || len(names) > 10 {
+		return nil, bizerr.BadRequest.ParameterError.New("between 1 and 10 job names are required")
+	}
+	result := &AgentJobDiagnosticBatch{Status: "success", Results: make([]AgentJobDiagnosticResult, 0, len(names))}
+	var resources *agentNodeResources
+	var resourceErr error
+	loaded := false
+	loadResources := func() (*agentNodeResources, error) {
+		if !loaded {
+			resources, resourceErr = loadAgentNodeResources(ctx, s.kubeClient, "")
+			loaded = true
+		}
+		return resources, resourceErr
+	}
+	seen := make(map[string]bool)
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		item := AgentJobDiagnosticResult{JobName: name, Status: "success"}
+		job, err := s.getAuthorizedJob(ctx, userID, accountID, identity, name)
+		if err != nil {
+			item.Status = "error"
+			item.Error = "job diagnostic data is unavailable or access is denied"
+			result.Failed++
+		} else {
+			item.Data = s.snapshotForJob(ctx, job, loadResources)
+			result.Succeeded++
+		}
+		result.Results = append(result.Results, item)
+	}
+	result.Requested = len(result.Results)
+	if result.Failed > 0 {
+		result.Status = "partial-error"
+	}
+	return result, nil
 }
 
 func (s *AgentJobDiagnosticService) GetSchedulingDiagnosis(
@@ -168,14 +237,24 @@ func (s *AgentJobDiagnosticService) GetSchedulingDiagnosis(
 	identity AgentIdentity,
 	jobName string,
 ) (*AgentSchedulingDiagnosis, error) {
-	snapshot, err := s.GetSnapshot(ctx, userID, accountID, identity, jobName)
+	job, err := s.getAuthorizedJob(ctx, userID, accountID, identity, jobName)
 	if err != nil {
 		return nil, err
 	}
-	if snapshot.Scheduling == nil {
+	if !isAgentSchedulingPhase(job.Status) {
 		return nil, bizerr.Conflict.ResourceStatusError.New("job is not waiting for scheduling")
 	}
-	return snapshot.Scheduling, nil
+	volcanoJob := job.Attributes.Data()
+	if volcanoJob == nil || s.kubeClient == nil {
+		return nil, bizerr.ServiceError.ServiceUnavailable.New("job scheduling data is temporarily unavailable; retry later")
+	}
+	diagnosis, err := s.collectSchedulingDiagnosis(volcanoJob, func() (*agentNodeResources, error) {
+		return loadAgentNodeResources(ctx, s.kubeClient, "")
+	})
+	if err != nil {
+		return nil, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "job scheduling data is temporarily unavailable; retry later")
+	}
+	return diagnosis, nil
 }
 
 func (s *AgentJobDiagnosticService) getAuthorizedJob(
@@ -208,67 +287,29 @@ func (s *AgentJobDiagnosticService) collectLiveEvents(
 	ctx context.Context,
 	job *batch.Job,
 ) (events []AgentDiagnosticEvent, warnings []string) {
-	warnings = make([]string, 0)
-	events = make([]AgentDiagnosticEvent, 0)
-	jobEvents, err := s.kubeClient.CoreV1().Events(job.Namespace).List(ctx, metav1.ListOptions{
-		FieldSelector: "involvedObject.name=" + job.Name,
-	})
-	if err != nil {
-		warnings = append(warnings, "live job events are unavailable")
-	} else {
-		events = append(events, normalizeAgentDiagnosticEvents(jobEvents.Items)...)
-	}
-	pods, err := s.kubeClient.CoreV1().Pods(job.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: batch.JobNameKey + "=" + job.Name,
-		Limit:         agentDiagnosticMaximumPods,
-	})
-	if err != nil {
-		warnings = append(warnings, "live job pods are unavailable")
-		return events, warnings
-	}
-	if pods.Continue != "" {
+	evidence := jobevents.Collect(ctx, s.kubeClient, job, agentDiagnosticMaximumPods)
+	events = normalizeAgentDiagnosticEvents(append(evidence.JobEvents, evidence.PodEvents...))
+	if evidence.Truncated {
 		warnings = append(warnings, "live pod events are limited to the first 20 job pods")
 	}
-	for index := range pods.Items {
-		podEvents, err := s.kubeClient.CoreV1().Events(job.Namespace).List(ctx, metav1.ListOptions{
-			FieldSelector: "involvedObject.name=" + pods.Items[index].Name,
-		})
-		if err != nil {
-			warnings = append(warnings, "some live pod events are unavailable")
-			continue
-		}
-		events = append(events, normalizeAgentDiagnosticEvents(podEvents.Items)...)
+	if len(evidence.Errors) > 0 {
+		warnings = append(warnings, "some live job or pod events are unavailable")
 	}
 	return events, warnings
 }
 
 func (s *AgentJobDiagnosticService) collectSchedulingDiagnosis(
-	ctx context.Context,
 	job *batch.Job,
-) (diagnosis *AgentSchedulingDiagnosis, warnings []string) {
-	nodes, err := s.kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	loadResources func() (*agentNodeResources, error),
+) (diagnosis *AgentSchedulingDiagnosis, err error) {
+	resources, err := loadResources()
 	if err != nil {
-		return nil, []string{"live node scheduling data is unavailable"}
-	}
-	pods, err := s.kubeClient.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, []string{"live pod resource requests are unavailable"}
-	}
-
-	usedByNode := make(map[string]v1.ResourceList)
-	for index := range pods.Items {
-		pod := &pods.Items[index]
-		if pod.Spec.NodeName == "" || pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed {
-			continue
-		}
-		usedByNode[pod.Spec.NodeName] = utils.SumResources(
-			usedByNode[pod.Spec.NodeName], podresource.PodRequests(pod, podresource.PodResourcesOptions{}),
-		)
+		return nil, err
 	}
 
 	diagnosis = &AgentSchedulingDiagnosis{
 		Source:     "Kubernetes allocatable resources minus active Pod requests",
-		TotalNodes: len(nodes.Items),
+		TotalNodes: len(resources.nodes),
 		Tasks:      make([]AgentSchedulingTaskDiagnosis, 0, len(job.Spec.Tasks)),
 	}
 	for index := range job.Spec.Tasks {
@@ -283,13 +324,13 @@ func (s *AgentJobDiagnosticService) collectSchedulingDiagnosis(
 			Requests:          utils.ToStringMap(requests),
 			ResourceShortages: make(map[string]int),
 		}
-		for nodeIndex := range nodes.Items {
-			node := &nodes.Items[nodeIndex]
+		for nodeIndex := range resources.nodes {
+			node := &resources.nodes[nodeIndex]
 			if !admission.NodeMatchesPodSchedulingConstraints(node, &task.Template.Spec) {
 				continue
 			}
 			result.CompatibleNodes++
-			available := utils.SubtractResource(node.Status.Allocatable, usedByNode[node.Name])
+			available := utils.SubtractResource(node.Status.Allocatable, resources.requested[node.Name])
 			if utils.ResourceListCovers(available, requests) {
 				result.ResourceMatchedNodes++
 				continue
@@ -450,14 +491,18 @@ func (collector *agentDiagnosticFindingCollector) addEvents(events []AgentDiagno
 		message := strings.ToLower(event.Message)
 		reason := strings.ToLower(event.Reason)
 		evidence := event.Reason + ": " + event.Message
+		if strings.Contains(reason, "failedscheduling") {
+			if strings.Contains(message, "insufficient") {
+				collector.add("insufficient-resources", "confirmed", evidence)
+			}
+			if strings.Contains(message, "node selector") || strings.Contains(message, "affinity") {
+				collector.add("node-selection-mismatch", "confirmed", evidence)
+			}
+			if strings.Contains(message, "taint") {
+				collector.add("untolerated-taint", "confirmed", evidence)
+			}
+		}
 		switch {
-		case strings.Contains(reason, "failedscheduling") && strings.Contains(message, "insufficient"):
-			collector.add("insufficient-resources", "confirmed", evidence)
-		case strings.Contains(reason, "failedscheduling") &&
-			(strings.Contains(message, "node selector") || strings.Contains(message, "affinity")):
-			collector.add("node-selection-mismatch", "confirmed", evidence)
-		case strings.Contains(reason, "failedscheduling") && strings.Contains(message, "taint"):
-			collector.add("untolerated-taint", "confirmed", evidence)
 		case strings.Contains(reason, "errimagepull") || strings.Contains(reason, "imagepullbackoff") ||
 			strings.Contains(message, "failed to pull image"):
 			collector.add("image-pull-failed", "confirmed", evidence)

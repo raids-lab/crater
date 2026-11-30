@@ -211,6 +211,12 @@ export function AgentToolCard({
         {!compatible && !resolved && (
           <p className="text-destructive text-xs">{t('craterAgent.formChanged')}</p>
         )}
+        {!resolved &&
+          runtime?.preview?.(patches).map((notice) => (
+            <p key={notice} className="text-muted-foreground text-xs wrap-anywhere">
+              {notice}
+            </p>
+          ))}
         {resolved ? (
           <ToolResult accepted={output.status === 'accepted'} />
         ) : (

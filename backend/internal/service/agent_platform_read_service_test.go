@@ -11,9 +11,24 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/raids-lab/crater/dao/model"
 )
+
+func TestAgentSingleNodeReadsOnlyItsPods(t *testing.T) {
+	kube := fake.NewSimpleClientset(&v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker"}})
+	_, err := NewAgentPlatformReadService(nil, kube).GetNodeCapacity(context.Background(), "worker")
+	mustAgentTestNoError(t, err)
+	actions := kube.Actions()
+	if len(actions) != 2 || actions[0].GetVerb() != "get" || actions[0].GetResource().Resource != "nodes" {
+		t.Fatalf("unexpected node reads: %#v", actions)
+	}
+	list, ok := actions[1].(clienttesting.ListAction)
+	if !ok || list.GetListRestrictions().Fields.String() != "spec.nodeName=worker" {
+		t.Fatalf("pod query was not node-scoped: %#v", actions[1])
+	}
+}
 
 //nolint:gocyclo // The table-driven cases intentionally cover all authorization and paging branches.
 func TestAgentListJobsScopesAndLimits(t *testing.T) {

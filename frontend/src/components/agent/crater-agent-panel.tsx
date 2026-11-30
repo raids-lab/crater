@@ -61,6 +61,7 @@ import {
 import { AgentWelcome } from '@/components/agent/agent-welcome'
 import { ConversationSidebar } from '@/components/agent/conversation-sidebar'
 import {
+  agentNavigationFormTarget,
   isAgentNavigationBlocked,
   isAgentNavigationDestination,
   needsAgentFormOptions,
@@ -674,6 +675,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
             toolPart.input.assistForm === true &&
             isRecord(toolPart.output) &&
             toolPart.output.status === 'accepted' &&
+            toolPart.output.instanceId === formRuntimeRef.current?.instanceId &&
+            toolPart.output.capabilityId === formRuntimeRef.current?.capability.id &&
             !continuedNavigationRef.current.has(`${last.id}:${toolPart.toolCallId}`)
           )
         }) as AgentToolPart | undefined
@@ -1120,11 +1123,23 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
       await navigate({ to: path })
+      let target: string | undefined
       if (needsAgentFormOptions(part.input, path)) {
-        const ready = await waitForFormOptions(path, formRuntimeRef)
-        if (!ready) toast.error(t('craterAgent.formNotReady'))
+        target = agentNavigationFormTarget(part.input, path)
+        const ready = target && (await waitForFormOptions(path, formRuntimeRef, target))
+        if (!ready) {
+          toast.error(t('craterAgent.formNotReady'))
+          await saveToolOutput(messageID, part, { status: 'accepted', path, formReady: false })
+          return
+        }
+        actionContextRef.current = undefined
+        clearActionContext(undefined)
       }
-      await saveToolOutput(messageID, part, { status: 'accepted', path })
+      await saveToolOutput(messageID, part, {
+        status: 'accepted',
+        path,
+        ...(target ? { capabilityId: target, instanceId: formRuntimeRef.current?.instanceId } : {}),
+      })
     })
   }
 
@@ -1466,11 +1481,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function waitForFormOptions(
   path: string,
-  runtimeRef: { current: AgentFormRuntime | undefined }
+  runtimeRef: { current: AgentFormRuntime | undefined },
+  capabilityId: string
 ): Promise<boolean> {
   for (let attempt = 0; attempt < 80; attempt += 1) {
     const runtime = runtimeRef.current
-    if (runtime && normalizedRoute(runtime.capability.route) === normalizedRoute(path)) {
+    if (
+      runtime &&
+      runtime.capability.id === capabilityId &&
+      normalizedRoute(runtime.capability.route) === normalizedRoute(path)
+    ) {
       if (runtime.optionsReady()) return true
     }
     await new Promise((resolve) => window.setTimeout(resolve, 100))

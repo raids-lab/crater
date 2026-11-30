@@ -2,7 +2,8 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
 import type { AgentConfig } from "../config.js";
-import type { AgentIdentity } from "../page-context.js";
+import type { AgentIdentity, AgentPageContext } from "../page-context.js";
+import { formPatchesSchema } from "../form-patches.js";
 
 const userNavigationPaths = [
   "/portal/overview",
@@ -79,7 +80,25 @@ function createNavigationTool(identity: AgentIdentity) {
         .boolean()
         .default(false)
         .describe(
-          "True only when the user requests form filling/configuration after navigation. False for navigation only, explanations, or an explicit request not to fill the form.",
+          "True only when the user requests assistance with a supported form after navigation. False for navigation only, explanations, image-build pages, or an explicit request not to fill the form. Image builds are manual only.",
+        ),
+      capabilityId: z
+        .enum([
+          "job.jupyter",
+          "job.webide",
+          "job.single",
+          "job.pytorch-ddp",
+          "job.tensorflow-ps",
+          "image.import",
+          "data.dataset-create",
+          "data.model-create",
+          "data.shared-file-create",
+          "data.model-download",
+          "data.dataset-download",
+        ])
+        .optional()
+        .describe(
+          "For supported form assistance, identify the exact target form. Image-build forms are not supported. Do not confuse a listing page with its form.",
         ),
     }),
   });
@@ -100,30 +119,35 @@ const navigateToJobDetailTool = tool({
   }),
 });
 
-const proposeFormPatchTool = tool({
-  description:
-    "After completing the user-facing answer, propose an allowlisted patch for the currently registered Crater form as the final response item. Never call this before the answer. The browser applies it only after user confirmation.",
-  inputSchema: z.object({
-    instanceId: z
-      .uuid()
-      .describe(
-        "Copy the current form instanceId exactly. It prevents applying a proposal to a reopened form.",
+function createFormPatchTool(form?: AgentPageContext["form"]) {
+  return tool({
+    description:
+      "After completing the user-facing answer, propose an allowlisted patch for the currently registered Crater form as the final response item. Never call this before the answer. The browser applies it only after user confirmation.",
+    inputSchema: z
+      .object({
+        instanceId: z
+          .uuid()
+          .describe(
+            "Copy the current form instanceId exactly. It prevents applying a proposal to a reopened form.",
+          ),
+        capabilityId: z.string().min(1).max(128),
+        schemaVersion: z.number().int().positive(),
+        summary: z.string().min(1).max(300),
+        patches: formPatchesSchema(form).refine(
+          (patches) => patches.length > 0,
+          "Explain without a card when no fields can be filled",
+        ),
+      })
+      .refine(
+        (proposal) =>
+          form &&
+          proposal.instanceId === form.instanceId &&
+          proposal.capabilityId === form.capabilityId &&
+          proposal.schemaVersion === form.schemaVersion,
+        "Active form changed",
       ),
-    capabilityId: z.string().min(1).max(128),
-    schemaVersion: z.number().int().positive(),
-    summary: z.string().min(1).max(300),
-    patches: z
-      .array(
-        z.object({
-          path: z.string().min(1).max(128),
-          value: z.unknown(),
-          reason: z.string().min(1).max(300),
-        }),
-      )
-      .min(1)
-      .max(32),
-  }),
-});
+  });
+}
 
 function createReadToolRegistry(runtime: ToolRuntime): ToolSet {
   return {
@@ -188,43 +212,15 @@ function createReadToolRegistry(runtime: ToolRuntime): ToolSet {
         jobNames: z.array(z.string().trim().min(1).max(253)).min(1).max(10),
       }),
       execute: async ({ jobNames }, { abortSignal }) => {
-        const uniqueJobNames = [...new Set(jobNames)];
-        const results: (
-          | { jobName: string; status: "success"; data: unknown }
-          | { jobName: string; status: "error"; error: string }
-        )[] = [];
-        for (const jobName of uniqueJobNames) {
-          abortSignal?.throwIfAborted();
-          try {
-            const data = await requestBackend(
-              runtime,
-              `/api/agent/jobs/${encodeURIComponent(jobName)}/diagnostic`,
-              abortSignal,
-            );
-            results.push({ jobName, status: "success" as const, data });
-          } catch (error) {
-            abortSignal?.throwIfAborted();
-            results.push({
-              jobName,
-              status: "error" as const,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : "job diagnostic request failed",
-            });
-          }
-        }
-        const failed = results.filter(
-          (result) => result.status === "error",
-        ).length;
-        return {
-          status: failed > 0 ? "partial-error" : "success",
-          requested: uniqueJobNames.length,
-          succeeded: results.filter((result) => result.status === "success")
-            .length,
-          failed,
-          results,
-        };
+        abortSignal?.throwIfAborted();
+        const query = new URLSearchParams();
+        for (const name of new Set(jobNames)) query.append("jobName", name);
+        return requestBackend(
+          runtime,
+          `/api/agent/job-diagnostics?${query.toString()}`,
+          abortSignal,
+          60_000,
+        );
       },
     }),
     get_job_scheduling_diagnosis: tool({
@@ -271,12 +267,13 @@ export function selectSkillTools(
   config: AgentConfig,
   contextToken: string,
   identity: AgentIdentity,
+  form?: AgentPageContext["form"],
 ): ToolSet {
   const runtime = { config, contextToken, identity };
   const registry = {
     navigate_to_page: createNavigationTool(identity),
     navigate_to_job_detail: navigateToJobDetailTool,
-    propose_form_patch: proposeFormPatchTool,
+    propose_form_patch: createFormPatchTool(form),
     ...createReadToolRegistry(runtime),
   } as unknown as ToolSet;
   const selectedTools: ToolSet = {};
@@ -294,8 +291,9 @@ async function requestBackend(
   runtime: ToolRuntime,
   path: string,
   abortSignal?: AbortSignal,
+  timeoutMs = 15_000,
 ) {
-  const timeout = AbortSignal.timeout(15_000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(`${runtime.config.backendInternalURL}${path}`, {
     signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
     headers: {
@@ -324,6 +322,24 @@ export function boundToolResult(data: unknown): unknown {
   ) {
     return data;
   }
+  if (isRecord(data) && Array.isArray(data.results)) {
+    const budget = Math.floor(
+      (maximumToolResultBytes - 2_048) / Math.max(1, data.results.length),
+    );
+    return {
+      ...data,
+      truncated: true,
+      notice:
+        "Diagnostic details were shortened. Every selected job is retained; query its jobName again for full evidence.",
+      results: data.results.map((result: unknown) =>
+        isRecord(result) && isRecord(result.data)
+          ? { ...result, data: compactDiagnostic(result.data, budget) }
+          : result,
+      ),
+    };
+  }
+  if (isRecord(data) && isRecord(data.job))
+    return compactDiagnostic(data, maximumToolResultBytes);
   // Keep complete JSON items and disclose omissions instead of clipping raw JSON.
   if (Array.isArray(data)) {
     const items: unknown[] = [];
@@ -348,4 +364,67 @@ export function boundToolResult(data: unknown): unknown {
     notice:
       "Result exceeds the tool budget. Narrow the query or request fewer records; no complete result is available.",
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compactDiagnostic(
+  data: Record<string, unknown>,
+  budget: number,
+): unknown {
+  if (Buffer.byteLength(JSON.stringify(data), "utf8") <= budget) return data;
+  const text = (value: unknown, maximum = 256) =>
+    typeof value === "string" ? value.slice(0, maximum) : undefined;
+  const job = isRecord(data.job) ? data.job : {};
+  const findings = Array.isArray(data.findings) ? data.findings : [];
+  const result: Record<string, unknown> = {
+    truncated: true,
+    notice: "Details shortened; use job.jobName to request full evidence.",
+    observedAt: data.observedAt,
+    job: {
+      name: text(job.name),
+      jobName: text(job.jobName),
+      status: text(job.status),
+      jobType: text(job.jobType),
+    },
+    findings: findings.filter(isRecord).map((finding) => ({
+      code: text(finding.code, 80),
+      confidence: text(finding.confidence, 32),
+      evidence: Array.isArray(finding.evidence)
+        ? finding.evidence.slice(0, 1).map((item) => text(item, 160))
+        : [],
+    })),
+    warnings: Array.isArray(data.warnings)
+      ? data.warnings.slice(0, 4).map((item) => text(item, 160))
+      : [],
+    events: Array.isArray(data.events)
+      ? data.events
+          .slice(0, 2)
+          .filter(isRecord)
+          .map((event) => ({
+            reason: text(event.reason, 80),
+            message: text(event.message, 256),
+          }))
+      : [],
+    terminations: Array.isArray(data.terminations)
+      ? data.terminations
+          .slice(0, 2)
+          .filter(isRecord)
+          .map((state) => ({
+            reason: text(state.reason, 80),
+            exitCode: state.exitCode,
+          }))
+      : [],
+  };
+  if (Buffer.byteLength(JSON.stringify(result), "utf8") > budget) {
+    delete result.events;
+    delete result.terminations;
+    result.findings = findings.filter(isRecord).map((finding) => ({
+      code: text(finding.code, 80),
+      confidence: text(finding.confidence, 32),
+    }));
+  }
+  return result;
 }

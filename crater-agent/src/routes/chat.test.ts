@@ -758,6 +758,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
     internalToken: "isolated-test-internal-token-value",
   };
   const completions: UIMessage[] = [];
+  let proposalAttempts = 0;
   t.mock.method(
     globalThis,
     "fetch",
@@ -778,6 +779,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
           /用户最新一条消息的主要语言/,
         );
         assert.doesNotMatch(JSON.stringify(body.messages), /简短中文说明/);
+        proposalAttempts++;
         return Promise.resolve(
           Response.json({
             choices: [
@@ -789,6 +791,15 @@ void test("a confirmed form navigation requests suggestions in the user's langua
                     text: "Form suggestions are ready.",
                     summary: "Starter setup",
                     patches: [
+                      ...(proposalAttempts === 1
+                        ? [
+                            {
+                              path: "forwards",
+                              value: "8888",
+                              reason: "Invalid string must be rejected",
+                            },
+                          ]
+                        : []),
                       {
                         path: "jobName",
                         value: "python-demo",
@@ -887,6 +898,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
           schemaVersion: 1,
           title: "Jupyter",
           fields: [
+            { path: "forwards", label: "Ports", valueType: "forward-array" },
             { path: "jobName", label: "名称", valueType: "string" },
             { path: "task.resource.cpu", label: "CPU", valueType: "number" },
             {
@@ -935,6 +947,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
   });
   assert.equal(response.status, 200);
   assert.match(await response.text(), /Form suggestions are ready/);
+  assert.equal(proposalAttempts, 2);
   assert.equal(completions.length, 1);
   const completion = completions[0];
   assert.ok(completion);

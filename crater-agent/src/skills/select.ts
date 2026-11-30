@@ -7,6 +7,15 @@ export function selectSkill(
   identity: AgentIdentity,
   context?: AgentPageContext,
 ): AgentSkill {
+  // Ignore old build-form contexts too; image construction remains manual.
+  if (
+    context &&
+    ["/portal/env/registry", "/admin/env/registry"].includes(
+      context.route.replace(/\/+$/, ""),
+    )
+  ) {
+    return createPlatformGuideSkill(identity);
+  }
   return context
     ? createFormAssistantSkill(context, identity)
     : createPlatformGuideSkill(identity);
