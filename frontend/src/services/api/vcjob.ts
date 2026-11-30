@@ -563,23 +563,27 @@ export interface ITensorflowCreate {
   forwards: Forward[]
 }
 
+const createJobHeaders = {
+  headers: { 'X-Crater-Client': 'web' },
+}
+
 export const apiJupyterCreate = (task: IJupyterCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/jupyter`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/jupyter`, task, createJobHeaders)
 
 export const apiWebIDECreate = (task: IJupyterCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/webide`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/webide`, task, createJobHeaders)
 
 export const apiTrainingCreate = (task: ITrainingCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task, createJobHeaders)
 
 export const apiSparseCreate = (task: ISparseCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task, createJobHeaders)
 
 export const apiTensorflowCreate = (task: ITensorflowCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/tensorflow`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/tensorflow`, task, createJobHeaders)
 
 export const apiPytorchCreate = (task: ITensorflowCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/pytorch`, task)
+  apiV1Post<IResponse<string>>(`${JOB_URL}/pytorch`, task, createJobHeaders)
 
 export const apiJobDelete = (jobName: string) =>
   apiV1Delete<IResponse<string>>(`${JOB_URL}/${jobName}`)

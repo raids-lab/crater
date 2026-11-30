@@ -44,8 +44,8 @@ func TestJobExecExactArgvAndBytes(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" || r.URL.Query().Has("token") || r.URL.Path != VCJobsPrefix+"/cpu-job/exec" || r.URL.Query().Get("pod") != "cpu-worker" {
 			t.Errorf("unexpected exec request path or authentication")
 		}
-		if got := r.Header.Get(version.ClientHeader); got != version.ClientTypeCLI {
-			t.Errorf("%s = %q, want %q", version.ClientHeader, got, version.ClientTypeCLI)
+		if got := r.Header.Get(version.ClientHeader); got != "" {
+			t.Errorf("%s = %q, want empty outside job creation", version.ClientHeader, got)
 		}
 		var start execFrame
 		if err := ws.ReadJSON(&start); err != nil {

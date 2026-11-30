@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/imroc/req/v3"
+
+	"github.com/raids-lab/crater/cli/internal/version"
 )
 
 func jobTestClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -92,6 +94,9 @@ func TestJobClientCreateUsesBackendVolumeMountDTO(t *testing.T) {
 	client := jobTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/vcjobs/jupyter" {
 			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get(version.ClientHeader); got != version.ClientTypeCLI {
+			t.Errorf("%s = %q, want %q", version.ClientHeader, got, version.ClientTypeCLI)
 		}
 		body := decodeJobTestBody(t, r)
 		if _, ok := body["datasetMounts"]; ok {

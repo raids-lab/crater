@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/raids-lab/crater/cli/internal/version"
 )
 
 type JobClient interface {
@@ -410,6 +412,7 @@ func (c *Client) CreatePytorchJob(req CreateDistributedJobRequest) (map[string]i
 func (c *Client) createJob(kind string, body interface{}) (map[string]interface{}, error) {
 	var result Response[map[string]interface{}]
 	resp, err := c.httpClient.R().
+		SetHeader(version.ClientHeader, version.ClientTypeCLI).
 		SetBody(body).
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
