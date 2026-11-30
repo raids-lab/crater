@@ -69,7 +69,7 @@ type QueueReclaimRequest struct {
 func (mgr *DatasetMgr) AdminReclaimCandidates(c *gin.Context) {
 	filter := reclaim.Filter{Days: 30}
 	if err := c.ShouldBindQuery(&filter); err != nil {
-		resputil.BadRequestError(c, "Invalid reclaim filters.")
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid reclaim filters."))
 		return
 	}
 	if !reclaim.Enabled() {
@@ -138,7 +138,7 @@ func (mgr *DatasetMgr) AdminReclaimBatches(c *gin.Context) {
 		Before string `form:"before"`
 	}
 	if err := c.ShouldBindQuery(&filter); err != nil || (filter.Before != "" && uuid.Validate(filter.Before) != nil) {
-		resputil.BadRequestError(c, "Invalid batch filter.")
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid batch filter."))
 		return
 	}
 	result, err := reclaim.Batches(c.Request.Context(), filter.Before)
@@ -166,7 +166,7 @@ func (mgr *DatasetMgr) AdminReclaimBatch(c *gin.Context) {
 		ID string `uri:"id" binding:"required"`
 	}
 	if err := c.ShouldBindUri(&request); err != nil || uuid.Validate(request.ID) != nil {
-		resputil.BadRequestError(c, "Invalid reclaim batch.")
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid reclaim batch."))
 		return
 	}
 	result, err := reclaim.BatchByID(c.Request.Context(), request.ID)
@@ -200,7 +200,7 @@ func (mgr *DatasetMgr) AdminRetryReclaim(c *gin.Context) {
 		ItemID uint   `uri:"itemId" binding:"required"`
 	}
 	if err := c.ShouldBindUri(&request); err != nil || uuid.Validate(request.ID) != nil {
-		resputil.BadRequestError(c, "Invalid reclaim item.")
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid reclaim item."))
 		return
 	}
 	if err := mgr.reclaim.Retry(c.Request.Context(), request.ID, request.ItemID); err != nil {
