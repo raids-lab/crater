@@ -74,13 +74,17 @@ func ApplyClientInfoAnnotations(
 
 // ResolveClientInfo returns the self-declared client type and CLI version from
 // job annotations. Invalid values collapse to unknown and an empty version.
-func ResolveClientInfo(annotations map[string]string) (model.ClientType, *string) {
-	clientType := util.NormalizeClientType(annotations[AnnotationKeyClientType])
+func ResolveClientInfo(annotations map[string]string) (
+	clientType model.ClientType,
+	clientVersion *string,
+) {
+	clientType = util.NormalizeClientType(annotations[AnnotationKeyClientType])
 	version := util.NormalizeClientVersion(annotations[AnnotationKeyClientVersion])
 	if clientType != model.ClientTypeCLI || version == "" {
 		return clientType, nil
 	}
-	return clientType, &version
+	clientVersion = &version
+	return clientType, clientVersion
 }
 
 // ApplyClientInfoToRecord copies the job's client provenance onto a database

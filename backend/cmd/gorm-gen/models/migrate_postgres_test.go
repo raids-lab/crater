@@ -31,6 +31,16 @@ import (
 // TestJobClientIdentityMigrationPostgres exercises the upgrade path against a
 // real PostgreSQL database. Set CRATER_TEST_POSTGRES_DSN to enable it.
 func TestJobClientIdentityMigrationPostgres(t *testing.T) {
+	db, schema := openPostgresMigrationDB(t)
+	createLegacyJobsTable(t, db)
+
+	testClientIdentityMigrationUp(t, db, schema)
+	testClientIdentityMigrationRollback(t, db, schema)
+}
+
+func openPostgresMigrationDB(t *testing.T) (db *gorm.DB, schema string) {
+	t.Helper()
+
 	dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		t.Skip("CRATER_TEST_POSTGRES_DSN is not set")
@@ -50,7 +60,7 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 		_ = adminSQL.Close()
 	})
 
-	schema := fmt.Sprintf("job_client_identity_%d", time.Now().UnixNano())
+	schema = fmt.Sprintf("job_client_identity_%d", time.Now().UnixNano())
 	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatalf("create schema: %v", err)
 	}
@@ -60,7 +70,7 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 		}
 	})
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+	db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
@@ -79,6 +89,12 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 		t.Fatalf("set search_path: %v", err)
 	}
 
+	return db, schema
+}
+
+func createLegacyJobsTable(t *testing.T, db *gorm.DB) {
+	t.Helper()
+
 	if err := db.Exec(`CREATE TABLE jobs (
 		id bigserial PRIMARY KEY,
 		job_name varchar(256) NOT NULL,
@@ -90,6 +106,10 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 	if err := db.Exec(`INSERT INTO jobs (job_name, status) VALUES ('legacy-job', 'Completed')`).Error; err != nil {
 		t.Fatalf("seed legacy job: %v", err)
 	}
+}
+
+func testClientIdentityMigrationUp(t *testing.T, db *gorm.DB, schema string) {
+	t.Helper()
 
 	migration := jobClientIdentityMigration()
 	if err := migration.Migrate(db); err != nil {
@@ -98,6 +118,27 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 	if err := migration.Migrate(db); err != nil {
 		t.Fatalf("idempotent migrate: %v", err)
 	}
+
+	assertLegacyJobUnknown(t, db)
+	assertJobClientColumns(t, db, schema, 1)
+}
+
+func testClientIdentityMigrationRollback(t *testing.T, db *gorm.DB, schema string) {
+	t.Helper()
+
+	migration := jobClientIdentityMigration()
+	if err := migration.Rollback(db); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if err := migration.Rollback(db); err != nil {
+		t.Fatalf("idempotent rollback: %v", err)
+	}
+
+	assertJobClientColumns(t, db, schema, 0)
+}
+
+func assertLegacyJobUnknown(t *testing.T, db *gorm.DB) {
+	t.Helper()
 
 	var clientType string
 	var clientVersion sql.NullString
@@ -112,6 +153,10 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 	if clientVersion.Valid {
 		t.Fatalf("client_version = %q, want NULL", clientVersion.String)
 	}
+}
+
+func assertJobClientColumns(t *testing.T, db *gorm.DB, schema string, want int64) {
+	t.Helper()
 
 	for _, field := range []string{"client_type", "client_version"} {
 		var count int64
@@ -120,26 +165,8 @@ func TestJobClientIdentityMigrationPostgres(t *testing.T) {
 			Scan(&count).Error; err != nil {
 			t.Fatalf("check column %s: %v", field, err)
 		}
-		if count != 1 {
-			t.Fatalf("jobs.%s is missing after migration", field)
-		}
-	}
-
-	if err := migration.Rollback(db); err != nil {
-		t.Fatalf("rollback: %v", err)
-	}
-	if err := migration.Rollback(db); err != nil {
-		t.Fatalf("idempotent rollback: %v", err)
-	}
-	for _, field := range []string{"client_type", "client_version"} {
-		var count int64
-		if err := db.Raw(`SELECT count(*) FROM information_schema.columns
-			WHERE table_schema = ? AND table_name = 'jobs' AND column_name = ?`, schema, field).
-			Scan(&count).Error; err != nil {
-			t.Fatalf("check column %s after rollback: %v", field, err)
-		}
-		if count != 0 {
-			t.Fatalf("jobs.%s remains after rollback", field)
+		if count != want {
+			t.Fatalf("jobs.%s count = %d, want %d", field, count, want)
 		}
 	}
 }
