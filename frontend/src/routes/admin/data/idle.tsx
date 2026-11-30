@@ -133,7 +133,7 @@ function IdleDataPage() {
   const [draft, setDraft] = useState(defaultFilter)
   const [filter, setFilter] = useState(defaultFilter)
   const [selection, setSelection] = useState<RowSelectionState>({})
-  const [sorting, setSorting] = useState<SortingState>([])
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'idleSince', desc: true }])
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = usePaginationWithStorage('admin-idle-data')
@@ -268,7 +268,8 @@ function IdleDataPage() {
       sortingFn: 'datetime',
     },
     {
-      accessorKey: 'idleSince',
+      id: 'idleSince',
+      accessorFn: (item) => new Date(item.idleSince),
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('idleData.idleDuration')} />
       ),
