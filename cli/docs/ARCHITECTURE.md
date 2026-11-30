@@ -125,7 +125,7 @@ WebSocket 子协议为 `crater.exec.v1`。目标选择通过 `pod`、`container`
 
 后端定期发送 ping 保持空闲会话，写操作有超时。CLI 的 stdin/尺寸同步网络写入失败会停止相应发送协程，接收侧继续读取输出和最终退出帧；本地 stdin 读取失败或用户取消仍关闭会话。断连与取消会关闭 socket、stdin pipe 和尺寸队列，取消 Kubernetes exec；CLI 完成后取消输入读取并恢复终端。JSON 捕获限制在命令层实施，普通模式流式输出。
 
-后端与 CLI 的 `APIVersion` 为 8。`job exec` 依赖 v7 引入的 WebSocket 接口；作业审批并锁定接口从 v8 开始提供，因此 CLI 的 `MinSupportedBackendAPIVersion` 为 8，后端 `MinSupportedCLIAPIVersion` 为 8。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
+后端与 CLI 的 `APIVersion` 为 10。`job exec` 依赖 v7 引入的 WebSocket 接口；节点详情在 v9 增加可选的 `cpuModel` 字段，旧后端缺少该字段时 CLI 将型号显示为 `-`；v10 增加管理员 job exec 的 scope 与 acknowledgement，因此 CLI 的 `MinSupportedBackendAPIVersion` 为 10。后端仍支持旧版 CLI，`MinSupportedCLIAPIVersion` 为 8（v8 引入作业审批与锁定接口）。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
 
 ## 列表分页
 

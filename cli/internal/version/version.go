@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	// v8 adds the atomic approval and lock operation for job orders.
-	APIVersion = 8
-	// Job order approval requires the v8 approve-and-lock endpoint.
-	MinSupportedBackendAPIVersion = 8
+	// v10 adds administrator scope and acknowledgement to job exec.
+	APIVersion = 10
+	// Administrator job exec requires v10 scope handling and acknowledgement.
+	MinSupportedBackendAPIVersion = 10
 	APIVersionHeader              = "X-Crater-API-Version"
 	// ClientHeader declares the client type. The backend records it as job
 	// provenance for display only; it is not an authentication mechanism.

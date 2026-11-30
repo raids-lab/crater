@@ -18,8 +18,12 @@ type Backend struct {
 }
 
 func Register(registerConfig *handler.RegisterConfig) *Backend {
-	s := &Backend{gin.Default()}
-	s.Use(middleware.ClientIdentity())
+	s := &Backend{gin.New()}
+	s.Use(
+		gin.LoggerWithFormatter(middleware.FormatAccessLog),
+		gin.Recovery(),
+		middleware.ClientIdentity(),
+	)
 
 	// Kubernetes health check
 	s.GET("/healthz", func(c *gin.Context) {

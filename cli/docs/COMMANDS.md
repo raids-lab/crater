@@ -433,7 +433,8 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - **处理逻辑**:
   - 调用 `/api/v1/nodes/{name}`。
   - 缺少 `<name>` 时返回 `usage_error`。
-- **`--json` 的 `data`**：`node`（对象，平台节点详情响应）。
+  - 默认输出包含 CPU 型号；后端未提供或型号为空时显示 `-`。
+- **`--json` 的 `data`**：`node`（对象，平台节点详情响应）；可选字符串 `node.cpuModel` 为后端从节点标签读取的 CPU 产品型号，例如 `Intel Xeon Silver 4210`。未知或旧后端未提供时省略，不代表节点没有 CPU。
 - **状态**: [x] Completed
 
 ### `crater node pods <name>`
@@ -653,6 +654,14 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
   - `--page` (int, default `1`) / `--page-size` (int, default `15`, max `200`) / `--all-pages`: 与 `crater job ls` 使用相同的服务端/本地混合分页语义。
 - **`--json` 的 `data`**：`jobs`（当前页数组）和 `pagination`；`--all-pages` 时省略 `pagination`。
 - **状态**: [x] Completed
+
+### `crater admin job exec <name> [--pod POD] [-c CONTAINER] [-i] [-t] [--env-mode user|container] [-- COMMAND [ARG...]]`
+
+- 平台管理员可用当前登录身份进入其他用户或项目的运行中作业。用 `crater admin job ls` 查找平台作业名。选项、容器内账号、输出和退出状态与 `crater job exec` 一致。
+- 管理员命令使用后端 API v10 的 `GET /api/v1/admin/vcjobs/{name}/exec`，沿用 `crater.exec.v1`。凭证通过 `Authorization: Bearer` 请求头传递。管理员路由校验平台管理员角色，后端解析作业和容器后在 WebSocket 升级响应中返回 `X-Crater-Exec-Scope: admin`。
+- CLI 收到管理员模式确认后才发送执行请求。握手成功但缺少正确确认时，命令关闭连接并提示运行 `crater compatibility`。握手前的 `403` 等失败按普通 API 错误返回。
+- 普通 `crater job exec` 走 `GET /api/v1/vcjobs/{name}/exec`，检查作业所有者和当前项目。仅有项目管理员权限的账号调用管理员接口会收到 `403`。
+- 平台接受有效的管理员执行请求后，会在启动容器命令前记录 `AdminJobExec` 操作。可用 `crater admin operation-logs --operation-type AdminJobExec` 查询操作者、作业、项目、Pod 和容器。
 
 ### `crater admin job delete <name>`
 - **描述**: 使用 `/api/v1/admin/vcjobs/{name}` 管理员删除作业。
