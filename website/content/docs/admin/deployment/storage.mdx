@@ -126,6 +126,14 @@ CloudNativePG 和 Prometheus 等独立组件按各自的部署配置选择存储
 
 较大的集群通常采用混合方案，让本地缓存避免占用共享存储，同时将需要跨节点访问或故障恢复的数据放在共享层。
 
+## 空闲模型与数据集回收
+
+管理员可在「数据与镜像 → 空闲数据管理」按空闲时长筛选平台下载的模型和数据集，检查关联用户并确认回收。确认后，后端再次检查 Volcano 作业的挂载、活动下载及平台管理的文件操作。存储服务删除目录后，系统移除关联登记并使历史下载记录失效。
+
+回收默认关闭。启用前，升级前端、后端和完整模式的 `storage-server`，并确认数据库迁移 `202611241335` 已完成。后端和存储服务须使用同一个共享存储根目录与 `storageKey`，且该根目录的访问应由 Crater 管理。将 `backendConfig.storage.reclaim.enabled` 设为 `true` 并配置 `storageKey`。暂停接收新回收请求时保留 `storageKey`，继续保护清理中的目录。
+
+平台默认禁止把 `public`、`public/Models` 和 `public/Datasets` 整体登记或挂载。使用 `backendConfig.storage.blockedPublicPaths` 可追加需要限制的公共集合根路径。具体子目录仍可登记和挂载。
+
 ## 部署与运维检查
 
 在部署 Crater 或更新有状态组件前，至少确认以下事项：

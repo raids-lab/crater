@@ -103,6 +103,15 @@ postgres:
 # Persistent volume claim and path prefix configurations
 # Required: All PVC names and prefix paths must be specified
 storage:
+  reclaim:
+    # Enable after both components are upgraded and all access to this shared root is through Crater.
+    # The webdav-deployment must mount the same backing root at /crater on its webdav container.
+    # Use the same stable storage identifier in the backend and the full storage server.
+    # Keep storageKey set to protect in-progress deletions when pausing new reclamation.
+    enabled: false
+    storageKey: ""
+    # Leave empty to use the shared webdav service in the job namespace.
+    storageServerURL: ""
   # Additional exact logical roots; subdirectories remain allowed.
   # For legacy collections: [public/LLM, public/DataSets, public/cv_datasets].
   blockedPublicPaths: []

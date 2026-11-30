@@ -1,6 +1,6 @@
 # crater
 
-![Version: 1.4.4](https://img.shields.io/badge/Version-1.4.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.4.4](https://img.shields.io/badge/AppVersion-1.4.4-informational?style=flat-square)
+![Version: 1.4.5](https://img.shields.io/badge/Version-1.4.5-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.4.5](https://img.shields.io/badge/AppVersion-1.4.5-informational?style=flat-square)
 
 A comprehensive AI development platform for Kubernetes that provides GPU resource management, containerized development environments, and workflow orchestration.
 
@@ -106,7 +106,8 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | backendConfig.smtp.password | string | `"<MASKED>"` | Password for SMTP authentication (Required if Enable is true) Must match the specified user's password |
 | backendConfig.smtp.port | int | `25` | SMTP server port number (Required if Enable is true) Typically 25, 465, or 587 |
 | backendConfig.smtp.user | string | `"example"` | Username for SMTP authentication (Required if Enable is true) Must be a valid SMTP user |
-| backendConfig.storage | object | `{"prefix":{"account":"accounts","public":"public","user":"users"},"pvc":{"readOnlyMany":null,"readWriteMany":"crater-rw-storage"},"quota":{"cephFSCSIDriver":"","cephFSName":"cephfs","enabled":false,"provider":"auto","rookNamespace":"rook-ceph","storageServerURL":"","toolboxLabelSelector":"app=rook-ceph-tools"}}` | Persistent volume claim and path prefix configurations (Required) All PVC names and prefix paths must be specified |
+| backendConfig.storage | object | `{"blockedPublicPaths":[],"prefix":{"account":"accounts","public":"public","user":"users"},"pvc":{"readOnlyMany":null,"readWriteMany":"crater-rw-storage"},"quota":{"cephFSCSIDriver":"","cephFSName":"cephfs","enabled":false,"provider":"auto","rookNamespace":"rook-ceph","storageServerURL":"","toolboxLabelSelector":"app=rook-ceph-tools"},"reclaim":{"enabled":false,"storageKey":"","storageServerURL":""}}` | Persistent volume claim and path prefix configurations (Required) All PVC names and prefix paths must be specified |
+| backendConfig.storage.blockedPublicPaths | list | `[]` | Additional exact public collection paths to block when registering or mounting resources. Subdirectories remain available. |
 | backendConfig.storage.prefix | object | `{"account":"accounts","public":"public","user":"users"}` | Path prefixes for different types of storage locations (Required) All prefix paths must be specified |
 | backendConfig.storage.prefix.account | string | `"accounts"` | Account prefix for account-related storage paths (Required) Must be a valid path within the storage system |
 | backendConfig.storage.prefix.public | string | `"public"` | Public prefix for publicly accessible storage paths (Required) Must be a valid path within the storage system |
@@ -120,6 +121,9 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | backendConfig.storage.quota.rookNamespace | string | `"rook-ceph"` | Namespace containing Rook Ceph resources and the optional toolbox. |
 | backendConfig.storage.quota.storageServerURL | string | `""` | Empty uses http://webdav-service.<job namespace>.svc:7320. |
 | backendConfig.storage.quota.toolboxLabelSelector | string | `"app=rook-ceph-tools"` | Label selector for the optional toolbox fallback Pod. |
+| backendConfig.storage.reclaim.enabled | bool | `false` | Allow administrator-confirmed idle data reclaim after the database migration and backend and storage-server upgrade. |
+| backendConfig.storage.reclaim.storageKey | string | `""` | Stable identifier for the shared storage root. Keep it configured while pausing new reclaim requests. |
+| backendConfig.storage.reclaim.storageServerURL | string | `""` | Empty uses http://webdav-service.<job namespace>.svc:7320. |
 | buildkitConfig | object | `{"amdConfig":{"cache":{"maxUsedSpace":"400GB","minFreeSpace":"50GB","reservedSpace":"50GB","storageClass":"openebs-hostpath","storageSize":"400Gi"},"enabled":false,"replicas":3},"armConfig":{"cache":{"maxUsedSpace":"80GB","minFreeSpace":"10GB","reservedSpace":"10GB","storageClass":"openebs-hostpath","storageSize":"80Gi"},"enabled":false,"replicas":2},"generalConfig":{"resources":{"limits":{"cpu":16,"memory":"48Gi"},"requests":{"cpu":8,"memory":"24Gi"}}}}` | Image building pipeline configuration Only fully available when you have self-hosted image registries like Harbor |
 | buildkitConfig.amdConfig | object | `{"cache":{"maxUsedSpace":"400GB","minFreeSpace":"50GB","reservedSpace":"50GB","storageClass":"openebs-hostpath","storageSize":"400Gi"},"enabled":false,"replicas":3}` | AMD architecture configuration |
 | buildkitConfig.amdConfig.cache | object | `{"maxUsedSpace":"400GB","minFreeSpace":"50GB","reservedSpace":"50GB","storageClass":"openebs-hostpath","storageSize":"400Gi"}` | Cache configuration for AMD builds |

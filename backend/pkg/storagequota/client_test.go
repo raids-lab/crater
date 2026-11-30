@@ -64,6 +64,21 @@ func TestClientGetUsageAndSetQuota(t *testing.T) {
 	}
 }
 
+func TestReclaimFailureReasonReportsHTTPStatusWithoutResponseBody(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "internal proxy response", http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "test-secret")
+	err := client.Reclaim(context.Background(), 73, "test-batch")
+	if got := ReclaimFailureReason(err); err == nil || got != "Storage service returned HTTP 404." {
+		t.Fatalf("ReclaimFailureReason(%v) = %q", err, got)
+	}
+}
+
 func TestNormalizeProvider(t *testing.T) {
 	t.Parallel()
 

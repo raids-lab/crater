@@ -101,6 +101,11 @@ func removeFileWithDeps(c *gin.Context, deps removeFileHandlerDeps) {
 		return
 	}
 
+	release := reserveStorageUse(c, realPath)
+	if release == nil {
+		return
+	}
+	defer release()
 	parent, targetName, err := deps.openTarget(deps.storageRoot, realRoot, realPath)
 	if err != nil {
 		handleRemoveTargetOpenError(c, err)
@@ -109,18 +114,7 @@ func removeFileWithDeps(c *gin.Context, deps removeFileHandlerDeps) {
 	defer parent.Close()
 
 	if err := deps.remove(parent, targetName, recursive); err != nil {
-		switch {
-		case errors.Is(err, errRemoveTargetNotFound):
-			resputil.HandleError(c, bizerr.NotFound.StorageResourceNotFound.New("remote path does not exist"))
-		case errors.Is(err, errRemoveRecursiveRequired):
-			resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("directory removal requires recursive=true"))
-		case errors.Is(err, errRemoveTargetChanged):
-			resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("remote path changed during removal"))
-		case errors.Is(err, errRemoveCrossDevice):
-			resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("remote path crosses a filesystem boundary"))
-		default:
-			resputil.HandleError(c, bizerr.Internal.FileSystemError.Wrap(err, "failed to remove storage entry"))
-		}
+		handleRemoveEntryError(c, err)
 		return
 	}
 
@@ -132,6 +126,21 @@ func removeFileWithDeps(c *gin.Context, deps removeFileHandlerDeps) {
 		},
 		Message: "",
 	})
+}
+
+func handleRemoveEntryError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, errRemoveTargetNotFound):
+		resputil.HandleError(c, bizerr.NotFound.StorageResourceNotFound.New("remote path does not exist"))
+	case errors.Is(err, errRemoveRecursiveRequired):
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("directory removal requires recursive=true"))
+	case errors.Is(err, errRemoveTargetChanged):
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("remote path changed during removal"))
+	case errors.Is(err, errRemoveCrossDevice):
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("remote path crosses a filesystem boundary"))
+	default:
+		resputil.HandleError(c, bizerr.Internal.FileSystemError.Wrap(err, "failed to remove storage entry"))
+	}
 }
 
 func handleRemoveTargetOpenError(c *gin.Context, err error) {

@@ -204,7 +204,94 @@ func dropIndexIfPresent(db *gorm.DB, table string, value any, name string) error
 	return migrator.DropIndex(value, name)
 }
 
-//nolint:gocyclo // ignore cyclomatic complexity
+func createDatasetReclaimIndexes(tx *gorm.DB) error {
+	for _, statement := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_path ON datasets ((" + model.ReclaimPathSQL("url") + ") text_pattern_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_model_downloads_reclaim_path ON model_downloads " +
+			"((" + model.ReclaimPathSQL("path") + ") text_pattern_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_info ON datasets USING gin (reclaim_info jsonb_path_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_operation ON datasets " +
+			"((reclaim_info->'operation'->>'storageKey'), (reclaim_info->'operation'->>'batchId')) " +
+			"WHERE reclaim_info->'operation'->>'storageKey' IS NOT NULL",
+	} {
+		if err := tx.Exec(statement).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func datasetReclaimMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202611241335",
+		Migrate: func(tx *gorm.DB) error {
+			if err := verifyLegacyReclaimIsQuiescent(tx); err != nil {
+				return err
+			}
+			for _, field := range []string{"ReclaimIdleSince", "ReclaimInfo"} {
+				if err := addColumnIfMissing(tx, "datasets", &model.Dataset{}, field); err != nil {
+					return err
+				}
+			}
+			if err := tx.Exec(`UPDATE datasets SET reclaim_idle_since = CURRENT_TIMESTAMP,
+				reclaim_info = jsonb_set(reclaim_info, '{needsBaseline}', 'true'::jsonb)
+				WHERE type IN ('model', 'dataset') AND reclaim_info = '{}'::jsonb`).Error; err != nil {
+				return err
+			}
+			return createDatasetReclaimIndexes(tx)
+		},
+		Rollback: func(tx *gorm.DB) error {
+			var protected int64
+			err := tx.Unscoped().Model(&model.Dataset{}).
+				Where("reclaim_info->'operation'->>'state' IN ('Queued','Deleting','CleanupFailed')").
+				Count(&protected).Error
+			if err != nil {
+				return err
+			}
+			if protected != 0 {
+				return fmt.Errorf("finish outstanding idle data reclaim operations before rolling back")
+			}
+			for _, index := range []string{
+				"idx_datasets_reclaim_path", "idx_model_downloads_reclaim_path",
+				"idx_datasets_reclaim_info", "idx_datasets_reclaim_operation",
+			} {
+				if err := tx.Exec("DROP INDEX IF EXISTS " + index).Error; err != nil {
+					return err
+				}
+			}
+			for _, field := range []string{"ReclaimInfo", "ReclaimIdleSince"} {
+				if err := dropColumnIfPresent(tx, "datasets", &model.Dataset{}, field); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+// Old deployments keep their historical metadata. Resolve active legacy work
+// before switching the guard and the worker to the new schema.
+func verifyLegacyReclaimIsQuiescent(tx *gorm.DB) error {
+	for _, check := range []struct{ table, column, filter string }{
+		{"data_reclaim_items", "", "state IN ('Queued','Deleting','CleanupFailed')"},
+		{"data_reclaim_uses", "", "released_at IS NULL AND (kind = '' OR NOT observed)"},
+		{"model_downloads", "reclaim_info", "reclaim_info->'operation'->>'state' IN ('Queued','Deleting','CleanupFailed')"},
+	} {
+		if !tx.Migrator().HasTable(check.table) || check.column != "" && !tx.Migrator().HasColumn(check.table, check.column) {
+			continue
+		}
+		var count int64
+		if err := tx.Table(check.table).Where(check.filter).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return fmt.Errorf("resolve existing idle reclaim operations or unconfirmed submissions in %s before upgrading", check.table)
+		}
+	}
+	return nil
+}
+
+//nolint:gocyclo // The migration registry initializes the existing schema and seed data.
 func main() {
 	db := query.GetDB()
 
@@ -1759,8 +1846,8 @@ func main() {
 			},
 		},
 		agentRunActionMigration(),
+		datasetReclaimMigration(),
 	})
-
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
 			&model.User{},
@@ -1802,6 +1889,10 @@ func main() {
 			&model.AgentMessage{},
 		)
 		if err != nil {
+			return err
+		}
+
+		if err := createDatasetReclaimIndexes(tx); err != nil {
 			return err
 		}
 

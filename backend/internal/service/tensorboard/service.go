@@ -42,6 +42,7 @@ import (
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/payload"
+	"github.com/raids-lab/crater/internal/reclaim"
 	interutil "github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
@@ -542,7 +543,14 @@ func (svc *TensorboardService) createTensorboardJob(
 		storage.volumes,
 		storage.volumeMounts,
 	)
-	if err := svc.crClient.Create(ctx, job); err != nil {
+	use, err := reclaim.BeginVolcanoJob(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	use.BindSubmission(job)
+	err = svc.crClient.Create(ctx, job)
+	use.CompleteSubmission(err)
+	if err != nil {
 		return nil, bizerr.Internal.K8sServiceError.Wrap(err, "create TensorBoard Volcano Job failed")
 	}
 	return job, nil

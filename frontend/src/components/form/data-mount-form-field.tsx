@@ -17,7 +17,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import { useAtomValue } from 'jotai'
-import { CirclePlus, HardDriveIcon, XIcon } from 'lucide-react'
+import { CirclePlus, HardDriveIcon, InfoIcon, XIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ArrayPath, Path, UseFormReturn, useFieldArray } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -164,6 +164,10 @@ export function VolumeMountsCard<
       className={className}
     >
       <div className="mt-3 space-y-5">
+        <p className="text-muted-foreground flex items-start gap-2 text-xs leading-relaxed">
+          <InfoIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+          {t('volumeMounts.multiSelectHint')}
+        </p>
         {volumeMountFields.map((field, index) => {
           const grouped = batchRows.get(index)
           const expanded =
@@ -336,7 +340,6 @@ export function VolumeMountsCard<
                                   {...datasetMount}
                                   current={field.value}
                                   disabled={disabled}
-                                  pageSize={50}
                                   onMultiSelect={(selected, parentPath) => {
                                     const names = selected.map(
                                       (item) =>

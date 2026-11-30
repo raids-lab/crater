@@ -88,7 +88,8 @@ func validateResourcePath(raw, publicPrefix string, policy PublicPathPolicy) err
 	}
 	for _, blocked := range policy.BlockedPaths {
 		if p == blocked {
-			return bizerr.BadRequest.ParameterError.New("Select a specific subdirectory or use bulk resource selection; public collection roots cannot be registered or mounted")
+			return bizerr.BadRequest.ParameterError.New("Select a specific subdirectory or use bulk resource selection. " +
+				"Public collection roots cannot be registered or mounted.")
 		}
 	}
 	return nil

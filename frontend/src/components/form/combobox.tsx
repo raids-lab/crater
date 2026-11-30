@@ -75,7 +75,6 @@ type ComboboxProps<T> = React.HTMLAttributes<HTMLDivElement> & {
   renderLabel?: (item: ComboboxItem<T>) => React.ReactNode
   className?: string
   useDialog?: boolean
-  pageSize?: number
   disabledValues?: string[]
   handleMultiSelect?: (values: string[], parentPath: string) => void
   filters?: ComboboxFilter<T>[] // 通用过滤器数组
@@ -235,14 +234,12 @@ function Combobox<T>({
   className,
   useDialog = false,
   filters = EMPTY_FILTERS,
-  pageSize,
   disabledValues = [],
   handleMultiSelect,
 }: ComboboxProps<T>) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [page, setPage] = useState(0)
   const [multi, setMulti] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [parentPath, setParentPath] = useState('/data')
@@ -295,11 +292,6 @@ function Combobox<T>({
     }
   }
 
-  const pages = pageSize ? Math.max(1, Math.ceil(filteredItems.length / pageSize)) : 1
-  const activePage = Math.min(page, pages - 1)
-  const visibleItems = pageSize
-    ? filteredItems.slice(activePage * pageSize, (activePage + 1) * pageSize)
-    : filteredItems
   const validParent =
     parentPath.startsWith('/') &&
     !parentPath.includes('\\') &&
@@ -335,14 +327,14 @@ function Combobox<T>({
       <CommandInput
         placeholder={t('combobox.search', { formTitle })}
         className="h-9"
-        onValueChange={(value) => {
-          setSearchQuery(value)
-          setPage(0)
-        }}
+        onValueChange={setSearchQuery}
       />
 
       {handleMultiSelect && (
-        <div className="flex items-center gap-2 p-2" onKeyDown={(event) => event.stopPropagation()}>
+        <div
+          className="flex flex-col gap-3 border-b px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6"
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           <div className="flex shrink-0 items-center gap-2">
             <Switch
               id={multiSwitchId}
@@ -360,8 +352,8 @@ function Combobox<T>({
             </span>
           </div>
           {multi && (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <label htmlFor={mountPointId} className="shrink-0 text-sm">
+            <div className="flex min-w-0 flex-col gap-1.5 sm:min-w-52 sm:flex-1 sm:flex-row sm:items-center sm:gap-3">
+              <label htmlFor={mountPointId} className="shrink-0 text-sm font-medium">
                 {t('mountSelection.mountPoint')}
               </label>
               <Input
@@ -412,7 +404,7 @@ function Combobox<T>({
         <CommandEmpty>{t('combobox.noResults', { formTitle })}</CommandEmpty>
         <CommandGroup>
           <div>
-            {visibleItems.map((item) => (
+            {filteredItems.map((item) => (
               <CommandItem
                 value={item.label}
                 key={item.value}
@@ -453,29 +445,6 @@ function Combobox<T>({
           </div>
         </CommandGroup>
       </CommandList>
-      {pageSize && pages > 1 && (
-        <div className="flex items-center justify-between p-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!activePage}
-            onClick={() => setPage(activePage - 1)}
-          >
-            {t('mountSelection.previous')}
-          </Button>
-          <span>
-            {activePage + 1} / {pages}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={activePage + 1 >= pages}
-            onClick={() => setPage(activePage + 1)}
-          >
-            {t('mountSelection.next')}
-          </Button>
-        </div>
-      )}
       {multi && handleMultiSelect && selected.size > 0 && (
         <div
           className="flex min-w-0 flex-wrap items-center gap-1.5 border-t px-2 py-2"

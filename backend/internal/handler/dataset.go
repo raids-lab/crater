@@ -21,6 +21,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/governance/modeldataset"
 	"github.com/raids-lab/crater/internal/pagination"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/resputil"
 	datasetservice "github.com/raids-lab/crater/internal/service/dataset"
 	"github.com/raids-lab/crater/internal/util"
@@ -36,12 +37,14 @@ func init() {
 }
 
 type DatasetMgr struct {
-	name string
+	name    string
+	reclaim *reclaim.Service
 }
 
-func NewDatasetMgr(_ *RegisterConfig) Manager {
+func NewDatasetMgr(conf *RegisterConfig) Manager {
 	return &DatasetMgr{
-		name: "dataset",
+		name:    "dataset",
+		reclaim: conf.DataReclaim,
 	}
 }
 
@@ -71,6 +74,11 @@ func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
 }
 
 func (mgr *DatasetMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET("/reclaim/candidates", mgr.AdminReclaimCandidates)
+	g.GET("/reclaim/batches", mgr.AdminReclaimBatches)
+	g.POST("/reclaim/batches", mgr.AdminQueueReclaim)
+	g.GET("/reclaim/batches/:id", mgr.AdminReclaimBatch)
+	g.POST("/reclaim/batches/:id/items/:itemId/retry", mgr.AdminRetryReclaim)
 	g.GET("/alldataset", mgr.GetAllDataset)
 	g.POST("/share/user", mgr.AdminShareDatasetWithUser)
 	g.POST("/share/queue", mgr.AdminShareDatasetWithQueue)
@@ -320,8 +328,14 @@ func (mgr *DatasetMgr) CreateDataset(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, realURL)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	db := query.Use(query.GetDB())
-	err := db.Transaction(func(tx *query.Query) error {
+	err = db.Transaction(func(tx *query.Query) error {
 		d := tx.Dataset
 		ud := tx.UserDataset
 		var dataset model.Dataset
@@ -478,6 +492,11 @@ func (mgr *DatasetMgr) shareWithUser(c *gin.Context, userReq SharedUserReq) erro
 	if len(userReq.UserIDs) == 0 {
 		return fmt.Errorf("need to choose users to share")
 	}
+	use, err := reserveSharingChange(c, userReq.DatasetID)
+	if err != nil {
+		return err
+	}
+	defer use.Release()
 	for _, uid := range userReq.UserIDs {
 		_, err := u.WithContext(c).Where(u.ID.Eq(uid)).First()
 		if err != nil {
@@ -659,6 +678,11 @@ func (mgr *DatasetMgr) shareWithQueue(c *gin.Context, queueReq SharedQueueReq) e
 	if len(queueReq.QueueIDs) == 0 {
 		return fmt.Errorf("need to choose queues to share")
 	}
+	use, err := reserveSharingChange(c, queueReq.DatasetID)
+	if err != nil {
+		return err
+	}
+	defer use.Release()
 	for _, QueueID := range queueReq.QueueIDs {
 		_, err := q.WithContext(c).Where(q.ID.Eq(QueueID)).First()
 		if err != nil {
@@ -898,6 +922,12 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, dataset.URL, realURL)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	tempExtra := dataset.Extra.Data()
 	tempExtra.Tags = make([]string, 0, len(req.Tags))
 	for _, tag := range req.Tags {

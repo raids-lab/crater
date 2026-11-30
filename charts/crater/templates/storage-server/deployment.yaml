@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         app: webdav-crater
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/storage-server/configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: default
       nodeSelector: {{ .Values.nodeSelector | toYaml | nindent 8 }}
