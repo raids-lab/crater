@@ -968,7 +968,7 @@ type (
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			name	path		string					true	"Job Name"
-//	@Success		200		{object}	resputil.Response[any]	"任务描述"
+//	@Success		200		{object}	resputil.Response[JobDetailResp]	"任务描述"
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/vcjobs/{name}/detail [get]
