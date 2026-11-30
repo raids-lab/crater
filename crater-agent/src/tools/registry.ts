@@ -293,6 +293,7 @@ async function requestBackend(
   abortSignal?: AbortSignal,
   timeoutMs = 15_000,
 ) {
+  abortSignal?.throwIfAborted();
   const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(`${runtime.config.backendInternalURL}${path}`, {
     signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
@@ -311,6 +312,7 @@ async function requestBackend(
         `platform data request returned status ${String(response.status)}`,
     );
   }
+  abortSignal?.throwIfAborted();
   return boundToolResult(payload.data);
 }
 

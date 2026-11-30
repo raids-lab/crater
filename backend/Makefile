@@ -189,10 +189,12 @@ test-agent-tools: ## Test Agent services without loading cluster configuration.
 		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
 		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
+		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
 		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \
 		internal/service/agent_node_resources.go \
 		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go
 	go test ./pkg/jobevents
+	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).

@@ -18,11 +18,14 @@ import (
 const agentMaximumToolOutputBytes = 32 << 10
 
 type AgentToolOutput struct {
-	MessageID  string          `json:"messageId"`
-	ToolCallID string          `json:"toolCallId"`
-	State      string          `json:"state"`
-	Output     json.RawMessage `json:"output,omitempty"`
-	ErrorText  string          `json:"errorText,omitempty"`
+	MessageID   string            `json:"messageId"`
+	ToolCallID  string            `json:"toolCallId"`
+	State       string            `json:"state"`
+	Output      json.RawMessage   `json:"output,omitempty"`
+	ErrorText   string            `json:"errorText,omitempty"`
+	AccountID   uint              `json:"-"`
+	PageContext *AgentPageContext `json:"-"`
+	Message     *AgentUIMessage   `json:"message,omitempty"`
 }
 
 func (s *AgentConversationService) SaveToolOutput(
@@ -36,6 +39,9 @@ func (s *AgentConversationService) SaveToolOutput(
 		return err
 	}
 	if err := validateAgentToolOutput(toolOutput); err != nil {
+		return err
+	}
+	if err := ValidateAgentPageContext(toolOutput.PageContext, identity); err != nil {
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -86,13 +92,28 @@ func saveAgentToolOutputTransaction(
 		}
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent message")
 	}
-	updatedParts, err := mergeAgentToolOutput(message.Parts, toolOutput)
+	var updatedParts []byte
+	var err error
+	if toolOutput.AccountID != 0 {
+		updatedParts, err = mergeScopedAgentToolOutput(ctx, tx, &message, toolOutput)
+	} else {
+		updatedParts, err = mergeAgentToolOutput(message.Parts, toolOutput)
+	}
 	if err != nil {
 		return err
 	}
 	if err := tx.WithContext(ctx).Model(&message).Update("parts", datatypes.JSON(updatedParts)).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent tool output")
 	}
+	parts, err := decodeAgentActions(updatedParts)
+	if err != nil {
+		return err
+	}
+	if index := agentActionIndex(parts, toolOutput.ToolCallID); index >= 0 {
+		toolOutput.State = agentPartString(parts[index], "state")
+		toolOutput.Output = parts[index]["output"]
+	}
+	toolOutput.Message = &AgentUIMessage{ID: message.ID, Role: message.Role, Parts: updatedParts, Metadata: cloneJSON(message.Metadata)}
 	return nil
 }
 
@@ -132,7 +153,7 @@ func mergeAgentToolOutput(partsJSON []byte, toolOutput *AgentToolOutput) ([]byte
 		}
 		var currentState string
 		if err := json.Unmarshal(parts[index]["state"], &currentState); err != nil ||
-			currentState != "input-available" {
+			currentState != agentToolStatePending {
 			if currentState == toolOutput.State && sameAgentToolOutput(parts[index], toolOutput) {
 				return partsJSON, nil
 			}
@@ -168,7 +189,7 @@ func isAgentConfirmationPart(raw json.RawMessage) bool {
 		return false
 	}
 	switch partType {
-	case "tool-navigate_to_page", "tool-navigate_to_job_detail", "tool-propose_form_patch":
+	case agentToolNavigate, agentToolNavigateJob, agentToolFormPatch:
 		return true
 	default:
 		return false

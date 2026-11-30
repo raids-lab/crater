@@ -47,15 +47,37 @@ export function agentNavigationFormTarget(input: unknown, path: string): string 
 }
 
 export function isAgentNavigationBlocked(
-  parts: readonly { type: string; toolCallId?: string; state?: string }[],
+  parts: readonly {
+    type: string
+    toolCallId?: string
+    state?: string
+    input?: unknown
+    output?: unknown
+  }[],
   toolCallID: string
 ): boolean {
   const index = parts.findIndex((part) => part.toolCallId === toolCallID)
   if (index < 0) return true
   if (!isNavigationPart(parts[index]?.type)) return false
-  return parts
-    .slice(0, index)
-    .some((part) => isNavigationPart(part.type) && part.state === 'input-available')
+  return parts.slice(0, index).some(isAgentNavigationUnfinished)
+}
+
+export function isAgentNavigationUnfinished(part: {
+  type?: string
+  state?: string
+  input?: unknown
+  output?: unknown
+}) {
+  if (!isNavigationPart(part.type)) return false
+  if (part.state === 'input-available') return true
+  const input = part.input as { assistForm?: boolean; path?: string } | undefined
+  const output = part.output as { status?: string; assistanceStatus?: string } | undefined
+  return (
+    needsAgentFormOptions(input, input?.path ?? '') &&
+    output?.status === 'accepted' &&
+    output.assistanceStatus !== 'completed' &&
+    output.assistanceStatus !== 'skipped'
+  )
 }
 
 function isNavigationPart(type: string | undefined) {

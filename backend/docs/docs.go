@@ -5647,7 +5647,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AgentToolOutput"
                         }
                     }
                 }
@@ -14947,6 +14947,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AgentToolOutput": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentToolOutput"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult": {
             "type": "object",
             "properties": {
@@ -15936,6 +15951,32 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentToolOutput": {
+            "type": "object",
+            "properties": {
+                "errorText": {
+                    "type": "string"
+                },
+                "message": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentUIMessage"
+                },
+                "messageId": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "toolCallId": {
                     "type": "string"
                 }
             }
@@ -18370,6 +18411,9 @@ const docTemplate = `{
         "internal_handler.agentChatReq": {
             "type": "object",
             "properties": {
+                "continuationToolCallId": {
+                    "type": "string"
+                },
                 "conversationId": {
                     "type": "string"
                 },
@@ -18504,6 +18548,9 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                },
+                "pageContext": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext"
                 },
                 "state": {
                     "type": "string",

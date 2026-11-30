@@ -27,6 +27,8 @@ Agent conversations may contain user input and model output. Access them only fo
 
 ## Deployment requirement
 
+Run database migrations through the existing deployment procedure before upgrading the backend. They store each action's originating account, identifier, and form context. Old conversations without an originating account require a new form-assistance request; their history remains readable. Upgrade backend and Agent together where possible. The new Agent accepts legacy requests without an identity field only as portal-user requests, never as administrator requests.
+
 The administrator assistant can query platform-wide jobs by owner, read diagnostics, and inspect node capacity. Navigation stays within administrator pages; opening a specific job goes directly to its administrator detail page, never the portal. Page context identifies the current object without granting additional permissions.
 
 The Helm Chart deploys Crater-Agent as a cluster-internal service that accepts authenticated requests only from the Crater backend. Backend and Agent must share the same internal token, which must never be exposed to browsers or platform users.

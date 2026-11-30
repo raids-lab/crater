@@ -17,11 +17,12 @@ type renameAgentConversationReq struct {
 }
 
 type saveAgentToolOutputReq struct {
-	MessageID  string          `json:"messageId" binding:"required,max=128"`
-	ToolCallID string          `json:"toolCallId" binding:"required,max=128"`
-	State      string          `json:"state" binding:"required,oneof=output-available output-error"`
-	Output     json.RawMessage `json:"output"`
-	ErrorText  string          `json:"errorText" binding:"omitempty,max=2048"`
+	MessageID   string                    `json:"messageId" binding:"required,max=128"`
+	ToolCallID  string                    `json:"toolCallId" binding:"required,max=128"`
+	State       string                    `json:"state" binding:"required,oneof=output-available output-error"`
+	Output      json.RawMessage           `json:"output"`
+	ErrorText   string                    `json:"errorText" binding:"omitempty,max=2048"`
+	PageContext *service.AgentPageContext `json:"pageContext,omitempty"`
 }
 
 type adminListAgentConversationsReq struct {
@@ -136,7 +137,7 @@ type cancelAgentRunReq struct {
 //	@Param			X-Crater-Agent-Identity	header		string				false	"Agent identity scope" Enums(user,admin)
 //	@Param			id						path		string				true	"Conversation ID"
 //	@Param			request					body		saveAgentToolOutputReq	true	"Resolved tool result"
-//	@Success		200						{object}	resputil.Response[string]
+//	@Success		200						{object}	resputil.Response[service.AgentToolOutput]
 //	@Router			/v1/agent/conversations/{id}/tool-output [post]
 func (mgr *AgentMgr) UserSaveAgentToolOutput(c *gin.Context) {
 	var req saveAgentToolOutputReq
@@ -149,20 +150,21 @@ func (mgr *AgentMgr) UserSaveAgentToolOutput(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	result := &service.AgentToolOutput{
+		MessageID: req.MessageID, ToolCallID: req.ToolCallID, State: req.State,
+		Output: req.Output, ErrorText: req.ErrorText, AccountID: util.GetToken(c).AccountID, PageContext: req.PageContext,
+	}
 	if err := mgr.conversations.SaveToolOutput(
 		c.Request.Context(),
 		util.GetToken(c).UserID,
 		identity,
 		c.Param("id"),
-		&service.AgentToolOutput{
-			MessageID: req.MessageID, ToolCallID: req.ToolCallID, State: req.State,
-			Output: req.Output, ErrorText: req.ErrorText,
-		},
+		result,
 	); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	resputil.Success(c, "Agent tool output saved successfully")
+	resputil.Success(c, result)
 }
 
 // UserRenameAgentConversation updates the title of an owned conversation.

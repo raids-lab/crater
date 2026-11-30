@@ -18,7 +18,10 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 import type { AgentFormPatch, AgentFormRuntime } from '@/components/agent/agent-context'
-import { isAgentNavigationDestination } from '@/components/agent/form-capabilities'
+import {
+  isAgentNavigationDestination,
+  needsAgentFormOptions,
+} from '@/components/agent/form-capabilities'
 
 import type { AgentIdentity } from '@/services/api/agent'
 
@@ -44,6 +47,7 @@ interface AgentToolCardProps {
   onNavigateJob: (jobName: string) => Promise<void>
   onApply: (patches: readonly AgentFormPatch[]) => Promise<string[]>
   onReject: () => Promise<void>
+  onContinue?: () => Promise<void>
 }
 
 type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled'
@@ -83,6 +87,7 @@ export function AgentToolCard({
   onNavigateJob,
   onApply,
   onReject,
+  onContinue,
 }: AgentToolCardProps) {
   const { t } = useTranslation()
   const [working, setWorking] = useState(false)
@@ -116,6 +121,10 @@ export function AgentToolCard({
   if (part.type === 'tool-navigate_to_page') {
     const path = typeof input.path === 'string' ? input.path : ''
     const allowed = isAgentNavigationDestination(identity, path)
+    const assistance =
+      needsAgentFormOptions(input, path) &&
+      output.status === 'accepted' &&
+      !['completed', 'skipped'].includes(String(output.assistanceStatus))
     return (
       <ConfirmationToolCard
         title={title}
@@ -127,7 +136,23 @@ export function AgentToolCard({
         {!resolved && navigationBlocked && (
           <p className="text-muted-foreground text-xs">{t('craterAgent.navigationWaiting')}</p>
         )}
-        {resolved ? (
+        {assistance ? (
+          <>
+            <p className="text-muted-foreground text-xs">
+              {t(`craterAgent.formStep.${String(output.assistanceStatus || 'waiting')}`)}
+            </p>
+            {(!busy || output.assistanceStatus !== 'running') && (
+              <ToolActions
+                disabled={busy || working || navigationBlocked}
+                confirmDisabled={!allowed || !onContinue || output.assistanceStatus === 'proposed'}
+                working={working}
+                confirmLabel={t('craterAgent.continueForm')}
+                onConfirm={() => void run(() => onContinue?.() ?? Promise.resolve())}
+                onReject={() => void run(onReject)}
+              />
+            )}
+          </>
+        ) : resolved ? (
           <ToolResult accepted={output.status === 'accepted'} />
         ) : (
           <ToolActions
@@ -209,7 +234,19 @@ export function AgentToolCard({
           ))}
         </div>
         {!compatible && !resolved && (
-          <p className="text-destructive text-xs">{t('craterAgent.formChanged')}</p>
+          <div className="space-y-2">
+            <p className="text-destructive text-xs">{t('craterAgent.formChanged')}</p>
+            {typeof input.sourceToolCallId === 'string' && onContinue && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || working}
+                onClick={() => void run(onContinue)}
+              >
+                {t('craterAgent.regenerateForm')}
+              </Button>
+            )}
+          </div>
         )}
         {!resolved &&
           runtime?.preview?.(patches).map((notice) => (
@@ -454,9 +491,12 @@ function resolveToolStatus(
   actionError?: string
 ): ToolStatus {
   if (actionError || part.state === 'output-error') return 'error'
+  if (['failed', 'options-error'].includes(String(output.assistanceStatus))) return 'error'
+  if (output.assistanceStatus === 'canceled') return 'cancelled'
+  if (['waiting', 'running', 'proposed'].includes(String(output.assistanceStatus))) return 'waiting'
   if (part.state !== 'output-available') return 'waiting'
   if (output.status === 'error' || output.status === 'partial-error') return 'error'
-  return output.status === 'rejected' ? 'cancelled' : 'success'
+  return ['rejected', 'superseded'].includes(String(output.status)) ? 'cancelled' : 'success'
 }
 
 function resolveToolGroupStatus(parts: readonly AgentToolPart[]): ToolStatus {

@@ -4,6 +4,70 @@ import type { UIMessage } from "ai";
 
 import { boundRunCompletion, createChatRoutes } from "./chat.js";
 
+void test("rolling upgrades accept legacy requests without granting administrator scope", async (t) => {
+  const config = {
+    port: 8000,
+    backendInternalURL: "http://backend.invalid",
+    internalToken: "isolated-test-internal-token-value",
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith("/complete"))
+        return Promise.resolve(Response.json({ code: 0 }));
+      assert.ok(url.endsWith("/llm/chat/completions"));
+      assert.ok(typeof init?.body === "string");
+      const body = JSON.parse(init.body) as { tools: unknown[] };
+      assert.match(JSON.stringify(body.tools), /\/portal\/overview/);
+      assert.doesNotMatch(
+        JSON.stringify(body.tools),
+        /\/admin\/cluster\/nodes/,
+      );
+      return Promise.resolve(
+        new Response(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+          { headers: { "Content-Type": "text/event-stream" } },
+        ),
+      );
+    },
+  );
+  const body = {
+    runId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+    messages: [
+      {
+        id: "question",
+        role: "user",
+        parts: [{ type: "text", text: "Hello" }],
+      },
+    ],
+  };
+  const request = (value: unknown) =>
+    createChatRoutes(config).request("/chat", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.internalToken}`,
+        "X-Crater-Agent-Context": "signed-test-context",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(value),
+    });
+  const response = await request(body);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Hello/);
+  const wrongScope = await request({
+    ...body,
+    pageContext: {
+      route: "/admin/jobs",
+      action: "diagnose-job",
+      title: "Jobs",
+      prompt: "Diagnose",
+    },
+  });
+  assert.equal(wrongScope.status, 400);
+});
+
 void test("query nodes before proposing both requested pages without form assistance", async (t) => {
   const config = {
     port: 8000,
@@ -779,6 +843,8 @@ void test("a confirmed form navigation requests suggestions in the user's langua
           /用户最新一条消息的主要语言/,
         );
         assert.doesNotMatch(JSON.stringify(body.messages), /简短中文说明/);
+        assert.match(JSON.stringify(body.messages), /gpu-evidence-sentinel/);
+        assert.match(JSON.stringify(body.messages), /2026-12-01T00:00:00Z/);
         proposalAttempts++;
         return Promise.resolve(
           Response.json({
@@ -853,14 +919,34 @@ void test("a confirmed form navigation requests suggestions in the user's langua
   const assistant: UIMessage = {
     id: "assistant-nav",
     role: "assistant",
+    metadata: {
+      agentAccountId: 7,
+      agentObservedAt: "2026-12-01T00:00:00Z",
+      agentRunId: "source-run",
+    },
     parts: [
       { type: "text", text: "打开表单。" },
+      {
+        type: "tool-list_nodes",
+        toolCallId: "query",
+        state: "output-available",
+        input: {},
+        output: [
+          { name: "gpu-evidence-sentinel", model: "p100", remaining: 1 },
+        ],
+      },
       {
         type: "tool-navigate_to_page",
         toolCallId: "nav-1",
         state: "output-available",
         input: { path: "/portal/jobs/new/jupyter-job", assistForm: true },
         output: { status: "accepted", path: "/portal/jobs/new/jupyter-job" },
+      },
+      {
+        type: "tool-navigate_to_page",
+        toolCallId: "nav-2",
+        state: "input-available",
+        input: { path: "/portal/env/images", assistForm: false },
       },
     ],
   };
@@ -874,6 +960,8 @@ void test("a confirmed form navigation requests suggestions in the user's langua
     body: JSON.stringify({
       runId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
       identityScope: "user",
+      accountId: 7,
+      continuationToolCallId: "nav-1",
       messages: [
         {
           id: "user-nav",
@@ -969,6 +1057,8 @@ void test("a confirmed form navigation requests suggestions in the user's langua
         typeof part.input === "object" &&
         part.input !== null &&
         "patches" in part.input &&
+        "sourceToolCallId" in part.input &&
+        part.input.sourceToolCallId === "nav-1" &&
         Array.isArray(part.input.patches) &&
         part.input.patches.length === 6,
     ),

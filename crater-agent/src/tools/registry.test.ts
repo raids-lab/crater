@@ -20,6 +20,28 @@ const options: ToolExecutionOptions<unknown> = {
   context: undefined,
 };
 
+void test("job diagnosis keeps its object reference without enabling form assistance", () => {
+  const skill = selectSkill("user", {
+    route: "/portal/jobs/detail/example",
+    action: "diagnose-job",
+    title: "Diagnose job",
+    prompt: "Explain the failure",
+    resource: { kind: "job", jobName: "diagnostic-reference" },
+    form: {
+      instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+      capabilityId: "job.jupyter",
+      schemaVersion: 1,
+      title: "Form",
+      fields: [],
+      currentValues: {},
+    },
+  });
+  assert.equal(skill.id, "job-diagnosis");
+  assert.match(skill.instructions, /diagnostic-reference/);
+  assert.ok(skill.activeTools.includes("get_job_diagnostic_snapshot"));
+  assert.ok(!skill.activeTools.includes("propose_form_patch"));
+});
+
 void test("job lists skip exact counts unless requested", async (t) => {
   const urls: string[] = [];
   t.mock.method(globalThis, "fetch", (input: string | URL | Request) => {

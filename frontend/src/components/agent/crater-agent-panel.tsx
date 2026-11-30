@@ -64,6 +64,7 @@ import {
   agentNavigationFormTarget,
   isAgentNavigationBlocked,
   isAgentNavigationDestination,
+  isAgentNavigationUnfinished,
   needsAgentFormOptions,
 } from '@/components/agent/form-capabilities'
 import { MarkdownRenderer } from '@/components/form/markdown-renderer'
@@ -118,6 +119,16 @@ type PendingConversationTitle = {
 }
 
 type AgentSendMode = 'append' | 'replace'
+
+type PendingFormAction = {
+  messageID: string
+  toolCallID: string
+  path: string
+  capabilityID: string
+  automatic: boolean
+  startedAt: number
+  notified: boolean
+}
 
 type AgentRequestContext = {
   conversationID: string
@@ -280,6 +291,7 @@ type ChatMessageProps = {
     patches: readonly AgentFormPatch[]
   ) => Promise<string[]>
   onReject: (messageID: string, part: AgentToolPart) => Promise<void>
+  onContinue: (messageID: string, part: AgentToolPart) => Promise<void>
 }
 
 type AgentToolPartGroup = {
@@ -345,6 +357,7 @@ function ChatMessage({
   onNavigateJob,
   onApply,
   onReject,
+  onContinue,
 }: ChatMessageProps) {
   const { t } = useTranslation()
   const text = messageText(message)
@@ -483,6 +496,7 @@ function ChatMessage({
                   onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
                   onApply={(patches) => onApply(message.id, part, patches)}
                   onReject={() => onReject(message.id, part)}
+                  onContinue={() => onContinue(message.id, part)}
                 />
               ))}
             </div>
@@ -567,6 +581,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const sendModeRef = useRef<AgentSendMode>('append')
   const activeRequestRef = useRef<AgentRequestContext | undefined>(undefined)
   const continuedNavigationRef = useRef(new Set<string>())
+  const continuationRef = useRef<string | undefined>(undefined)
+  const pendingFormActionRef = useRef<PendingFormAction | undefined>(undefined)
+  const pollFormActionRef = useRef<() => void>(() => {})
   const interactionLockedRef = useRef(false)
   const navigationSequenceRef = useRef(0)
   const synchronizationSequenceRef = useRef(0)
@@ -620,6 +637,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
               conversationId: conversationID,
               parentMessageId: parentMessageID,
               mode,
+              continuationToolCallId: continuation ? continuationRef.current : undefined,
               message,
               pageContext: currentPageContextRef.current(),
             },
@@ -652,38 +670,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     useChat({
       transport,
       throttle: streamThrottleMilliseconds,
-      sendAutomaticallyWhen: ({ messages }) => {
-        const last = messages.at(-1)
-        if (
-          last?.role !== 'assistant' ||
-          !currentPageContextRef.current()?.form ||
-          formRuntimeRef.current?.optionsReady() !== true ||
-          last.parts.some(
-            (part) =>
-              part.type.startsWith('tool-') &&
-              !['output-available', 'output-error'].includes((part as AgentToolPart).state)
-          )
-        ) {
-          return false
-        }
-        const navigation = last.parts.find((part) => {
-          const toolPart = part as AgentToolPart
-          return (
-            toolPart.type === 'tool-navigate_to_page' &&
-            toolPart.state === 'output-available' &&
-            isRecord(toolPart.input) &&
-            toolPart.input.assistForm === true &&
-            isRecord(toolPart.output) &&
-            toolPart.output.status === 'accepted' &&
-            toolPart.output.instanceId === formRuntimeRef.current?.instanceId &&
-            toolPart.output.capabilityId === formRuntimeRef.current?.capability.id &&
-            !continuedNavigationRef.current.has(`${last.id}:${toolPart.toolCallId}`)
-          )
-        }) as AgentToolPart | undefined
-        if (!navigation) return false
-        continuedNavigationRef.current.add(`${last.id}:${navigation.toolCallId}`)
-        return true
-      },
+      sendAutomaticallyWhen: () => false,
       onFinish: ({ message, isAbort, isError }) => {
         const request = activeRequestRef.current
         if (!request || request.finalizing) return
@@ -735,7 +722,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
           pendingTitleRef.current = undefined
         }
         toast.error(
-          chatError instanceof AgentRequestError && chatError.status === 409
+          chatError instanceof AgentRequestError &&
+            chatError.status === 409 &&
+            chatError.message.includes('conversation changed')
             ? t('craterAgent.conversationRefreshed')
             : chatError.message
         )
@@ -827,7 +816,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const awaitingConfirmation = messages.some((message) =>
     message.parts.some(
       (part) =>
-        part.type.startsWith('tool-') && isPendingConfirmationToolPart(part as AgentToolPart)
+        part.type.startsWith('tool-') &&
+        (isPendingConfirmationToolPart(part as AgentToolPart) || isAgentNavigationUnfinished(part))
     )
   )
 
@@ -928,6 +918,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     synchronizationSequenceRef.current += 1
     sendModeRef.current = 'append'
     activeRequestRef.current = undefined
+    pendingFormActionRef.current = undefined
+    continuationRef.current = undefined
+    continuedNavigationRef.current.clear()
     interactionLockedRef.current = false
     setRequestLocked(false)
     pendingTitleRef.current = undefined
@@ -1083,13 +1076,21 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     part: AgentToolPart,
     output: Record<string, unknown>
   ) => {
-    await apiSaveAgentToolOutput(identity, activeConversationID, {
+    const response = await apiSaveAgentToolOutput(identity, activeConversationID, {
       messageId: messageID,
       toolCallId: part.toolCallId,
       state: 'output-available',
       output,
+      pageContext: currentPageContextRef.current(),
     })
     if (activeConversationIDRef.current !== activeConversationID) return
+    if (typeof response.data === 'object' && response.data.message) {
+      const saved = response.data.message
+      setMessages((current) =>
+        current.map((message) => (message.id === saved.id ? saved : message))
+      )
+      return
+    }
     await addToolOutput({
       tool: part.type.slice('tool-'.length),
       toolCallId: part.toolCallId,
@@ -1123,23 +1124,29 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
       await navigate({ to: path })
-      let target: string | undefined
       if (needsAgentFormOptions(part.input, path)) {
-        target = agentNavigationFormTarget(part.input, path)
-        const ready = target && (await waitForFormOptions(path, formRuntimeRef, target))
-        if (!ready) {
-          toast.error(t('craterAgent.formNotReady'))
-          await saveToolOutput(messageID, part, { status: 'accepted', path, formReady: false })
-          return
+        const target = agentNavigationFormTarget(part.input, path)
+        if (!target) throw new Error(t('craterAgent.formChanged'))
+        await saveToolOutput(messageID, part, {
+          status: 'accepted',
+          path,
+          capabilityId: target,
+          assistanceStatus: 'waiting',
+        })
+        pendingFormActionRef.current = {
+          messageID,
+          toolCallID: part.toolCallId,
+          path,
+          capabilityID: target,
+          automatic: true,
+          startedAt: Date.now(),
+          notified: false,
         }
         actionContextRef.current = undefined
         clearActionContext(undefined)
+        return
       }
-      await saveToolOutput(messageID, part, {
-        status: 'accepted',
-        path,
-        ...(target ? { capabilityId: target, instanceId: formRuntimeRef.current?.instanceId } : {}),
-      })
+      await saveToolOutput(messageID, part, { status: 'accepted', path })
     })
   }
 
@@ -1186,8 +1193,116 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   }
 
   const rejectTool = async (messageID: string, part: AgentToolPart) => {
-    await withToolAction(() => saveToolOutput(messageID, part, { status: 'rejected' }))
+    await withToolAction(() =>
+      saveToolOutput(
+        messageID,
+        part,
+        isAgentNavigationUnfinished(part) &&
+          part.state === 'output-available' &&
+          isRecord(part.input)
+          ? { status: 'accepted', path: part.input.path, assistanceStatus: 'skipped' }
+          : { status: 'rejected' }
+      )
+    )
   }
+
+  const continueFormAction = async (messageID: string, part: AgentToolPart) => {
+    const source =
+      isRecord(part.input) && typeof part.input.sourceToolCallId === 'string'
+        ? part.input.sourceToolCallId
+        : part.toolCallId
+    const navigation = messages
+      .find((message) => message.id === messageID)
+      ?.parts.find((candidate) => 'toolCallId' in candidate && candidate.toolCallId === source) as
+      | AgentToolPart
+      | undefined
+    if (!navigation || !isRecord(navigation.input)) throw new Error(t('craterAgent.formChanged'))
+    const path = String(navigation.input.path)
+    const capabilityID = agentNavigationFormTarget(navigation.input, path)
+    if (!capabilityID) throw new Error(t('craterAgent.formChanged'))
+    await withToolAction(async () => {
+      ensureNavigationOrder(messageID, navigation)
+      await navigate({ to: path })
+      await formRuntimeRef.current?.retryOptions?.()
+      continuedNavigationRef.current.clear()
+      pendingFormActionRef.current = {
+        messageID,
+        toolCallID: source,
+        path,
+        capabilityID,
+        automatic: true,
+        startedAt: Date.now(),
+        notified: false,
+      }
+    })
+  }
+
+  // Candidate queries may finish after the navigation or its initial wait timed out.
+  // Resume only this action; never wait for or execute a later navigation card.
+  pollFormActionRef.current = () => {
+    if (!open || busy || interactionLockedRef.current || toolExecutingRef.current) return
+    const last = messages.at(-1)
+    if (last?.role !== 'assistant') return
+    const navigation = last.parts.find(
+      (part) =>
+        isAgentNavigationUnfinished(part) && 'state' in part && part.state === 'output-available'
+    ) as AgentToolPart | undefined
+    if (!navigation || !isRecord(navigation.input) || !isRecord(navigation.output)) return
+    const path = String(navigation.input.path)
+    const capabilityID = agentNavigationFormTarget(navigation.input, path)
+    if (!capabilityID) return
+    let pending = pendingFormActionRef.current
+    if (pending?.toolCallID !== navigation.toolCallId || pending.messageID !== last.id) {
+      pending = {
+        messageID: last.id,
+        toolCallID: navigation.toolCallId,
+        path,
+        capabilityID,
+        automatic: ['waiting', 'options-error'].includes(
+          String(navigation.output.assistanceStatus)
+        ),
+        startedAt: Date.now(),
+        notified: false,
+      }
+      pendingFormActionRef.current = pending
+    }
+    if (!pending.automatic) return
+    const runtime = formRuntimeRef.current
+    const matches = pathnameRef.current === path && runtime?.capability.id === capabilityID
+    if (!matches || !runtime.optionsReady()) {
+      if (
+        !pending.notified &&
+        (runtime?.optionsStatus?.() === 'error' || Date.now() - pending.startedAt > 8_000)
+      ) {
+        pending.notified = true
+        void withToolAction(() =>
+          saveToolOutput(last.id, navigation, {
+            status: 'accepted',
+            path,
+            capabilityId: capabilityID,
+            assistanceStatus: 'options-error',
+          })
+        ).catch((failure: Error) => toast.error(failure.message))
+      }
+      return
+    }
+    const key = `${last.id}:${navigation.toolCallId}:${runtime.instanceId}`
+    if (continuedNavigationRef.current.has(key)) return
+    continuedNavigationRef.current.add(key)
+    pending.automatic = false
+    continuationRef.current = navigation.toolCallId
+    interactionLockedRef.current = true
+    setRequestLocked(true)
+    clearError()
+    setCancelled(false)
+    setResponseOutcome(undefined)
+    void sendMessage()
+  }
+
+  useEffect(() => {
+    const timer = window.setInterval(() => pollFormActionRef.current(), 250)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -1317,6 +1432,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     onNavigateJob={navigateToJobDetailFromTool}
                     onApply={applyFormPatch}
                     onReject={rejectTool}
+                    onContinue={continueFormAction}
                   />
                 ))}
                 {responseProgress && !responseProgress.messageID && (
@@ -1477,25 +1593,6 @@ function normalizedRoute(route: string) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-async function waitForFormOptions(
-  path: string,
-  runtimeRef: { current: AgentFormRuntime | undefined },
-  capabilityId: string
-): Promise<boolean> {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    const runtime = runtimeRef.current
-    if (
-      runtime &&
-      runtime.capability.id === capabilityId &&
-      normalizedRoute(runtime.capability.route) === normalizedRoute(path)
-    ) {
-      if (runtime.optionsReady()) return true
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, 100))
-  }
-  return false
 }
 
 async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {

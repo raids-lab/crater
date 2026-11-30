@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,10 +112,18 @@ type AgentUIMessage struct {
 }
 
 type PreparedAgentRun struct {
-	RunID         string            `json:"runId"`
-	Messages      []AgentUIMessage  `json:"messages"`
-	IdentityScope AgentIdentity     `json:"identityScope"`
-	PageContext   *AgentPageContext `json:"pageContext,omitempty"`
+	RunID                  string            `json:"runId"`
+	Messages               []AgentUIMessage  `json:"messages"`
+	IdentityScope          AgentIdentity     `json:"identityScope"`
+	PageContext            *AgentPageContext `json:"pageContext,omitempty"`
+	ContinuationToolCallID string            `json:"continuationToolCallId,omitempty"`
+	AccountID              uint              `json:"accountId,omitempty"`
+}
+
+type AgentRunScope struct {
+	AccountID   uint
+	PageContext *AgentPageContext
+	ToolCallID  string
 }
 
 type AgentRunCompletion struct {
@@ -485,6 +492,11 @@ func (s *AgentConversationService) CancelActiveRun(
 			return err
 		}
 		now := time.Now()
+		var activeRuns []model.AgentRun
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("conversation_id = ? AND trigger_message_id = ? AND status = ?",
+			conversationID, triggerMessageID, AgentRunStatusRunning).Find(&activeRuns).Error; err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent actions for cancellation")
+		}
 		result := tx.Model(&model.AgentRun{}).
 			Where(
 				"conversation_id = ? AND user_id = ? AND identity_scope = ? AND status = ? AND trigger_message_id = ?",
@@ -497,6 +509,11 @@ func (s *AgentConversationService) CancelActiveRun(
 			})
 		if result.Error != nil {
 			return bizerr.Internal.DatabaseError.Wrap(result.Error, "failed to cancel Agent response")
+		}
+		for index := range activeRuns {
+			if err := finishAgentAction(ctx, tx, &activeRuns[index], AgentRunStatusCanceled); err != nil {
+				return err
+			}
 		}
 		canceled = result.RowsAffected > 0
 		return nil
@@ -512,6 +529,7 @@ func (s *AgentConversationService) PrepareRun(
 	parentMessageID *string,
 	mode string,
 	candidate *AgentUIMessage,
+	scopes ...AgentRunScope,
 ) (*PreparedAgentRun, error) {
 	if err := validateConversationID(conversationID); err != nil {
 		return nil, err
@@ -531,14 +549,26 @@ func (s *AgentConversationService) PrepareRun(
 	}
 
 	prepared := &PreparedAgentRun{}
+	var scope AgentRunScope
+	if len(scopes) > 0 {
+		scope = scopes[0]
+	}
+	if err := ValidateAgentPageContext(scope.PageContext, identity); err != nil {
+		return nil, err
+	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if mode == AgentRunModeContinue && scope.ToolCallID != "" {
+			return prepareAgentActionContinuation(
+				ctx, tx, userID, identity, conversationID, parentMessageID, candidate, prepared, scope,
+			)
+		}
 		if mode == AgentRunModeContinue {
 			return prepareAgentContinuationTransaction(
 				ctx, tx, userID, identity, conversationID, parentMessageID, candidate, prepared,
 			)
 		}
 		return prepareAgentRunTransaction(
-			ctx, tx, userID, identity, conversationID, parentMessageID, mode, candidate, prepared,
+			ctx, tx, userID, identity, conversationID, parentMessageID, mode, candidate, prepared, scope,
 		)
 	})
 	if err != nil {
@@ -590,10 +620,13 @@ func (s *AgentConversationService) CompleteRun(
 			return nil
 		}
 
-		if completion.Message != nil && len(bytes.TrimSpace(completion.Message.Parts)) > 0 {
+		if completion.Message != nil {
 			if err := saveAssistantMessage(ctx, tx, &run, completion.Message, completion.Status); err != nil {
 				return err
 			}
+		}
+		if err := finishAgentAction(ctx, tx, &run, completion.Status); err != nil {
+			return err
 		}
 		now := time.Now()
 		updates := map[string]any{
@@ -673,7 +706,8 @@ func prepareAgentContinuationTransaction(
 	}
 	var priorRuns int64
 	if err := tx.WithContext(ctx).Model(&model.AgentRun{}).
-		Where("conversation_id = ? AND trigger_message_id = ?", conversationID, candidate.ID).
+		Where("conversation_id = ? AND trigger_message_id = ? AND status IN ?", conversationID, candidate.ID,
+			[]string{AgentRunStatusRunning, AgentRunStatusCompleted}).
 		Count(&priorRuns).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to check Agent continuation")
 	}
@@ -747,6 +781,7 @@ func prepareAgentRunTransaction(
 	mode string,
 	candidate *AgentUIMessage,
 	prepared *PreparedAgentRun,
+	scope AgentRunScope,
 ) error {
 	conversation, err := findOrCreateAgentConversation(ctx, tx, userID, identity, conversationID)
 	if err != nil {
@@ -804,6 +839,14 @@ func prepareAgentRunTransaction(
 		TriggerMessageID: candidate.ID,
 		Status:           AgentRunStatusRunning,
 		StartedAt:        now,
+		AccountID:        scope.AccountID,
+	}
+	if scope.PageContext != nil {
+		encoded, err := json.Marshal(scope.PageContext)
+		if err != nil {
+			return bizerr.BadRequest.ParameterError.Wrap(err, "invalid Agent run context")
+		}
+		run.Context = datatypes.JSON(encoded)
 	}
 	if err := tx.Create(&run).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to create Agent run")
@@ -819,8 +862,9 @@ func prepareAgentRunTransaction(
 		return err
 	}
 	prepared.RunID = runID
-	prepared.Messages = messageRecordsToDTO(contextRecords)
-	return nil
+	prepared.AccountID = scope.AccountID
+	prepared.Messages, err = scopedAgentContext(tx, contextRecords, scope.AccountID)
+	return err
 }
 
 func excludeFailedAgentTurns(tx *gorm.DB, conversationID string, records []model.AgentMessage) ([]model.AgentMessage, error) {
@@ -1077,6 +1121,9 @@ func saveAssistantMessage(
 		}
 		if message.ID != trigger.ID {
 			return bizerr.Conflict.ResourceStatusError.New("Agent continuation message id changed")
+		}
+		if run.TriggerToolCallID != "" {
+			return saveAgentActionProposal(ctx, tx, run, &trigger, message)
 		}
 		if err := tx.WithContext(ctx).Model(&trigger).Updates(map[string]any{
 			"parts":    datatypes.JSON(cloneJSON(message.Parts)),

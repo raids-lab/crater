@@ -1758,6 +1758,7 @@ func main() {
 				return nil
 			},
 		},
+		agentRunActionMigration(),
 	})
 
 	m.InitSchema(func(tx *gorm.DB) error {
@@ -2004,6 +2005,31 @@ func userContainerSysAdminMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "users", &userContainerPermission{}, "ContainerSysAdminEnabled")
+		},
+	}
+}
+
+func agentRunActionMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612011200",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range []string{"TriggerToolCallID", "AccountID", "Context"} {
+				if err := addColumnIfMissing(tx, "agent_runs", &model.AgentRun{}, field); err != nil {
+					return err
+				}
+			}
+			return createIndexIfMissing(tx, "agent_runs", &model.AgentRun{}, "TriggerToolCallID")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropIndexIfPresent(tx, "agent_runs", &model.AgentRun{}, "TriggerToolCallID"); err != nil {
+				return err
+			}
+			for _, field := range []string{"Context", "AccountID", "TriggerToolCallID"} {
+				if err := dropColumnIfPresent(tx, "agent_runs", &model.AgentRun{}, field); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 }

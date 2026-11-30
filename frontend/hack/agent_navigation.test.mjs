@@ -30,6 +30,7 @@ const {
   agentNavigationFormTarget,
   isAgentNavigationBlocked,
   isAgentNavigationDestination,
+  isAgentNavigationUnfinished,
 } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
 const panelSource = await readFile(
   new URL('../src/components/agent/crater-agent-panel.tsx', import.meta.url),
@@ -83,6 +84,7 @@ function navigationHarness(parts, ready = true) {
     identity: 'user',
     formRuntimeRef: { current: undefined },
     actionContextRef: { current: undefined },
+    pendingFormActionRef: { current: undefined },
     clearActionContext: () => {},
     withToolAction: (action) => action(),
     navigate: async ({ to }) => {
@@ -100,7 +102,7 @@ function navigationHarness(parts, ready = true) {
     },
   }
   dependencies.ensureNavigationOrder = panelHandler('ensureNavigationOrder', dependencies)
-  return { events, notices, navigate: panelHandler('navigateFromTool', dependencies) }
+  return { events, notices, dependencies, navigate: panelHandler('navigateFromTool', dependencies) }
 }
 
 test('pure Jupyter and image-list navigation skips unopened forms and preserves card order', async () => {
@@ -135,20 +137,22 @@ test('old navigation cards without assistForm also skip form loading', async () 
   assert.deepEqual(harness.notices, [])
 })
 
-test('explicit form assistance still waits for options', async () => {
+test('form navigation saves a waiting action immediately without blocking the next readiness check', async () => {
   const part = navigation('assist', jupyter, true)
   const harness = navigationHarness([part])
   await harness.navigate('answer', part, jupyter)
-  assert.deepEqual(harness.events, [`navigate:${jupyter}`, 'wait', 'save:assist'])
+  assert.deepEqual(harness.events, [`navigate:${jupyter}`, 'save:assist'])
+  assert.equal(part.output.assistanceStatus, 'waiting')
+  assert.equal(harness.dependencies.pendingFormActionRef.current.toolCallID, 'assist')
   assert.deepEqual(harness.notices, [])
 })
 
-test('missing requested forms report readiness rather than invalid GPU or image values', async () => {
+test('missing options leave the same action waiting rather than marking its assistance complete', async () => {
   const part = navigation('assist', jupyter, true)
   const harness = navigationHarness([part], false)
   await harness.navigate('answer', part, jupyter)
-  assert.deepEqual(harness.notices, ['craterAgent.formNotReady'])
-  assert.equal(part.output.formReady, false)
+  assert.deepEqual(harness.notices, [])
+  assert.equal(part.output.assistanceStatus, 'waiting')
 })
 
 test('image-build navigation never opens or waits for a form, including old cards', async () => {
@@ -162,36 +166,140 @@ test('image-build navigation never opens or waits for a form, including old card
     assert.deepEqual(harness.events, [`navigate:${path}`, 'save:build'])
     assert.deepEqual(harness.notices, [])
     assert.equal(part.output.capabilityId, undefined)
+    assert.equal(isAgentNavigationUnfinished(part), false)
   }
 })
 
-test('supported forms still require the correct identity rather than only a matching route', async () => {
-  const declaration = panelAST.statements.find(
-    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'waitForFormOptions'
-  )
-  assert.ok(declaration)
-  const { outputText } = ts.transpileModule(
-    `${declaration.getText(panelAST)}; waitForFormOptions;`,
-    { compilerOptions }
-  )
-  const wait = runInNewContext(outputText, {
-    normalizedRoute: (path) => path.replace(/\/+$/, ''),
-    window: { setTimeout: (callback) => callback() },
-  })
-  const runtime = {
-    current: {
-      instanceId: 'create',
-      capability: { id: 'data.model-create', route: '/portal/data/models' },
-      optionsReady: () => true,
+function pollHarness(status = 'waiting') {
+  const first = navigation('first', jupyter, true)
+  first.state = 'output-available'
+  first.output = { status: 'accepted', path: jupyter, assistanceStatus: status }
+  const second = navigation('second', images)
+  let ready = false
+  let calls = 0
+  const dependencies = {
+    open: true,
+    busy: false,
+    messages: [{ id: 'answer', role: 'assistant', parts: [first, second] }],
+    interactionLockedRef: { current: false },
+    toolExecutingRef: { current: false },
+    isAgentNavigationUnfinished,
+    isRecord: (value) => typeof value === 'object' && value !== null,
+    agentNavigationFormTarget,
+    pendingFormActionRef: { current: undefined },
+    pathnameRef: { current: jupyter },
+    continuedNavigationRef: { current: new Set() },
+    continuationRef: { current: undefined },
+    formRuntimeRef: {
+      current: {
+        instanceId: 'form',
+        capability: { id: 'job.jupyter' },
+        optionsReady: () => ready,
+        optionsStatus: () => (ready ? 'ready' : 'loading'),
+      },
+    },
+    withToolAction: (action) => action(),
+    saveToolOutput: async (_, part, output) => {
+      part.output = output
+    },
+    toast: { error: () => {} },
+    setRequestLocked: () => {},
+    clearError: () => {},
+    setCancelled: () => {},
+    setResponseOutcome: () => {},
+    sendMessage: () => {
+      calls += 1
     },
   }
-  assert.equal(await wait('/portal/data/models', runtime, 'data.model-download'), false)
-  runtime.current = {
-    instanceId: 'download',
-    capability: { id: 'data.model-download', route: '/portal/data/models' },
-    optionsReady: () => true,
+  let assignment
+  function visit(node) {
+    if (ts.isBinaryExpression(node) && node.left.getText(panelAST) === 'pollFormActionRef.current')
+      assignment = node.right
+    ts.forEachChild(node, visit)
   }
-  assert.equal(await wait('/portal/data/models', runtime, 'data.model-download'), true)
+  visit(panelAST)
+  assert.ok(assignment)
+  const compiled = ts.transpileModule(`const poll = ${assignment.getText(panelAST)}; poll;`, {
+    compilerOptions,
+  })
+  const poll = runInNewContext(compiled.outputText, dependencies)
+  return {
+    first,
+    second,
+    dependencies,
+    poll,
+    ready: () => {
+      ready = true
+    },
+    calls: () => calls,
+  }
+}
+
+test('first form resumes with a second unresolved navigation and only unlocks it after apply or skip', () => {
+  const h = pollHarness()
+  h.ready()
+  h.poll()
+  assert.equal(h.calls(), 1)
+  assert.equal(h.dependencies.continuationRef.current, 'first')
+  assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), true)
+  h.first.output.assistanceStatus = 'completed'
+  assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), false)
+})
+
+test('candidate timeout preserves retry and late readiness resumes the original action once', () => {
+  const h = pollHarness()
+  h.poll()
+  h.dependencies.pendingFormActionRef.current.startedAt = 0
+  h.poll()
+  assert.equal(h.first.output.assistanceStatus, 'options-error')
+  assert.equal(h.calls(), 0)
+  h.ready()
+  h.poll()
+  h.dependencies.interactionLockedRef.current = false
+  h.poll()
+  assert.equal(h.calls(), 1)
+})
+
+test('candidate query errors keep a continue entry and do not generate with missing options', async () => {
+  const h = pollHarness()
+  h.dependencies.formRuntimeRef.current.optionsStatus = () => 'error'
+  h.poll()
+  assert.equal(h.first.output.assistanceStatus, 'options-error')
+  assert.equal(h.calls(), 0)
+  assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), true)
+  let refetches = 0
+  h.dependencies.formRuntimeRef.current.retryOptions = async () => {
+    refetches += 1
+    h.ready()
+  }
+  h.dependencies.withToolAction = (action) => action()
+  h.dependencies.ensureNavigationOrder = () => {}
+  h.dependencies.navigate = async () => {}
+  const retry = panelHandler('continueFormAction', h.dependencies)
+  await retry('answer', h.first)
+  assert.equal(refetches, 1)
+  h.poll()
+  assert.equal(h.calls(), 1)
+})
+
+for (const status of ['failed', 'canceled']) {
+  test(`${status}: no automatic retry loop; original card can be resumed explicitly`, () => {
+    const h = pollHarness(status)
+    h.ready()
+    h.poll()
+    assert.equal(h.calls(), 0)
+    h.dependencies.pendingFormActionRef.current.automatic = true
+    h.poll()
+    assert.equal(h.calls(), 1)
+  })
+}
+
+test('matching route but different form capability cannot start a continuation', () => {
+  const h = pollHarness()
+  h.ready()
+  h.dependencies.formRuntimeRef.current.capability.id = 'job.webide'
+  h.poll()
+  assert.equal(h.calls(), 0)
 })
 
 test('image builds retain manual forms and template buttons without Agent registration', async () => {

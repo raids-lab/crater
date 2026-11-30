@@ -42,12 +42,20 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
   const isJobForm = capability.id.startsWith('job.')
-  const { data: resourceResponse, isError: resourceError } = useQuery({
+  const {
+    data: resourceResponse,
+    isError: resourceError,
+    refetch: refetchResources,
+  } = useQuery({
     queryKey: ['resources', 'list'],
     queryFn: () => apiResourceList(true),
     enabled: isJobForm && fields.some((field) => field.path.endsWith('.resource.gpu.model')),
   })
-  const { data: images, isError: imageError } = useQuery({
+  const {
+    data: images,
+    isError: imageError,
+    refetch: refetchImages,
+  } = useQuery({
     ...queryBaseImages(),
     enabled: isJobForm && fields.some((field) => field.path.endsWith('.image.imageLink')),
   })
@@ -76,9 +84,27 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         ),
       optionsReady: () =>
         (gpuFields.length === 0 ||
-          resourcesRef.current !== undefined ||
-          resourceErrorRef.current) &&
-        (imageFields.length === 0 || imagesRef.current !== undefined || imageErrorRef.current),
+          (resourcesRef.current !== undefined && !resourceErrorRef.current)) &&
+        (imageFields.length === 0 || (imagesRef.current !== undefined && !imageErrorRef.current)),
+      optionsStatus: () => {
+        if (
+          (gpuFields.length > 0 && resourceErrorRef.current) ||
+          (imageFields.length > 0 && imageErrorRef.current)
+        )
+          return 'error'
+        if (
+          (gpuFields.length > 0 && resourcesRef.current === undefined) ||
+          (imageFields.length > 0 && imagesRef.current === undefined)
+        )
+          return 'loading'
+        return 'ready'
+      },
+      retryOptions: async () => {
+        await Promise.all([
+          ...(gpuFields.length > 0 ? [refetchResources()] : []),
+          ...(imageFields.length > 0 ? [refetchImages()] : []),
+        ])
+      },
       preview: (patches) =>
         patches.some(
           (patch) =>
@@ -179,7 +205,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     }
     setRuntime(runtime)
     return () => setRuntime((current) => (current === runtime ? undefined : current))
-  }, [capability, fields, form, setRuntime, t, pathname])
+  }, [capability, fields, form, setRuntime, t, pathname, refetchResources, refetchImages])
 }
 
 function imageOptionScore(option: AgentFormOption): number {

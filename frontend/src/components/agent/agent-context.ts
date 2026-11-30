@@ -70,6 +70,8 @@ export interface AgentFormRuntime {
   fields: readonly AgentFormFieldDescriptor[]
   snapshot: () => Record<string, unknown>
   optionsReady: () => boolean
+  optionsStatus?: () => 'loading' | 'ready' | 'error'
+  retryOptions?: () => Promise<void>
   options: () => Record<string, AgentFormOptionSet>
   preview?: (patches: readonly AgentFormPatch[]) => readonly string[]
   apply: (patches: readonly AgentFormPatch[]) => Promise<string[]>

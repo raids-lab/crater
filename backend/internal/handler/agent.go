@@ -309,6 +309,7 @@ func (mgr *AgentMgr) UserChat(c *gin.Context) {
 	userID := util.GetToken(c).UserID
 	prepared, err := mgr.conversations.PrepareRun(
 		c.Request.Context(), userID, identity, req.ConversationID, req.ParentMessageID, req.Mode, req.Message,
+		service.AgentRunScope{AccountID: util.GetToken(c).AccountID, PageContext: req.PageContext, ToolCallID: req.ContinuationToolCallID},
 	)
 	if err != nil {
 		resputil.HandleError(c, err)
@@ -349,11 +350,12 @@ func (mgr *AgentMgr) failAgentRun(c *gin.Context, userID uint, identity service.
 }
 
 type agentChatReq struct {
-	ConversationID  string                    `json:"conversationId"`
-	ParentMessageID *string                   `json:"parentMessageId"`
-	Mode            string                    `json:"mode"`
-	Message         *service.AgentUIMessage   `json:"message"`
-	PageContext     *service.AgentPageContext `json:"pageContext,omitempty"`
+	ConversationID         string                    `json:"conversationId"`
+	ParentMessageID        *string                   `json:"parentMessageId"`
+	Mode                   string                    `json:"mode"`
+	Message                *service.AgentUIMessage   `json:"message"`
+	PageContext            *service.AgentPageContext `json:"pageContext,omitempty"`
+	ContinuationToolCallID string                    `json:"continuationToolCallId,omitempty"`
 }
 
 type generateAgentTitleReq struct {

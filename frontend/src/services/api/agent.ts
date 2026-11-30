@@ -134,6 +134,11 @@ export interface AgentToolOutputInput {
   state: 'output-available' | 'output-error'
   output?: unknown
   errorText?: string
+  pageContext?: unknown
+}
+
+export interface AgentToolOutputResult extends AgentToolOutputInput {
+  message?: UIMessage
 }
 
 export const apiSaveAgentToolOutput = (
@@ -141,7 +146,12 @@ export const apiSaveAgentToolOutput = (
   conversationID: string,
   input: AgentToolOutputInput
 ) =>
-  agentRequest<string>('post', `agent/conversations/${conversationID}/tool-output`, identity, input)
+  agentRequest<AgentToolOutputResult | string>(
+    'post',
+    `agent/conversations/${conversationID}/tool-output`,
+    identity,
+    input
+  )
 
 export const apiRenameAgentConversation = (
   identity: AgentIdentity,
