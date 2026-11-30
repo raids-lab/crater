@@ -203,4 +203,19 @@ func TestJobExecSandboxAndHTTPFailures(t *testing.T) {
 			t.Fatalf("error=%v, want structured forbidden", err)
 		}
 	})
+	t.Run("backend without admin endpoint", func(t *testing.T) {
+		t.Setenv("CRATER_TEST_SANDBOX_HTTP", "passthrough")
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != AdminVCJobsPrefix+"/job/exec" || r.URL.RawQuery != "" {
+				t.Errorf("request = %q, want administrator exec endpoint without query parameters", r.URL.RequestURI())
+			}
+			http.NotFound(w, r)
+		}))
+		t.Cleanup(server.Close)
+		_, err := NewClient(server.URL).StreamJobExec(t.Context(), "job", JobExecOptions{Admin: true}, io.Discard, io.Discard)
+		var requestErr *RequestError
+		if !errors.As(err, &requestErr) || requestErr.HTTPStatus != http.StatusNotFound {
+			t.Fatalf("error=%v, want HTTP 404 from missing administrator endpoint", err)
+		}
+	})
 }

@@ -7118,6 +7118,64 @@ paths:
       summary: 获取作业详情（管理员）
       tags:
       - VolcanoJob
+  /v1/admin/vcjobs/{name}/exec:
+    get:
+      description: |-
+        Uses the same crater.exec.v1 frames, task account and environment options as user exec.
+        Requires a platform administrator and an Authorization Bearer header.
+        Wait for X-Crater-Exec-Scope: admin on upgrade before sending start.
+      parameters:
+      - description: Platform job name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Pod name; required for multiple pods
+        in: query
+        name: pod
+        type: string
+      - description: Container name; required for multiple regular containers
+        in: query
+        name: container
+        type: string
+      responses:
+        "101":
+          description: WebSocket exec session
+          headers:
+            X-Crater-Exec-Scope:
+              description: admin for an authorized administrator exec request
+              type: string
+          schema:
+            type: string
+        "400":
+          description: Invalid target or subprotocol
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid credentials or missing Bearer header
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission is required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Job or pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Container is not running
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Platform failure
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Open a shell or execute argv in a running job as a platform administrator
+      tags:
+      - VolcanoJob
   /v1/agent/chat:
     post:
       consumes:
@@ -11131,6 +11189,7 @@ paths:
     get:
       description: |-
         Subprotocol crater.exec.v1: start, stdin/eof/resize, ready/stdout/stderr/exit/error.
+        The caller must own the job in the current project.
         Empty command opens a user login shell with stdin/tty.
         env_mode=user (default) loads user shell configuration; container skips probing.
         Non-TTY commands use a bounded environment probe; TTY commands use the user login shell.
@@ -11158,8 +11217,12 @@ paths:
           description: Invalid target or subprotocol
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid credentials
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "403":
-          description: Job is outside the current user/project
+          description: Job is outside the caller's current user and project
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "404":
@@ -11176,7 +11239,7 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Open a user shell or execute argv in your current-project job
+      summary: Open a user shell or execute argv in a running job
       tags:
       - VolcanoJob
   /v1/vcjobs/{name}/pods:
