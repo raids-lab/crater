@@ -53,6 +53,11 @@ func validJobFilterPhase(value string) bool {
 	return value != string(model.Prequeue) && value != legacyCancelled && validRawJobStatus(value)
 }
 
+// Filter the indexed jobs.status column before deriving the display phase from the PodGroup.
+func pendingJobStatuses() []string {
+	return []string{"", string(batch.Pending), string(model.Prequeue)}
+}
+
 // This is the sole database-stage expression, shared by filtering, facets, and sorting.
 // Fixed identifiers are never derived from input; every stage value is bound.
 // Keep the existing getJobDisplayPhase semantics, merging legacy Prequeue into Pending.
@@ -125,7 +130,7 @@ type ActiveJobCounts struct {
 
 func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {
 	request := jobListQuery{
-		Statuses: []string{"", string(batch.Running), string(batch.Pending), string(model.Prequeue)},
+		Statuses: append(pendingJobStatuses(), string(batch.Running)),
 	}
 	var phases []struct {
 		Value      string

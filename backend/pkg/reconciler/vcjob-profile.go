@@ -50,7 +50,7 @@ func observedVCJobSnapshot(key client.ObjectKey, saved, live *batch.Job, pods []
 		return nil
 	}
 	deletion := observedProfileDeletion(saved, live)
-	// A restored Prequeue template predates the UID used by Kubernetes events.
+	// Kubernetes events refer to the UID assigned when the Job is created.
 	uidChanged := live != nil && live.UID != "" && live.UID != saved.UID
 	if saved != nil && !uidChanged && saved.Annotations[observedProfilePods] == observed &&
 		saved.Annotations[observedProfilePodStop] == stopped && saved.Annotations[observedProfileJobStop] == deletion {

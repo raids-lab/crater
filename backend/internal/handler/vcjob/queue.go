@@ -95,7 +95,7 @@ func (mgr *VolcanojobMgr) serveQueue(c *gin.Context, scope jobListScope) {
 func findQueueJobs(ctx context.Context, scope jobListScope) ([]QueueJob, error) {
 	j, u := query.Job, query.User
 	request := jobListQuery{
-		Statuses: []string{"", string(batch.Pending), string(model.Prequeue)},
+		Statuses: pendingJobStatuses(),
 		Phases:   []string{filterPhaseInit, string(batch.Pending), string(scheduling.PodGroupInqueue)},
 	}
 	rows := make([]QueueJob, 0)

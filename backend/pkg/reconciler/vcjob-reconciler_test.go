@@ -166,7 +166,7 @@ func TestShouldReconcileVCJobSkipsTensorboard(t *testing.T) {
 	}
 }
 
-func TestReconcileRestoredPrequeueJobUID(t *testing.T) {
+func TestReconcilePersistsLiveJobUID(t *testing.T) {
 	q := useJobProfileDB(t)
 	live := vcjobWithPhase(batch.Pending)
 	saved := live.DeepCopy()
@@ -184,7 +184,7 @@ func TestReconcileRestoredPrequeueJobUID(t *testing.T) {
 	}
 	stored := readProfileJob(t, q, live.Name).Attributes.Data()
 	if stored == nil || stored.UID != live.UID || stored.Annotations["submitted"] != "original" {
-		t.Fatalf("restored template did not retain its fields and live UID: %+v", stored)
+		t.Fatalf("saved job must contain the live UID and its original annotations: %+v", stored)
 	}
 }
 
