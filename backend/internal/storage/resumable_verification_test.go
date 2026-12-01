@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,18 @@ func uploadTestDB(t *testing.T) *gorm.DB {
 		t.Skip("set CRATER_TEST_POSTGRES_DSN to exercise concurrent upload verification")
 	}
 	schema := fmt.Sprintf("upload_test_%d", time.Now().UnixNano())
-	t.Setenv("PGOPTIONS", "-c search_path="+schema)
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatal("invalid PostgreSQL test URL")
+		}
+		params := u.Query()
+		params.Set("search_path", schema)
+		u.RawQuery = params.Encode()
+		dsn = u.String()
+	} else {
+		dsn += " search_path=" + schema
+	}
 	db, err := gorm.Open(postgres.Open(dsn))
 	checkUploadTest(t, err)
 	conn, err := db.DB()
@@ -38,6 +50,12 @@ func uploadTestDB(t *testing.T) *gorm.DB {
 			t.Error(err)
 		}
 	})
+	var current string
+	checkUploadTest(t, db.Raw("SELECT current_schema()").Scan(&current).Error)
+	if current != schema {
+		t.Fatalf("expected isolated schema %s, got %s", schema, current)
+	}
+
 	checkUploadTest(t, db.AutoMigrate(&model.FileUploadSession{}, &model.FileUploadEvent{}, &model.SystemConfig{}))
 	checkUploadTest(t, db.Exec("CREATE TABLE users (id bigint PRIMARY KEY, space text, deleted_at timestamptz)").Error)
 	checkUploadTest(t, db.Exec("INSERT INTO users (id, space) VALUES (1, 'owner')").Error)
@@ -126,4 +144,27 @@ func assertUploadEvents(t *testing.T, db *gorm.DB, order uint, want ...model.Fil
 	if !slices.Equal(events, want) {
 		t.Fatalf("order %d events = %v, want %v", order, events, want)
 	}
+}
+
+func TestWorkerRejectsUnapprovedFileContents(t *testing.T) {
+	db := uploadTestDB(t)
+	originalRoot := storageRootDir
+	storageRootDir = t.TempDir()
+	t.Cleanup(func() { storageRootDir = originalRoot })
+	good, wrong := "source", "edited"
+	until := time.Now().Add(time.Minute)
+	s := model.FileUploadSession{OrderID: 1, UserID: 1, TargetPath: "user/data.zip", StagingKey: rand.Text(),
+		SizeBytes: int64(len(good)), ConfirmedBytes: int64(len(wrong)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(good))),
+		Status: model.FileUploadSessionUploading, LeaseUntil: &until}
+	checkUploadTest(t, db.Create(&s).Error)
+	checkUploadTest(t, storeResumableChunk(t.Context(), strings.NewReader(wrong), &s, 0, s.SizeBytes))
+	_, err := requestUploadVerification(db, s.ID, s.UserID)
+	checkUploadTest(t, err)
+	processed, err := verifyNextUpload(db)
+	checkUploadTest(t, err)
+	checkUploadTest(t, db.First(&s, s.ID).Error)
+	if !processed || s.ConfirmedBytes != 0 || s.Status != model.FileUploadSessionWaiting {
+		t.Fatalf("invalid payload left in session: %+v", s)
+	}
+	assertUploadEvents(t, db, s.OrderID, model.FileUploadVerifying, model.FileUploadIntegrityFailed)
 }
