@@ -177,3 +177,13 @@ jobs:
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 user=crater_test dbname=crater_pagination_test sslmode=disable
         run: make test-dataset-postgres
+      - name: Test admin user search with both PostgreSQL string literal modes
+        env:
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 user=crater_test dbname=crater_pagination_test sslmode=disable
+          GIN_MODE: debug
+        run: |
+          export CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"
+          for mode in on off; do
+            CRATER_TEST_POSTGRES_DSN="$CRATER_TEST_POSTGRES_DSN standard_conforming_strings=$mode" \
+              go test ./internal/handler -run '^TestAdminUserNicknameSearch$' -count=1 -v
+          done

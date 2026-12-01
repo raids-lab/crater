@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -231,11 +232,13 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		result := userList(`O'Reilly%_\end`, "&role=2&role=3&status=1&status=2&banned=false&page=1&page_size=1")
 		requireAuthResponse(t, result, http.StatusOK, resputil.OK)
 		requireListField(t, "page SELECT count", len(searchQueries), 2)
+		placeholders := regexp.MustCompile(`\$\d+|\?`)
 		for _, statement := range searchQueries {
 			t.Logf("SQL: %s; args: %#v", statement.sql, statement.args)
-			sql := strings.NewReplacer("\"", "", "`", "", "?", "bind", "$1", "bind", "$2", "bind").Replace(strings.ToLower(statement.sql))
+			sql := strings.NewReplacer("\"", "", "`", "").Replace(strings.ToLower(statement.sql))
+			sql = placeholders.ReplaceAllString(sql, "bind")
 			for _, fragment := range []string{
-				`(lower(users.name) like bind escape '\' or lower(users.attributes ->> 'nickname') like bind escape '\')`,
+				`(lower(users.name) like bind escape bind or lower(users.attributes ->> 'nickname') like bind escape bind)`,
 				" and users.role in ", " and users.status in ", " and (users.banned_timestamp is null or ",
 				" and users.deleted_at is null",
 			} {
@@ -244,10 +247,11 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 				}
 			}
 			const pattern = `%o'reilly\%\_\\end%`
-			if len(statement.args) < 2 {
-				t.Fatalf("SQL should bind the two search patterns, got %#v", statement.args)
+			wantArgs := []any{pattern, `\`, pattern, `\`}
+			if len(statement.args) < len(wantArgs) {
+				t.Fatalf("SQL should bind both search patterns and escape characters, got %#v", statement.args)
 			}
-			requireListSlice(t, statement.args[:2], []any{pattern, pattern})
+			requireListSlice(t, statement.args[:len(wantArgs)], wantArgs)
 		}
 	})
 }

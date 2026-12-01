@@ -293,8 +293,8 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	if request.Search != "" {
 		pattern := util.ContainsPattern(request.Search)
 		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE ? ESCAPE '\\' OR LOWER(? ->> 'nickname') LIKE ? ESCAPE '\\')",
-			u.Name.RawExpr(), pattern, u.Attributes.RawExpr(), pattern,
+			"(LOWER(?) LIKE ? ESCAPE ? OR LOWER(? ->> 'nickname') LIKE ? ESCAPE ?)",
+			u.Name.RawExpr(), pattern, `\`, u.Attributes.RawExpr(), pattern, `\`,
 		))
 	}
 	if len(request.roles) > 0 {
