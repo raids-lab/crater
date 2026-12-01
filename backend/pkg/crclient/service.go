@@ -57,7 +57,9 @@ const (
 	LabelKeyTaskUser    = "crater.raids.io/task-user"
 	LalbeKeyTaskAccount = "crater.raids.io/task-account"
 
-	AnnotationKeyPortName = "crater.raids.io/port-name" // Annotation key for port name
+	AnnotationKeyPortName        = "crater.raids.io/port-name" // Annotation key for port name
+	AnnotationKeyNodePortJobName = "crater.raids.io/nodeport-job-name"
+	AnnotationKeyNodePortJobUID  = "crater.raids.io/nodeport-job-uid"
 
 	Poll    = 500 * time.Millisecond // Polling interval for checking service creation
 	Timeout = 5 * time.Second        // Timeout for service creation
@@ -149,6 +151,36 @@ func (s *serviceManagerImpl) GenerateLabels(podSelector map[string]string) map[s
 	return labels
 }
 
+// nodePortAnnotations retain job identity even after a Pod has disappeared.
+func (s *serviceManagerImpl) nodePortAnnotations(
+	ctx context.Context, namespace string, owners []metav1.OwnerReference, portName string,
+) (map[string]string, error) {
+	annotations := map[string]string{AnnotationKeyPortName: portName}
+	setJob := func(owner metav1.OwnerReference) {
+		if owner.APIVersion == "batch.volcano.sh/v1alpha1" && owner.Kind == "Job" && owner.Name != "" && owner.UID != "" {
+			annotations[AnnotationKeyNodePortJobName] = owner.Name
+			annotations[AnnotationKeyNodePortJobUID] = string(owner.UID)
+		}
+	}
+	for _, owner := range owners {
+		setJob(owner)
+		if owner.APIVersion != "v1" || owner.Kind != "Pod" {
+			continue
+		}
+		var pod v1.Pod
+		if err := s.client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: owner.Name}, &pod); err != nil {
+			return nil, fmt.Errorf("get NodePort owner pod: %w", err)
+		}
+		if owner.UID == "" || pod.UID != owner.UID {
+			return nil, fmt.Errorf("NodePort owner pod UID changed")
+		}
+		if controller := metav1.GetControllerOf(&pod); controller != nil {
+			setJob(*controller)
+		}
+	}
+	return annotations, nil
+}
+
 // CreateNodePort 实现
 //
 //nolint:gocyclo // Cyclomatic complexity is acceptable for this function
@@ -166,6 +198,10 @@ func (s *serviceManagerImpl) CreateNodePort(
 	namespace := s.config.Namespaces.Job
 
 	labels := s.GenerateLabels(podSelector)
+	annotations, err := s.nodePortAnnotations(ctx, namespace, ownerReferences, port.Name)
+	if err != nil {
+		return "", 0, err
+	}
 
 	const (
 		nodePortStart = 30000
@@ -190,9 +226,7 @@ func (s *serviceManagerImpl) CreateNodePort(
 				Namespace:       namespace,
 				OwnerReferences: ownerReferences,
 				Labels:          labels,
-				Annotations: map[string]string{
-					AnnotationKeyPortName: port.Name,
-				},
+				Annotations:     annotations,
 			},
 			Spec: v1.ServiceSpec{
 				Ports: []v1.ServicePort{
