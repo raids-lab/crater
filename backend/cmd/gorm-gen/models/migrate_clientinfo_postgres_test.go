@@ -16,6 +16,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
@@ -24,6 +25,12 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
+
+	"github.com/raids-lab/crater/dao/model"
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
+	"github.com/raids-lab/crater/internal/util"
 )
 
 // TestJobClientInfoMigrationPostgres exercises the upgrade path against a real
@@ -34,6 +41,68 @@ func TestJobClientInfoMigrationPostgres(t *testing.T) {
 
 	testClientInfoMigrationUp(t, db, schema)
 	testClientInfoMigrationRollback(t, db, schema)
+}
+
+// TestJobClientInfoPersistencePostgres verifies that the reconciler helper
+// carries both CLI and Web metadata from annotations into the JSONB column.
+func TestJobClientInfoPersistencePostgres(t *testing.T) {
+	db, _ := openClientInfoMigrationDB(t)
+	createClientInfoLegacyJobs(t, db)
+	if err := jobClientInfoMigration().Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		info util.ClientInfo
+	}{
+		{
+			name: "cli",
+			info: util.ClientInfo{Type: model.ClientTypeCLI, Version: "1.4.1"},
+		},
+		{
+			name: "web",
+			info: util.ClientInfo{
+				Type:    model.ClientTypeWeb,
+				OS:      "Windows",
+				Browser: "Chrome",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			annotations := map[string]string{}
+			vcjobservice.ApplyClientInfoAnnotations(annotations, tt.info)
+			job := &batch.Job{ObjectMeta: metav1.ObjectMeta{Annotations: annotations}}
+			record := &model.Job{}
+			vcjobservice.ApplyClientInfoToRecord(record, job)
+			if record.ClientInfo == nil {
+				t.Fatal("record client_info is nil")
+			}
+
+			jobName := "persist-" + tt.name
+			if err := db.Exec(
+				`INSERT INTO jobs (job_name, status, client_info) VALUES (?, 'Pending', ?::jsonb)`,
+				jobName, string(record.ClientInfo),
+			).Error; err != nil {
+				t.Fatalf("insert job: %v", err)
+			}
+
+			var raw []byte
+			if err := db.Raw(`SELECT client_info FROM jobs WHERE job_name = ?`, jobName).
+				Row().
+				Scan(&raw); err != nil {
+				t.Fatalf("read client_info: %v", err)
+			}
+			var got util.ClientInfo
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatalf("decode client_info: %v", err)
+			}
+			if got != tt.info {
+				t.Fatalf("client_info = %+v, want %+v", got, tt.info)
+			}
+		})
+	}
 }
 
 func openClientInfoMigrationDB(t *testing.T) (db *gorm.DB, schema string) {
