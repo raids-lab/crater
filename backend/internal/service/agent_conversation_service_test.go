@@ -100,6 +100,42 @@ func TestAgentConversationLifecycleAndEditHistory(t *testing.T) {
 	}
 }
 
+func TestAgentContinuationRequiresAcceptedNavigation(t *testing.T) {
+	s, id, scope := newAgentActionFixture(t)
+	answer := &AgentUIMessage{ID: "answer", Role: agentRoleAssistant}
+	_, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+	mustAgentTestError(t, err)
+	answer = saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}`)
+	run, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+	mustAgentTestNoError(t, err)
+	parts, err := decodeAgentActions(run.Messages[1].Parts)
+	mustAgentTestNoError(t, err)
+	parts = append(parts, map[string]json.RawMessage{"type": mustMarshalJSON("text"), "text": mustMarshalJSON("Suggestions explained")})
+	answer.Parts, err = json.Marshal(parts)
+	mustAgentTestNoError(t, err)
+	mustAgentTestNoError(t, s.CompleteRun(context.Background(), 1, AgentIdentityUser, run.RunID,
+		AgentRunCompletion{Status: AgentRunStatusCompleted, Message: answer}))
+	messages, err := s.GetMessages(context.Background(), 1, AgentIdentityUser, id)
+	mustAgentTestNoError(t, err)
+	if !strings.Contains(string(messages[1].Parts), "Suggestions explained") {
+		t.Fatal("continuation was not saved")
+	}
+}
+
+func TestAgentContinuationRequiresToolCallID(t *testing.T) {
+	s, id, scope := newAgentActionFixture(t)
+	answer := saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}`)
+	scope.ToolCallID = ""
+	for _, accountID := range []uint{scope.AccountID, scope.AccountID + 1} {
+		scope.AccountID = accountID
+		_, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+		mustAgentTestError(t, err)
+		if !strings.Contains(err.Error(), "continuationToolCallId") {
+			t.Fatal("missing action fell through to an unscoped continuation")
+		}
+	}
+}
+
 func TestTrimAgentContextBoundsMessageCountAndPayload(t *testing.T) {
 	t.Parallel()
 	records := make([]model.AgentMessage, agentMaximumContextMessages+2)
@@ -116,6 +152,68 @@ func TestTrimAgentContextBoundsMessageCountAndPayload(t *testing.T) {
 	trimmed = trimAgentContext(large)
 	mustAgentTestLength(t, len(trimmed), 1)
 	mustAgentTestEqual(t, trimmed[0].ID, "latest")
+}
+
+func TestAgentAcceptedNavigationIgnoresOtherOutputShapes(t *testing.T) {
+	_, _, scope := newAgentActionFixture(t)
+	for _, output := range []string{`[]`, `[{"name":"worker"}]`, `null`, `42`, `"text"`} {
+		parts, err := decodeAgentActions([]byte(`[{"type":"tool-list_nodes","output":` + output + `},
+   {"type":"tool-navigate_to_page","state":"output-available",
+   "input":{"assistForm":true,"path":"/portal/jobs/new/jupyter-job"},"output":{"status":"accepted"}}]`))
+		mustAgentTestNoError(t, err)
+		mustAgentTestNoError(t, validateAgentContinuationTarget(parts, 1, scope))
+	}
+}
+
+func TestAgentOversizedCompletionClosesRunWithCanceledContext(t *testing.T) {
+	t.Parallel()
+	db := newAgentConversationTestDB(t)
+	s := NewAgentConversationService(db)
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	user := testAgentMessage("oversized-user", "user", "列出节点")
+	run, err := s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend, &user)
+	mustAgentTestNoError(t, err)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	err = s.CompleteRun(canceled, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
+		Status:  AgentRunStatusCompleted,
+		Message: testAgentAssistantPointer("oversized-answer", strings.Repeat("x", agentMaximumMessagePartsBytes)),
+	})
+	mustAgentTestError(t, err)
+	var stored model.AgentRun
+	mustAgentTestNoError(t, db.First(&stored, "id = ?", run.RunID).Error)
+	if stored.Status != AgentRunStatusFailed || stored.FinishedAt == nil {
+		t.Fatalf("oversized completion left the run open: %+v", stored)
+	}
+	next := testAgentMessage("after-oversized", "user", "你好")
+	_, err = s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &user.ID, AgentRunModeAppend, &next)
+	mustAgentTestNoError(t, err)
+}
+
+func TestAgentMessageWriteFailureClosesRun(t *testing.T) {
+	t.Parallel()
+	db := newAgentConversationTestDB(t)
+	s := NewAgentConversationService(db)
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	user := testAgentMessage("write-failure-user", "user", "列出节点")
+	run, err := s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend, &user)
+	mustAgentTestNoError(t, err)
+	mustAgentTestNoError(t, db.Exec(`CREATE TRIGGER fail_assistant_insert BEFORE INSERT ON agent_messages
+		WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(FAIL, 'isolated message write failure'); END`).Error)
+	err = s.CompleteRun(ctx, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
+		Status: AgentRunStatusCompleted, Message: testAgentAssistantPointer("write-failure-answer", "answer"),
+	})
+	mustAgentTestError(t, err)
+	var stored model.AgentRun
+	mustAgentTestNoError(t, db.First(&stored, "id = ?", run.RunID).Error)
+	if stored.Status != AgentRunStatusFailed {
+		t.Fatal("message write failure left the run running")
+	}
+	next := testAgentMessage("after-write-failure", "user", "你好")
+	_, err = s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &user.ID, AgentRunModeAppend, &next)
+	mustAgentTestNoError(t, err)
 }
 
 func TestAgentConversationTitleAndRunCompletionAreIdempotent(t *testing.T) {
@@ -157,6 +255,24 @@ func TestAgentConversationTitleAndRunCompletionAreIdempotent(t *testing.T) {
 	}
 }
 
+func TestMergeAgentToolOutputAcceptsJobDetailNavigation(t *testing.T) {
+	t.Parallel()
+	parts := []byte(`[
+		{"type":"text","text":"可以打开这个作业的详情查看日志。"},
+		{"type":"tool-navigate_to_job_detail","toolCallId":"job-detail-1","state":"input-available","input":{"jobName":"sg-wangjh-260926-d52cc"}}
+	]`)
+	updated, err := mergeAgentToolOutput(parts, &AgentToolOutput{
+		ToolCallID: "job-detail-1",
+		State:      "output-available",
+		Output:     json.RawMessage(`{"status":"accepted","jobName":"sg-wangjh-260926-d52cc"}`),
+	})
+	mustAgentTestNoError(t, err)
+	if !strings.Contains(string(updated), `"state":"output-available"`) ||
+		!strings.Contains(string(updated), `"jobName":"sg-wangjh-260926-d52cc"`) {
+		t.Fatalf("job detail navigation output was not merged: %s", updated)
+	}
+}
+
 func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 	t.Parallel()
 	db := newAgentConversationTestDB(t)
@@ -190,12 +306,43 @@ func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 		agentTestUserMessagePointer("question-2", "停止回答"),
 	)
 	mustAgentTestNoError(t, err)
+	canceled, err := service.CancelActiveRun(ctx, 12, AgentIdentityUser, conversationID, "question-2")
+	mustAgentTestNoError(t, err)
+	if !canceled {
+		t.Fatal("active Agent run was not canceled")
+	}
+	canceled, err = service.CancelActiveRun(ctx, 12, AgentIdentityUser, conversationID, "question-2")
+	mustAgentTestNoError(t, err)
+	if canceled {
+		t.Fatal("canceling an already canceled Agent run should be idempotent")
+	}
+
+	// A late completion callback from the interrupted runtime must not revive the canceled run.
 	mustAgentTestNoError(t, service.CompleteRun(ctx, 12, AgentIdentityUser, cancelRun.RunID, AgentRunCompletion{
-		Status: AgentRunStatusCanceled,
+		Status:  AgentRunStatusCompleted,
+		Message: testAgentAssistantPointer("late-assistant", "不应保存"),
 	}))
 	var storedRun model.AgentRun
 	mustAgentTestNoError(t, db.First(&storedRun, "id = ?", cancelRun.RunID).Error)
 	mustAgentTestEqual(t, storedRun.Status, AgentRunStatusCanceled)
+
+	messages, err = service.GetMessages(ctx, 12, AgentIdentityUser, conversationID)
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(messages), 3)
+	mustAgentTestEqual(t, messages[2].ID, "question-2")
+	nextRun, err := service.PrepareRun(
+		ctx, 12, AgentIdentityUser, conversationID, agentTestStringPointer("question-2"), AgentRunModeAppend,
+		agentTestUserMessagePointer("question-3", "继续提问"),
+	)
+	mustAgentTestNoError(t, err)
+	canceled, err = service.CancelActiveRun(ctx, 12, AgentIdentityUser, conversationID, "question-2")
+	mustAgentTestNoError(t, err)
+	if canceled {
+		t.Fatal("a delayed cancellation must not stop the next turn")
+	}
+	mustAgentTestNoError(t, service.CompleteRun(ctx, 12, AgentIdentityUser, nextRun.RunID, AgentRunCompletion{
+		Status: AgentRunStatusCanceled,
+	}))
 }
 
 func TestAgentPrepareRunRejectsStaleAppendAndAllowsExplicitReplacement(t *testing.T) {
@@ -315,11 +462,13 @@ func TestAgentFailRunAfterRequestCancellationAllowsNextTurn(t *testing.T) {
 	mustAgentTestNoError(t, db.First(&storedRun, "id = ?", run.RunID).Error)
 	mustAgentTestEqual(t, storedRun.Status, AgentRunStatusFailed)
 	mustAgentTestEqual(t, storedRun.ErrorMessage, context.Canceled.Error())
-	_, err = service.PrepareRun(
+	nextRun, err := service.PrepareRun(
 		context.Background(), 33, AgentIdentityUser, conversationID, agentTestStringPointer("user-canceled"), AgentRunModeAppend,
-		agentTestUserMessagePointer("user-retry", "Try again"),
+		agentTestUserMessagePointer("user-retry", "Hello"),
 	)
 	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(nextRun.Messages), 1)
+	mustAgentTestEqual(t, nextRun.Messages[0].ID, "user-retry")
 }
 
 func TestAdminAgentConversationListSupportsPaginationAndFiltering(t *testing.T) {
@@ -335,11 +484,14 @@ func TestAdminAgentConversationListSupportsPaginationAndFiltering(t *testing.T) 
 	mustAgentTestNoError(t, db.Exec(`
 		INSERT INTO users (id, name, nickname) VALUES
 			(41, 'alice', 'Alice'),
-			(42, 'bob', 'Bob')
+			(42, 'bob', 'Bob'),
+			(43, 'charlie', 'Charlie')
 	`).Error)
 	now := time.Now()
 	mustAgentTestNoError(t, db.Create(&[]model.AgentConversation{
 		{ID: uuid.NewString(), UserID: 41, IdentityScope: string(AgentIdentityUser), Title: "Dataset help", CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.NewString(), UserID: 41, IdentityScope: string(AgentIdentityUser), Title: "Job help", CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.NewString(), UserID: 41, IdentityScope: string(AgentIdentityAdmin), Title: "Admin review", CreatedAt: now, UpdatedAt: now},
 		{ID: uuid.NewString(), UserID: 42, IdentityScope: string(AgentIdentityAdmin), Title: "Cluster review", CreatedAt: now, UpdatedAt: now},
 	}).Error)
 
@@ -351,6 +503,35 @@ func TestAdminAgentConversationListSupportsPaginationAndFiltering(t *testing.T) 
 	mustAgentTestLength(t, len(page.Items), 1)
 	if page.Total != 1 || page.Items[0].Username != "bob" || page.Items[0].IdentityScope != AgentIdentityAdmin {
 		t.Fatalf("unexpected admin conversation page: %+v", page)
+	}
+	aliceUserPage, err := service.ListAllConversations(context.Background(), AdminAgentConversationQuery{
+		Page: 1, PageSize: 20, UserID: 41, IdentityScope: AgentIdentityUser,
+	})
+	mustAgentTestNoError(t, err)
+	if aliceUserPage.Total != 2 || len(aliceUserPage.Items) != 2 {
+		t.Fatalf("unexpected user-scoped conversation page: %+v", aliceUserPage)
+	}
+	for _, item := range aliceUserPage.Items {
+		if item.UserID != 41 || item.IdentityScope != AgentIdentityUser {
+			t.Fatalf("conversation escaped the selected user identity: %+v", item)
+		}
+	}
+
+	subjects, err := service.ListAdminSubjects(context.Background(), AdminAgentSubjectQuery{
+		Page: 1, PageSize: 20, Search: "alice",
+	})
+	mustAgentTestNoError(t, err)
+	if subjects.Total != 2 || len(subjects.Items) != 2 {
+		t.Fatalf("expected separate user and admin subjects for alice: %+v", subjects)
+	}
+
+	userSubjects, err := service.ListAdminSubjects(context.Background(), AdminAgentSubjectQuery{
+		Page: 1, PageSize: 20, IdentityScope: AgentIdentityUser,
+	})
+	mustAgentTestNoError(t, err)
+	if userSubjects.Total != 1 || len(userSubjects.Items) != 1 ||
+		userSubjects.Items[0].UserID != 41 || userSubjects.Items[0].ConversationCount != 2 {
+		t.Fatalf("unexpected grouped user subjects: %+v", userSubjects)
 	}
 }
 
