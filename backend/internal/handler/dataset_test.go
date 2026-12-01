@@ -1,14 +1,20 @@
 package handler
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 func TestBindDatasetListPageQuery(t *testing.T) {
@@ -185,5 +191,62 @@ func TestDeduplicateDownloadedDatasetsPreservesUserResources(t *testing.T) {
 	got := deduplicateDownloadedDatasets([]*model.Dataset{first, second}, nil)
 	if len(got) != 2 {
 		t.Fatalf("deduplicateDownloadedDatasets() merged user resources, got %d rows", len(got))
+	}
+}
+
+func TestUpdateDatasetStoragePath(t *testing.T) {
+	prefix := config.GetConfig().Storage.Prefix
+	db := newDatasetPageTestDB(t, filepath.Join(t.TempDir(), "update.db"), nil)
+	requireListSuccess(t, db.AutoMigrate(&model.Account{}))
+	account := model.Account{Name: "admin-team", Space: "admin-team"}
+	requireListSuccess(t, db.Create(&account).Error)
+	requireListSuccess(t, db.Model(&model.User{}).Where("id = ?", 2).Update("space", "admin").Error)
+	// A metadata save must omit the URL column, even if it would write the same value.
+	requireListSuccess(t, db.Exec(`CREATE TRIGGER reject_url_echo BEFORE UPDATE OF url ON datasets
+		WHEN OLD.url = NEW.url BEGIN SELECT RAISE(ABORT, 'URL was written unnecessarily'); END`).Error)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: 2, AccountID: account.ID, RolePlatform: model.RoleAdmin})
+	})
+	(&DatasetMgr{}).RegisterProtected(router.Group("/v1/dataset"))
+
+	userPath := prefix.User + "/alice/demo"
+	accountPath := prefix.Account + "/team/demo"
+	for _, tc := range []struct {
+		name, stored, pathFields, wantPath string
+		wantError                          bool
+	}{
+		{"metadata only", userPath, "", userPath, false},
+		{"legacy user display", userPath, `,"url":"user/alice/demo"`, userPath, false},
+		{"legacy account display", accountPath, `,"url":"/account/team/demo"`, accountPath, false},
+		{"legacy stored path", "/custom/demo", `,"url":"/custom/demo"`, "/custom/demo", false},
+		{"legacy move", userPath, `,"url":"user/new"`, prefix.User + "/admin/new", false},
+		{"selected user matching display", userPath, `,"selectedUrl":"user/alice/demo"`, prefix.User + "/admin/alice/demo", false},
+		{"selected account", accountPath, `,"selectedUrl":"account/new"`, filepath.Join(prefix.Account, "admin-team", "new"), false},
+		{"selected public", userPath, `,"selectedUrl":"public/new"`, filepath.Join(prefix.Public, "new"), false},
+		{"invalid selection", userPath, `,"selectedUrl":"unrecognized"`, userPath, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := model.Dataset{Name: "original", URL: tc.stored, Describe: "original", UserID: 1}
+			requireListSuccess(t, db.Create(&row).Error)
+			body := fmt.Sprintf(`{"datasetId":%d,"name":"new name","describe":"new description","tags":["tag"]%s}`, row.ID, tc.pathFields)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
+			var response resputil.Response[json.RawMessage]
+			requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+			if (response.Code != resputil.OK) != tc.wantError {
+				t.Fatalf("unexpected update response: %s", recorder.Body.String())
+			}
+			var saved model.Dataset
+			requireListSuccess(t, db.First(&saved, row.ID).Error)
+			requireListField(t, "storage path", saved.URL, tc.wantPath)
+			if tc.wantError {
+				requireListField(t, "unchanged description", saved.Describe, "original")
+				return
+			}
+			requireListField(t, "description", saved.Describe, "new description")
+			requireListField(t, "name", saved.Name, "new name")
+			requireListSlice(t, saved.Extra.Data().Tags, []string{"tag"})
+		})
 	}
 }

@@ -17862,8 +17862,7 @@
             "required": [
                 "datasetID",
                 "describe",
-                "name",
-                "url"
+                "name"
             ],
             "properties": {
                 "datasetID": {
@@ -17875,6 +17874,10 @@
                 "name": {
                     "type": "string"
                 },
+                "selectedUrl": {
+                    "description": "Confirmed picker path, relative to the caller's logical storage space.",
+                    "type": "string"
+                },
                 "tags": {
                     "type": "array",
                     "items": {
@@ -17882,6 +17885,7 @@
                     }
                 },
                 "url": {
+                    "description": "Older clients echo the detail URL here even when editing only metadata.",
                     "type": "string"
                 },
                 "weburl": {

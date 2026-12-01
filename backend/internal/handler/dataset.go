@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -831,9 +832,34 @@ type UpdateDatasetreq struct {
 	DatasetID uint     `json:"datasetID" binding:"required"`
 	Name      string   `json:"name" binding:"required"`
 	Describe  string   `json:"describe" binding:"required"`
-	URL       string   `json:"url" binding:"required"`
-	Tags      []string `json:"tags" `
+	Tags      []string `json:"tags"`
 	WebURL    string   `json:"weburl"`
+	// Confirmed picker path, relative to the caller's logical storage space.
+	SelectedURL *string `json:"selectedUrl,omitempty"`
+	// Older clients echo the detail URL here even when editing only metadata.
+	URL string `json:"url,omitempty"`
+}
+
+func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, stored string, token util.JWTMessage) (string, error) {
+	if req.SelectedURL != nil {
+		selected := strings.TrimLeft(*req.SelectedURL, "/")
+		root, _, _ := strings.Cut(selected, "/")
+		if (root != model.UserPath && root != model.AccountPath && root != model.PublicPath) ||
+			!fs.ValidPath(selected) || strings.Contains(selected, `\`) {
+			return "", bizerr.BadRequest.ParameterError.New("invalid selected dataset path")
+		}
+		return redirectDatasetURL(c, selected, token)
+	}
+
+	// Compare the legacy form's echo before resolving a path in the caller's space.
+	url := strings.TrimLeft(req.URL, "/")
+	if url == "" || url == strings.TrimLeft(stored, "/") || url == strings.TrimLeft(logicalDatasetStoragePath(stored), "/") {
+		return "", nil
+	}
+	if strings.HasPrefix(url, model.PublicPath) || strings.HasPrefix(url, model.UserPath) || strings.HasPrefix(url, model.AccountPath) {
+		return redirectDatasetURL(c, url, token)
+	}
+	return url, nil
 }
 
 // swagger
@@ -850,28 +876,12 @@ type UpdateDatasetreq struct {
 //	@Failure		400	{object}	resputil.Response[any]		"Request parameter error"
 //	@Failure		500	{object}	resputil.Response[any]		"Other errors"
 //	@Router			/v1/dataset/update [post]
-//
-//nolint:gocyclo // Existing update flow validates path, ownership, and each independently persisted field.
 func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	token := util.GetToken(c)
 	var req UpdateDatasetreq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resputil.BadRequestError(c, err.Error())
 		return
-	}
-	regex := regexp.MustCompile("^/+")
-	url := regex.ReplaceAllString(req.URL, "")
-	var realURL string
-	var urlerr error
-	// 如果更新时未对位置进行更改，则位置还是绝对路径不需要重定向
-	if strings.HasPrefix(url, "public") || strings.HasPrefix(url, "user") || strings.HasPrefix(url, "account") {
-		realURL, urlerr = redirectDatasetURL(c, url, token)
-		if urlerr != nil {
-			resputil.Error(c, urlerr.Error(), resputil.NotSpecified)
-			return
-		}
-	} else {
-		realURL = url
 	}
 	d := query.Dataset
 	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
@@ -881,6 +891,11 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	}
 	if dataset.UserID != token.UserID && token.RolePlatform != model.RoleAdmin {
 		resputil.Error(c, "you has no permission to update describe", resputil.InvalidRequest)
+		return
+	}
+	url, err := req.updatedStoragePath(c, dataset.URL, token)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
 	tempExtra := dataset.Extra.Data()
@@ -893,24 +908,16 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	if req.WebURL != "" {
 		tempExtra.WebURL = &req.WebURL
 	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Name, req.Name)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update name: %v", err), resputil.NotSpecified)
-		return
+	changes := map[string]any{
+		"name":     req.Name,
+		"describe": req.Describe,
+		"extra":    datatypes.NewJSONType(tempExtra),
 	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Describe, req.Describe)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update describe: %v", err), resputil.NotSpecified)
-		return
+	if url != "" {
+		changes["url"] = url
 	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.URL, realURL)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update URL: %v", err), resputil.NotSpecified)
-		return
-	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Extra, tempExtra)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update Extra: %v", err), resputil.NotSpecified)
+	if _, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Updates(changes); err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to update dataset"))
 		return
 	}
 	resputil.Success(c, "Successfully update dataset describe")

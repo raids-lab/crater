@@ -3133,11 +3133,17 @@ definitions:
         type: string
       name:
         type: string
+      selectedUrl:
+        description: Confirmed picker path, relative to the caller's logical storage
+          space.
+        type: string
       tags:
         items:
           type: string
         type: array
       url:
+        description: Older clients echo the detail URL here even when editing only
+          metadata.
         type: string
       weburl:
         type: string
@@ -3145,7 +3151,6 @@ definitions:
     - datasetID
     - describe
     - name
-    - url
     type: object
   internal_handler.UpdateGPUVGPULinkReq:
     properties:

@@ -75,12 +75,15 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         return t('dataset.type.dataset')
     }
   })()
+  const defaultValues = {
+    ...initialData,
+    // The detail URL includes the original space owner. Only the picker supplies a new path.
+    url: '',
+    tags: initialData.tags ?? [],
+  }
   const form = useForm<DataFormSchema>({
     resolver: zodResolver(dataFormSchema),
-    defaultValues: {
-      ...initialData,
-      tags: initialData.tags || [], // 强制转换为数组
-    },
+    defaultValues,
   })
 
   useEffect(() => {
@@ -96,7 +99,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         datasetId: initialData.datasetId, // 使用传入的ID
         describe: values.describe,
         name: values.datasetName,
-        url: values.url,
+        selectedUrl: values.url || undefined,
         type: type ?? 'dataset',
         tags: values.tags?.map((item) => item.value) ?? [],
         weburl: values.weburl,
@@ -129,10 +132,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         setIsOpen(open)
         if (open) {
           // 只在对话框打开时重置表单，不要在关闭时重置
-          form.reset({
-            ...initialData,
-            tags: initialData.tags || [],
-          })
+          form.reset(defaultValues)
         }
       }}
     >
@@ -209,11 +209,8 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
                       </FormLabel>
                       <FormControl>
                         <FileSelectDialog
-                          value={field.value.split('/').pop()}
-                          handleSubmit={(item) => {
-                            field.onChange(item.id)
-                            form.setValue('url', item.id)
-                          }}
+                          value={(field.value || initialData.url).split('/').pop()}
+                          handleSubmit={(item) => field.onChange(item.id)}
                           title={t('dataset.fileSelect.title')}
                         />
                       </FormControl>

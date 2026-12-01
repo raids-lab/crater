@@ -17870,8 +17870,7 @@ const docTemplate = `{
             "required": [
                 "datasetID",
                 "describe",
-                "name",
-                "url"
+                "name"
             ],
             "properties": {
                 "datasetID": {
@@ -17883,6 +17882,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "selectedUrl": {
+                    "description": "Confirmed picker path, relative to the caller's logical storage space.",
+                    "type": "string"
+                },
                 "tags": {
                     "type": "array",
                     "items": {
@@ -17890,6 +17893,7 @@ const docTemplate = `{
                     }
                 },
                 "url": {
+                    "description": "Older clients echo the detail URL here even when editing only metadata.",
                     "type": "string"
                 },
                 "weburl": {
