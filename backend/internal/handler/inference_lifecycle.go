@@ -25,7 +25,7 @@ func (mgr *KthenaMgr) createNativeKthenaService(
 	ctx context.Context, req *CreateKthenaReq, token util.JWTMessage,
 ) (*unstructured.Unstructured, error) {
 	var result *unstructured.Unstructured
-	err := service.WithWorkloadAdmission(ctx, token.UserID, token.AccountID, func() error {
+	err := mgr.withAdmission(ctx, token.UserID, token.AccountID, func() error {
 		var err error
 		result, err = mgr.createNativeKthenaServiceLocked(ctx, req, token)
 		return err

@@ -258,7 +258,14 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 	kube.PrependReactor("list", "pods", func(_ kubetest.Action) (bool, runtime.Object, error) {
 		return true, nil, bizerr.Internal.K8sServiceError.New("status observation unavailable")
 	})
-	manager := &KthenaMgr{db: query.Use(db), client: k8s, apiReader: k8s, kubeClient: kube, namespace: testServingNamespace}
+	manager := &KthenaMgr{db: query.Use(db), client: k8s, kubeClient: kube, namespace: testServingNamespace,
+		withAdmission: func(_ context.Context, userID, accountID uint, submit func() error) error {
+			if userID != 1 || accountID != 2 {
+				t.Fatalf("unexpected admission owner %d/%d", userID, accountID)
+			}
+			return submit()
+		},
+	}
 	body := fmt.Sprintf(`{"name":"ack-demo","platformModelId":%d,"cpu":4,"memoryGiB":16,"gpuCount":2,"gpuModel":"nvidia.com/gpu"}`, modelEntry.ID)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

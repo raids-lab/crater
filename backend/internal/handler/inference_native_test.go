@@ -196,7 +196,7 @@ func TestKthenaNativeCreationConflictRollsBackOnlyNewRoot(t *testing.T) {
 			foreign.SetUID(types.UID("foreign-uid"))
 			c := nativeTestClient(foreign)
 			mgr := &KthenaMgr{client: c, namespace: "jobs"}
-			if _, err := mgr.createNativeKthenaService(t.Context(), req, util.JWTMessage{}); !apierrors.IsAlreadyExists(err) {
+			if _, err := mgr.createNativeKthenaServiceLocked(t.Context(), req, util.JWTMessage{}); !apierrors.IsAlreadyExists(err) {
 				t.Fatalf("create error = %v", err)
 			}
 			root := &unstructured.Unstructured{}
@@ -222,7 +222,7 @@ func TestKthenaDoesNotOverwriteExistingDeployment(t *testing.T) {
 	c := nativeTestClient(old)
 	mgr := &KthenaMgr{client: c, namespace: "jobs"}
 	if _,
-		err := mgr.createNativeKthenaService(t.Context(),
+		err := mgr.createNativeKthenaServiceLocked(t.Context(),
 		req,
 		util.JWTMessage{UserID: 1,
 			AccountID: 2}); !apierrors.IsAlreadyExists(err) {

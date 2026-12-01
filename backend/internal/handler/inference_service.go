@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,7 @@ type KthenaMgr struct {
 	kubeClient    kubernetes.Interface
 	configService *service.ConfigService
 	admissionBans *service.UserBanService
+	withAdmission func(context.Context, uint, uint, func() error) error
 	billing       *service.BillingService
 	quota         *service.QueueQuotaService
 	namespace     string
@@ -43,7 +45,8 @@ func NewKthenaMgr(conf *RegisterConfig) Manager {
 		db:            query.Q,
 		kubeClient:    conf.KubeClient,
 		configService: conf.ConfigService, admissionBans: conf.UserBanService, billing: conf.BillingService, quota: conf.QueueQuotaService,
-		namespace: config.GetConfig().Namespaces.Job,
+		withAdmission: service.WithWorkloadAdmission,
+		namespace:     config.GetConfig().Namespaces.Job,
 	}
 }
 

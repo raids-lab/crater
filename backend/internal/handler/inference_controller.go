@@ -79,7 +79,7 @@ func (r *KthenaReconciler) reconcile(ctx context.Context, allowQueued bool) erro
 func (r *KthenaReconciler) admit(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
 	user, _ := strconv.ParseUint(obj.GetLabels()[inferenceServiceLabelUserID], 10, 64)
 	account, _ := strconv.ParseUint(obj.GetLabels()[inferenceServiceLabelAccountID], 10, 64)
-	return service.WithWorkloadAdmission(ctx, uint(user), uint(account), func() error { return r.admitLocked(ctx, obj, desired) })
+	return r.mgr.withAdmission(ctx, uint(user), uint(account), func() error { return r.admitLocked(ctx, obj, desired) })
 }
 func (r *KthenaReconciler) admitLocked(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
 	labels, annotations := obj.GetLabels(), obj.GetAnnotations()
