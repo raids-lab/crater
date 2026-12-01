@@ -70,9 +70,10 @@ func (mgr *ApprovalOrderMgr) ApproveJobOrderAdmin(c *gin.Context) {
 	}
 
 	var result ApproveJobOrderResp
-	err := query.Q.Transaction(func(tx *query.Query) error {
+	ctx := c.Request.Context()
+	err := query.Q.TransactionWithContext(ctx, func(tx *query.Query) error {
 		var err error
-		result, err = approvePendingJobOrder(c, tx, orderID.ID, token.UserID, req)
+		result, err = approvePendingJobOrder(ctx, tx, orderID.ID, token.UserID, req)
 		return err
 	})
 	if err != nil {

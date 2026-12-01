@@ -258,7 +258,7 @@ func TestFetchListPageRequiresPageEnvelopeAndPreservesAPIErrors(t *testing.T) {
 	}{
 		{"array", `[1,2]`, 0, http.StatusOK},
 		{"null", `null`, 0, http.StatusOK},
-		{"wrong page", `{"items":[],"total":0,"page":2,"page_size":2}`, 0, http.StatusOK},
+		{"wrong page", `{"items":[],"total":0,"page":2,"page_size":2}`, 0, http.StatusPartialContent},
 		{"wrong page size", `{"items":[],"total":0,"page":1,"page_size":3}`, 0, http.StatusOK},
 		{"business error", `null`, 123, http.StatusOK},
 		{"HTTP error", `null`, 321, http.StatusBadRequest},
@@ -267,15 +267,18 @@ func TestFetchListPageRequiresPageEnvelopeAndPreservesAPIErrors(t *testing.T) {
 			client := modelDownloadTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
-				_ = json.NewEncoder(w).Encode(Response[json.RawMessage]{Data: json.RawMessage(tc.data), Code: tc.code})
+				_ = json.NewEncoder(w).Encode(Response[json.RawMessage]{Data: json.RawMessage(tc.data), Code: tc.code, Message: "upstream message"})
 			})
 			page, err := fetchListPage[int](client, "/test", nil, ListOptions{Page: 1, PageSize: 2})
 			if err == nil || page.Items != nil {
 				t.Fatalf("page=%+v err=%v", page, err)
 			}
 			var requestErr *RequestError
-			if tc.code != 0 && (!errors.As(err, &requestErr) || requestErr.CraterCode != tc.code || requestErr.HTTPStatus != tc.status) {
-				t.Fatalf("lost API error: %v", err)
+			if !errors.As(err, &requestErr) || requestErr.CraterCode != tc.code || requestErr.HTTPStatus != tc.status || requestErr.Msg != "upstream message" {
+				t.Fatalf("lost API response facts: %+v", requestErr)
+			}
+			if (tc.code == 0) != (requestErr.Detail != "") {
+				t.Fatalf("unexpected local validation detail: %+v", requestErr)
 			}
 		})
 	}
@@ -314,5 +317,34 @@ func TestFetchAllListPagesRejectsMalformedLaterPage(t *testing.T) {
 				t.Fatalf("broken second page returned partial data %v, error=%v", items, err)
 			}
 		})
+	}
+}
+
+func TestResourceDriftRetainsFailingPageResponse(t *testing.T) {
+	client := jobTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		page := 1
+		message := "first page"
+		if r.URL.Query().Get("page") == "2" {
+			page = 2
+			message = "second page"
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		err := json.NewEncoder(w).Encode(Response[Page[int]]{
+			Data:    Page[int]{Items: []int{42}, Total: 2, Page: page, PageSize: 1},
+			Message: message,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	items, err := fetchAllListPages(client, "/test", "id", func(id int) int { return id })
+	var requestErr *RequestError
+	if items != nil || !errors.As(err, &requestErr) {
+		t.Fatalf("expected a response error and no partial items, got %v, %v", items, err)
+	}
+	if requestErr.HTTPStatus != http.StatusPartialContent || requestErr.Msg != "second page" ||
+		!strings.Contains(requestErr.Detail, "duplicate resource ID 42 on page 2") {
+		t.Fatalf("unexpected failing page diagnostics: %+v", requestErr)
 	}
 }

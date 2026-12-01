@@ -704,9 +704,9 @@ func reusedDownloadMessage(
 
 // downloadStatusSummary returns record counts grouped by status, optionally
 // scoped to a category.
-func (mgr *ModelDownloadMgr) downloadStatusSummary(c *gin.Context, category string) (map[string]int64, error) {
-	q := query.ModelDownload
-	builder := q.WithContext(c.Request.Context())
+func downloadStatusSummary(ctx context.Context, conn *query.Query, category string) (map[string]int64, error) {
+	q := conn.ModelDownload
+	builder := q.WithContext(ctx)
 	if category == CategoryModel || category == CategoryDataset {
 		builder = builder.Where(q.Category.Eq(category))
 	}
@@ -2434,32 +2434,42 @@ func (mgr *ModelDownloadMgr) ListDownloads(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	var items []ModelDownloadResp
-	var total int64
-	db := query.ModelDownload.WithContext(c.Request.Context()).UnderlyingDB().Session(&gorm.Session{NewDB: true, Initialized: true})
+	ctx := c.Request.Context()
+	db := query.ModelDownload.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Initialized: true})
+	response := ModelDownloadListResp{Page: request.Page, PageSize: request.PageSize}
 	err = pagination.WithListSnapshot(db, request.Page > 0, func(tx *gorm.DB) error {
 		var readErr error
-		items, total, readErr = mgr.readDownloadList(c, query.Use(tx), request, statuses)
-		return readErr
+		response.Items, response.Total, readErr = mgr.readDownloadList(c, query.Use(tx), request, statuses)
+		if readErr != nil || request.Page == 0 || !request.IncludeSummary {
+			return readErr
+		}
+		// Isolate the optional aggregate with a savepoint. PostgreSQL aborts
+		// the transaction on SQL errors, even after the page was read successfully.
+		var summary map[string]int64
+		summaryErr := tx.Transaction(func(nested *gorm.DB) error {
+			var err error
+			summary, err = downloadStatusSummary(ctx, query.Use(nested), request.Category)
+			return err
+		})
+		if summaryErr != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			klog.Warningf("count download status summary failed: %v", summaryErr)
+			summary = map[string]int64{}
+		}
+		response.Summary = &summary
+		return nil
 	})
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
 	if request.Page == 0 {
-		resputil.Success(c, items)
+		resputil.Success(c, response.Items)
 		return
 	}
 	canonicalPage := c.Request.URL.Query().Has("page_size")
-	response := ModelDownloadListResp{Items: items, Total: total, Page: request.Page, PageSize: request.PageSize}
-	if request.IncludeSummary {
-		summary, err := mgr.downloadStatusSummary(c, request.Category)
-		if err != nil {
-			klog.Warningf("count download status summary failed: %v", err)
-			summary = map[string]int64{}
-		}
-		response.Summary = &summary
-	}
 	if !canonicalPage {
 		response.Page, response.PageSize = 0, 0
 	}
@@ -2530,7 +2540,7 @@ func (mgr *ModelDownloadMgr) ListDownloadsSummary(c *gin.Context) {
 		))
 		return
 	}
-	summary, err := mgr.downloadStatusSummary(c, category)
+	summary, err := downloadStatusSummary(c.Request.Context(), query.Q, category)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "count download status summary failed"))
 		return

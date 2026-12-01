@@ -128,6 +128,7 @@ import type { IPage } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useIsAdmin from '@/hooks/use-admin'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { isBillingVisible } from '@/utils/billing-visibility'
@@ -336,11 +337,18 @@ export function AccountMemberTable({
   })
 
   const [usersOutOfProject, setUsersOutOfProject] = useState<IUserInAccount[]>([])
-  const [pendingRoleUpdate, setPendingRoleUpdate] = useState<{
-    user: IUserInAccountCreate
-    newRole: string
-  } | null>(null)
-  const [pendingDeleteUser, setPendingDeleteUser] = useState<IUserInAccountCreate | null>(null)
+  const memberScope = JSON.stringify([accountId, view, scope, tableState.params])
+  const [pendingRoleUpdate, setPendingRoleUpdate] = useRemoteRowAction(
+    memberScope,
+    accountUsersQuery,
+    (items, action: { user: IUserInAccountCreate; newRole: string }) =>
+      editable && items.some((row) => row.id === action.user.id)
+  )
+  const [pendingDeleteUser, setPendingDeleteUser] = useRemoteRowAction(
+    memberScope,
+    accountUsersQuery,
+    (items, user: IUserInAccountCreate) => editable && items.some((row) => row.id === user.id)
+  )
 
   const { mutate: deleteUser } = useMutation({
     mutationFn: (user: IUserInAccountCreate) => removeAccountMember(accountId, user),

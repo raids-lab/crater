@@ -330,6 +330,7 @@ export function SharedResourceTable({
     return [
       {
         accessorKey: 'index',
+        enableGlobalFilter: false,
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t('sharedResource.serialNumber')} />
         ),
@@ -845,6 +846,22 @@ export function SharedResourceTable({
               storageKey="file_share_user"
               query={userDatasetData}
               columns={userDatasetColumns}
+              withI18n={resourceType === 'dataset'}
+              toolbarConfig={
+                resourceType === 'dataset'
+                  ? {
+                      globalSearch: {
+                        enabled: true,
+                        placeholder: t('accountDetail.table.filter.searchUser'),
+                      },
+                      filterOptions: [],
+                      getHeader: (key) =>
+                        key === 'index'
+                          ? t('sharedResource.serialNumber')
+                          : t('sharedResource.userName'),
+                    }
+                  : undefined
+              }
             />
           ),
           scrollable: true,

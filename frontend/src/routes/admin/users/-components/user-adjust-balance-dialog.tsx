@@ -38,6 +38,7 @@ type FormValues = z.infer<typeof formSchema>
 
 interface UserAdjustBalanceDialogProps {
   open: boolean
+  checkTarget: () => void
   onOpenChange: (open: boolean) => void
   user: AdminUserRow | null
 }
@@ -45,6 +46,7 @@ interface UserAdjustBalanceDialogProps {
 export function UserAdjustBalanceDialog({
   open,
   onOpenChange,
+  checkTarget,
   user,
 }: UserAdjustBalanceDialogProps) {
   const { t } = useTranslation()
@@ -60,6 +62,7 @@ export function UserAdjustBalanceDialog({
 
   const { mutate: adjustBalance, isPending } = useMutation({
     mutationFn: (values: AdjustUserExtraBalanceReq) => {
+      checkTarget()
       if (!user) throw new Error('No user selected')
       return apiAdminAdjustUserExtraBalance(user.name, values)
     },

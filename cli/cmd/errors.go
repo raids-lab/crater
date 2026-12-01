@@ -39,11 +39,14 @@ func apiContextFromRequest(e *api.RequestError) map[string]interface{} {
 	ctx := map[string]interface{}{
 		"http_status": e.HTTPStatus,
 	}
-	if e.CraterCode != 0 {
+	if e.CraterCode != 0 || e.Detail != "" {
 		ctx["crater_code"] = e.CraterCode
 	}
-	if e.Msg != "" {
+	if e.Msg != "" || e.Detail != "" {
 		ctx["msg"] = e.Msg
+	}
+	if e.Detail != "" {
+		ctx["detail"] = e.Detail
 	}
 	return ctx
 }
@@ -51,6 +54,9 @@ func apiContextFromRequest(e *api.RequestError) map[string]interface{} {
 // cliErrFromAPIRequest 将 internal/api 的 RequestError 转为带 Context 的 *clierror.Error。
 func cliErrFromAPIRequest(e *api.RequestError) *clierror.Error {
 	upstream := e.Msg
+	if e.Detail != "" {
+		upstream = e.Detail
+	}
 	if upstream == "" {
 		upstream = "-"
 	}

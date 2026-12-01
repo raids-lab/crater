@@ -160,14 +160,15 @@ func TestReviewPaginatedErrorClassification(t *testing.T) {
 		code       string
 		craterCode int
 		message    string
+		detail     string
 	}{
-		{"transport disconnect", []string{"template", "ls"}, 0, "", errorcodes.ErrNetworkFailure, 0, ""},
-		{"invalid HTTP 200 JSON", []string{"template", "ls"}, http.StatusOK, `{"marker":"private-fixture"`, errorcodes.ErrAPIOther, 0, "platform returned an invalid response"},
-		{"invalid HTTP 200 download page", []string{"download", "ls"}, http.StatusOK, `{"code":0,"data":{"items":[],"total":0}}`, errorcodes.ErrAPIOther, 0, "page and page_size must be positive integers"},
-		{"invalid HTTP 200 page", []string{"template", "ls"}, http.StatusOK, `{"code":0,"data":{"items":{},"total":0,"page":1,"page_size":200}}`, errorcodes.ErrAPIOther, 0, "invalid paginated list response"},
-		{"invalid HTTP 200 operation log data", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusOK, `{"code":0,"data":{"items":{},"total":0}}`, errorcodes.ErrAPIOther, 0, "invalid operation log list response"},
-		{"HTTP 502 malformed operation log response", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway"},
-		{"HTTP 502 business error", []string{"template", "ls"}, http.StatusBadGateway, `{"code":50201,"msg":"gateway upstream error"}`, errorcodes.ErrServerInternal5XX, 50201, "gateway upstream error"},
+		{"transport disconnect", []string{"template", "ls"}, 0, "", errorcodes.ErrNetworkFailure, 0, "", ""},
+		{"invalid HTTP 200 JSON", []string{"template", "ls"}, http.StatusOK, `{"marker":"private-fixture"`, errorcodes.ErrAPIOther, 0, "platform returned an invalid response", ""},
+		{"invalid HTTP 200 download page", []string{"download", "ls"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":[],"total":0}}`, errorcodes.ErrAPIOther, 0, "fixture response", "page and page_size must be positive integers"},
+		{"invalid HTTP 200 page", []string{"template", "ls"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":{},"total":0,"page":1,"page_size":200}}`, errorcodes.ErrAPIOther, 0, "fixture response", "invalid paginated list response"},
+		{"invalid HTTP 200 operation log data", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":{},"total":0}}`, errorcodes.ErrAPIOther, 0, "fixture response", "invalid operation log list response"},
+		{"HTTP 502 malformed operation log response", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway", ""},
+		{"HTTP 502 business error", []string{"template", "ls"}, http.StatusBadGateway, `{"code":50201,"msg":"gateway upstream error"}`, errorcodes.ErrServerInternal5XX, 50201, "gateway upstream error", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -200,6 +201,7 @@ func TestReviewPaginatedErrorClassification(t *testing.T) {
 					HTTPStatus *int   `json:"http_status"`
 					CraterCode *int   `json:"crater_code"`
 					Message    string `json:"msg"`
+					Detail     string `json:"detail"`
 				} `json:"context"`
 			}
 			if err := json.Unmarshal([]byte(result.Stderr), &failure); err != nil {
@@ -212,8 +214,12 @@ func TestReviewPaginatedErrorClassification(t *testing.T) {
 			if got := failure.Context.HTTPStatus; (got == nil) != (tc.status == 0) || (got != nil && *got != tc.status) {
 				t.Fatalf("wanted HTTP status %d (0 means absent); got %s", tc.status, result.Stderr)
 			}
-			if got := failure.Context.CraterCode; (got == nil) != (tc.craterCode == 0) || (got != nil && *got != tc.craterCode) {
-				t.Fatalf("wanted Crater code %d (0 means absent); got %s", tc.craterCode, result.Stderr)
+			if tc.detail == "" && failure.Context.Detail != "" || !strings.Contains(failure.Context.Detail, tc.detail) {
+				t.Fatalf("wanted local detail %q; got %s", tc.detail, result.Stderr)
+			}
+			wantCraterCode := tc.craterCode != 0 || tc.detail != ""
+			if got := failure.Context.CraterCode; (got != nil) != wantCraterCode || (got != nil && *got != tc.craterCode) {
+				t.Fatalf("wanted Crater code %d (present=%t); got %s", tc.craterCode, wantCraterCode, result.Stderr)
 			}
 		})
 	}

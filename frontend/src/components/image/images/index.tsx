@@ -75,6 +75,7 @@ import { invalidateImageLists } from '@/services/query/pagination-cache'
 import { IPage, IResponse } from '@/services/types'
 
 import useIsAdmin from '@/hooks/use-admin'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { logger } from '@/utils/loglevel'
@@ -157,8 +158,6 @@ export const ImageListTable: FC<ImageListTableProps> = ({
 }) => {
   const queryClient = useQueryClient()
   const [openUploadSheet, setOpenUploadSheet] = useState(false)
-  const [openCheckDialog, setCheckOpenDialog] = useState(false)
-  const [selectedLinkPairs, setSelectedLinkPairs] = useState<ImageLinkPair[]>([])
   const isAdminView = useIsAdmin()
   const tableState = useRemoteTableState(`imagelink_${isAdminMode ? 'admin' : 'user'}`, {
     sorting: [{ id: 'createdAt', desc: true }],
@@ -181,6 +180,14 @@ export const ImageListTable: FC<ImageListTableProps> = ({
     },
     placeholderData: keepPreviousData,
   })
+  const [selectedLinkPairs, setSelectedLinkPairs, checkImageTargets] = useRemoteRowAction(
+    JSON.stringify([isAdminMode, tableState.params]),
+    imageInfo,
+    (items, links: ImageLinkPair[]) =>
+      links.every((link) =>
+        items.some((row) => row.ID === link.id && row.imageLink === link.imageLink)
+      )
+  )
 
   const refetchImagePackList = async () => {
     try {
@@ -416,17 +423,20 @@ export const ImageListTable: FC<ImageListTableProps> = ({
                   creator: row.original.userInfo,
                 }))
               )
-              setCheckOpenDialog(true)
             },
             isDanger: false,
           },
         ]}
       >
-        <Dialog open={openCheckDialog} onOpenChange={setCheckOpenDialog}>
+        <Dialog
+          open={Boolean(selectedLinkPairs)}
+          onOpenChange={(open) => !open && setSelectedLinkPairs(null)}
+        >
           <DialogContent>
             <ValidDialog
-              linkPairs={selectedLinkPairs}
+              linkPairs={selectedLinkPairs ?? []}
               onDeleteLinks={(invalidPairs: ImageLinkPair[]) => {
+                checkImageTargets()
                 deleteUserImageList(
                   isAdminMode
                     ? invalidPairs.map((pair) => pair.id)

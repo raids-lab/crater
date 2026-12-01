@@ -60,11 +60,12 @@ type UserFormValues = z.infer<ReturnType<typeof userFormSchema>>
 
 interface UserEditDialogProps {
   open: boolean
+  checkTarget: () => void
   onOpenChange: (open: boolean) => void
   user: AdminUserRow | null
 }
 
-export function UserEditDialog({ open, onOpenChange, user }: UserEditDialogProps) {
+export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEditDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [pendingValues, setPendingValues] = useState<UserFormValues | null>(null)
@@ -96,6 +97,7 @@ export function UserEditDialog({ open, onOpenChange, user }: UserEditDialogProps
 
   const { mutate: updateUser, isPending } = useMutation({
     mutationFn: (values: UserFormValues) => {
+      checkTarget()
       if (!user) throw new Error('No user selected')
       const updateData: IAdminUpdateUserAttributesReq = { ...user.attributes, ...values }
       return apiAdminUpdateUserAttributes(user.name, updateData)

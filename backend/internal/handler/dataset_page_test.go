@@ -158,6 +158,42 @@ func assertDatasetPageIDs(t *testing.T, page resputil.Page[DatasetResp], total i
 	}
 }
 
+func TestDatasetReadScopeAndHistoricalPaths(t *testing.T) {
+	router := newDatasetPageTestRouter(t, nil)
+	db := compatibilityFixtureDB(t)
+	requireListSuccess(t, db.AutoMigrate(&model.Account{}, &model.AccountDataset{}))
+	// User 1 owns dataset 1. Exercise each supported grant independently.
+	for _, grant := range []model.AccountDataset{{AccountID: 2, DatasetID: 2}, {AccountID: model.DefaultAccountID, DatasetID: 4}} {
+		requireListSuccess(t, db.Create(&grant).Error)
+	}
+	requireListSuccess(t, db.Create(&model.UserDataset{UserID: 1, DatasetID: 5}).Error)
+	// Use a non-owner for the public grant to distinguish it from ownership.
+	requireListSuccess(t, db.Model(&model.Dataset{}).Where("id = ?", 4).Update("user_id", 2).Error)
+	read := func(path string) resputil.Response[json.RawMessage] {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/dataset/"+path, http.NoBody))
+		var result resputil.Response[json.RawMessage]
+		requireListSuccess(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		return result
+	}
+	for _, id := range []int{1, 2, 4, 5, 9, 999} {
+		for _, resource := range []string{"users", "queues"} {
+			path := fmt.Sprintf("%d/%s", id, resource)
+			legacy, current := read(path), read(path+"In")
+			requireListField(t, "same code", legacy.Code, current.Code)
+			requireListField(t, "same data", string(legacy.Data), string(current.Data))
+			requireListField(t, "dataset visible", current.Code == resputil.OK, id != 9 && id != 999)
+		}
+	}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+	util.SetJWTContext(ctx, util.JWTMessage{UserID: 1, AccountID: 2, RolePlatform: model.RoleAdmin})
+	row, err := visibleDataset(ctx, 9).First()
+	requireListSuccess(t, err)
+	requireListField(t, "administrator's selected ID", row.ID, uint(9))
+}
+
 func TestDatasetSharedUsersReturnsCompleteArray(t *testing.T) {
 	router := newDatasetPageTestRouter(t, []uint{1})
 	db := query.User.WithContext(t.Context()).UnderlyingDB().Session(&gorm.Session{NewDB: true})

@@ -15,17 +15,17 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { ClockIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 
-import { CopyButton } from '@/components/button/copy-button'
 import { DurationFields } from '@/components/form/duration-fields'
 import FormLabelMust from '@/components/form/form-label-must'
 import { MarkdownRenderer } from '@/components/form/markdown-renderer'
@@ -34,12 +34,14 @@ import SandwichSheet, { SandwichLayout } from '@/components/sheet/sandwich-sheet
 import {
   ApprovalOrder,
   createApprovalOrder,
-  listMyApprovalOrder,
+  listJobApprovalOrders,
 } from '@/services/api/approvalorder'
 import { NodeStatus } from '@/services/api/cluster'
 import { IJobInfo } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
 import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
+
+import { useAuth } from '@/hooks/use-auth'
 
 const ExtensionMarkdown = `
 ## 清理规则
@@ -58,8 +60,9 @@ interface JobLockSheetProps {
 
 export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [urgentOpen, setUrgentOpen] = useState(false)
-  const [newlyCreatedOrder, setNewlyCreatedOrder] = useState<ApprovalOrder | null>(null)
+  const { user } = useAuth()
+  const { t } = useTranslation()
+  const navigate = useNavigate()
   const [duration, setDuration] = useState<{ days: number; hours: number; totalHours: number }>({
     days: 0,
     hours: 0,
@@ -90,9 +93,9 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
       const reasonString = reason.trim()
 
       try {
-        const myOrdersResp = await listMyApprovalOrder()
+        const myOrdersResp = await listJobApprovalOrders(jobName)
         const duplicates = (myOrdersResp.data || []).filter(
-          (o: ApprovalOrder) => o.name === jobName && o.status === 'Pending'
+          (order: ApprovalOrder) => order.creatorID === user?.id && order.status === 'Pending'
         )
         const found = duplicates.some((o: ApprovalOrder) => {
           const existing = (o.content?.approvalorderReason || '') as string
@@ -121,21 +124,13 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
       onOpenChange(false)
       setDuration({ days: 0, hours: 0, totalHours: 0 })
       setReason('')
-      toast.success('创建锁定申请成功')
+      toast.success(t('jobLock.requestCreated'), {
+        action: {
+          label: t('navigation.myOrders'),
+          onClick: () => void navigate({ to: '/portal/more/orders' }),
+        },
+      })
       void invalidateApprovalOrderLists(queryClient)
-
-      const myOrders = await listMyApprovalOrder()
-      const latestOrder = myOrders.data
-        .filter((order: ApprovalOrder) => order.name === jobName)
-        .sort(
-          (a: ApprovalOrder, b: ApprovalOrder) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        )[0]
-
-      if (latestOrder && latestOrder.status === 'Pending') {
-        setNewlyCreatedOrder(latestOrder)
-        setUrgentOpen(true)
-      }
     } catch (error) {
       toast.error('创建锁定申请失败:' + (error instanceof Error ? error.message : '未知错误'))
     } finally {
@@ -144,108 +139,82 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
   }
 
   return (
-    <>
-      <SandwichSheet
-        isOpen={isOpen}
-        onOpenChange={onOpenChange}
-        title="申请作业锁定"
-        description={`为作业 “${jobName}” 申请锁定，需要管理员审批。`}
-        className="w-full sm:w-[25vw] sm:max-w-none sm:min-w-[600px]"
+    <SandwichSheet
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      title="申请作业锁定"
+      description={`为作业 “${jobName}” 申请锁定，需要管理员审批。`}
+      className="w-full sm:w-[25vw] sm:max-w-none sm:min-w-[600px]"
+    >
+      <SandwichLayout
+        footer={
+          <>
+            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+              取消
+            </Button>
+            <Button
+              onClick={handleSubmit}
+              disabled={isSubmitting || duration.totalHours < 1 || !reason.trim()}
+            >
+              {isSubmitting ? '提交中...' : '提交申请'}
+            </Button>
+          </>
+        }
       >
-        <SandwichLayout
-          footer={
-            <>
-              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
-                取消
-              </Button>
-              <Button
-                onClick={handleSubmit}
-                disabled={isSubmitting || duration.totalHours < 1 || !reason.trim()}
-              >
-                {isSubmitting ? '提交中...' : '提交申请'}
-              </Button>
-            </>
-          }
-        >
-          <div className="bg-muted/40 mt-4 rounded-md p-4">
-            <MarkdownRenderer>{ExtensionMarkdown}</MarkdownRenderer>
+        <div className="bg-muted/40 mt-4 rounded-md p-4">
+          <MarkdownRenderer>{ExtensionMarkdown}</MarkdownRenderer>
+        </div>
+
+        <div className="grid gap-6 py-6">
+          <div>
+            <div className="mb-2 block text-sm">
+              延长时间
+              <span className="ml-1 inline-block align-middle">
+                <FormLabelMust />
+              </span>
+            </div>
+            <DurationFields
+              value={{ days: duration.days, hours: duration.hours }}
+              onChange={handleDurationChange}
+              origin={null}
+              showPreview={true}
+            />
           </div>
 
-          <div className="grid gap-6 py-6">
-            <div>
-              <div className="mb-2 block text-sm">
-                延长时间
+          <div>
+            <div className="mb-2">
+              <div className="text-sm font-medium">
+                申请原因
                 <span className="ml-1 inline-block align-middle">
                   <FormLabelMust />
                 </span>
               </div>
-              <DurationFields
-                value={{ days: duration.days, hours: duration.hours }}
-                onChange={handleDurationChange}
-                origin={null}
-                showPreview={true}
-              />
             </div>
 
             <div>
-              <div className="mb-2">
-                <div className="text-sm font-medium">
-                  申请原因
-                  <span className="ml-1 inline-block align-middle">
-                    <FormLabelMust />
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <Input
-                  value={reason}
-                  onChange={(e) => setReason((e.target as HTMLInputElement).value)}
-                  className="w-full"
-                  placeholder="请输入申请原因"
-                />
-                <div className="flex gap-2 overflow-x-auto pt-2 pb-1">
-                  {commonReasons.map((r) => (
-                    <Badge
-                      key={r}
-                      variant="outline"
-                      className="shrink-0 cursor-pointer border-orange-600 bg-orange-50 text-orange-600 transition-colors hover:bg-orange-100 dark:border-orange-500 dark:bg-orange-950 dark:text-orange-400 dark:hover:bg-orange-900"
-                      onClick={() => setReason(r)}
-                    >
-                      {r}
-                    </Badge>
-                  ))}
-                </div>
+              <Input
+                value={reason}
+                onChange={(e) => setReason((e.target as HTMLInputElement).value)}
+                className="w-full"
+                placeholder="请输入申请原因"
+              />
+              <div className="flex gap-2 overflow-x-auto pt-2 pb-1">
+                {commonReasons.map((r) => (
+                  <Badge
+                    key={r}
+                    variant="outline"
+                    className="shrink-0 cursor-pointer border-orange-600 bg-orange-50 text-orange-600 transition-colors hover:bg-orange-100 dark:border-orange-500 dark:bg-orange-950 dark:text-orange-400 dark:hover:bg-orange-900"
+                    onClick={() => setReason(r)}
+                  >
+                    {r}
+                  </Badge>
+                ))}
               </div>
             </div>
           </div>
-        </SandwichLayout>
-      </SandwichSheet>
-
-      {newlyCreatedOrder && (
-        <Dialog open={urgentOpen} onOpenChange={setUrgentOpen}>
-          <DialogContent>
-            <div className="mb-4">
-              <h3 className="text-lg font-medium">紧急审批提醒</h3>
-              <p className="text-muted-foreground text-sm">
-                您的锁定申请已提交。如需紧急审批，请将以下链接发送给管理员。
-              </p>
-            </div>
-            <div className="bg-muted/40 my-4 flex items-center justify-between space-x-2 rounded-lg p-3">
-              <pre className="text-muted-foreground overflow-auto text-sm">
-                {`${window.location.origin}/admin/more/orders/${newlyCreatedOrder.id}`}
-              </pre>
-              <CopyButton
-                content={`${window.location.origin}/admin/more/orders/${newlyCreatedOrder.id}`}
-              />
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={() => setUrgentOpen(false)}>关闭</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+        </div>
+      </SandwichLayout>
+    </SandwichSheet>
   )
 }
 

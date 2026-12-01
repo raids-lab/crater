@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -118,4 +120,60 @@ func TestModelDownloadHistoricalPageSizeRemainsCompatible(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDownloadSummarySharesPageSnapshot(t *testing.T) {
+	dsn := filepath.ToSlash(filepath.Join(t.TempDir(), "downloads.db")) + "?_journal_mode=WAL"
+	reader := newDatasetPageTestDB(t, dsn, nil)
+	requireListSuccess(t, reader.AutoMigrate(&model.UserModelDownload{}))
+	writer, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	requireListSuccess(t, err)
+	pool, err := writer.DB()
+	requireListSuccess(t, err)
+	t.Cleanup(func() { _ = pool.Close() })
+	router := datasetPageTestRouter(2)
+	(&ModelDownloadMgr{}).RegisterProtected(router.Group("/v1/model-download"))
+
+	committed := false
+	requireListSuccess(t, reader.Callback().Query().After("gorm:query").Register("test:commit_download", func(tx *gorm.DB) {
+		if committed || tx.Statement.Table != "model_downloads" || tx.Error != nil {
+			return
+		}
+		committed = true
+		_ = tx.AddError(writer.Create(&model.ModelDownload{
+			Name: "new model", Category: model.DownloadCategoryModel, Status: model.ModelDownloadStatusReady, CreatorID: 1,
+		}).Error)
+	}))
+
+	read := func() ModelDownloadListResp {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		path := "/v1/model-download/models/downloads?page=1&page_size=1&category=model&sort=id"
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		var reply resputil.Response[ModelDownloadListResp]
+		requireListSuccess(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+		requireListField(t, "HTTP", rec.Code, http.StatusOK)
+		requireListField(t, "code", reply.Code, resputil.OK)
+		requireListField(t, "items", len(reply.Data.Items), 1)
+		requireListField(t, "first ID", reply.Data.Items[0].ID, uint(2))
+		if reply.Data.Summary == nil {
+			t.Fatal("expected embedded summary")
+		}
+		return reply.Data
+	}
+	for _, count := range []int64{1, 2} {
+		page := read()
+		requireListField(t, "committed", committed, true)
+		requireListField(t, "total", page.Total, count)
+		requireListField(t, "ready", (*page.Summary)["Ready"], count)
+	}
+	// A failed optional SELECT still returns the materialized page and an empty object.
+	requireListSuccess(t, reader.Callback().Row().Before("gorm:row").Register("test:summary_error", func(tx *gorm.DB) {
+		if _, grouped := tx.Statement.Clauses["GROUP BY"]; grouped {
+			tx.Statement.Table = "missing_summary_fixture"
+		}
+	}))
+	page := read()
+	requireListField(t, "total after optional failure", page.Total, int64(2))
+	requireListField(t, "empty summary", len(*page.Summary), 0)
 }

@@ -103,7 +103,7 @@ jobs:
 
       - name: Test job phases on PostgreSQL 16
         env:
-          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=postgres dbname=crater_phase_test sslmode=disable
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: make test-job-phases-postgres
 
   backend-build-check:

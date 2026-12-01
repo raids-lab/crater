@@ -30,44 +30,39 @@ func (c *Client) GetOperationLogs(page, limit int, params map[string]string) (Op
 	} else {
 		values["page_size"] = strconv.Itoa(limit)
 	}
-	data, status, err := c.fetchListData(AdminOperationLogs, values)
+	envelope, status, err := c.fetchListData(AdminOperationLogs, values)
 	if err != nil {
 		return OperationLogs{}, err
 	}
 
+	facts := envelope.pageFacts(status)
 	var logs OperationLogs
 	if legacyLimit {
 		var response struct {
 			Items []json.RawMessage `json:"items"`
 			Total *int64            `json:"total"`
 		}
-		if err := json.Unmarshal(data, &response); err != nil {
-			return OperationLogs{}, &RequestError{HTTPStatus: status, Msg: "invalid operation log list response: " + err.Error()}
+		if err := json.Unmarshal(envelope.Data, &response); err != nil {
+			return OperationLogs{}, facts.validationError("invalid operation log list response: %s", err)
 		}
 		if response.Items == nil || response.Total == nil || *response.Total < 0 {
-			return OperationLogs{}, &RequestError{HTTPStatus: status, Msg: "invalid operation log list response: missing items or invalid total"}
+			return OperationLogs{}, facts.validationError("invalid operation log list response: missing items or invalid total")
 		}
 		logs = OperationLogs{Items: response.Items, Total: *response.Total}
 	} else {
-		result, err := decodeListPage[json.RawMessage](data, status, ListOptions{Page: page, PageSize: limit})
+		result, err := decodeListPage[json.RawMessage](envelope, status, ListOptions{Page: page, PageSize: limit})
 		if err != nil {
 			return OperationLogs{}, err
 		}
 		if result.PageSize != limit {
-			return OperationLogs{}, &RequestError{
-				HTTPStatus: status,
-				Msg:        fmt.Sprintf("invalid pagination metadata for operation logs page %d", page),
-			}
+			return OperationLogs{}, facts.validationError("invalid pagination metadata for operation logs page %d", page)
 		}
 		logs = OperationLogs{Items: result.Items, Total: result.Total}
 	}
 	offset := int64((page - 1) * limit)
 	expected := int(min(int64(limit), max(0, logs.Total-offset)))
 	if len(logs.Items) != expected {
-		return OperationLogs{}, &RequestError{
-			HTTPStatus: status,
-			Msg:        fmt.Sprintf("incomplete operation logs page %d: received %d items, expected %d", page, len(logs.Items), expected),
-		}
+		return OperationLogs{}, facts.validationError("incomplete operation logs page %d: received %d items, expected %d", page, len(logs.Items), expected)
 	}
 	return logs, nil
 }

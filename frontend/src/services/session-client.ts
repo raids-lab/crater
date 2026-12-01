@@ -18,11 +18,22 @@ const terminalCodes = new Set<number>([
 
 interface SessionOptions {
   prefixUrl: string
-  getAccessToken: () => string | null
-  getRefreshToken: () => string | null
-  getSessionGeneration?: () => object
-  saveTokens: (access: string, refresh: string) => void
-  onInvalid: (error: HTTPError) => void
+  getCredentials: () => {
+    accessToken: string | null
+    refreshToken: string | null
+    generation?: object
+  }
+  saveTokens: (
+    access: string,
+    refresh: string,
+    generation?: object,
+    originalRefresh?: string
+  ) => void | Promise<void>
+  onInvalid: (
+    error: HTTPError,
+    owner?: object,
+    expectedAccess?: string | null
+  ) => void | Promise<void>
   fetch?: typeof fetch
   timeout?: number
 }
@@ -49,16 +60,17 @@ export function createSessionClient(settings: SessionOptions) {
   }
   let session: Session | undefined
   const currentSession = () => {
-    const access = settings.getAccessToken()
-    const refresh = settings.getRefreshToken()
-    const generation = settings.getSessionGeneration?.()
+    const { accessToken: access, refreshToken: refresh, generation } = settings.getCredentials()
     if (
       !session ||
       session.generation !== generation ||
-      session.access !== access ||
-      session.refresh !== refresh
+      (!generation && (session.access !== access || session.refresh !== refresh))
     )
       session = { access, refresh, generation }
+    else {
+      session.access = access
+      session.refresh = refresh
+    }
     return session
   }
   const isCurrent = (owner: Session) => {
@@ -67,9 +79,9 @@ export function createSessionClient(settings: SessionOptions) {
     return false
   }
   const requestSessions = new WeakMap<NormalizedOptions, Session>()
-  const notify = (error: HTTPError, data: unknown) => {
+  const notify = (error: HTTPError, data: unknown, owner: Session) => {
     Object.assign(error, { data })
-    settings.onInvalid(error)
+    return settings.onInvalid(error, owner.generation, owner.access)
   }
   const refresh = (request: Request, options: NormalizedOptions, owner: Session) => {
     if (!owner.refreshing) {
@@ -81,7 +93,7 @@ export function createSessionClient(settings: SessionOptions) {
             request,
             options
           )
-          notify(error, { code: ERROR_TOKEN_INVALID })
+          await notify(error, { code: ERROR_TOKEN_INVALID }, owner)
           throw error
         }
         try {
@@ -92,10 +104,19 @@ export function createSessionClient(settings: SessionOptions) {
             throw new Error('Incomplete session response')
           // A logout or a newer login while refreshing must not restore the old session.
           if (!isCurrent(owner)) throw new Error('Session changed during renewal')
-          settings.saveTokens(response.data.accessToken, response.data.refreshToken)
-          owner.access = response.data.accessToken
-          owner.refresh = response.data.refreshToken
-          return response.data.accessToken
+          await settings.saveTokens(
+            response.data.accessToken,
+            response.data.refreshToken,
+            owner.generation,
+            original
+          )
+          const saved = settings.getCredentials()
+          if (owner.generation && saved.generation !== owner.generation)
+            throw new DOMException('Authentication session changed', 'AbortError')
+          owner.access = saved.accessToken
+          owner.refresh = saved.refreshToken
+          if (!owner.access) throw new DOMException('Authentication session changed', 'AbortError')
+          return owner.access
         } catch (error) {
           const stillCurrent = isCurrent(owner)
           if (error instanceof HTTPError && stillCurrent) {
@@ -105,9 +126,10 @@ export function createSessionClient(settings: SessionOptions) {
               .catch(() => undefined)
             if (
               isCurrent(owner) &&
+              original === settings.getCredentials().refreshToken &&
               (error.response.status === 401 || terminalCodes.has(data?.code))
             )
-              notify(error, data)
+              await notify(error, data, owner)
           }
           throw error
         }
@@ -147,7 +169,7 @@ export function createSessionClient(settings: SessionOptions) {
           if (response.status === 401 && data?.code === ERROR_TOKEN_EXPIRED) {
             request.signal.throwIfAborted()
             // A late response using the previous access token can reuse an already renewed one.
-            const current = settings.getAccessToken()
+            const current = settings.getCredentials().accessToken
             const token =
               current && sentToken !== `Bearer ${current}`
                 ? current
@@ -181,15 +203,15 @@ export function createSessionClient(settings: SessionOptions) {
                 rejectsSession(failure?.code, request) &&
                 owner.access === token
               )
-                notify(new HTTPError(retried, request, options), failure)
+                await notify(new HTTPError(retried, request, options), failure, owner)
             }
             return retried
           }
           if (
             rejectsSession(data?.code, request) &&
-            sentToken === `Bearer ${settings.getAccessToken()}`
+            sentToken === `Bearer ${settings.getCredentials().accessToken}`
           )
-            notify(new HTTPError(response, request, options), data)
+            await notify(new HTTPError(response, request, options), data, owner)
           return response
         },
       ],

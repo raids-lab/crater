@@ -7,7 +7,7 @@ import { configAPIBaseAtom } from '@/utils/store/config'
 import { showErrorToast } from '@/utils/toast'
 
 import { getAuthErrorMessage } from './auth-errors'
-import { clearAuthSession, getAuthSession, getAuthTokens, rotateAuthSession } from './auth-session'
+import { clearAuthSession, getAuthTokens, rotateAuthSession } from './auth-session'
 import {
   CONFLICT_ERROR_GROUP,
   ERROR_INVALID_CREDENTIALS,
@@ -202,12 +202,13 @@ export const handleApiErrorByCode = (
 
 export const apiClient = createSessionClient({
   prefixUrl: baseURL,
-  getAccessToken: () => getAuthTokens().accessToken,
-  getRefreshToken: () => getAuthTokens().refreshToken,
-  getSessionGeneration: getAuthSession,
-  saveTokens: (access, refresh) => rotateAuthSession(getAuthSession(), access, refresh),
-  onInvalid: (error) => {
-    clearAuthSession()
+  getCredentials: getAuthTokens,
+  saveTokens: (access, refresh, owner, original) => {
+    if (!owner || !original) throw new DOMException('Authentication session changed', 'AbortError')
+    return rotateAuthSession(owner, original, access, refresh)
+  },
+  onInvalid: async (error, owner, expectedAccess) => {
+    if (!(await clearAuthSession(owner, expectedAccess))) return
     sessionStorage.setItem('auth-session-hint', getAuthErrorMessage(error))
     if (window.location.pathname.replace(/\/$/, '') !== '/auth') window.location.assign('/auth')
   },

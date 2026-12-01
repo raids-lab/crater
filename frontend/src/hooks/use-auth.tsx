@@ -6,11 +6,19 @@ import { toast } from 'sonner'
 
 import Loading from '@/components/placeholder/loading-spinner'
 
-import { IAuthResponse, ILogin, IUserContext, apiCheckToken, apiLogin } from '@/services/api/auth'
+import {
+  IAuthResponse,
+  ILogin,
+  IUserContext,
+  apiCheckToken,
+  apiLogin,
+  restoreAuthSession,
+} from '@/services/api/auth'
 import { getAuthErrorMessage } from '@/services/auth-errors'
 import {
   clearAuthSession,
   getAuthSession,
+  observeAuthDocument,
   replaceAuthSession,
   requireAuthSession,
 } from '@/services/auth-session'
@@ -31,7 +39,7 @@ export interface RouterAuthState {
   user?: UserInfo | null
   context?: IUserContext | null
   login: (auth: ILogin) => Promise<IResponse<IAuthResponse>>
-  logout: () => void
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<RouterAuthState | undefined>(undefined)
@@ -49,8 +57,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Restore auth state on app load
   useEffect(() => {
-    const session = getAuthSession()
-    apiCheckToken()
+    let unsubscribe: () => void
+    let session: ReturnType<typeof getAuthSession>
+    try {
+      unsubscribe = observeAuthDocument()
+      session = getAuthSession()
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error))
+      setIsLoading(false)
+      return
+    }
+    restoreAuthSession()
       .then(({ data }) => {
         if (getAuthSession() !== session) return
         if (data == undefined || data == null) {
@@ -81,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => {
         setIsLoading(false)
       })
+    return unsubscribe
   }, [setContext, setUser, setBackendVersion])
 
   // Show loading state while checking auth
@@ -93,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await apiLogin(auth)
     requireAuthSession(previous)
     const { accessToken, refreshToken } = res.data
-    replaceAuthSession(accessToken, refreshToken)
+    await replaceAuthSession(accessToken, refreshToken, previous)
     const session = getAuthSession()
 
     try {
@@ -110,7 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { ...res, data: { ...res.data, user: data.user, context: data.context } }
     } catch (error) {
       if (getAuthSession() === session) {
-        clearAuthSession()
+        await clearAuthSession(session)
         setUser(undefined)
         setContext(undefined)
         setBackendVersion(undefined)
@@ -120,10 +138,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const logout = () => {
+  const logout = async () => {
+    await clearAuthSession()
     setIsAuthenticated(false)
     setLastView('portal')
-    clearAuthSession()
     setUser(undefined)
     setContext(undefined)
     setBackendVersion(undefined)

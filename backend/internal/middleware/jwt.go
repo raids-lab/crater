@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"errors"
 
 	"github.com/gin-gonic/gin"
@@ -31,7 +32,8 @@ func AuthProtected(userBanService *service.UserBanService) gin.HandlerFunc {
 
 		// Reload status and permissions for every request, including reads.
 		u := query.User
-		user, err := u.WithContext(c).Where(u.ID.Eq(token.UserID)).First()
+		ctx := c.Request.Context()
+		user, err := u.WithContext(ctx).Where(u.ID.Eq(token.UserID)).First()
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = bizerr.Auth.TokenInvalid.Wrap(err, "Account no longer exists. Sign in again.")
 		} else if err != nil {
@@ -46,7 +48,7 @@ func AuthProtected(userBanService *service.UserBanService) gin.HandlerFunc {
 		}
 		if userBanService != nil {
 			if err := userBanService.RequireCapability(
-				c.Request.Context(),
+				ctx,
 				token.UserID,
 				service.UserBanCapabilityPlatformAccess,
 			); err != nil {
@@ -58,7 +60,7 @@ func AuthProtected(userBanService *service.UserBanService) gin.HandlerFunc {
 		token.RolePlatform = user.Role
 		token.Username = user.Name
 		if c.Request.URL.Path != "/api/v1/auth/switch" {
-			if err := refreshProjectPermissions(c, user, &token); err != nil {
+			if err := refreshProjectPermissions(ctx, user, &token); err != nil {
 				resputil.HandleError(c, err)
 				c.Abort()
 				return
@@ -82,9 +84,9 @@ func AuthAdmin() gin.HandlerFunc {
 	}
 }
 
-func refreshProjectPermissions(c *gin.Context, user *model.User, token *util.JWTMessage) error {
+func refreshProjectPermissions(ctx context.Context, user *model.User, token *util.JWTMessage) error {
 	uq := query.UserAccount
-	association, err := uq.WithContext(c).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(token.AccountID)).First()
+	association, err := uq.WithContext(ctx).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(token.AccountID)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = bizerr.Forbidden.NoProjectAccess.Wrap(err, "Project access is unavailable. Contact the platform administrator.")
 	} else if err != nil {
@@ -96,7 +98,7 @@ func refreshProjectPermissions(c *gin.Context, user *model.User, token *util.JWT
 		return err
 	}
 	q := query.Account
-	project, err := q.WithContext(c).Where(q.ID.Eq(token.AccountID)).First()
+	project, err := q.WithContext(ctx).Where(q.ID.Eq(token.AccountID)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = bizerr.Forbidden.NoProjectAccess.Wrap(err, "Project no longer exists. Contact the platform administrator.")
 	} else if err != nil {
@@ -108,7 +110,7 @@ func refreshProjectPermissions(c *gin.Context, user *model.User, token *util.JWT
 	token.AccountName = project.Name
 	token.RoleAccount, token.AccountAccessMode = association.Role, association.AccessMode
 	token.PublicAccessMode = model.AccessModeNA
-	public, err := uq.WithContext(c).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(model.DefaultAccountID)).First()
+	public, err := uq.WithContext(ctx).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(model.DefaultAccountID)).First()
 	if err == nil {
 		token.PublicAccessMode = public.AccessMode
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {

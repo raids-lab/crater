@@ -13,7 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { getAuthSession, replaceAuthSession } from '@/services/auth-session'
+import {
+  type AuthSession,
+  getAuthSession,
+  getLegacyRefreshToken,
+  replaceAuthSession,
+  requireAuthSession,
+  rotateAuthSession,
+} from '@/services/auth-session'
 import { apiClient, apiRequest } from '@/services/client'
 
 import { OK } from '../error_code'
@@ -128,6 +135,38 @@ export const apiCheckToken = () =>
     'caller'
   )
 
+// The legacy client wrote its tokens separately. Exchange only its refresh
+// credential before mounting any authenticated UI or publishing a new owner.
+let legacyRestore: { owner: AuthSession; pending: Promise<void> } | undefined
+
+export async function restoreAuthSession() {
+  const owner = getAuthSession()
+  const original = getLegacyRefreshToken()
+  if (original) {
+    if (legacyRestore?.owner !== owner) {
+      const pending = apiRequest(
+        () =>
+          apiClient
+            .post('auth/refresh', { json: { refreshToken: original } })
+            .json<IResponse<Pick<IAuthResponse, 'accessToken' | 'refreshToken'>>>(),
+        undefined,
+        'caller'
+      ).then(({ data }) => {
+        if (!data?.accessToken || !data.refreshToken) throw new Error('Incomplete session response')
+        return rotateAuthSession(owner, original, data.accessToken, data.refreshToken)
+      })
+      legacyRestore = { owner, pending }
+    }
+    try {
+      await legacyRestore.pending
+    } finally {
+      if (legacyRestore?.owner === owner) legacyRestore = undefined
+    }
+    requireAuthSession(owner)
+  }
+  return apiCheckToken()
+}
+
 let latestQueueSwitch = 0
 
 export const apiQueueSwitch = async (
@@ -153,6 +192,8 @@ export const apiQueueSwitch = async (
   if (response.code !== OK) throw new Error(response.msg)
 
   const { accessToken, refreshToken, context } = response.data
-  replaceAuthSession(accessToken, refreshToken)
-  await applyContext(context)
+  // A newer switch can start while this tab waits for another writer's transaction.
+  if (await replaceAuthSession(accessToken, refreshToken, session, isCurrent)) {
+    await applyContext(context)
+  }
 }

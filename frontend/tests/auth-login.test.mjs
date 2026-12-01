@@ -56,7 +56,14 @@ function loginHarness(check) {
     ts.transpileModule(sessionSource, {
       compilerOptions: { module: ts.ModuleKind.CommonJS },
     }).outputText,
-    { exports: authSession, require: () => store, localStorage, DOMException }
+    {
+      exports: authSession,
+      require: (name) =>
+        name === './auth-storage-lock' ? { withAuthStorageLock: async (fn) => fn() } : store,
+      localStorage,
+      DOMException,
+      crypto,
+    }
   )
   const modules = {
     '@tanstack/react-query': { useQueryClient: () => ({ clear() {} }) },
@@ -76,8 +83,8 @@ function loginHarness(check) {
     '@/services/api/auth': {
       apiLogin: async () => response,
       apiCheckToken: async () => {
-        assert.equal(storage.get('access'), 'access')
-        assert.equal(storage.get('refresh'), 'refresh')
+        assert.equal(authSession.getAuthTokens().accessToken, 'access')
+        assert.equal(authSession.getAuthTokens().refreshToken, 'refresh')
         return check()
       },
     },
@@ -132,7 +139,9 @@ test('failed or empty post-login checks do not leave a partial authenticated ses
   ]) {
     const h = loginHarness(check)
     await assert.rejects(h.login({ auth: 'ldap' }))
-    assert.equal(h.storage.size, 0)
+    assert.deepEqual([...h.storage.keys()], ['crater-auth-session'])
+    assert.equal(JSON.parse(h.storage.get('crater-auth-session')).accessToken, null)
+    assert.equal(JSON.parse(h.storage.get('crater-auth-session')).refreshToken, null)
     assert.equal(h.state.get('authenticated'), false)
     assert.equal(h.state.get('version'), undefined)
     assert.equal(h.state.get('user'), undefined)
@@ -155,10 +164,12 @@ test('post-login check cannot restore a session after logout', async () => {
   })
   const login = h.login({ auth: 'ldap' })
   await checking
-  h.logout()
+  await h.logout()
   resolveCheck({ data: { user: {}, context: { space: 'home' }, version: {} } })
   await assert.rejects(login, { name: 'AbortError' })
-  assert.equal(h.storage.size, 0)
+  assert.deepEqual([...h.storage.keys()], ['crater-auth-session'])
+  assert.equal(JSON.parse(h.storage.get('crater-auth-session')).accessToken, null)
+  assert.equal(JSON.parse(h.storage.get('crater-auth-session')).refreshToken, null)
   assert.equal(h.state.get('authenticated'), false)
   assert.equal(h.state.get('context'), undefined)
 })

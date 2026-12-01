@@ -4,7 +4,7 @@ import { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { EllipsisVerticalIcon as DotsHorizontalIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -55,6 +55,7 @@ import { apiAdminGetUserBillingSummary } from '@/services/api/billing'
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { USER_BAN_STATUS_REFETCH_INTERVAL } from '@/services/api/user-ban'
 
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { atomUserInfo } from '@/utils/store'
@@ -115,13 +116,6 @@ function UserList() {
   const queryClient = useQueryClient()
   const userInfo = useAtomValue(atomUserInfo)
   const tableState = useRemoteTableState('admin_user')
-  const [editUser, setEditUser] = useState<AdminUserRow | null>(null)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [adjustUser, setAdjustUser] = useState<AdminUserRow | null>(null)
-  const [adjustDialogOpen, setAdjustDialogOpen] = useState(false)
-  const [banUser, setBanUser] = useState<AdminUserRow | null>(null)
-  const [banDialogOpen, setBanDialogOpen] = useState(false)
-  const [banDialogMode, setBanDialogMode] = useState<UserBanDialogMode>('ban')
   const toolbarConfig = useMemo(() => createToolbarConfig(t), [t])
 
   const { data: billingStatus } = useQuery({
@@ -163,23 +157,54 @@ function UserList() {
     placeholderData: keepPreviousData,
   })
 
+  const page = JSON.stringify(tableState.params)
+  const rows =
+    userQuery.isSuccess && !userQuery.isPlaceholderData ? userQuery.data.items : undefined
+  const [dialog, setDialog, checkDialogTarget] = useRemoteRowAction(
+    page,
+    userQuery,
+    (items, action: { kind: 'edit' | 'adjust' | UserBanDialogMode; user: AdminUserRow }) =>
+      items.some((row) => row.id === action.user.id && row.name === action.user.name)
+  )
+  const currentRows = useRef<{ page: string; users: AdminUserRow[] } | undefined>(undefined)
+  useLayoutEffect(() => {
+    currentRows.current = rows && { page, users: rows }
+    return () => {
+      currentRows.current = undefined
+    }
+  }, [page, rows])
+
+  const isPresent = (user: AdminUserRow, users?: AdminUserRow[]) =>
+    users?.some((row) => row.id === user.id && row.name === user.name)
+  const requireTarget = (owner: string, user: AdminUserRow) => {
+    const current = currentRows.current
+    if (current?.page !== owner || !isPresent(user, current.users)) {
+      throw new DOMException('User list changed', 'AbortError')
+    }
+  }
   const { mutate: deleteUser } = useMutation({
-    mutationFn: apiAdminUserDelete,
-    onSuccess: async (_, userName) => {
+    mutationFn: ({ owner, user }: { owner: string; user: AdminUserRow }) => {
+      requireTarget(owner, user)
+      return apiAdminUserDelete(user.name)
+    },
+    onSuccess: async (_, { user }) => {
       await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
-      toast.success(t('userTable.deleteSuccess', { name: userName }))
+      toast.success(t('userTable.deleteSuccess', { name: user.name }))
     },
   })
 
   const { mutate: updateRole } = useMutation({
-    mutationFn: ({ userName, role }: { userName: string; role: Role }) =>
-      apiAdminUserUpdateRole(userName, role),
+    mutationFn: ({ owner, user, role }: { owner: string; user: AdminUserRow; role: Role }) => {
+      requireTarget(owner, user)
+      return apiAdminUserUpdateRole(user.name, role)
+    },
     onSuccess: async (_, variables) => {
       await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
-      toast.success(t('userTable.roleUpdateSuccess', { name: variables.userName }))
+      toast.success(t('userTable.roleUpdateSuccess', { name: variables.user.name }))
     },
   })
 
+  const rowsActive = Boolean(rows)
   const columns = useMemo<ColumnDef<AdminUserRow>[]>(() => {
     const baseColumns: ColumnDef<AdminUserRow>[] = [
       {
@@ -285,10 +310,15 @@ function UserList() {
         const user = row.original
         const isSelf = user.name === userInfo?.name
         return (
-          <AlertDialog>
-            <DropdownMenu>
+          <AlertDialog key={JSON.stringify([page, rowsActive])}>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-8 w-8 p-0" title={t('common.moreOptions')}>
+                <Button
+                  variant="ghost"
+                  className="h-8 w-8 p-0"
+                  disabled={!rowsActive}
+                  title={t('common.moreOptions')}
+                >
                   <DotsHorizontalIcon className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -298,8 +328,7 @@ function UserList() {
                 </DropdownMenuLabel>
                 <DropdownMenuItem
                   onClick={() => {
-                    setEditUser(user)
-                    setEditDialogOpen(true)
+                    setDialog({ kind: 'edit', user })
                   }}
                 >
                   {t('userTable.editInfo')}
@@ -307,8 +336,7 @@ function UserList() {
                 {billingEnabled && (
                   <DropdownMenuItem
                     onClick={() => {
-                      setAdjustUser(user)
-                      setAdjustDialogOpen(true)
+                      setDialog({ kind: 'adjust', user })
                     }}
                   >
                     {t('userTable.adjustBalance.action', { defaultValue: '调整额外点数' })}
@@ -323,7 +351,7 @@ function UserList() {
                           key={role.value}
                           value={role.value}
                           onClick={() =>
-                            updateRole({ userName: user.name, role: Number(role.value) as Role })
+                            updateRole({ owner: page, user, role: Number(role.value) as Role })
                           }
                         >
                           {t(`userTable.roles.${role.value}`)}
@@ -336,9 +364,7 @@ function UserList() {
                   <>
                     <DropdownMenuItem
                       onClick={() => {
-                        setBanUser(user)
-                        setBanDialogMode('unban')
-                        setBanDialogOpen(true)
+                        setDialog({ kind: 'unban', user })
                       }}
                     >
                       {t('userBan.actions.unban')}
@@ -346,9 +372,7 @@ function UserList() {
                     {!user.permanentBanned && (
                       <DropdownMenuItem
                         onClick={() => {
-                          setBanUser(user)
-                          setBanDialogMode('extend')
-                          setBanDialogOpen(true)
+                          setDialog({ kind: 'extend', user })
                         }}
                       >
                         {t('userBan.actions.extend')}
@@ -359,9 +383,7 @@ function UserList() {
                   <DropdownMenuItem
                     disabled={isSelf}
                     onClick={() => {
-                      setBanUser(user)
-                      setBanDialogMode('ban')
-                      setBanDialogOpen(true)
+                      setDialog({ kind: 'ban', user })
                     }}
                   >
                     {t('userBan.actions.ban')}
@@ -388,7 +410,7 @@ function UserList() {
                   variant="destructive"
                   onClick={() => {
                     if (isSelf) showErrorToast(t('userTable.selfDeleteError'))
-                    else deleteUser(user.name)
+                    else deleteUser({ owner: page, user })
                   }}
                 >
                   {t('common.delete')}
@@ -400,7 +422,17 @@ function UserList() {
       },
     })
     return baseColumns
-  }, [billingEnabled, billingSummaryQuery.isPending, deleteUser, t, updateRole, userInfo?.name])
+  }, [
+    billingEnabled,
+    billingSummaryQuery.isPending,
+    deleteUser,
+    page,
+    rowsActive,
+    setDialog,
+    t,
+    updateRole,
+    userInfo?.name,
+  ])
 
   return (
     <>
@@ -412,18 +444,31 @@ function UserList() {
         getRowId={(row) => String(row.id)}
         toolbarConfig={toolbarConfig}
       />
-      <UserEditDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} user={editUser} />
-      <UserAdjustBalanceDialog
-        open={adjustDialogOpen}
-        onOpenChange={setAdjustDialogOpen}
-        user={adjustUser}
-      />
-      <UserBanDialog
-        open={banDialogOpen}
-        onOpenChange={setBanDialogOpen}
-        user={banUser}
-        mode={banDialogMode}
-      />
+      {dialog?.kind === 'edit' && (
+        <UserEditDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          checkTarget={checkDialogTarget}
+        />
+      )}
+      {dialog?.kind === 'adjust' && billingEnabled && (
+        <UserAdjustBalanceDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          checkTarget={checkDialogTarget}
+        />
+      )}
+      {dialog && dialog.kind !== 'edit' && dialog.kind !== 'adjust' && (
+        <UserBanDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          mode={dialog.kind}
+          checkTarget={checkDialogTarget}
+        />
+      )}
     </>
   )
 }

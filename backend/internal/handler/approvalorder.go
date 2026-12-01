@@ -82,7 +82,7 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrderByJobStatus(c *gin.Context) {
 
 	// 1. 查询所有待审批且类型为job的工单
 	ao := query.ApprovalOrder
-	pendingJobOrders, err := ao.WithContext(c).
+	pendingJobOrders, err := ao.WithContext(c.Request.Context()).
 		Where(ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
 		Where(ao.Type.Eq(string(model.ApprovalOrderTypeJob))).
 		Find()
@@ -105,7 +105,7 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrderByJobStatus(c *gin.Context) {
 
 	for _, order := range pendingJobOrders {
 		// 查询同名作业
-		job, err := jobDB.WithContext(c).
+		job, err := jobDB.WithContext(c.Request.Context()).
 			Where(jobDB.JobName.Eq(order.Name)).
 			First()
 
@@ -154,7 +154,7 @@ func (mgr *ApprovalOrderMgr) cancelApprovalOrder(c *gin.Context, orderID uint, r
 	ao := query.ApprovalOrder
 
 	// 更新工单状态为取消，并添加备注说明原因
-	info, err := ao.WithContext(c).
+	info, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID), ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
 		Updates(map[string]any{
 			"status":       string(model.ApprovalOrderStatusCancelled),
@@ -268,7 +268,7 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 	if req.Type == model.ApprovalOrderTypeJob {
 		// Reject inactive jobs before attempting automatic approval.
 		jobDB := query.Job
-		job, err := jobDB.WithContext(c).Where(jobDB.JobName.Eq(req.Name)).First()
+		job, err := jobDB.WithContext(c.Request.Context()).Where(jobDB.JobName.Eq(req.Name)).First()
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "job not found"))
@@ -306,7 +306,7 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 		CreatorID: token.UserID,
 	}
 
-	if err := mgr.createApprovalOrder(c, query.Q, &order, canAutoApprove); err != nil {
+	if err := mgr.createApprovalOrder(c.Request.Context(), query.Q, &order, canAutoApprove); err != nil {
 		if errors.Is(err, errApprovalOrderJobInactive) || errors.Is(err, gorm.ErrRecordNotFound) {
 			resputil.HandleError(c, errApprovalOrderJobInactive)
 			return
@@ -337,7 +337,7 @@ func (mgr *ApprovalOrderMgr) createApprovalOrder(
 		return q.ApprovalOrder.WithContext(ctx).Create(order)
 	}
 
-	return q.Transaction(func(tx *query.Query) error {
+	return q.TransactionWithContext(ctx, func(tx *query.Query) error {
 		// Hold the job row lock through the status check, lock extension, and order
 		// insertion so a rejected or failed request cannot leave an unrecorded extension.
 		j := tx.Job
@@ -437,7 +437,7 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 	}
 
 	ao := query.ApprovalOrder
-	existingOrder, err := ao.WithContext(c).
+	existingOrder, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID)).
 		First()
 	if err != nil {
@@ -477,7 +477,7 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 		}),
 	}
 
-	info, err := ao.WithContext(c).
+	info, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
 		Updates(&order)
 	if err != nil {
@@ -538,7 +538,7 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 	}
 
 	ao := query.ApprovalOrder
-	existingOrder, err := ao.WithContext(c).
+	existingOrder, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID)).
 		First()
 	if err != nil {
@@ -556,7 +556,7 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 		return
 	}
 
-	info, err := ao.WithContext(c).
+	info, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID),
 			ao.Status.Eq(string(model.ApprovalOrderStatusPending)), ao.Type.Eq(string(existingOrder.Type))).
 		Updates(map[string]any{
@@ -614,7 +614,7 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 
 	// 3. 首先检查工单是否存在且属于当前用户
 	ao := query.ApprovalOrder
-	existingOrder, err := ao.WithContext(c).
+	existingOrder, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID)).
 		First()
 	if err != nil {
@@ -636,7 +636,7 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 	}
 
 	// 6. 执行删除操作
-	result, err := ao.WithContext(c).
+	result, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
 		Delete()
 	if err != nil {
@@ -689,7 +689,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 
 	// 3. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c).
+	order, err := ao.WithContext(c.Request.Context()).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
 		Where(ao.ID.Eq(orderID.ID)).
@@ -753,7 +753,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 
 	// 4. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c).
+	order, err := ao.WithContext(c.Request.Context()).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
 		Where(ao.ID.Eq(orderID.ID)).
@@ -814,7 +814,7 @@ func (mgr *ApprovalOrderMgr) checkAutoApprovalEligibility(c *gin.Context, userID
 	ao := query.ApprovalOrder
 	fortyEightHoursAgo := time.Now().Add(-48 * time.Hour)
 
-	recentOrders, err := ao.WithContext(c).
+	recentOrders, err := ao.WithContext(c.Request.Context()).
 		Where(ao.CreatorID.Eq(userID)).
 		Where(ao.CreatedAt.Gt(fortyEightHoursAgo)).
 		Find()
@@ -1030,7 +1030,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderSummary(c *gin.Context) {
 	// One SELECT gives all three counts the same statement snapshot.
 	// Only job orders need their stored content decoded.
 	var pending []*model.ApprovalOrder
-	err := ao.WithContext(c).
+	err := ao.WithContext(c.Request.Context()).
 		Where(ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
 		UnderlyingDB().
 		Select("type, CASE WHEN type = ? THEN content END AS content", string(model.ApprovalOrderTypeJob)).

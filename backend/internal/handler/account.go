@@ -1602,7 +1602,7 @@ func (mgr *AccountMgr) AdminRemoveAccountMember(c *gin.Context) {
 // validateAccount validates if account exists
 func (mgr *AccountMgr) validateAccount(c *gin.Context, accountID uint) (*model.Account, error) {
 	q := query.Account
-	account, err := q.WithContext(c).Where(q.ID.Eq(accountID)).First()
+	account, err := q.WithContext(c.Request.Context()).Where(q.ID.Eq(accountID)).First()
 	if err != nil {
 		err = raiseAccountNotFoundByID(err, accountID)
 		return nil, err
@@ -1682,7 +1682,7 @@ func (mgr *AccountMgr) parseAndValidateAccessMode(accessStr string) (model.Acces
 // checkAccountAdmin checks if user is account admin
 func (mgr *AccountMgr) checkAccountAdmin(c *gin.Context, userID, accountID uint) error {
 	uq := query.UserAccount
-	userAccount, err := uq.WithContext(c).Where(uq.UserID.Eq(userID), uq.AccountID.Eq(accountID)).First()
+	userAccount, err := uq.WithContext(c.Request.Context()).Where(uq.UserID.Eq(userID), uq.AccountID.Eq(accountID)).First()
 	if err != nil {
 		return raiseUserAccountLookupError(err, userID, accountID)
 	}
@@ -1695,7 +1695,7 @@ func (mgr *AccountMgr) checkAccountAdmin(c *gin.Context, userID, accountID uint)
 // checkUserInAccount checks if user is in account (does not require admin role)
 func (mgr *AccountMgr) checkUserInAccount(c *gin.Context, userID, accountID uint) error {
 	uq := query.UserAccount
-	_, err := uq.WithContext(c).Where(uq.UserID.Eq(userID), uq.AccountID.Eq(accountID)).First()
+	_, err := uq.WithContext(c.Request.Context()).Where(uq.UserID.Eq(userID), uq.AccountID.Eq(accountID)).First()
 	if err != nil {
 		return raiseUserAccountLookupError(err, userID, accountID)
 	}
@@ -2051,7 +2051,7 @@ func (mgr *AccountMgr) getBillingMembersInAccount(
 	ua := query.UserAccount
 	u := query.User
 
-	userAccountsQuery := ua.WithContext(c).
+	userAccountsQuery := ua.WithContext(c.Request.Context()).
 		Where(ua.AccountID.Eq(accountID), ua.DeletedAt.IsNull())
 	if filterUserIDs != nil {
 		userAccountsQuery = userAccountsQuery.Where(ua.UserID.In(filterUserIDs...))
@@ -2070,7 +2070,7 @@ func (mgr *AccountMgr) getBillingMembersInAccount(
 
 	usersByID := make(map[uint]*model.User, len(userIDs))
 	if len(userIDs) > 0 {
-		users, err := u.WithContext(c).
+		users, err := u.WithContext(c.Request.Context()).
 			Where(u.ID.In(userIDs...), u.DeletedAt.IsNull()).
 			Find()
 		if err != nil {

@@ -18,7 +18,6 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { fetchAllPages } from '@/services/api/pagination'
 import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 import { IResponse } from '@/services/types'
 import type { IPage } from '@/services/types'
@@ -73,12 +72,6 @@ export interface ApprovalOrderReviewReq {
   reviewNotes?: string
 }
 
-export const listMyApprovalOrder = () => {
-  return fetchAllPages(
-    (page) => apiGetApprovalOrderPage({ page, page_size: 200, sort: '-createdAt', filters: {} }),
-    (item) => item.id
-  )
-}
 export const apiGetApprovalOrderPage = (
   params: RemoteTableParams,
   admin = false,
@@ -99,7 +92,7 @@ export const deleteApprovalOrder = (id: number) => {
   return apiV1Delete<IResponse<ApprovalOrder>>(`approvalorder/${id}`)
 }
 export const createApprovalOrder = (data: ApprovalOrderReq) => {
-  return apiV1Post<IResponse<ApprovalOrder>>('approvalorder', data)
+  return apiV1Post<IResponse<string>>('approvalorder', data)
 }
 export const updateApprovalOrder = (id: number, data: ApprovalOrderReq) => {
   return apiV1Put<IResponse<ApprovalOrder>>(`approvalorder/${id}`, data)

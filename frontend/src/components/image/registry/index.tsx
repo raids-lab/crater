@@ -88,6 +88,7 @@ import { IPage, IResponse } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useIsAdmin from '@/hooks/use-admin'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { formatBytes } from '@/utils/formatter'
@@ -145,9 +146,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
   const [imagePackName, setImagePackName] = useState<string>('')
   const navigate = useNavigate()
   const isAdmin = useIsAdmin()
-  const [openCheckDialog, setCheckOpenDialog] = useState(false)
   const user = useAtomValue(atomUserInfo)
-  const [selectedLinkPairs, setSelectedLinkPairs] = useState<ImageLinkPair[]>([])
   const tableState = useRemoteTableState(`image_registry_${isAdminMode ? 'admin' : 'user'}`, {
     sorting: [{ id: 'createdAt', desc: true }],
   })
@@ -166,6 +165,14 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
     },
     placeholderData: keepPreviousData,
   })
+  const [selectedLinkPairs, setSelectedLinkPairs, checkImageTargets] = useRemoteRowAction(
+    JSON.stringify([isAdminMode, tableState.params]),
+    imageQuery,
+    (items, links: ImageLinkPair[]) =>
+      links.every((link) =>
+        items.some((row) => row.ID === link.id && row.imageLink === link.imageLink)
+      )
+  )
   const { scope, isCurrentScope } = useAccountListScope()
   const finishedCountQuery = useQuery({
     ...accountListQueryOptions(
@@ -510,7 +517,6 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                   creator: row.original.userInfo,
                 }))
               )
-              setCheckOpenDialog(true)
             },
             isDanger: false,
           },
@@ -637,11 +643,15 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
         />
       )}
 
-      <Dialog open={openCheckDialog} onOpenChange={setCheckOpenDialog}>
+      <Dialog
+        open={Boolean(selectedLinkPairs)}
+        onOpenChange={(open) => !open && setSelectedLinkPairs(null)}
+      >
         <DialogContent>
           <ValidDialog
-            linkPairs={selectedLinkPairs}
+            linkPairs={selectedLinkPairs ?? []}
             onDeleteLinks={(invalidPairs: ImageLinkPair[]) => {
+              checkImageTargets()
               removeKaniko({
                 idList: invalidPairs
                   .filter((pair) => pair.creator.username === user?.name)

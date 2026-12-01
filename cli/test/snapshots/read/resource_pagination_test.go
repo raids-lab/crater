@@ -86,22 +86,34 @@ func TestCompleteResourceListsValidateIdentities(t *testing.T) {
 
 func TestResourceListErrorSnapshots(t *testing.T) {
 	bin := snaptest.CraterExecutable(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"code":0,"data":{"items":[{"id":1},{"id":1}],"total":2,"page":1,"page_size":200}}`)
+		if r.URL.Path == "/api/v1/dataset/mydataset" {
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = fmt.Fprint(w, `{"code":0,"msg":"server supplied metadata","data":{"items":[],"total":0,"page":2,"page_size":1}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"code":0,"msg":"","data":{"items":[{"id":1},{"id":1}],"total":2,"page":1,"page_size":200}}`)
 	}))
 	defer server.Close()
 	for _, lang := range []string{"en", "zh-CN"} {
 		t.Run(lang, func(t *testing.T) {
 			env := append(snaptest.EnvMinimal(t.TempDir(), lang), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
-			tc := snaptest.Case{ID: "duplicate-resource", Args: []string{"admin", "dataset", "ls", "--json", "--no-interactive"}}
-			result, err := snaptest.Run(bin, env, tc.Args)
-			if err != nil || result.ExitCode != 4 || result.Stdout != "" {
-				t.Fatalf("result=%+v err=%v", result, err)
+			cases := []snaptest.Case{
+				{ID: "duplicate-resource", Args: []string{"admin", "dataset", "ls", "--json", "--no-interactive"}},
+				{ID: "wrong-page", Args: []string{"dataset", "ls", "--json", "--no-interactive"}},
+			}
+			var results []*snaptest.Result
+			for _, tc := range cases {
+				result, err := snaptest.Run(bin, env, tc.Args)
+				if err != nil || result.ExitCode != 4 || result.Stdout != "" {
+					t.Fatalf("case %s: result=%+v err=%v", tc.ID, result, err)
+				}
+				results = append(results, result)
 			}
 			path := snaptest.GoldenFileT(t, "read", "resource-list-errors", lang)
 			update := os.Getenv("UPDATE_SNAPSHOTS") == "1" || os.Getenv("UPDATE_SNAPSHOTS") == "true"
-			if err := snaptest.MatchOrUpdateGolden(path, lang, []snaptest.Case{tc}, []*snaptest.Result{result}, update); err != nil {
+			if err := snaptest.MatchOrUpdateGolden(path, lang, cases, results, update); err != nil {
 				t.Fatal(err)
 			}
 		})

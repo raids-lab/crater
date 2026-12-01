@@ -14,8 +14,14 @@ const json = (status, data) =>
 
 function transportHarness(fetch) {
   const storage = new Map([
-    ['access', 'old-access'],
-    ['refresh', 'old-refresh'],
+    [
+      'crater-auth-session',
+      JSON.stringify({
+        generation: 'fixture',
+        accessToken: 'old-access',
+        refreshToken: 'old-refresh',
+      }),
+    ],
   ])
   const transfers = []
   const tokenKeys = { ACCESS_TOKEN_KEY: 'access', REFRESH_TOKEN_KEY: 'refresh' }
@@ -33,7 +39,14 @@ function transportHarness(fetch) {
     ts.transpileModule(sessionSource, {
       compilerOptions: { module: ts.ModuleKind.CommonJS },
     }).outputText,
-    { exports: authSession, require: () => tokenKeys, localStorage, DOMException }
+    {
+      exports: authSession,
+      require: (name) =>
+        name === './auth-storage-lock' ? { withAuthStorageLock: async (fn) => fn() } : tokenKeys,
+      localStorage,
+      DOMException,
+      crypto,
+    }
   )
   const modules = {
     jotai: { getDefaultStore: () => ({ get: () => 'https://example.invalid' }) },
@@ -157,8 +170,14 @@ for (const method of ['PUT', 'GET']) {
         ? h.client.apiXMLPut('ss/files/test', new ArrayBuffer(0))
         : h.client.apiXMLDownload('ss/files/test', 'test.txt')
     await ready
-    h.storage.set('access', 'other-access')
-    h.storage.set('refresh', 'other-refresh')
+    h.storage.set(
+      'crater-auth-session',
+      JSON.stringify({
+        generation: 'other',
+        accessToken: 'other-access',
+        refreshToken: 'other-refresh',
+      })
+    )
     release()
     await assert.rejects(pending, { name: 'AbortError', message: /session changed/i })
     assert.equal(h.transfers.length, 0)

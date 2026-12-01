@@ -173,12 +173,12 @@ func FetchAllDownloadPages(
 				summary = page.Summary
 			}
 		} else if page.Total != total {
-			return Page[ModelDownloadResp]{}, fmt.Errorf("download list total changed from %d to %d on page %d; retry the command",
+			return Page[ModelDownloadResp]{}, page.validationError("download list total changed from %d to %d on page %d; retry the command",
 				total, page.Total, current.Page)
 		}
 		for _, item := range page.Items {
 			if item.ID == 0 || (lastID != 0 && item.ID >= lastID) {
-				return Page[ModelDownloadResp]{}, fmt.Errorf("download list page %d returned invalid, duplicate or out-of-order ID %d",
+				return Page[ModelDownloadResp]{}, page.validationError("download list page %d returned invalid, duplicate or out-of-order ID %d",
 					current.Page, item.ID)
 			}
 			lastID = item.ID
@@ -217,10 +217,12 @@ func (c *Client) listDownloadPage(path string, opts ModelDownloadListOptions) (M
 	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return ModelDownloadPage{}, err
 	}
+	facts := result.pageFacts(resp.GetStatusCode())
 	page, err := decodeDownloadPage(result.Data, opts)
 	if err != nil {
-		return ModelDownloadPage{}, &RequestError{HTTPStatus: resp.GetStatusCode(), Msg: err.Error()}
+		return ModelDownloadPage{}, facts.validationError("%s", err)
 	}
+	page.pageResponseFacts = facts
 	return page, nil
 }
 

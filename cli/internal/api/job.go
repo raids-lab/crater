@@ -241,7 +241,7 @@ func (c *Client) ListJobs(opts JobListOptions) (Page[JobInfo], error) {
 	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return Page[JobInfo]{}, err
 	}
-	return decodeListPage[JobInfo](result.Data, resp.GetStatusCode(), opts.ListOptions)
+	return decodeListPage[JobInfo](result, resp.GetStatusCode(), opts.ListOptions)
 }
 
 func jobListValues(options JobListOptions) url.Values {

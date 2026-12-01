@@ -293,7 +293,7 @@ func parseOperationLogTimeRange(
 //	@Failure	500	{object}	resputil.Response[any]
 //	@Router		/v1/admin/operation-logs [delete]
 func (mgr *OperationLogMgr) ClearOperationLogs(c *gin.Context) {
-	if err := service.OpLog.Clear(c); err != nil {
+	if err := service.OpLog.Clear(c.Request.Context()); err != nil {
 		klog.Errorf("clear operation logs failed, err: %v", err)
 		resputil.Error(c, fmt.Sprintf("clear operation logs failed, err %v", err), resputil.NotSpecified)
 		return

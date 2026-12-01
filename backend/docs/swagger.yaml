@@ -8797,6 +8797,36 @@ paths:
       summary: 检查用户资源使用是否超限
       tags:
       - Context
+  /v1/dataset/{datasetId}/queues:
+    get:
+      consumes:
+      - application/json
+      description: 数据集的共享队列
+      parameters:
+      - in: path
+        name: datasetId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功返回值描述
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 数据集的共享队列
+      tags:
+      - Dataset
   /v1/dataset/{datasetId}/queuesIn:
     get:
       consumes:
@@ -8855,6 +8885,36 @@ paths:
       security:
       - Bearer: []
       summary: 没有该数据集权限的队列列表
+      tags:
+      - Dataset
+  /v1/dataset/{datasetId}/users:
+    get:
+      consumes:
+      - application/json
+      description: 获取该数据集共享用户
+      parameters:
+      - in: path
+        name: datasetId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Shared users
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 获取该数据集共享用户
       tags:
       - Dataset
   /v1/dataset/{datasetId}/usersIn:

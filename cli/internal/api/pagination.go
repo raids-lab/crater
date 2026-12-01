@@ -19,6 +19,27 @@ type Page[T any] struct {
 	Total    int64 `json:"total"`
 	Page     int   `json:"page"`
 	PageSize int   `json:"page_size"`
+
+	// Keep transport details off the wire when a Page is encoded again.
+	pageResponseFacts
+}
+
+type pageResponseFacts struct {
+	status  int
+	code    int
+	message string
+}
+
+func (response Response[T]) pageFacts(status int) pageResponseFacts {
+	return pageResponseFacts{status: status, code: response.Code, message: response.Message}
+}
+
+func (facts pageResponseFacts) validationError(format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	if facts.status == 0 {
+		return err
+	}
+	return &RequestError{HTTPStatus: facts.status, CraterCode: facts.code, Msg: facts.message, Detail: err.Error()}
 }
 
 // pageResponse is the wire format for requests that explicitly ask for pagination.
@@ -86,33 +107,30 @@ func FetchAllPages[T any](
 	pageRequests := 0
 	pageSize := 0
 	for {
-		if pageRequests >= MaxPageRequests {
-			return nil, fmt.Errorf("fetch all pages: exceeded maximum of %d page requests", MaxPageRequests)
-		}
 		page, err := fetch(options)
 		if err != nil {
 			return nil, err
 		}
 		pageRequests++
 		if page.Page != options.Page {
-			return nil, fmt.Errorf("fetch all pages: requested page %d, received page %d", options.Page, page.Page)
+			return nil, page.validationError("fetch all pages: requested page %d, received page %d", options.Page, page.Page)
 		}
 		if page.PageSize < 1 || (pageSize != 0 && page.PageSize != pageSize) {
-			return nil, fmt.Errorf("fetch all pages: invalid or changing page_size on page %d", options.Page)
+			return nil, page.validationError("fetch all pages: invalid or changing page_size on page %d", options.Page)
 		}
 		pageSize = page.PageSize
 		if page.Total < 0 || len(page.Items) > pageSize {
-			return nil, fmt.Errorf("fetch all pages: invalid total or item count on page %d", options.Page)
+			return nil, page.validationError("fetch all pages: invalid total or item count on page %d", options.Page)
 		}
 		collected := int64(len(items)) + int64(len(page.Items))
 		if collected > page.Total {
-			return nil, fmt.Errorf("fetch all pages: collected %d items, exceeding reported total %d on page %d", collected, page.Total, options.Page)
+			return nil, page.validationError("fetch all pages: collected %d items, exceeding reported total %d on page %d", collected, page.Total, options.Page)
 		}
 		if len(page.Items) == 0 {
 			if collected == page.Total {
 				return items, nil
 			}
-			return nil, fmt.Errorf(
+			return nil, page.validationError(
 				"fetch all pages: page %d was empty after collecting %d of %d reported items",
 				options.Page,
 				len(items),
@@ -126,7 +144,10 @@ func FetchAllPages[T any](
 		// Offset pages must be full until the reported total is reached. Moving
 		// past a short intermediate page would skip records in the next offset.
 		if len(page.Items) < pageSize {
-			return nil, fmt.Errorf("fetch all pages: short page %d after collecting %d of %d reported items", options.Page, collected, page.Total)
+			return nil, page.validationError("fetch all pages: short page %d after collecting %d of %d reported items", options.Page, collected, page.Total)
+		}
+		if pageRequests >= MaxPageRequests {
+			return nil, page.validationError("fetch all pages: exceeded maximum of %d page requests", MaxPageRequests)
 		}
 		options.Page++
 	}
@@ -143,16 +164,16 @@ func FetchAllResourcePages[T any, K comparable](options ListOptions, key func(T)
 			return Page[T]{}, err
 		}
 		if next.Page > 1 && page.Total != total {
-			return Page[T]{}, fmt.Errorf("resource count changed from %d to %d on page %d; retry the command", total, page.Total, next.Page)
+			return Page[T]{}, page.validationError("resource count changed from %d to %d on page %d; retry the command", total, page.Total, next.Page)
 		}
 		total = page.Total
 		for _, item := range page.Items {
 			id := key(item)
 			if id == zero {
-				return Page[T]{}, fmt.Errorf("invalid resource ID on page %d", next.Page)
+				return Page[T]{}, page.validationError("invalid resource ID on page %d", next.Page)
 			}
 			if _, ok := seen[id]; ok {
-				return Page[T]{}, fmt.Errorf("duplicate resource ID %v on page %d; retry the command", id, next.Page)
+				return Page[T]{}, page.validationError("duplicate resource ID %v on page %d; retry the command", id, next.Page)
 			}
 			seen[id] = struct{}{}
 		}
@@ -175,33 +196,32 @@ func fetchListPage[T any](client *Client, path string, params map[string]string,
 	}
 	values["page"] = strconv.Itoa(options.Page)
 	values["page_size"] = strconv.Itoa(options.PageSize)
-	raw, status, err := client.fetchListData(path, values)
+	result, status, err := client.fetchListData(path, values)
 	if err != nil {
 		return Page[T]{}, err
 	}
-	return decodeListPage[T](raw, status, options)
+	return decodeListPage[T](result, status, options)
 }
 
-func decodeListPage[T any](raw json.RawMessage, status int, options ListOptions) (Page[T], error) {
+func decodeListPage[T any](result Response[json.RawMessage], status int, options ListOptions) (Page[T], error) {
+	facts := result.pageFacts(status)
 	var data pageResponse[T]
-	if err := data.UnmarshalJSON(raw); err != nil {
-		return Page[T]{}, &RequestError{HTTPStatus: status, Msg: err.Error()}
+	if err := data.UnmarshalJSON(result.Data); err != nil {
+		return Page[T]{}, facts.validationError("%s", err)
 	}
 	if data.Page.Page != options.Page || data.Page.PageSize > options.PageSize {
-		return Page[T]{}, &RequestError{
-			HTTPStatus: status,
-			Msg: fmt.Sprintf("invalid pagination metadata: requested page %d (size %d), received page %d (size %d)",
-				options.Page, options.PageSize, data.Page.Page, data.Page.PageSize),
-		}
+		return Page[T]{}, facts.validationError("invalid pagination metadata: requested page %d (size %d), received page %d (size %d)",
+			options.Page, options.PageSize, data.Page.Page, data.Page.PageSize)
 	}
+	data.Page.pageResponseFacts = facts
 	return data.Page, nil
 }
 
-func (client *Client) fetchListData(path string, params map[string]string) (json.RawMessage, int, error) {
+func (client *Client) fetchListData(path string, params map[string]string) (Response[json.RawMessage], int, error) {
 	var result Response[json.RawMessage]
 	response, err := client.rawRequest(params).SetSuccessResult(&result).SetErrorResult(&result).Get(path)
 	if err := errorFromRequest(response, err, result.Code, result.Message); err != nil {
-		return nil, 0, err
+		return Response[json.RawMessage]{}, 0, err
 	}
-	return result.Data, response.GetStatusCode(), nil
+	return result, response.GetStatusCode(), nil
 }

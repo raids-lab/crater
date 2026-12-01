@@ -55,8 +55,10 @@ func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("/mydataset", mgr.GetDatasets)
 	g.GET("/:datasetId/usersNotIn", mgr.ListUsersOutOfDataset)
 	g.GET("/:datasetId/usersIn", mgr.ListUserOfDataset)
+	g.GET("/:datasetId/users", mgr.ListUserOfDataset)
 	g.GET("/:datasetId/queuesNotIn", mgr.ListQueuesOutOfDataset)
 	g.GET("/:datasetId/queuesIn", mgr.ListQueueOfDataset)
+	g.GET("/:datasetId/queues", mgr.ListQueueOfDataset)
 	g.POST("/create", mgr.CreateDataset)
 	g.DELETE("/delete/:id", mgr.DeleteDataset)
 	g.POST("/share/user", mgr.ShareDatasetWithUser)
@@ -95,7 +97,7 @@ func (mgr *DatasetMgr) GetSourceLogo(c *gin.Context) {
 		return
 	}
 	var source model.ModelDatasetSource
-	if err := query.GetDB().WithContext(c).
+	if err := query.GetDB().WithContext(c.Request.Context()).
 		Select("logo_data", "logo_content_type", "updated_at").
 		First(&source, req.SourceID).Error; err != nil || len(source.LogoData) == 0 {
 		c.Status(http.StatusNotFound)
@@ -252,8 +254,7 @@ func (mgr *DatasetMgr) GetDatasetByID(c *gin.Context) {
 		resputil.BadRequestError(c, fmt.Sprintf("get dataset failed, detail: %v", err))
 		return
 	}
-	d := query.Dataset
-	dataset, err := d.WithContext(c).Preload(d.User).Where(d.ID.Eq(req.DatasetID)).First()
+	dataset, err := visibleDataset(c, req.DatasetID).Preload(query.Dataset.User).First()
 	if err != nil {
 		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
 		return
@@ -936,8 +937,7 @@ func (mgr *DatasetMgr) ListUsersOutOfDataset(c *gin.Context) {
 		resputil.BadRequestError(c, fmt.Sprintf("get users out of dataset failed, detail: %v", err))
 		return
 	}
-	d := query.Dataset
-	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
+	dataset, err := visibleDataset(c, req.DatasetID).First()
 	if err != nil {
 		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
 		return
@@ -945,12 +945,12 @@ func (mgr *DatasetMgr) ListUsersOutOfDataset(c *gin.Context) {
 	u := query.User
 	ud := query.UserDataset
 	var uids []uint
-	if err := ud.WithContext(c).Select(ud.UserID).Where(ud.DatasetID.Eq(dataset.ID)).Scan(&uids); err != nil {
+	if err := ud.WithContext(c.Request.Context()).Select(ud.UserID).Where(ud.DatasetID.Eq(dataset.ID)).Scan(&uids); err != nil {
 		resputil.Error(c, fmt.Sprintf("Failed to scan user IDs: %v", err), resputil.NotSpecified)
 		return
 	}
 	var attributes []model.UserAttributeForScan
-	if err := u.WithContext(c).Where(u.Status.Eq(uint8(model.StatusActive))).
+	if err := u.WithContext(c.Request.Context()).Where(u.Status.Eq(uint8(model.StatusActive))).
 		Where(u.ID.NotIn(uids...)).Distinct().Select(u.Attributes).Scan(&attributes); err != nil {
 		resputil.Error(c, fmt.Sprintf("Get UserDataset failed, detail: %v", err), resputil.NotSpecified)
 		return
@@ -982,20 +982,20 @@ type UserOfDatasetResp struct {
 //	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/dataset/{datasetId}/usersIn [get]
+//	@Router			/v1/dataset/{datasetId}/users [get]
 func (mgr *DatasetMgr) ListUserOfDataset(c *gin.Context) {
 	var req DatasetGetReq
 	if err := c.ShouldBindUri(&req); err != nil {
 		resputil.BadRequestError(c, fmt.Sprintf("get dataset failed, detail: %v", err))
 		return
 	}
-	d := query.Dataset
-	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
+	dataset, err := visibleDataset(c, req.DatasetID).First()
 	if err != nil {
 		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
 		return
 	}
 	u, ud := query.User, query.UserDataset
-	db := u.WithContext(c).Join(ud, ud.UserID.EqCol(u.ID)).
+	db := u.WithContext(c.Request.Context()).Join(ud, ud.UserID.EqCol(u.ID)).
 		Where(ud.DatasetID.Eq(dataset.ID), ud.DeletedAt.IsNull(), u.DeletedAt.IsNull())
 	resp := make([]UserOfDatasetResp, 0)
 	err = db.
@@ -1038,8 +1038,7 @@ func (mgr *DatasetMgr) ListQueuesOutOfDataset(c *gin.Context) {
 		resputil.BadRequestError(c, fmt.Sprintf("get queues out of dataset failed, detail: %v", err))
 		return
 	}
-	d := query.Dataset
-	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
+	dataset, err := visibleDataset(c, req.DatasetID).First()
 	if err != nil {
 		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
 		return
@@ -1047,12 +1046,12 @@ func (mgr *DatasetMgr) ListQueuesOutOfDataset(c *gin.Context) {
 	q := query.Account
 	qd := query.AccountDataset
 	var qids []uint
-	if err := qd.WithContext(c).Select(qd.AccountID).Where(qd.DatasetID.Eq(dataset.ID)).Scan(&qids); err != nil {
+	if err := qd.WithContext(c.Request.Context()).Select(qd.AccountID).Where(qd.DatasetID.Eq(dataset.ID)).Scan(&qids); err != nil {
 		resputil.Error(c, fmt.Sprintf("Failed to scan queue IDs: %v", err), resputil.NotSpecified)
 		return
 	}
 	var resp []QueueDatasetGetResp
-	exec := q.WithContext(c).Where(q.ID.NotIn(qids...)).Distinct()
+	exec := q.WithContext(c.Request.Context()).Where(q.ID.NotIn(qids...)).Distinct()
 	if err := exec.Scan(&resp); err != nil {
 		resputil.Error(c, fmt.Sprintf("Get QueueDataset failed, detail: %v", err), resputil.NotSpecified)
 		return
@@ -1073,27 +1072,27 @@ func (mgr *DatasetMgr) ListQueuesOutOfDataset(c *gin.Context) {
 //	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/dataset/{datasetId}/queuesIn [get]
+//	@Router			/v1/dataset/{datasetId}/queues [get]
 func (mgr *DatasetMgr) ListQueueOfDataset(c *gin.Context) {
 	var req DatasetGetReq
 	if err := c.ShouldBindUri(&req); err != nil {
 		resputil.BadRequestError(c, fmt.Sprintf("get queues of dataset failed, detail: %v", err))
 		return
 	}
-	d := query.Dataset
 	q := query.Account
 	qd := query.AccountDataset
-	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
+	dataset, err := visibleDataset(c, req.DatasetID).First()
 	if err != nil {
 		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
 		return
 	}
 	var qids []uint
-	if err := qd.WithContext(c).Select(qd.AccountID).Where(qd.DatasetID.Eq(dataset.ID)).Distinct().Scan(&qids); err != nil {
+	if err := qd.WithContext(c.Request.Context()).Select(qd.AccountID).Where(qd.DatasetID.Eq(dataset.ID)).Distinct().Scan(&qids); err != nil {
 		resputil.Error(c, fmt.Sprintf("Failed to scan queue IDs: %v", err), resputil.NotSpecified)
 		return
 	}
 	var resp []QueueDatasetGetResp
-	exec := q.WithContext(c).Where(q.ID.In(qids...)).Distinct()
+	exec := q.WithContext(c.Request.Context()).Where(q.ID.In(qids...)).Distinct()
 	if err := exec.Scan(&resp); err != nil {
 		resputil.Error(c, fmt.Sprintf("Get QueueDataset failed, detail: %v", err), resputil.NotSpecified)
 		return
@@ -1101,7 +1100,24 @@ func (mgr *DatasetMgr) ListQueueOfDataset(c *gin.Context) {
 	resputil.Success(c, resp)
 }
 
+// visibleDataset restricts detail and sharing reads to the dataset's owner,
+// a platform administrator, or a user with a direct or account grant.
+func visibleDataset(c *gin.Context, id uint) query.IDatasetDo {
+	ctx := c.Request.Context()
+	token := util.GetToken(c)
+	d := query.Dataset
+	row := d.WithContext(ctx).Where(d.ID.Eq(id))
+	if token.RolePlatform == model.RoleAdmin {
+		return row
+	}
+	return row.Where(field.Or(d.UserID.Eq(token.UserID), datasetShareCondition(ctx, token)))
+}
+
 func sharedDatasets(ctx context.Context, token util.JWTMessage) query.IDatasetDo {
+	return query.Dataset.WithContext(ctx).Where(datasetShareCondition(ctx, token))
+}
+
+func datasetShareCondition(ctx context.Context, token util.JWTMessage) field.Expr {
 	d := query.Dataset
 	ud := query.UserDataset
 	ad := query.AccountDataset
@@ -1109,7 +1125,7 @@ func sharedDatasets(ctx context.Context, token util.JWTMessage) query.IDatasetDo
 	accountGrants := ad.WithContext(ctx).Select(ad.DatasetID).
 		Where(ad.AccountID.In(model.DefaultAccountID, token.AccountID))
 	datasetID := d.WithContext(ctx).Columns(d.ID)
-	return d.WithContext(ctx).Where(field.Or(datasetID.In(userGrants), datasetID.In(accountGrants)))
+	return field.Or(datasetID.In(userGrants), datasetID.In(accountGrants))
 }
 
 // deduplicateDownloadedDatasets keeps one canonical row for a downloaded
@@ -1302,7 +1318,7 @@ func loadOrganizationLogoSourceIDs(
 	}
 
 	var cachedSources []model.ModelDatasetSource
-	if err := query.GetDB().WithContext(c).
+	if err := query.GetDB().WithContext(c.Request.Context()).
 		Where("LOWER(organization) IN ? AND octet_length(logo_data) > 0", organizations).
 		Order("updated_at DESC").
 		Find(&cachedSources).Error; err != nil {
