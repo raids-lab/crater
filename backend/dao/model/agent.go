@@ -30,20 +30,23 @@ type AgentConversation struct {
 	DeletedAt     gorm.DeletedAt `gorm:"index"`
 }
 
-// AgentRun tracks one user turn from submission through completion. Tool calls
-// and approvals can be attached to this stable execution boundary later.
+// AgentRun tracks a user turn or one confirmed form action. The originating
+// account and form context bind retries to the same authorized operation.
 type AgentRun struct {
-	ID               string     `gorm:"type:varchar(36);primaryKey"`
-	ConversationID   string     `gorm:"type:varchar(36);index;not null"`
-	UserID           uint       `gorm:"index;not null"`
-	IdentityScope    string     `gorm:"type:varchar(16);index;not null"`
-	TriggerMessageID string     `gorm:"type:varchar(128);index;not null"`
-	Status           string     `gorm:"type:varchar(24);index;not null"`
-	ErrorMessage     string     `gorm:"type:text"`
-	StartedAt        time.Time  `gorm:"not null"`
-	FinishedAt       *time.Time `gorm:"index"`
-	CreatedAt        time.Time  `gorm:"not null"`
-	UpdatedAt        time.Time  `gorm:"not null"`
+	ID                string         `gorm:"type:varchar(36);primaryKey"`
+	ConversationID    string         `gorm:"type:varchar(36);index;not null"`
+	UserID            uint           `gorm:"index;not null"`
+	IdentityScope     string         `gorm:"type:varchar(16);index;not null"`
+	TriggerMessageID  string         `gorm:"type:varchar(128);index;not null"`
+	TriggerToolCallID string         `gorm:"type:varchar(128);index;not null;default:''"`
+	AccountID         uint           `gorm:"not null;default:0"`
+	Context           datatypes.JSON `gorm:"type:jsonb"`
+	Status            string         `gorm:"type:varchar(24);index;not null"`
+	ErrorMessage      string         `gorm:"type:text"`
+	StartedAt         time.Time      `gorm:"not null"`
+	FinishedAt        *time.Time     `gorm:"index"`
+	CreatedAt         time.Time      `gorm:"not null"`
+	UpdatedAt         time.Time      `gorm:"not null"`
 }
 
 // AgentMessage stores versioned structured UI parts rather than flattening a

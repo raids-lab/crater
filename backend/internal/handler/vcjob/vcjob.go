@@ -33,6 +33,7 @@ import (
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/imageregistry"
+	"github.com/raids-lab/crater/pkg/jobevents"
 	"github.com/raids-lab/crater/pkg/monitor"
 	"github.com/raids-lab/crater/pkg/packer"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -1292,48 +1293,18 @@ func (mgr *VolcanojobMgr) GetJobEvents(c *gin.Context) {
 		resputil.HandleError(c, err)
 	}
 
-	// get job events
-	jobEvents, err := mgr.kubeClient.CoreV1().Events(vcjob.Namespace).List(c, metav1.ListOptions{
-		FieldSelector: fmt.Sprintf("involvedObject.name=%s", vcjob.Name),
-		TypeMeta:      metav1.TypeMeta{Kind: "Job", APIVersion: "batch.volcano.sh/v1alpha1"},
-	})
-	if err != nil {
-		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list job events"))
+	if vcjob == nil {
+		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.New("job specification is unavailable"))
 		return
 	}
-	events := jobEvents.Items
-	containsPodEvents := false
-
-	// get pod events
-	var podList = &v1.PodList{}
-	if value, ok := vcjob.Labels[crclient.LabelKeyBaseURL]; !ok {
-		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.New("job label not found"))
+	evidence := jobevents.Collect(c, mgr.kubeClient, vcjob, 0)
+	if len(evidence.Errors) > 0 {
+		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(evidence.Errors[0], "failed to read job events"))
 		return
-	} else {
-		labels := client.MatchingLabels{crclient.LabelKeyBaseURL: value}
-		err = mgr.client.List(c, podList, client.InNamespace(vcjob.Namespace), labels)
-		if err != nil {
-			fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list job pods"))
-			return
-		}
 	}
-
-	for i := range podList.Items {
-		pod := &podList.Items[i]
-		podEvents, err := mgr.kubeClient.CoreV1().Events(vcjob.Namespace).List(c, metav1.ListOptions{
-			FieldSelector: fmt.Sprintf("involvedObject.name=%s", pod.Name),
-			TypeMeta:      metav1.TypeMeta{Kind: "Pod"},
-		})
-		if err != nil {
-			fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list pod events"))
-			return
-		}
-		// 如果存在 Pod 事件，则不返回 Job 事件
-		if len(podEvents.Items) > 0 && !containsPodEvents {
-			containsPodEvents = true
-			events = []v1.Event{}
-		}
-		events = append(events, podEvents.Items...)
+	events := evidence.JobEvents
+	if len(evidence.PodEvents) > 0 {
+		events = evidence.PodEvents
 	}
 
 	if len(events) == 0 && len(storedEvents) > 0 {
