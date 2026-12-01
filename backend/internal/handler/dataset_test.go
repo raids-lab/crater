@@ -209,6 +209,12 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 		util.SetJWTContext(c, util.JWTMessage{UserID: 2, AccountID: account.ID, RolePlatform: model.RoleAdmin})
 	})
 	(&DatasetMgr{}).RegisterProtected(router.Group("/v1/dataset"))
+	postUpdate := func(id uint, description, pathFields string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"datasetId":%d,"name":"new name","describe":%q,"tags":["tag"]%s}`, id, description, pathFields)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
+		return recorder
+	}
 
 	userPath := prefix.User + "/alice/demo"
 	accountPath := prefix.Account + "/team/demo"
@@ -220,18 +226,18 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 		{"legacy user display", userPath, `,"url":"user/alice/demo"`, userPath, false},
 		{"legacy account display", accountPath, `,"url":"/account/team/demo"`, accountPath, false},
 		{"legacy stored path", "/custom/demo", `,"url":"/custom/demo"`, "/custom/demo", false},
-		{"legacy move", userPath, `,"url":"user/new"`, prefix.User + "/admin/new", false},
+		{"legacy picker alone preserves the path", userPath, `,"url":"user/new"`, userPath, false},
+		{"different legacy physical path", userPath, `,"url":"/custom/other"`, userPath, false},
 		{"selected user matching display", userPath, `,"selectedUrl":"user/alice/demo"`, prefix.User + "/admin/alice/demo", false},
 		{"selected account", accountPath, `,"selectedUrl":"account/new"`, filepath.Join(prefix.Account, "admin-team", "new"), false},
 		{"selected public", userPath, `,"selectedUrl":"public/new"`, filepath.Join(prefix.Public, "new"), false},
+		{"selection with stale legacy detail", accountPath, `,"url":"user/alice/demo","selectedUrl":"public/new"`, filepath.Join(prefix.Public, "new"), false},
 		{"invalid selection", userPath, `,"selectedUrl":"unrecognized"`, userPath, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := model.Dataset{Name: "original", URL: tc.stored, Describe: "original", UserID: 1}
 			requireListSuccess(t, db.Create(&row).Error)
-			body := fmt.Sprintf(`{"datasetId":%d,"name":"new name","describe":"new description","tags":["tag"]%s}`, row.ID, tc.pathFields)
-			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
+			recorder := postUpdate(row.ID, "new description", tc.pathFields)
 			var response resputil.Response[json.RawMessage]
 			requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 			if (response.Code != resputil.OK) != tc.wantError {
@@ -250,6 +256,26 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 		})
 	}
 
+	t.Run("stale legacy form preserves a subsequent move", func(t *testing.T) {
+		row := model.Dataset{Name: "original", URL: userPath, Describe: "original description", UserID: 1}
+		requireListSuccess(t, db.Create(&row).Error)
+
+		for _, step := range []struct{ description, pathFields string }{
+			{"first editor selected a new path", `,"selectedUrl":"public/new"`},
+			{"old form saved its description", `,"url":"user/alice/demo"`},
+		} {
+			recorder := postUpdate(row.ID, step.description, step.pathFields)
+			requireListField(t, "HTTP status", recorder.Code, http.StatusOK)
+			var response resputil.Response[json.RawMessage]
+			requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+			requireListField(t, "business code", response.Code, resputil.OK)
+			var saved model.Dataset
+			requireListSuccess(t, db.First(&saved, row.ID).Error)
+			requireListField(t, "description", saved.Describe, step.description)
+			requireListField(t, "storage path", saved.URL, filepath.Join(prefix.Public, "new"))
+		}
+	})
+
 	t.Run("failed metadata write preserves the entire registration", func(t *testing.T) {
 		row := model.Dataset{Name: "original", URL: userPath, Describe: "original description", UserID: 1}
 		requireListSuccess(t, db.Create(&row).Error)
@@ -257,9 +283,7 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 			BEGIN SELECT RAISE(ABORT, 'metadata write failed'); END`).Error)
 
 		// The original handler had already committed the new path when its last write failed.
-		body := fmt.Sprintf(`{"datasetId":%d,"name":"renamed","describe":"changed","selectedUrl":"user/new"}`, row.ID)
-		recorder := httptest.NewRecorder()
-		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
+		recorder := postUpdate(row.ID, "changed", `,"selectedUrl":"user/new"`)
 		requireListField(t, "HTTP status", recorder.Code, http.StatusInternalServerError)
 
 		var saved model.Dataset

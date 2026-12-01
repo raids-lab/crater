@@ -834,32 +834,23 @@ type UpdateDatasetreq struct {
 	Describe  string   `json:"describe" binding:"required"`
 	Tags      []string `json:"tags"`
 	WebURL    string   `json:"weburl"`
-	// Confirmed picker path, relative to the caller's logical storage space.
+	// Set this field to change the registered path within the caller's logical storage space.
 	SelectedURL *string `json:"selectedUrl,omitempty"`
-	// Older clients echo the detail URL here even when editing only metadata.
+	// Deprecated: accepted and ignored. Use selectedUrl to change the storage path.
 	URL string `json:"url,omitempty"`
 }
 
-func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, stored string, token util.JWTMessage) (string, error) {
-	if req.SelectedURL != nil {
-		selected := strings.TrimLeft(*req.SelectedURL, "/")
-		root, _, _ := strings.Cut(selected, "/")
-		if (root != model.UserPath && root != model.AccountPath && root != model.PublicPath) ||
-			!fs.ValidPath(selected) || strings.Contains(selected, `\`) {
-			return "", bizerr.BadRequest.ParameterError.New("invalid selected dataset path")
-		}
-		return redirectDatasetURL(c, selected, token)
-	}
-
-	// Compare the legacy form's echo before resolving a path in the caller's space.
-	url := strings.TrimLeft(req.URL, "/")
-	if url == "" || url == strings.TrimLeft(stored, "/") || url == strings.TrimLeft(logicalDatasetStoragePath(stored), "/") {
+func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, token util.JWTMessage) (string, error) {
+	if req.SelectedURL == nil {
 		return "", nil
 	}
-	if strings.HasPrefix(url, model.PublicPath) || strings.HasPrefix(url, model.UserPath) || strings.HasPrefix(url, model.AccountPath) {
-		return redirectDatasetURL(c, url, token)
+	selected := strings.TrimLeft(*req.SelectedURL, "/")
+	root, _, _ := strings.Cut(selected, "/")
+	if (root != model.UserPath && root != model.AccountPath && root != model.PublicPath) ||
+		!fs.ValidPath(selected) || strings.Contains(selected, `\`) {
+		return "", bizerr.BadRequest.ParameterError.New("invalid selected dataset path")
 	}
-	return url, nil
+	return redirectDatasetURL(c, selected, token)
 }
 
 // swagger
@@ -893,7 +884,7 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		resputil.Error(c, "you has no permission to update describe", resputil.InvalidRequest)
 		return
 	}
-	url, err := req.updatedStoragePath(c, dataset.URL, token)
+	url, err := req.updatedStoragePath(c, token)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return

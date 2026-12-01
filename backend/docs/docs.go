@@ -17883,7 +17883,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "selectedUrl": {
-                    "description": "Confirmed picker path, relative to the caller's logical storage space.",
+                    "description": "Set this field to change the registered path within the caller's logical storage space.",
                     "type": "string"
                 },
                 "tags": {
@@ -17893,7 +17893,7 @@ const docTemplate = `{
                     }
                 },
                 "url": {
-                    "description": "Older clients echo the detail URL here even when editing only metadata.",
+                    "description": "Deprecated: accepted and ignored. Use selectedUrl to change the storage path.",
                     "type": "string"
                 },
                 "weburl": {

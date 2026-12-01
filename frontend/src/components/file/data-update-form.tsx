@@ -23,6 +23,7 @@ import * as React from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -42,7 +43,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
-import { DataFormSchema, dataFormSchema } from '@/components/file/data-create-form'
+import { dataFormSchema as createDataFormSchema } from '@/components/file/data-create-form'
 import { FileSelectDialog } from '@/components/file/file-select-dialog'
 // 假设有更新接口
 import FormLabelMust from '@/components/form/form-label-must'
@@ -52,6 +53,8 @@ import { apiDatasetUpdate } from '@/services/api/dataset'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 
 // 复用创建表单的Schema
+const dataFormSchema = createDataFormSchema.extend({ selectedUrl: z.string().optional() })
+type DataFormSchema = z.infer<typeof dataFormSchema>
 
 interface UpdateFormProps {
   type?: 'dataset' | 'model' | 'sharefile'
@@ -75,15 +78,12 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         return t('dataset.type.dataset')
     }
   })()
-  const defaultValues = {
-    ...initialData,
-    // The detail URL includes the original space owner. Only the picker supplies a new path.
-    url: '',
-    tags: initialData.tags ?? [],
-  }
   const form = useForm<DataFormSchema>({
     resolver: zodResolver(dataFormSchema),
-    defaultValues,
+    defaultValues: {
+      ...initialData,
+      tags: initialData.tags || [], // 强制转换为数组
+    },
   })
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         datasetId: initialData.datasetId, // 使用传入的ID
         describe: values.describe,
         name: values.datasetName,
-        selectedUrl: values.url || undefined,
+        selectedUrl: values.selectedUrl,
         type: type ?? 'dataset',
         tags: values.tags?.map((item) => item.value) ?? [],
         weburl: values.weburl,
@@ -132,7 +132,10 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
         setIsOpen(open)
         if (open) {
           // 只在对话框打开时重置表单，不要在关闭时重置
-          form.reset(defaultValues)
+          form.reset({
+            ...initialData,
+            tags: initialData.tags || [],
+          })
         }
       }}
     >
@@ -200,7 +203,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="url"
+                  name="selectedUrl"
                   render={({ field }) => (
                     <FormItem className="sm:col-span-2">
                       <FormLabel>
@@ -209,7 +212,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
                       </FormLabel>
                       <FormControl>
                         <FileSelectDialog
-                          value={(field.value || initialData.url).split('/').pop()}
+                          value={(field.value ?? form.getValues('url')).split('/').pop()}
                           handleSubmit={(item) => field.onChange(item.id)}
                           title={t('dataset.fileSelect.title')}
                         />
