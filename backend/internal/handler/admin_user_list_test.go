@@ -15,6 +15,7 @@ import (
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/pkg/utils"
 )
 
 func TestBindAdminUserPageQuery(t *testing.T) {
@@ -88,7 +89,9 @@ func TestAdminUserListReadsBillingSettingOnce(t *testing.T) {
 
 func TestAdminUserListRepeatedBannedFilters(t *testing.T) {
 	db := newDatasetPageTestDB(t, "file:admin-user-banned-filters?mode=memory&cache=shared", nil)
-	requireListSuccess(t, db.Model(&model.User{}).Where("id = ?", 1).Update("banned_timestamp", time.Now().Add(time.Hour)).Error)
+	// SQLite compares timestamps as text. Use the same timezone as ban writes.
+	bannedUntil := utils.GetLocalTime().Add(time.Hour)
+	requireListSuccess(t, db.Model(&model.User{}).Where("id = ?", 1).Update("banned_timestamp", bannedUntil).Error)
 	router := gin.New()
 	(&UserMgr{}).RegisterAdmin(router.Group("/users"))
 	for _, tc := range []struct {
