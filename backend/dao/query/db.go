@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -16,6 +17,11 @@ var (
 	once     sync.Once
 	instance *gorm.DB
 )
+
+// TransactionWithContext applies cancellation while obtaining the connection as well as during the transaction.
+func (q *Query) TransactionWithContext(ctx context.Context, fn func(*Query) error) error {
+	return q.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(q.clone(tx)) })
+}
 
 // GetDB returns the singleton instance of the database connection.
 func GetDB() *gorm.DB {

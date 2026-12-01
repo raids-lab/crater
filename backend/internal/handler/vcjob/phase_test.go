@@ -138,7 +138,7 @@ func TestGetActiveJobCountsAcrossSubmissionDates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ActiveJobCounts{Running: 3, Waiting: 4, ActiveUsers: 2}
+	want := ActiveJobCounts{Running: 3, Waiting: 5, ActiveUsers: 2}
 	if counts != want {
 		t.Fatalf("active counts = %+v, want %+v", counts, want)
 	}

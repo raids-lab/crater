@@ -308,15 +308,22 @@ test('Overview empty and refreshed responses replace the previous summary', () =
 test('Overview status chart and badges share phase values', () => {
   const response = {
     facets: {
-      phase: ['Init', 'Pending', 'Inqueue', 'Starting', 'FuturePhase'].map((value) => ({
-        value,
-        count: 1,
-      })),
+      phase: ['Init', 'Pending', 'Inqueue', 'Starting', 'Cancelled', 'FuturePhase'].map(
+        (value) => ({
+          value,
+          count: 1,
+        })
+      ),
     },
   }
+  const rows = toolbar.getJobOverviewPhases(response)
   assert.deepEqual(
-    toolbar.getJobOverviewPhases(response).map(({ phase }) => phase),
-    [api.JobPhase.Init, 'Pending', 'Inqueue', 'Starting', 'FuturePhase']
+    rows.map(({ phase }) => phase),
+    [api.JobPhase.Init, 'Pending', 'Inqueue', 'Starting', 'Cancelled', 'FuturePhase']
+  )
+  assert.deepEqual(
+    rows.filter(({ filterable }) => filterable).map(({ id }) => id),
+    ['Init', 'Pending', 'Inqueue', 'Starting']
   )
 })
 

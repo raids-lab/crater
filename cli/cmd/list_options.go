@@ -11,7 +11,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const maxCLIPageSize = 200
+const (
+	maxCLIPageSize       = 200
+	maxServerSearchRunes = 128
+)
 
 func addListPaginationFlags(cmd *cobra.Command) {
 	cmd.Flags().Int("page", 1, i18n.T("flag_page"))

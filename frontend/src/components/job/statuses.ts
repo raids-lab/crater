@@ -117,10 +117,12 @@ export function getRemoteJobToolbarConfig(
 }
 
 export function getJobOverviewPhases(facets?: IFacetResponse) {
+  const filterValues = new Set(getJobFilterOptions().map(({ value }) => value))
   return (facets?.facets.phase ?? [])
     .filter(({ value }) => value !== JobPhase.Deleted && value !== JobPhase.Freed)
     .map(({ value, count }) => ({
       id: value,
+      filterable: filterValues.has(value),
       phase: value === 'Init' ? JobPhase.Init : (value as JobDisplayPhaseValue),
       value: count,
     }))

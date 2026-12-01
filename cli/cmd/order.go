@@ -76,13 +76,19 @@ func listApprovalOrders(cmd *cobra.Command, admin bool) error {
 	if err != nil {
 		return err
 	}
-	orders, err := client.ListApprovalOrders(admin)
+	request := &options.ListOptions
+	if options.Search != "" || options.Creator != "" {
+		request = nil
+	}
+	page, err := client.ListApprovalOrderPage(admin, request, options.Status, options.Type)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	orders = filterApprovalOrders(orders, options)
-	sortApprovalOrders(orders)
-	page := paginateList(orders, options.ListOptions)
+	if request == nil || request.AllPages {
+		orders := filterApprovalOrders(page.Items, options)
+		sortApprovalOrders(orders)
+		page = paginateList(orders, options.ListOptions)
+	}
 	return writeListPage("orders", page, options.AllPages, printOrderTable)
 }
 

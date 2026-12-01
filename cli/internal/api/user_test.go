@@ -28,17 +28,26 @@ func TestListAdminUsersUsesTypedEndpoints(t *testing.T) {
 						}
 						recorder := httptest.NewRecorder()
 						recorder.Header().Set("Content-Type", "application/json")
-						_ = json.NewEncoder(recorder).Encode(Response[[]AdminUser]{
-							Data: []AdminUser{{
-								ID: 7, Name: "alice", Attributes: &UserAttribute{Nickname: "Alice"},
-							}},
-						})
+						users := []AdminUser{{ID: 7, Name: "alice", Attributes: &UserAttribute{Nickname: "Alice"}}}
+						var data interface{} = users
+						if !test.base {
+							data = Page[AdminUser]{Items: users, Total: 1, Page: 1, PageSize: 200}
+						}
+						_ = json.NewEncoder(recorder).Encode(Response[interface{}]{Data: data})
 						return recorder.Result(), nil
 					}
 				},
 			)
 
-			users, err := client.ListAdminUsers(test.base)
+			var users []AdminUser
+			var err error
+			if test.base {
+				users, err = client.ListBaseUsers()
+			} else {
+				var page Page[AdminUser]
+				page, err = client.ListAdminUsers(&ListOptions{PageSize: 200}, 0, 0)
+				users = page.Items
+			}
 			if err != nil {
 				t.Fatalf("ListAdminUsers: %v", err)
 			}

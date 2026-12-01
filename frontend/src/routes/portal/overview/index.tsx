@@ -61,6 +61,7 @@ import {
 } from '@/components/query-table/remote-state'
 import { UserBanAlert } from '@/components/user/user-ban-alert'
 
+import { Role } from '@/services/api/auth'
 import { apiContextBillingSummary } from '@/services/api/context'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
@@ -71,11 +72,13 @@ import {
   apiJobActiveCounts,
   apiJobAllFacets,
   apiJobAllList,
+  encodeJobFilterPhase,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
 import { queryResources } from '@/services/query/resource'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useJobTableState from '@/hooks/use-job-table-state'
 
 import { isBillingVisibleForUser } from '@/utils/billing-visibility'
@@ -96,13 +99,19 @@ export const Route = createFileRoute('/portal/overview/')({
 })
 
 type JobTableRow = IJobInfo
-const waitingPhases = [JobPhase.Pending, JobDisplayPhase.Inqueue, JobDisplayPhase.Starting]
+const waitingPhases = [
+  encodeJobFilterPhase(JobPhase.Init),
+  JobPhase.Pending,
+  JobDisplayPhase.Inqueue,
+  JobDisplayPhase.Starting,
+]
 const activePhases = [JobPhase.Running, ...waitingPhases]
 
 function Overview() {
   const { i18n, t } = useTranslation()
   const [overviewDays, setOverviewDays] = useState(7)
   const account = useAtomValue(atomUserContext)
+  const nodeScope = useAccountListScope()
   const username = useAtomValue(atomUserInfo)?.name
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -113,8 +122,8 @@ function Overview() {
       search: { tab: next === 'overview' ? undefined : (next as OverviewSearch['tab']) },
     })
   const nodeQuery = useQuery({
-    ...queryNodes(true, account?.queue),
-    enabled: !!account?.queue && (tab === 'overview' || tab === 'nodes'),
+    ...queryNodes(true, nodeScope),
+    enabled: !!nodeScope.scope && (tab === 'overview' || tab === 'nodes'),
     staleTime: REFETCH_INTERVAL,
     refetchInterval: tab === 'overview' ? 3 * REFETCH_INTERVAL : false,
   })
@@ -175,7 +184,12 @@ function Overview() {
         cell: ({ row }) => (
           <JobNameCell
             jobInfo={row.original}
-            linkable={!!username && row.original.userInfo?.username === username}
+            linkable={
+              !!username &&
+              row.original.userInfo?.username === username &&
+              !!account &&
+              (account.rolePlatform === Role.Admin || row.original.accountName === account.queue)
+            }
           />
         ),
       },
@@ -288,7 +302,7 @@ function Overview() {
         sortingFn: 'datetime',
       },
     ],
-    [billingVisible, username]
+    [account, billingVisible, username]
   )
 
   const jobQuery = useQuery({
@@ -313,7 +327,7 @@ function Overview() {
   const activeJobCountsQuery = useQuery({
     queryKey: ['overview', 'active-job-counts'],
     queryFn: async ({ signal }) => (await apiJobActiveCounts(signal)).data,
-    enabled: tab === 'overview',
+    enabled: volcano && tab === 'overview',
     refetchInterval: REFETCH_INTERVAL,
   })
   const toolbarConfig = (() => {
@@ -413,38 +427,42 @@ function Overview() {
       <TabsContent value="overview" className="grid min-w-0 gap-4">
         <SectionCards
           items={[
-            {
-              title: t('overviewDashboard.running'),
-              value: activeJobCounts?.running ?? '—',
-              className: 'text-highlight-blue',
-              description: t('overviewDashboard.runningHint'),
-              icon: FlaskConicalIcon,
-            },
-            {
-              title: t('jobs.statuses.waiting.label'),
-              value: activeJobCounts ? (
-                <button
-                  type="button"
-                  className="hover:underline"
-                  aria-label={t('queueBoard.currentWaiting')}
-                  onClick={() => openClusterJobs(waitingPhases, -1)}
-                >
-                  {activeJobCounts.waiting}
-                </button>
-              ) : (
-                '—'
-              ),
-              className: 'text-highlight-purple',
-              description: t('overviewDashboard.waitingHint'),
-              icon: ClockIcon,
-            },
-            {
-              title: t('overviewDashboard.activeUsers'),
-              value: activeJobCounts?.activeUsers ?? '—',
-              className: 'text-highlight-emerald',
-              description: t('overviewDashboard.currentActiveUsersHint'),
-              icon: UsersRoundIcon,
-            },
+            ...(volcano
+              ? [
+                  {
+                    title: t('overviewDashboard.running'),
+                    value: activeJobCounts?.running ?? '—',
+                    className: 'text-highlight-blue',
+                    description: t('overviewDashboard.runningHint'),
+                    icon: FlaskConicalIcon,
+                  },
+                  {
+                    title: t('jobs.statuses.waiting.label'),
+                    value: activeJobCounts ? (
+                      <button
+                        type="button"
+                        className="hover:underline"
+                        aria-label={t('queueBoard.currentWaiting')}
+                        onClick={() => openClusterJobs(waitingPhases, -1)}
+                      >
+                        {activeJobCounts.waiting}
+                      </button>
+                    ) : (
+                      '—'
+                    ),
+                    className: 'text-highlight-purple',
+                    description: t('overviewDashboard.waitingHint'),
+                    icon: ClockIcon,
+                  },
+                  {
+                    title: t('overviewDashboard.activeUsers'),
+                    value: activeJobCounts?.activeUsers ?? '—',
+                    className: 'text-highlight-emerald',
+                    description: t('overviewDashboard.currentActiveUsersHint'),
+                    icon: UsersRoundIcon,
+                  },
+                ]
+              : []),
             {
               title: t('overviewDashboard.allocation'),
               value: allocation === undefined ? '—' : `${allocation}%`,

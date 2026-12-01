@@ -60,6 +60,7 @@ export interface IJobInfo {
   userInfo: IUserInfo
   jobType: JobType
   queue: string
+  accountName: string
   status: JobPhase
   podGroupPhase?: PodGroupPhase
   createdAt: string
@@ -149,7 +150,7 @@ interface ActiveJobCounts {
 }
 
 export const apiJobActiveCounts = (signal?: AbortSignal) =>
-  apiV1Get<IResponse<ActiveJobCounts>>(`${JOB_URL}/all/active-counts`, { signal })
+  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', { signal })
 
 export enum JobPhase {
   Prequeue = 'Prequeue',
@@ -755,17 +756,6 @@ export interface CronJobRecord {
   }
 }
 
-export interface CronJobRecordListReq {
-  name?: string[]
-  startTime?: string
-  endTime?: string
-  status?: string
-}
-
-export interface CronJobRecordListResp {
-  records: CronJobRecord[]
-}
-
 export const apiAdminCronJobNameList = () =>
   apiV1Post<IResponse<string[]>>('admin/operations/cronjob/config/name')
 
@@ -774,8 +764,21 @@ export const apiAdminCronJobRecordTimeRange = () =>
     'admin/operations/cronjob/record/time'
   )
 
-export const apiAdminCronJobRecordList = (param: CronJobRecordListReq) =>
-  apiV1Post<IResponse<CronJobRecordListResp>>('admin/operations/cronjob/record/list', param)
+export const apiAdminCronJobRecordPage = (
+  params: RemoteTableParams,
+  options: { startTime?: string; endTime?: string; scopeNames?: string[] },
+  signal?: AbortSignal
+) => {
+  const searchParams = buildRemoteSearchParams(params)
+  if (options.startTime) searchParams.set('start_time', options.startTime)
+  if (options.endTime) searchParams.set('end_time', options.endTime)
+  for (const name of options.scopeNames ?? []) searchParams.append('scope_name', name)
+
+  return apiV1Get<IResponse<IPage<CronJobRecord>>>('admin/operations/cronjob/record/list', {
+    searchParams,
+    signal,
+  })
+}
 
 export interface DeleteCronJobRecordsReq {
   id?: number[]

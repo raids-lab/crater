@@ -437,11 +437,12 @@ func runDownloadLs(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	options.SkipSummary = !outputJSON
 	client, err := activeModelDownloadClient()
 	if err != nil {
 		return err
 	}
-	page, err := fetchDownloadList(client, options)
+	page, err := fetchDownloadList(options, client.ListDownloadPage)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
@@ -495,49 +496,15 @@ func readDownloadListOptions(cmd *cobra.Command) (api.ModelDownloadListOptions, 
 	}, nil
 }
 
-type modelDownloadLister interface {
-	ListDownloadPage(api.ModelDownloadListOptions) (api.ModelDownloadPage, error)
-}
-
 func fetchDownloadList(
-	client modelDownloadLister,
 	options api.ModelDownloadListOptions,
+	fetchPage func(api.ModelDownloadListOptions) (api.ModelDownloadPage, error),
 ) (api.ModelDownloadPage, error) {
 	if !options.AllPages {
-		return client.ListDownloadPage(options)
+		return fetchPage(options)
 	}
 
-	var summary map[string]int64
-	items, err := api.FetchAllPages(
-		options.ListOptions,
-		func(listOptions api.ListOptions) (api.Page[api.ModelDownloadResp], error) {
-			nextOptions := options
-			nextOptions.ListOptions = listOptions
-			page, err := client.ListDownloadPage(nextOptions)
-			if err != nil {
-				return api.Page[api.ModelDownloadResp]{}, err
-			}
-			if summary == nil {
-				summary = page.Summary
-			}
-			return page.Page, nil
-		},
-	)
-	if err != nil {
-		return api.ModelDownloadPage{}, err
-	}
-	if summary == nil {
-		summary = map[string]int64{}
-	}
-	return api.ModelDownloadPage{
-		Page: api.Page[api.ModelDownloadResp]{
-			Items:    items,
-			Total:    int64(len(items)),
-			Page:     1,
-			PageSize: options.Normalize().PageSize,
-		},
-		Summary: summary,
-	}, nil
+	return api.FetchAllDownloadPages(options, fetchPage)
 }
 
 func runDownloadGet(cmd *cobra.Command, args []string) error {

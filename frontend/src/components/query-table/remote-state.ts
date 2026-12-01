@@ -70,6 +70,36 @@ export function getLastPageIndex(total: number, pageSize: number): number {
   return Math.max(Math.ceil(total / pageSize) - 1, 0)
 }
 
+export function getClampedPageIndex(pageIndex: number, pageSize: number, total?: number): number {
+  return total === undefined ? pageIndex : Math.min(pageIndex, getLastPageIndex(total, pageSize))
+}
+
+export function confirmedRemotePageTotal(
+  query: {
+    data?: { page: number; page_size: number; total: number }
+    isSuccess: boolean
+    isPlaceholderData: boolean
+    fetchStatus: 'fetching' | 'paused' | 'idle'
+  },
+  page: number,
+  pageSize: number
+): number | undefined {
+  const { data, isSuccess, isPlaceholderData, fetchStatus } = query
+  if (
+    !isSuccess ||
+    isPlaceholderData ||
+    fetchStatus !== 'idle' ||
+    !data ||
+    data.page !== page ||
+    data.page_size !== pageSize ||
+    !Number.isSafeInteger(data.total) ||
+    data.total < 0
+  ) {
+    return undefined
+  }
+  return data.total
+}
+
 export function shouldClearRemoteSelection(
   previous: RemoteTableParams,
   next: RemoteTableParams

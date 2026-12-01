@@ -8,10 +8,10 @@ import { Checkbox } from '@/components/ui/checkbox'
 
 import type { IPage } from '@/services/types'
 
-import type { RemoteTableState } from '@/hooks/use-remote-table-state'
+import { type RemoteTableState, useClampRemoteTablePage } from '@/hooks/use-remote-table-state'
 
 import { type MultipleHandler } from './pagination'
-import { getLastPageIndex, shouldClearRemoteSelection } from './remote-state'
+import { shouldClearRemoteSelection } from './remote-state'
 import { DataTableShell } from './shell'
 import { type DataTableToolbarConfig } from './toolbar'
 
@@ -47,11 +47,11 @@ export function RemoteDataTable<TData, TValue>({
 }: RemoteDataTableProps<TData, TValue>) {
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialColumnVisibility)
-  const data = query.data?.items ?? []
-  const total = query.data?.total ?? 0
-  const pageIndex = state.pagination.pageIndex
-  const pageSize = state.pagination.pageSize
-  const setPagination = state.setPagination
+  const data = query.isError ? [] : (query.data?.items ?? [])
+  const searchPending = state.search.trim() !== (state.params.search ?? '')
+  const rowsInactive = searchPending || query.isPlaceholderData || query.isError || query.isPending
+  const total =
+    !searchPending && query.isSuccess && !query.isPlaceholderData ? query.data.total : undefined
   const previousParams = useRef(state.params)
 
   const columnsWithSelection = useMemo(() => {
@@ -63,12 +63,14 @@ export function RemoteDataTable<TData, TValue>({
           <Checkbox
             checked={table.getIsAllPageRowsSelected()}
             onCheckedChange={(value) => table.toggleAllPageRowsSelected(Boolean(value))}
+            disabled={rowsInactive}
             hidden={table.getRowModel().rows.length === 0}
           />
         ),
         cell: ({ row }) => (
           <Checkbox
-            checked={row.getIsSelected()}
+            disabled={rowsInactive}
+            checked={!rowsInactive && row.getIsSelected()}
             onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
           />
         ),
@@ -77,7 +79,7 @@ export function RemoteDataTable<TData, TValue>({
       } satisfies ColumnDef<TData>,
       ...columns,
     ]
-  }, [columns, multipleHandlers])
+  }, [columns, multipleHandlers, rowsInactive])
 
   const handleGlobalFilterChange: OnChangeFn<string> = (updater) => {
     const next = typeof updater === 'function' ? updater(state.search) : updater
@@ -88,16 +90,16 @@ export function RemoteDataTable<TData, TValue>({
     data,
     columns: columnsWithSelection,
     getRowId,
-    pageCount: Math.ceil(total / state.pagination.pageSize),
+    pageCount: Math.ceil((total ?? 0) / state.pagination.pageSize),
     state: {
       pagination: state.pagination,
       sorting: state.sorting,
       columnFilters: state.columnFilters,
       globalFilter: state.search,
       columnVisibility,
-      rowSelection,
+      rowSelection: rowsInactive ? {} : rowSelection,
     },
-    enableRowSelection: Boolean(multipleHandlers?.length),
+    enableRowSelection: !rowsInactive && Boolean(multipleHandlers?.length),
     enableMultiSort: true,
     maxMultiSortColCount: 3,
     autoResetPageIndex: false,
@@ -120,28 +122,16 @@ export function RemoteDataTable<TData, TValue>({
     previousParams.current = state.params
   }, [state.params])
 
-  useEffect(() => {
-    if (!query.data || query.isError || query.isFetching || query.isPlaceholderData) return
-    const lastPageIndex = getLastPageIndex(query.data.total, pageSize)
-    if (pageIndex > lastPageIndex) {
-      setPagination((current) => ({ ...current, pageIndex: lastPageIndex }))
-    }
-  }, [
-    pageIndex,
-    pageSize,
-    query.data,
-    query.isError,
-    query.isFetching,
-    query.isPlaceholderData,
-    setPagination,
-  ])
+  useClampRemoteTablePage(state, query)
 
   return (
     <DataTableShell
       table={table}
       info={info}
       toolbarConfig={toolbarConfig}
-      multipleHandlers={multipleHandlers}
+      multipleHandlers={rowsInactive ? undefined : multipleHandlers}
+      rowsInactive={rowsInactive}
+      isShowingPlaceholder={query.isPlaceholderData || searchPending}
       briefChildren={briefChildren}
       withI18n={withI18n}
       className={className}

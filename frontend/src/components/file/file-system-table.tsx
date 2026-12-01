@@ -66,11 +66,12 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { IAccount, apiAdminAccountList } from '@/services/api/account'
+import type { IAccount } from '@/services/api/account'
 import { AccessMode } from '@/services/api/auth'
 import { FileItem, MoveFile, apiFileDelete, apiMkdir, apiMoveFile } from '@/services/api/file'
 import { BaseUserInfo, apiGetBaseUserInfo } from '@/services/api/user'
 import { apiXMLDownload } from '@/services/client'
+import { queryAdminAccounts } from '@/services/query/account'
 import { IResponse } from '@/services/types'
 
 import useIsAdmin from '@/hooks/use-admin'
@@ -403,13 +404,7 @@ export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
   }, [userInfoQuery.data])
 
   const accountInfoQuery = useQuery({
-    queryKey: ['accounts', 'baseinfo'],
-    queryFn: () => {
-      return apiAdminAccountList()
-    },
-    select: (res) => {
-      return res.data
-    },
+    ...queryAdminAccounts(),
     staleTime: 5 * 60 * 1000,
     enabled: isAdmin,
   })

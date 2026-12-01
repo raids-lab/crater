@@ -22,6 +22,7 @@ import (
 	. "github.com/bytedance/mockey"
 	"github.com/go-logr/logr"
 	. "github.com/smartystreets/goconvey/convey"
+	"gorm.io/datatypes"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -162,6 +163,28 @@ func TestShouldReconcileVCJobSkipsTensorboard(t *testing.T) {
 	}}}
 	if !shouldReconcileVCJob(normalJob) {
 		t.Fatal("normal Volcano Jobs must remain managed by the reconciler")
+	}
+}
+
+func TestReconcileRestoredPrequeueJobUID(t *testing.T) {
+	q := useJobProfileDB(t)
+	live := vcjobWithPhase(batch.Pending)
+	saved := live.DeepCopy()
+	saved.UID = ""
+	saved.Annotations = map[string]string{"submitted": "original"}
+	if err := q.Job.WithContext(t.Context()).Create(&model.Job{
+		JobName: live.Name, Status: batch.Pending, Attributes: datatypes.NewJSONType(saved),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r := newJobProfileReconciler(t, nil, live)
+	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(live)}); err != nil {
+		t.Fatal(err)
+	}
+	stored := readProfileJob(t, q, live.Name).Attributes.Data()
+	if stored == nil || stored.UID != live.UID || stored.Annotations["submitted"] != "original" {
+		t.Fatalf("restored template did not retain its fields and live UID: %+v", stored)
 	}
 }
 

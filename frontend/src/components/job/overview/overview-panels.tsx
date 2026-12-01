@@ -125,14 +125,15 @@ export function JobActivityPanel({
   loading,
   error,
 }: PanelData & {
-  rows: { id: string; phase: JobDisplayPhaseValue; value: number }[]
+  rows: { id: string; phase: JobDisplayPhaseValue; value: number; filterable: boolean }[]
   days: number
   onDaysChange: (days: number) => void
   onOpen: (phase: string) => void
 }) {
   const { t, i18n } = useTranslation()
-  const chartRows = rows.map(({ id, phase, value }) => ({
+  const chartRows = rows.map(({ id, phase, value, filterable }) => ({
     id,
+    filterable,
     label: getJobPhaseLabel(phase).label,
     value,
   }))
@@ -157,16 +158,18 @@ export function JobActivityPanel({
               enableArcLinkLabels={false}
               arcLabelsSkipAngle={28}
               arcLabelsTextColor="#ffffff"
-              onClick={({ id }) => onOpen(String(id))}
+              onClick={({ data }) => {
+                if (data.filterable) onOpen(data.id)
+              }}
             />
           </div>
           <ul className="divide-y">
-            {rows.map(({ id, phase, value }) => (
+            {rows.map(({ id, phase, value, filterable }) => (
               <li key={id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                 <PhaseBadge
                   phase={phase}
                   getPhaseLabel={getJobPhaseLabel}
-                  onClick={() => onOpen(id)}
+                  onClick={filterable ? () => onOpen(id) : undefined}
                 />
                 <span className="font-medium tabular-nums">
                   {value.toLocaleString(i18n.language)}

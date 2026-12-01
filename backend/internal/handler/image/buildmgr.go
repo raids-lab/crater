@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/klog/v2"
@@ -12,57 +13,11 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 )
-
-// UserListKaniko godoc
-//
-//	@Summary		用户获取镜像构建信息
-//	@Description	返回该用户所有的镜像构建数据
-//	@Tags			ImagePack
-//	@Accept			json
-//	@Produce		json
-//	@Security		Bearer
-//	@Router			/v1/images/kaniko [GET]
-func (mgr *ImagePackMgr) UserListKaniko(c *gin.Context) {
-	var kanikos []*model.Kaniko
-	var err error
-	token := util.GetToken(c)
-	k := query.Kaniko
-	kanikos, err = k.WithContext(c).
-		Where(k.UserID.Eq(token.UserID)).
-		Preload(k.User).
-		Order(k.CreatedAt.Desc()).
-		Find()
-	if err != nil {
-		klog.Errorf("fetch kaniko entity failed, err:%v", err)
-	}
-	response := mgr.generateKanikoListResponse(kanikos)
-	resputil.Success(c, response)
-}
-
-// AdminListKaniko godoc
-//
-//	@Summary		管理员获取相关镜像的功能
-//	@Description	管理员获取所有镜像制作信息
-//	@Tags			ImagePack
-//	@Accept			json
-//	@Produce		json
-//	@Security		Bearer
-//	@Router			/v1/admin/images/kaniko [GET]
-func (mgr *ImagePackMgr) AdminListKaniko(c *gin.Context) {
-	var kanikos []*model.Kaniko
-	var err error
-	kanikoQuery := query.Kaniko
-	kanikos, err = kanikoQuery.WithContext(c).Preload(kanikoQuery.User).Order(kanikoQuery.CreatedAt.Desc()).Find()
-	if err != nil {
-		klog.Errorf("fetch kaniko entity failed, err:%v", err)
-	}
-	response := mgr.generateKanikoListResponse(kanikos)
-	resputil.Success(c, response)
-}
 
 // UserRemoveKanikoByID godoc
 //
@@ -410,7 +365,7 @@ func (mgr *ImagePackMgr) getPodName(c *gin.Context, kanikoID uint) (name, ns, no
 	if kaniko, err = kanikoQuery.WithContext(c).
 		Where(kanikoQuery.ID.Eq(kanikoID)).
 		First(); err != nil {
-		msg := fmt.Sprintf("fetch kaniko by name failed, err %v", err)
+		msg := fmt.Sprintf("fetch kaniko record by id failed, err %v", err)
 		resputil.BadRequestError(c, msg)
 		return "", UserNameSpace, ""
 	}
@@ -418,6 +373,9 @@ func (mgr *ImagePackMgr) getPodName(c *gin.Context, kanikoID uint) (name, ns, no
 }
 
 func (mgr *ImagePackMgr) getBuildPodName(c *gin.Context, imagePackName string) (name, ns, nodeName string) {
+	if imagePackName == "" {
+		return "", UserNameSpace, ""
+	}
 	var pod *corev1.Pod
 	pod, err := mgr.imagepackClient.GetImagePackPod(c, imagePackName, UserNameSpace)
 	if err != nil || pod == nil {
@@ -426,7 +384,7 @@ func (mgr *ImagePackMgr) getBuildPodName(c *gin.Context, imagePackName string) (
 	return pod.Name, UserNameSpace, pod.Spec.NodeName
 }
 
-func (mgr *ImagePackMgr) generateKanikoListResponse(kanikos []*model.Kaniko) ListKanikoResponse {
+func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoInfo {
 	kanikoInfos := []KanikoInfo{}
 	for i := range kanikos {
 		kaniko := kanikos[i]
@@ -435,13 +393,17 @@ func (mgr *ImagePackMgr) generateKanikoListResponse(kanikos []*model.Kaniko) Lis
 		if kaniko.Archs.Data() == nil {
 			archs = []string{"linux/amd64"}
 		}
+		description := ""
+		if kaniko.Description != nil {
+			description = *kaniko.Description
+		}
 		kanikoInfo := KanikoInfo{
 			ID:          kaniko.ID,
 			ImageLink:   kaniko.ImageLink,
 			Status:      kaniko.Status,
 			CreatedAt:   kaniko.CreatedAt,
 			Size:        kaniko.Size,
-			Description: *kaniko.Description,
+			Description: description,
 			UserInfo: model.UserInfo{
 				Username: kaniko.User.Name,
 				Nickname: kaniko.User.Nickname,
@@ -453,7 +415,122 @@ func (mgr *ImagePackMgr) generateKanikoListResponse(kanikos []*model.Kaniko) Lis
 		}
 		kanikoInfos = append(kanikoInfos, kanikoInfo)
 	}
-	return ListKanikoResponse{
-		KanikoInfoList: kanikoInfos,
+	return kanikoInfos
+}
+
+type kanikoListPageQuery struct {
+	Page     int    `form:"page,default=1" binding:"min=1"`
+	PageSize int    `form:"page_size,default=10" binding:"min=1,max=200"`
+	Search   string `form:"search"`
+	Sort     string `form:"sort"`
+}
+
+var kanikoListSortFields = map[string]string{
+	"image":       "kanikos.image_link",
+	"userInfo":    "users.name",
+	"createdAt":   "kanikos.created_at",
+	"status":      "kanikos.status",
+	"size":        "kanikos.size",
+	"buildSource": "kanikos.build_source",
+}
+
+var kanikoListStatuses = map[string]struct{}{
+	string(model.BuildJobInitial):  {},
+	string(model.BuildJobPending):  {},
+	string(model.BuildJobRunning):  {},
+	string(model.BuildJobFinished): {},
+	string(model.BuildJobFailed):   {},
+	string(model.BuildJobCanceled): {},
+}
+
+func bindKanikoListPageQuery(c *gin.Context) (kanikoListPageQuery, []string, error) {
+	var request kanikoListPageQuery
+	if err := pagination.PrepareBoundPageQuery(
+		c.ShouldBindQuery(&request), "invalid image build list query", &request.Search,
+		request.Page, request.PageSize, &request.Sort, "-createdAt", kanikoListSortFields,
+	); err != nil {
+		return kanikoListPageQuery{}, nil, err
 	}
+
+	statuses := c.QueryArray("status")
+	if err := pagination.ValidateAllowedValues(statuses, kanikoListStatuses, "image build status"); err != nil {
+		return kanikoListPageQuery{}, nil, err
+	}
+	return request, statuses, nil
+}
+
+func (mgr *ImagePackMgr) listKanikoPage(c *gin.Context, userID *uint) {
+	mgr.listKanikoPageWithDB(c, query.GetDB(), userID)
+}
+
+func (mgr *ImagePackMgr) listKanikoPageWithDB(c *gin.Context, baseDB *gorm.DB, userID *uint) {
+	request, statuses, err := bindKanikoListPageQuery(c)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	q := query.Use(baseDB)
+	k, u := q.Kaniko, q.User
+	db := k.WithContext(c.Request.Context()).LeftJoin(u, k.UserID.EqCol(u.ID)).Preload(k.User)
+	if userID != nil {
+		db = db.Where(k.UserID.Eq(*userID))
+	}
+	if len(statuses) > 0 {
+		db = db.Where(k.Status.In(statuses...))
+	}
+	if request.Search != "" {
+		pattern := util.ContainsPattern(request.Search)
+		db = db.Where(field.Or(k.ImageLink.Lower().Like(pattern), k.ImagePackName.Lower().Like(pattern),
+			k.Description.Lower().Like(pattern), u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
+	}
+	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
+	db = db.Order(pagination.SortFields(request.Sort, kanikoListSortFields, "kanikos.id DESC")...)
+	kanikos, total, err := pagination.FindPage(db, offset, limit)
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list image builds failed"))
+		return
+	}
+	items := mgr.generateKanikoInfos(kanikos)
+	if !pagination.Requested(c.Request.URL.Query()) {
+		resputil.Success(c, ListKanikoResponse{KanikoInfoList: items})
+		return
+	}
+	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
+}
+
+// UserListKaniko returns the current user's image build records using the shared page protocol.
+//
+//	@Summary	分页获取当前用户的镜像制作记录
+//	@Description	Supplying page or page_size returns a page; omitting both preserves the complete legacy kanikoList wrapper.
+//	@Tags		ImagePack
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		page		query	int		false	"Page number"
+//	@Param		page_size	query	int		false	"Page size, 1-200"
+//	@Param		search		query	string	false	"Search image, description, or creator"
+//	@Param		status		query	string	false	"Filter by status; repeatable"
+//	@Param		sort		query	string	false	"Sort fields"
+//	@Success	200			{object}	resputil.Response[resputil.Page[KanikoInfo]]
+//	@Router		/v1/images/kaniko [get]
+func (mgr *ImagePackMgr) UserListKaniko(c *gin.Context) {
+	userID := util.GetToken(c).UserID
+	mgr.listKanikoPage(c, &userID)
+}
+
+// AdminListKaniko returns all image build records using the shared page protocol.
+//
+//	@Summary	分页获取全部镜像制作记录
+//	@Description	Supplying page or page_size returns a page; omitting both preserves the complete legacy kanikoList wrapper.
+//	@Tags		ImagePack
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		page		query	int		false	"Page number"
+//	@Param		page_size	query	int		false	"Page size, 1-200"
+//	@Param		search		query	string	false	"Search image, description, or creator"
+//	@Param		status		query	string	false	"Filter by status; repeatable"
+//	@Param		sort		query	string	false	"Sort fields"
+//	@Success	200			{object}	resputil.Response[resputil.Page[KanikoInfo]]
+//	@Router		/v1/admin/images/kaniko [get]
+func (mgr *ImagePackMgr) AdminListKaniko(c *gin.Context) {
+	mgr.listKanikoPage(c, nil)
 }

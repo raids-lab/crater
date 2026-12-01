@@ -166,7 +166,8 @@ export enum TaintEffect {
 
 export const JoinTaint = (taint: IClusterNodeTaint) => `${taint.key}=${taint.value}:${taint.effect}`
 
-export const apiGetNodes = () => apiV1Get<IResponse<INodeBriefInfo[]>>('nodes')
+export const apiGetNodes = (signal?: AbortSignal) =>
+  apiV1Get<IResponse<INodeBriefInfo[]>>('nodes', { signal })
 
 export const apiGetNodeDetail = (name: string) =>
   apiV1Get<IResponse<IClusterNodeDetail>>(`nodes/${name}`)

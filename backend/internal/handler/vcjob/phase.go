@@ -144,7 +144,7 @@ func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {
 		case string(batch.Running):
 			counts.Running = phase.Count
 			counts.ActiveUsers = phase.Submitters
-		case string(batch.Pending), string(scheduling.PodGroupInqueue), filterPhaseStarting:
+		case filterPhaseInit, string(batch.Pending), string(scheduling.PodGroupInqueue), filterPhaseStarting:
 			counts.Waiting += phase.Count
 		}
 	}
