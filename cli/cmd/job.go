@@ -458,6 +458,9 @@ func runConfirmedJobMessage(
 }
 
 func runJobCreateJupyter(cmd *cobra.Command, _ []string) error {
+	if handled, err := tryCreateFromTemplate(cmd); handled {
+		return err
+	}
 	req, err := collectInteractiveCreate(cmd)
 	if err != nil {
 		return err
@@ -471,6 +474,9 @@ func runJobCreateJupyter(cmd *cobra.Command, _ []string) error {
 }
 
 func runJobCreateWebIDE(cmd *cobra.Command, _ []string) error {
+	if handled, err := tryCreateFromTemplate(cmd); handled {
+		return err
+	}
 	req, err := collectInteractiveCreate(cmd)
 	if err != nil {
 		return err
@@ -484,6 +490,9 @@ func runJobCreateWebIDE(cmd *cobra.Command, _ []string) error {
 }
 
 func runJobCreateCustom(cmd *cobra.Command, _ []string) error {
+	if handled, err := tryCreateFromTemplate(cmd); handled {
+		return err
+	}
 	file, _ := cmd.Flags().GetString("file")
 	var req api.CreateTrainingJobRequest
 	var err error
@@ -507,6 +516,9 @@ func runJobCreateCustom(cmd *cobra.Command, _ []string) error {
 }
 
 func runJobCreateTensorflow(cmd *cobra.Command, _ []string) error {
+	if handled, err := tryCreateFromTemplate(cmd); handled {
+		return err
+	}
 	var req api.CreateDistributedJobRequest
 	if err := readJSONFlag(cmd, &req); err != nil {
 		return err
@@ -523,6 +535,9 @@ func runJobCreateTensorflow(cmd *cobra.Command, _ []string) error {
 }
 
 func runJobCreatePytorch(cmd *cobra.Command, _ []string) error {
+	if handled, err := tryCreateFromTemplate(cmd); handled {
+		return err
+	}
 	var req api.CreateDistributedJobRequest
 	if err := readJSONFlag(cmd, &req); err != nil {
 		return err
@@ -1020,7 +1035,7 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 	}
 	for i, forward := range common.Forwards {
 		field := fmt.Sprintf("forwards[%d]", i)
-		if !validForwardName(strings.TrimSpace(forward.Name)) {
+		if !validForwardName(forward.Name) {
 			issues = append(issues, invalidIssue(field+".name", i18n.T("err_invalid_forward_name", forward.Name)))
 		}
 		if forward.Port <= 0 || forward.Port > 65535 {
@@ -1031,7 +1046,6 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 }
 
 func validMountPath(path string) bool {
-	path = strings.TrimSpace(path)
 	return strings.HasPrefix(path, "/") &&
 		path != "/" &&
 		!strings.Contains(path, "..") &&
@@ -1527,8 +1541,11 @@ func init() {
 	jobCreateCustomCmd.Flags().String("working-dir", "/workspace", "Working directory")
 	jobCreateCustomCmd.Flags().String("command", "", "Command to run")
 	jobCreateCustomCmd.Flags().String("shell", "sh", "Shell for --command")
-	jobCreateTensorflowCmd.Flags().String("file", "", "Read exact JSON request body from file")
-	jobCreatePytorchCmd.Flags().String("file", "", "Read exact JSON request body from file")
+	addDistributedTemplateFlags(jobCreateTensorflowCmd)
+	addDistributedTemplateFlags(jobCreatePytorchCmd)
+	for _, command := range []*cobra.Command{jobCreateJupyterCmd, jobCreateWebIDECmd, jobCreateCustomCmd, jobCreateTensorflowCmd, jobCreatePytorchCmd} {
+		addTemplateSourceFlags(command)
+	}
 
 	jobDeleteCmd.Flags().BoolP("yes", "y", false, "Delete without confirmation")
 	adminJobDeleteCmd.Flags().BoolP("yes", "y", false, "Delete without confirmation")
