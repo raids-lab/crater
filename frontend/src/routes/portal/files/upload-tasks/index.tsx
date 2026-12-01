@@ -41,7 +41,8 @@ function UploadTasksPage() {
           task.status === 'Pending' ||
           task.status === 'Queued' ||
           task.uploadSession?.status === 'Queued' ||
-          task.uploadSession?.status === 'Uploading'
+          task.uploadSession?.status === 'Uploading' ||
+          task.uploadSession?.status === 'Verifying'
       )
         ? 2_000
         : 30_000,

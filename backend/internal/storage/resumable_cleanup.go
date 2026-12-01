@@ -20,13 +20,22 @@ const resumableUploadRetention = 24 * time.Hour
 // StartResumableUploadCleanup reclaims staging data after a day without progress.
 // Approved sessions remain available and can restart at byte zero.
 func StartResumableUploadCleanup() {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
+	cleanup := time.NewTimer(0)
+	defer cleanup.Stop()
+	leases := time.NewTicker(uploadQueueLease / 3)
+	defer leases.Stop()
 	for {
-		if err := cleanupStaleResumableStages(time.Now().Add(-resumableUploadRetention)); err != nil {
-			klog.Errorf("clean up stale upload stages: %v", err)
+		select {
+		case <-cleanup.C:
+			if err := cleanupStaleResumableStages(time.Now().Add(-resumableUploadRetention)); err != nil {
+				klog.Errorf("clean up stale upload stages: %v", err)
+			}
+			cleanup.Reset(time.Hour)
+		case <-leases.C:
+			if err := WakeResumableUploadQueue(query.GetDB()); err != nil {
+				klog.Errorf("reconcile upload leases: %v", err)
+			}
 		}
-		<-ticker.C
 	}
 }
 
@@ -79,6 +88,9 @@ func cleanStaleResumableStage(name string, cutoff time.Time) error {
 		}
 		if err != nil {
 			return err
+		}
+		if session.Status == model.FileUploadSessionVerifying {
+			return nil
 		}
 		if session.Status != model.FileUploadSessionCompleted {
 			if err := tx.Model(&session).Updates(map[string]any{

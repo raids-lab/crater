@@ -42,13 +42,18 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 		if err := releaseExpiredUploadLeases(tx, time.Now()); err != nil {
 			return err
 		}
-		loaded, err := loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
+		loaded, err := loadResumableUpload(tx, id, userID)
 		if err != nil {
 			return err
 		}
 		session = loaded
-		if session.Status == model.FileUploadSessionCompleted {
+		if session.Status == model.FileUploadSessionCompleted || session.Status == model.FileUploadSessionVerifying {
 			return nil
+		}
+		// Verification requests share the queue lock; a verifier never owns this transfer row.
+		session, err = loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
+		if err != nil {
+			return err
 		}
 		now := time.Now()
 		if err := setResumableQueueEntry(tx, &session, start, now); err != nil {
@@ -123,7 +128,8 @@ func admitResumableUploads(tx *gorm.DB, now time.Time) error {
 	}
 	var active int64
 	if err := tx.Model(&model.FileUploadSession{}).
-		Where("status = ?", model.FileUploadSessionUploading).Count(&active).Error; err != nil {
+		Where("status IN ?", []model.FileUploadSessionStatus{model.FileUploadSessionUploading, model.FileUploadSessionVerifying}).
+		Count(&active).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "count active file uploads")
 	}
 	for free := limits.MaxActiveTotal - int(active); free > 0; free-- {
@@ -164,7 +170,7 @@ func releaseExpiredUploadLeases(tx *gorm.DB, now time.Time) error {
 
 func admitNextResumableUpload(tx *gorm.DB, userSlots int, now time.Time) (bool, error) {
 	busyOwners := tx.Model(&model.FileUploadSession{}).Select("user_id").
-		Where("status = ?", model.FileUploadSessionUploading).
+		Where("status IN ?", []model.FileUploadSessionStatus{model.FileUploadSessionUploading, model.FileUploadSessionVerifying}).
 		Group("user_id").Having("COUNT(*) >= ?", userSlots)
 	var next model.FileUploadSession
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).

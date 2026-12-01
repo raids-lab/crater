@@ -72,6 +72,7 @@ import {
   getJobStateType,
 } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
+import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 
@@ -181,6 +182,7 @@ function RouteComponent() {
     queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['portal', 'approvalorders'] })
+    void invalidateApprovalOrderLists(queryClient)
   }
 
   const approveMutation = useMutation({
@@ -514,6 +516,8 @@ function RouteComponent() {
           open={isDelayDialogOpen}
           setOpen={onDelayDialogOpenChange}
           submitLock={submitApprovalLock}
+          onSuccess={() => void refetch()}
+          setExtend={selectedJob.locked}
           defaultDays={Math.floor(selectedExtHours / 24)}
           defaultHours={selectedExtHours % 24}
         />

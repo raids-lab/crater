@@ -30,6 +30,8 @@ export function fileUploadStatusLabel(t: TFunction, session: FileUploadSession) 
       return t('fileActions.largeUpload.uploadQueued')
     case 'Uploading':
       return t('fileActions.largeUpload.sending')
+    case 'Verifying':
+      return t('fileActions.largeUpload.verifying')
     case 'Completed':
       return t('fileActions.largeUpload.completed')
   }

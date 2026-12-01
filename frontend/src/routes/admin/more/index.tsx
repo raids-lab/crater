@@ -32,6 +32,7 @@ import {
 } from '@/services/api/system-config'
 import { markApiErrorHandled } from '@/services/client'
 import { ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
+import { invalidateSystemBilling } from '@/services/query/pagination-cache'
 import { IErrorResponse } from '@/services/types'
 
 import { showErrorToast } from '@/utils/toast'
@@ -210,7 +211,7 @@ function RouteComponent() {
   const updateBillingMutation = useMutation({
     mutationFn: apiAdminSetBillingStatus,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'system-config', 'billing-status'] })
+      void invalidateSystemBilling(queryClient)
       toast.success(
         t('systemConfig.billing.saveSuccess', {
           defaultValue: '计费配置已更新',

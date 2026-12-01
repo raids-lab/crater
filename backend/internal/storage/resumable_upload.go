@@ -147,23 +147,17 @@ func appendResumableUpload(c *gin.Context) {
 }
 
 func finishResumableUpload(c *gin.Context) {
-	runResumableUploadMutation(c, func(tx *gorm.DB, session *model.FileUploadSession) error {
-		if session.Status == model.FileUploadSessionCompleted {
-			return nil
-		}
-		if err := requireResumableUploadSlot(session); err != nil {
-			return err
-		}
-		if session.ConfirmedBytes != session.SizeBytes {
-			return bizerr.Conflict.ResourceStatusError.New("upload the remaining bytes before checking the file")
-		}
-		if err := verifyAndPublishResumableUpload(tx, session); err != nil {
-			return err
-		}
-		session.Status = model.FileUploadSessionCompleted
-		session.LeaseUntil = nil
-		return recordResumableEvent(tx, session, model.FileUploadTransferComplete)
-	})
+	id, userID, err := resumableUploadIdentity(c)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	session, err := requestUploadVerification(query.GetDB().WithContext(c.Request.Context()), id, userID)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	writeResumableUploadResponse(c, &session)
 }
 
 func recordResumableEvent(tx *gorm.DB, session *model.FileUploadSession, kind model.FileUploadEventKind) error {
@@ -216,7 +210,7 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 		resputil.HandleError(c, err)
 		return
 	}
-	if integrityMismatch || session.Status == model.FileUploadSessionCompleted {
+	if integrityMismatch {
 		wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 3*time.Second)
 		defer cancel()
 		if err := WakeResumableUploadQueue(query.GetDB().WithContext(wakeCtx)); err != nil {
@@ -226,11 +220,6 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 	if integrityMismatch {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("uploaded file differs from the approved size or SHA-256"))
 		return
-	}
-	if session.Status == model.FileUploadSessionCompleted {
-		if err := removeResumableStage(&session); err != nil {
-			klog.Errorf("remove staging files for upload session %d: %v", session.ID, err)
-		}
 	}
 	writeResumableUploadResponse(c, &session)
 }

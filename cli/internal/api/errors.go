@@ -10,9 +10,11 @@ const CodePermissionDenied = 40301
 
 // RequestError 表示已收到 HTTP 响应但请求未成功，供命令层映射为 *clierror.Error（含 http_status、crater_code、msg）。
 type RequestError struct {
-	HTTPStatus    int
-	CraterCode    int
-	Msg           string
+	HTTPStatus int
+	CraterCode int
+	Msg        string
+	// Detail describes a client validation failure after a successful response.
+	Detail        string
 	DuringRefresh bool
 }
 
@@ -29,6 +31,9 @@ func (e *SessionStateError) Error() string { return e.Cause.Error() }
 func (e *SessionStateError) Unwrap() error { return e.Cause }
 
 func (e *RequestError) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("API error (%d): %s", e.HTTPStatus, e.Detail)
+	}
 	if e.Msg != "" {
 		return fmt.Sprintf("API error (%d): %s", e.HTTPStatus, e.Msg)
 	}

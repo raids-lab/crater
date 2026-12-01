@@ -31,6 +31,7 @@ const (
 	FileUploadSessionWaiting   FileUploadSessionStatus = "Waiting"
 	FileUploadSessionQueued    FileUploadSessionStatus = "Queued"
 	FileUploadSessionUploading FileUploadSessionStatus = "Uploading"
+	FileUploadSessionVerifying FileUploadSessionStatus = "Verifying"
 	FileUploadSessionCompleted FileUploadSessionStatus = "Completed"
 )
 
@@ -66,6 +67,8 @@ const (
 	FileUploadTransferPaused   FileUploadEventKind = "Paused"
 	FileUploadSlotExpired      FileUploadEventKind = "SlotExpired"
 	FileUploadProgressExpired  FileUploadEventKind = "ProgressExpired"
+	FileUploadVerifying        FileUploadEventKind = "Verifying"
+	FileUploadPublishFailed    FileUploadEventKind = "PublishFailed"
 	FileUploadIntegrityFailed  FileUploadEventKind = "IntegrityFailed"
 	FileUploadTransferComplete FileUploadEventKind = "Completed"
 )

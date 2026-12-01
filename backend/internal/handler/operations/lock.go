@@ -82,9 +82,10 @@ func (mgr *OperationsMgr) AddLockTime(c *gin.Context) {
 		req.JobLockDuration = vcjobservice.JobLockDuration{IsPermanent: true}
 	}
 	var lock *model.ApprovedJobLock
-	err := query.Q.Transaction(func(tx *query.Query) error {
+	ctx := c.Request.Context()
+	err := query.Q.TransactionWithContext(ctx, func(tx *query.Query) error {
 		var err error
-		lock, err = vcjobservice.ExtendJobLock(c, tx, req.Name, req.JobLockDuration, false)
+		lock, err = vcjobservice.ExtendJobLock(ctx, tx, req.Name, req.JobLockDuration, false)
 		return err
 	})
 	if err != nil {

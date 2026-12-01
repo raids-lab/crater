@@ -28,10 +28,15 @@
 
 ### 列表分页
 
+显式分页的数据库列表使用原列表路径和统一的 `{items,total,page,page_size}` 响应。CLI 按服务端实际返回的 `page_size` 计算当前页应有的行数，收到缺行、多余行或无效分页元数据时报告错误。完整列表按各命令的约定一次读取或逐页聚合，本地筛选在取得完整候选集后执行，读取失败时不输出部分成功结果。前端与 CLI 使用相同的列表路径。模型下载列表额外保留 `summary`，查询参数统一为 `page_size`。
+
 高基数列表按 [COMMANDS.md](./COMMANDS.md) 的指令级约定采用公共 `--page`、`--page-size`、`--all-pages` 契约；不得因此机械截断未采用这些 flags 的低基数列表。
 
-- `--page` 默认 `1` 且必须大于等于 `1`；`--page-size` 默认 `15`。公共最大值为 `200`，若后端端点有更小上限（当前 `download ls` 及兼容的 `model-download ls`/管理员列表为 `100`），命令必须使用该上限并写入 COMMANDS。
+- `--page` 默认 `1` 且必须大于等于 `1`；`--page-size` 默认 `15`。公共最大值为 `200`；`download ls` 及兼容的 `model-download ls`/管理员列表继续将命令级上限限制为 `100`。各命令的更小上限必须写入 COMMANDS。
 - `--all-pages` 从第一页开始返回完整筛选结果，省略 JSON `data.pagination`。服务端分页命令在用户未显式提供 `--page-size` 时采用端点允许的最大批量，显式合法值优先；默认分页 JSON 在 `data` 中同时返回资源数组和 `pagination: {page, page_size, total}`，人类可读表格应显示公共页摘要。
+- 完整列表聚合按序读取服务端页，校验响应页码、稳定的正数 `page_size` 和非负 `total`。重复或错位页码、未达到 `total` 的空页或短页、累计数量超过 `total`、请求失败及超过请求上限都会使整条命令失败。
+- 完整资源列表要求每项有唯一标识。作业按 `jobName`，其他分页资源按 ID 核验。出现重复或缺失标识、跨页 `total` 变化时返回 API 错误；调用方可重试整条命令，stdout 保持为空。底层通用聚合器可处理没有唯一键约定的元素，只按页元数据和最新总数判断结束。跨 HTTP 请求使用 offset 分页，结果不保证来自同一时刻。若两次读取之间有成员移出、另有成员移入，总数和已读标识都可能通过校验，返回的集合仍可能混合两个时刻的数据。
+- 资源规格与 Kubernetes 节点和 Pod 列表保持原有完整读取，不引入服务端页码或游标协议；已有命令在取得完整数组后执行本地筛选、排序和分页。
 - 后端支持分页与筛选时优先透传，由 `internal/api` 暴露 typed page DTO；后端只返回完整数组时，在 `cmd` 层先完成筛选和稳定排序，再本地分页。若一个命令同时有服务端分页与本地筛选，必须先顺序读取全部候选服务端页，再本地筛选和重新分页，确保 `total` 与页面边界针对最终筛选结果。
 - 分页字段错误必须与状态、类型、namespace 等同一次调用中的其它本地用法错误一起收集，经 `errUsageFromIssues` 一次返回；不得先因分页参数 fail-fast 而丢失其它可同时发现的问题。
 
@@ -99,6 +104,8 @@
 - 接口形式未变但新增 CLI 用户可感知的错误类型、作业类型，或改变对外处理语义，使旧 CLI 可能缺失重要信息或误解结果时，也须同步提升双方 `APIVersion`；修复小 bug、纠正原本错误逻辑或恢复预期行为，以及不影响 CLI 用户的内部调整，通常不提升。按实际用户影响判断，最低支持版本仍按根规范独立决定。
 - CLI 的 `APIVersion` 与 `MinSupportedBackendAPIVersion` 定义在 `internal/version/version.go`；它们分别表示 CLI 编译时所依据的共享契约版本、CLI 能支持的最低后端契约版本。
 - 兼容性检查用于定位命令失败的原因。通过后，用户在常规排障中应能排除 API 版本不匹配。按公开命令和选项在旧版本上的实际行为判断最低支持版本，确认回退路径能按约定完成同一操作。版本值以双方源码为准，接口 URL 中的 `/api/v1` 独立维护。
+- 当前共享契约版本为 `11`。API v9 提供节点详情的可选 CPU model，API v10 引入管理员作业 exec 的作用域和确认，API v11 提供 CLI 使用的数据库分页列表契约。新 CLI 依赖规范分页响应，最低后端版本为 `11`；后端在同一路由内保留旧请求的完整数组或原有包装，因此后端最低支持 CLI 版本保持 `8`，两项最低版本各自独立。契约 `4` 引入模型/数据集按 `name + category` 跨来源、版本复用，契约 `5` 引入 TensorBoard 日志目录占位符替换，契约 `6` 引入用户 SYS_ADMIN 资格及作业显式 opt-in，这些主线能力继续提供。
+- 新增可选分页的数据库列表通过显式 `page` 或 `page_size` 请求规范分页；资源规格与 Kubernetes 节点和 Pod 保持原有完整列表响应。模型下载显式 `page_size` 时返回规范分页；仅使用历史参数时，`page > 0` 保留 `pageSize` 和原分页包装，缺省或非正数 `page` 保留完整数组。操作日志保留正整数 `limit` 参数及原分页包装，显式 `page_size` 返回规范页元数据。操作日志的非正数页码和大小返回参数错误。接口继续使用 `/api/v1`，响应模式由请求参数确定。
 - 正式 API 契约从 `1` 开始，`0` 不得作为受支持的正式契约发布。握手接口明确返回 `0` 时，CLI 将其作为早于正式契约的旧版本参与最低版本比较，以便输出具体的不兼容条件；字段缺失或负数仍表示未知或非法。
 - 所有经统一客户端发出的请求都带 `User-Agent: crater-cli/<product-version>` 和 `X-Crater-API-Version: <APIVersion>`。两者仅用于日志与诊断，不能作为服务端兼容性判断、鉴权或强制拦截依据。
 - 只有显式执行 `crater compatibility` 时才调用一次公开的 `GET /api/cli/compatibility`。响应提供后端 `apiVersion` 与 `minSupportedCliApiVersion`，以及产品版本、7 位短提交 SHA、构建类型和 UTC 构建时间；CLI 只使用两个 API 版本字段检查当前 CLI 是否低于后端最低要求、当前后端是否低于 CLI 最低要求。构建信息仅用于展示和排障，缺失时显示未知，不得影响兼容性结论。
@@ -283,6 +290,8 @@ Crater 后端 API 错误信封为 `code`、`data`、`msg`。CLI 不应依赖后�
 | 其它或无法归类 | `ERR_API_OTHER` |
 
 有 HTTP 时，`Context` 必须包含整数 `http_status`；能读到后端响应体时必须带 `crater_code`、`msg` 等事实。`crater_code` 保留后端业务码原始整数，`msg` 保留后端可展示消息；命令如需补充本地上下文，应追加字段，而不是覆盖这些事实。无 HTTP 响应时不得写入 `http_status`；超时、DNS、连接失败等传输层失败使用 `ERR_NETWORK_FAILURE`，并只在 `Context` 中放可序列化的错误事实（如 `msg`）。映射以 `cmd/errors.go` 的 `cliErrFromAPI` / `apiCodeForHTTP` 为准；新增档位须同步修改 `pkg/errorcodes/codes.go`、上表，以及 COMMANDS 中引用本节的表述。
+
+分页读取收到成功响应后，若响应数据、页元数据或跨页结果未通过校验，保留触发校验的那一页的实际 `http_status`、`crater_code` 与 `msg`，在 `context.detail` 中另给出本地校验原因。
 
 容器内命令的非零退出由 `job exec` 的领域契约使用 `api_error` / `ERR_REMOTE_COMMAND_FAILED` 表达，`context.exit_code` 保留远端状态；它不是 HTTP 错误，不附加 `http_status`。CLI 本身仍按公共 category 退出码映射退出。交互连接、原始流、JSON 捕获与终端恢复的具体规则见 COMMANDS 对应命令。
 

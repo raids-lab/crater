@@ -29,8 +29,7 @@ function harness(fetch) {
   const sockets = []
   const client = createSessionClient({
     prefixUrl: 'https://example.invalid/api',
-    getAccessToken: () => access,
-    getRefreshToken: () => refresh,
+    getCredentials: () => ({ accessToken: access, refreshToken: refresh }),
     saveTokens: (a, r) => {
       access = a
       refresh = r

@@ -36,7 +36,7 @@ export function LargeFileUploadTransfer({
   const [hashProgress, setHashProgress] = useState(0)
   const [message, setMessage] = useState<string>()
   const [pausing, setPausing] = useState(false)
-  const currentSession = latestSession ?? session
+  const currentSession = phase ? (latestSession ?? session) : session
   const phaseLabels = {
     checking: t('fileActions.largeUpload.checking', { progress: hashProgress }),
     queued: t('fileActions.largeUpload.uploadQueued'),
@@ -85,7 +85,7 @@ export function LargeFileUploadTransfer({
     try {
       let { data: progress } = await getUploadState(session.id, signal)
       setLatestSession(progress)
-      if (progress.status === 'Completed') return
+      if (progress.status === 'Completed' || progress.status === 'Verifying') return
 
       if ((await hashUploadFile(file, setHashProgress, signal)) !== upload.sha256) {
         setMessage(t('fileActions.largeUpload.fileMismatch'))
@@ -96,7 +96,7 @@ export function LargeFileUploadTransfer({
         setLatestSession(state)
         if (state.status === 'Queued') setPhase('queued')
       })
-      if (progress.status === 'Completed') return
+      if (progress.status === 'Completed' || progress.status === 'Verifying') return
       setPhase('sending')
       while (progress.confirmedBytes < file.size) {
         const offset = progress.confirmedBytes
@@ -148,59 +148,66 @@ export function LargeFileUploadTransfer({
         totalBytes={upload.sizeBytes}
         activity={statusLabel}
       />
-      {currentSession.status !== 'Completed' && (
-        <>
-          <p className="text-muted-foreground text-sm">
-            {t(
-              phase === 'queued'
-                ? 'fileActions.largeUpload.uploadQueueHint'
-                : upload.sha256
-                  ? 'fileActions.largeUpload.resumeHint'
-                  : 'fileActions.largeUpload.legacyNoHash'
-            )}
-          </p>
-          {upload.sha256 && (
-            <div>
-              <input
-                ref={input}
-                type="file"
-                className="sr-only"
-                tabIndex={-1}
-                aria-label={t('fileActions.largeUpload.localFile')}
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0]
-                  event.currentTarget.value = ''
-                  if (file) void transfer(file)
-                }}
-              />
-              {phase ? (
-                <Button variant="outline" size="sm" disabled={pausing} onClick={() => void pause()}>
-                  <Pause />
-                  {t(
-                    phase === 'queued'
-                      ? 'fileActions.largeUpload.leaveQueue'
-                      : 'fileActions.largeUpload.pause'
-                  )}
-                </Button>
-              ) : (
-                <Button size="sm" disabled={pausing} onClick={() => input.current?.click()}>
-                  <Upload />
-                  {t(
-                    currentSession.confirmedBytes > 0
-                      ? 'fileActions.largeUpload.resume'
-                      : 'fileActions.largeUpload.start'
-                  )}
-                </Button>
+      {currentSession.status !== 'Completed' &&
+        currentSession.status !== 'Verifying' &&
+        phase !== 'verifying' && (
+          <>
+            <p className="text-muted-foreground text-sm">
+              {t(
+                phase === 'queued'
+                  ? 'fileActions.largeUpload.uploadQueueHint'
+                  : upload.sha256
+                    ? 'fileActions.largeUpload.resumeHint'
+                    : 'fileActions.largeUpload.legacyNoHash'
               )}
-            </div>
-          )}
-          {message && (
-            <p role="alert" className="text-destructive text-sm">
-              {message}
             </p>
-          )}
-        </>
-      )}
+            {upload.sha256 && (
+              <div>
+                <input
+                  ref={input}
+                  type="file"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-label={t('fileActions.largeUpload.localFile')}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0]
+                    event.currentTarget.value = ''
+                    if (file) void transfer(file)
+                  }}
+                />
+                {phase ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pausing}
+                    onClick={() => void pause()}
+                  >
+                    <Pause />
+                    {t(
+                      phase === 'queued'
+                        ? 'fileActions.largeUpload.leaveQueue'
+                        : 'fileActions.largeUpload.pause'
+                    )}
+                  </Button>
+                ) : (
+                  <Button size="sm" disabled={pausing} onClick={() => input.current?.click()}>
+                    <Upload />
+                    {t(
+                      currentSession.confirmedBytes > 0
+                        ? 'fileActions.largeUpload.resume'
+                        : 'fileActions.largeUpload.start'
+                    )}
+                  </Button>
+                )}
+              </div>
+            )}
+            {message && (
+              <p role="alert" className="text-destructive text-sm">
+                {message}
+              </p>
+            )}
+          </>
+        )}
     </div>
   )
 }

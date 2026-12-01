@@ -106,6 +106,7 @@ func main() {
 	} else {
 		go storage.StartCheckSpace()
 		go storage.StartResumableUploadCleanup()
+		go storage.RunUploadVerifications()
 		storage.RegisterRoutes(r)
 	}
 
