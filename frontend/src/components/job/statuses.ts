@@ -34,6 +34,8 @@ export const getHeader = (key: string): string => {
       return t('jobs.headers.jobName')
     case 'jobType':
       return t('jobs.headers.jobType')
+    case 'clientInfo':
+      return t('jobs.clientType')
     case 'queue':
       return t('jobs.headers.queue')
     case 'owner':
