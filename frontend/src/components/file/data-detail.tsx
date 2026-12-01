@@ -86,6 +86,7 @@ import {
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
 import { queryAdminDataByID, queryDataByID } from '@/services/query/data'
 import { invalidateDatasetDetails } from '@/services/query/dataset-detail-cache'
+import { type DatasetDirectory, datasetFilesLocation } from '@/services/query/dataset-files'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
@@ -189,11 +190,12 @@ export function SharedResourceTable({
     enabled: activeTab === 'accountshare',
   })
   const queryClient = useQueryClient()
-  const [pathname, setPathname] = useState<string>('')
   const baseStoragePath = data?.url?.replace(/\/+$/, '') ?? ''
+  const [directory, setDirectory] = useState<DatasetDirectory>()
+  const { pathname, queryKey } = datasetFilesLocation(datasetId, baseStoragePath, directory)
   useEffect(() => {
-    setPathname('')
-  }, [activeTab, datasetId, data?.url])
+    setDirectory(undefined)
+  }, [activeTab, datasetId, baseStoragePath])
   const currentStoragePath = useMemo(() => {
     const relativePath = pathname.replace(/^\/+/, '')
     return relativePath ? `${baseStoragePath}/${relativePath}` : baseStoragePath
@@ -219,17 +221,11 @@ export function SharedResourceTable({
   }, [currentStoragePath, isAdminMode, t])
 
   const handleBackClick = () => {
-    if (pathname) {
-      const pathParts = pathname.split('/').filter(Boolean) // 分割路径并过滤空字符串
-
-      if (pathParts.length > 1) {
-        pathParts.pop() // 移除最后一部分
-        const newPath = '/' + pathParts.join('/') // 重新拼接路径
-        setPathname(newPath) // 更新当前路径
-      } else {
-        setPathname('') // 如果路径是根目录，清空路径
-      }
-    }
+    setDirectory({
+      id: datasetId,
+      root: baseStoragePath,
+      path: pathname.slice(0, pathname.lastIndexOf('/')),
+    })
   }
 
   const handleCopyStoragePath = () => {
@@ -241,19 +237,19 @@ export function SharedResourceTable({
   }
 
   const queryDataset = useQuery({
-    queryKey: ['datasetfiles', pathname, datasetId],
-    queryFn: async () => {
-      const response = await apiGetDatasetFiles(datasetId, pathname)
+    queryKey,
+    queryFn: async ({ queryKey: [, id, root, path] }) => {
+      const response = await apiGetDatasetFiles(id, path)
 
       // Older storage-server versions return the resource directory itself for
       // a root request, then list its contents only after the same directory
       // name is appended to the URL. Keep compatibility with those deployments
       // without exposing a duplicated breadcrumb to users.
-      if (pathname === '') {
-        const rootName = baseStoragePath.split('/').filter(Boolean).at(-1)
+      if (path === '') {
+        const rootName = root.split('/').filter(Boolean).at(-1)
         const [onlyEntry] = response.data ?? []
         if (response.data?.length === 1 && onlyEntry?.isdir && onlyEntry.name === rootName) {
-          return apiGetDatasetFiles(datasetId, `/${rootName}`)
+          return apiGetDatasetFiles(id, `/${rootName}`)
         }
       }
 
@@ -282,7 +278,7 @@ export function SharedResourceTable({
           }) ?? []
       )
     },
-    enabled: activeTab === 'datasetFiles',
+    enabled: activeTab === 'datasetFiles' && data !== undefined,
   })
 
   const { mutate: cancelShareWithUser } = useMutation({
@@ -486,9 +482,10 @@ export function SharedResourceTable({
                 <Folder className="mr-2 size-5 text-yellow-600 dark:text-yellow-400" />
                 <Button
                   onClick={() => {
-                    setPathname((prevPath) => {
-                      const cleanPrev = prevPath.replace(/\/+$/, '')
-                      return `${cleanPrev}/${row.original.name}`
+                    setDirectory({
+                      id: datasetId,
+                      root: baseStoragePath,
+                      path: `${pathname}/${row.original.name}`,
                     })
                   }}
                   variant={'link'}
@@ -529,7 +526,7 @@ export function SharedResourceTable({
         },
       },
     ]
-  }, [t])
+  }, [baseStoragePath, datasetId, pathname, t])
 
   return (
     <DetailPage
