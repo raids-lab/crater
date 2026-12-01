@@ -190,6 +190,10 @@ type adminUserPageQuery struct {
 	PageSize int    `form:"page_size,default=10" binding:"min=1,max=200"`
 	Search   string `form:"search"`
 	Sort     string `form:"sort"`
+
+	roles    []uint8
+	statuses []uint8
+	banned   []bool
 }
 
 var adminUserSortFields = map[string]string{
@@ -208,6 +212,23 @@ func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
 		request.Page, request.PageSize, &request.Sort, adminUserDefaultSort, adminUserSortFields,
 	); err != nil {
 		return adminUserPageQuery{}, err
+	}
+	var err error
+	request.roles, err = parseAdminUserIntFilters(c, "role")
+	if err != nil {
+		return adminUserPageQuery{}, err
+	}
+	request.statuses, err = parseAdminUserIntFilters(c, "status")
+	if err != nil {
+		return adminUserPageQuery{}, err
+	}
+	request.banned, err = parseAdminUserBannedFilters(c)
+	if err != nil {
+		return adminUserPageQuery{}, err
+	}
+	unfiltered := request.Search == "" && len(request.roles) == 0 && len(request.statuses) == 0 && len(request.banned) == 0
+	if !pagination.Requested(c.Request.URL.Query()) && c.Query("sort") == "" && unfiltered {
+		request.Sort = "-id" // The original complete user list used descending ID.
 	}
 	return request, nil
 }
@@ -263,21 +284,6 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	roles, err := parseAdminUserIntFilters(c, "role")
-	if err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-	statuses, err := parseAdminUserIntFilters(c, "status")
-	if err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-	bannedFilters, err := parseAdminUserBannedFilters(c)
-	if err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
 
 	u := query.User
 	db := u.WithContext(c.Request.Context()).Select(
@@ -288,25 +294,21 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		pattern := util.ContainsPattern(request.Search)
 		db = db.Where(field.Or(u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
 	}
-	if len(roles) > 0 {
-		db = db.Where(u.Role.In(roles...))
+	if len(request.roles) > 0 {
+		db = db.Where(u.Role.In(request.roles...))
 	}
-	if len(statuses) > 0 {
-		db = db.Where(u.Status.In(statuses...))
+	if len(request.statuses) > 0 {
+		db = db.Where(u.Status.In(request.statuses...))
 	}
-	if len(bannedFilters) == 1 {
+	if len(request.banned) == 1 {
 		now := utils.GetLocalTime()
-		if bannedFilters[0] {
+		if request.banned[0] {
 			db = db.Where(u.BannedTimestamp.Gt(now))
 		} else {
 			db = db.Where(field.Or(u.BannedTimestamp.IsNull(), u.BannedTimestamp.Lte(now)))
 		}
 	}
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
-	unfiltered := request.Search == "" && len(roles) == 0 && len(statuses) == 0 && len(bannedFilters) == 0
-	if limit < 0 && c.Query("sort") == "" && unfiltered {
-		request.Sort = "-id" // The original complete user list used descending ID.
-	}
 	db = db.Order(pagination.SortFields(request.Sort, adminUserSortFields, "id DESC")...)
 	users, total, err := pagination.FindPage(db, offset, limit)
 	if err != nil {
@@ -319,7 +321,7 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	for _, user := range users {
 		items = append(items, buildUserResponse(user, billingEnabled))
 	}
-	if !pagination.Requested(c.Request.URL.Query()) {
+	if limit < 0 {
 		resputil.Success(c, items)
 		return
 	}
