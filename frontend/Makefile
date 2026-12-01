@@ -100,9 +100,9 @@ preview: ## 👀 Preview production build
 test-model-download: ## Check shared model/dataset download result warnings.
 	node --test hack/model_download_result.test.mjs
 
-.PHONY: test-tensorboard-templates
-test-tensorboard-templates: ## Check saved job template compatibility, including TensorBoard log directories.
-	node --test hack/tensorboard_template_migration.test.mjs
+.PHONY: test-job-templates
+test-job-templates: ## Check saved job template compatibility, including TensorBoard log directories.
+	node --test hack/job_template_migration.test.mjs
 
 .PHONY: lint
 lint: ## 🔍 Run ESLint and TypeScript checks
@@ -112,7 +112,7 @@ lint: ## 🔍 Run ESLint and TypeScript checks
 	pnpm eslint .
 
 .PHONY: pre-commit-check
-pre-commit-check: test-model-download test-tensorboard-templates test-job-phases ## Run pre-commit checks (download tests, lint and lint-staged).
+pre-commit-check: test-model-download test-job-templates test-job-phases ## Run pre-commit checks (download tests, lint and lint-staged).
 	@echo "$(BLUE)Checking translation file format...$(RESET)"
 	@if [ -z "$(PYTHON)" ]; then \
 		echo "$(RED)❌ Python interpreter not found (python3/python).$(RESET)"; \

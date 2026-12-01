@@ -1,0 +1,304 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- zh-CN/clone-custom/argv --
+crater job create custom --from-job custom --name retry --alert=false --no-interactive --json --command bash retry.sh
+-- zh-CN/clone-custom/exit --
+0
+-- zh-CN/clone-custom/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/clone-custom/stderr --
+-- zh-CN/clone-jupyter/argv --
+crater job create jupyter --from-job jupyter --name retry --alert=false --no-interactive --json
+-- zh-CN/clone-jupyter/exit --
+0
+-- zh-CN/clone-jupyter/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/clone-jupyter/stderr --
+-- zh-CN/clone-webide/argv --
+crater job create webide --from-job webide --name retry --alert=false --no-interactive --json
+-- zh-CN/clone-webide/exit --
+0
+-- zh-CN/clone-webide/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/clone-webide/stderr --
+-- zh-CN/clone-pytorch/argv --
+crater job create pytorch --from-job pytorch --name retry --alert=false --no-interactive --json --set worker.replicas=4
+-- zh-CN/clone-pytorch/exit --
+0
+-- zh-CN/clone-pytorch/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/clone-pytorch/stderr --
+-- zh-CN/clone-tensorflow/argv --
+crater job create tensorflow --from-job tensorflow --name retry --alert=false --no-interactive --json --set worker.replicas=4
+-- zh-CN/clone-tensorflow/exit --
+0
+-- zh-CN/clone-tensorflow/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/clone-tensorflow/stderr --
+-- zh-CN/file-custom/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --name retry --command bash retry.sh --alert=false --no-interactive
+-- zh-CN/file-custom/exit --
+0
+-- zh-CN/file-custom/stdout --
+作业已提交
+平台作业名: new-job
+-- zh-CN/file-custom/stderr --
+-- zh-CN/source-conflict/argv --
+crater job create custom --from-job custom --from-template ../../../internal/jobtemplate/testdata/custom.json --json
+-- zh-CN/source-conflict/exit --
+2
+-- zh-CN/source-conflict/stdout --
+-- zh-CN/source-conflict/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file、--from-template 和 --from-job 互斥"
+}
+-- zh-CN/set-without-source/argv --
+crater job create custom --set alertEnabled=false --json
+-- zh-CN/set-without-source/exit --
+2
+-- zh-CN/set-without-source/stdout --
+-- zh-CN/set-without-source/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--set 需要 --from-template 或 --from-job"
+}
+-- zh-CN/future-version/argv --
+crater job create custom --from-job future --json
+-- zh-CN/future-version/exit --
+2
+-- zh-CN/future-version/stdout --
+-- zh-CN/future-version/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：不支持模板版本 \"20990101\"（作业类型 custom，当前版本 20261103）"
+}
+-- zh-CN/missing-template/argv --
+crater job create custom --from-job missing --json
+-- zh-CN/missing-template/exit --
+2
+-- zh-CN/missing-template/stdout --
+-- zh-CN/missing-template/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：不支持模板类型 \"\""
+}
+-- zh-CN/type-mismatch/argv --
+crater job create custom --from-job jupyter --json
+-- zh-CN/type-mismatch/exit --
+2
+-- zh-CN/type-mismatch/stdout --
+-- zh-CN/type-mismatch/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：模板类型 \"jupyter\" 与命令类型 \"custom\" 不匹配"
+}
+-- zh-CN/invalid-set/argv --
+crater job create custom --from-job custom --set task.resource.typo=4 --json
+-- zh-CN/invalid-set/exit --
+2
+-- zh-CN/invalid-set/stdout --
+-- zh-CN/invalid-set/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：未知的覆盖字段 task.resource.typo"
+}
+-- zh-CN/forbidden/argv --
+crater job create custom --from-job forbidden --json
+-- zh-CN/forbidden/exit --
+4
+-- zh-CN/forbidden/stdout --
+-- zh-CN/forbidden/stderr --
+{
+  "category": "api_error",
+  "code": "ERR_FORBIDDEN_403",
+  "message": "请求失败（HTTP 403）：template access denied",
+  "context": {
+    "crater_code": 40301,
+    "http_status": 403,
+    "msg": "template access denied"
+  }
+}
+-- zh-CN/null-alert/argv --
+crater job create custom --from-job null-alert --json
+-- zh-CN/null-alert/exit --
+2
+-- zh-CN/null-alert/stdout --
+-- zh-CN/null-alert/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：模板数据无效：alertEnabled 不能为 null；可省略可选字段或提供有效值"
+}
+-- zh-CN/empty-node-mode/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set nodeSelector.mode="" --json
+-- zh-CN/empty-node-mode/exit --
+2
+-- zh-CN/empty-node-mode/stdout --
+-- zh-CN/empty-node-mode/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：nodeSelector.mode 必须为 include 或 exclude"
+}
+-- zh-CN/missing-vgpu-value/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.vgpu.models=[{"label":"vendor.example/vmemory"}] --json
+-- zh-CN/missing-vgpu-value/exit --
+2
+-- zh-CN/missing-vgpu-value/stdout --
+-- zh-CN/missing-vgpu-value/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：vgpu.models[0].value 为必填项"
+}
+-- zh-CN/invalid-logdir/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set tensorboardLogDir=" /shared/logs" --json
+-- zh-CN/invalid-logdir/exit --
+2
+-- zh-CN/invalid-logdir/stdout --
+-- zh-CN/invalid-logdir/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：tensorboardLogDir 必须为空或绝对路径"
+}
+-- zh-CN/invalid-forward/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set forwards=[{"name":" metrics ","port":8080}] --json
+-- zh-CN/invalid-forward/exit --
+2
+-- zh-CN/invalid-forward/stdout --
+-- zh-CN/invalid-forward/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "无效的端口转发名称 \" metrics \"：请使用 1–20 个小写字母"
+}
+-- zh-CN/invalid-mount/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set volumeMounts=[{"type":1,"subPath":"user","mountPath":" /workspace"}] --json
+-- zh-CN/invalid-mount/exit --
+2
+-- zh-CN/invalid-mount/stdout --
+-- zh-CN/invalid-mount/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "无效的挂载路径 \" /workspace\"：请使用不含 '..' 或 '//' 的非根绝对路径"
+}
+-- zh-CN/custom-help/argv --
+crater job create custom --help
+-- zh-CN/custom-help/exit --
+0
+-- zh-CN/custom-help/stdout --
+通过 flags、完整请求文件、导出模板或源作业创建自定义单机训练作业。
+
+Usage:
+  crater job create custom [flags]
+
+Flags:
+      --alert                  开启作业告警
+      --arch strings           镜像架构，可重复或逗号分隔
+      --command string         要运行的命令
+      --cpu float              CPU 请求量 (default 1)
+      --cpu-pinning            开启 CPU 绑核
+      --dataset stringArray    数据集挂载 id:mountPath，可重复
+      --env stringArray        环境变量 KEY=VALUE，可重复
+      --file string            从文件读取完整 JSON 请求体
+      --forward stringArray    端口转发 name:port，可重复
+      --from-job string        从已有作业保存的模板创建
+      --from-template string   从导出的作业模板文件创建
+      --gpu int                GPU 数量
+      --gpu-resource string    GPU 资源名称 (default "nvidia.com/gpu")
+      --image string           镜像地址
+      --memory string          内存请求量，例如 8Gi
+      --name string            作业显示名称
+      --selector stringArray   节点选择器 key=Operator:value1,value2，可重复
+      --set stringArray        覆盖模板 data 字段 PATH=JSON，可重复；在其它参数之后应用
+      --shell string           --command 使用的 shell (default "sh")
+      --template string        模板名称或 JSON
+      --volume stringArray     工作区挂载 subPath:mountPath，可重复
+      --working-dir string     工作目录 (default "/workspace")
+
+Global Flags:
+  -h, --help             显示帮助信息
+      --json             以原始 JSON 格式输出
+      --no-interactive   禁用交互式提示
+-- zh-CN/custom-help/stderr --
+-- zh-CN/pytorch-help/argv --
+crater job create pytorch --help
+-- zh-CN/pytorch-help/exit --
+0
+-- zh-CN/pytorch-help/stdout --
+从完整请求文件、导出模板或源作业创建 PyTorch 分布式作业。
+
+Usage:
+  crater job create pytorch [flags]
+
+Flags:
+      --alert                  开启作业告警
+      --dataset stringArray    数据集挂载 id:mountPath，可重复
+      --env stringArray        环境变量 KEY=VALUE，可重复
+      --file string            从文件读取完整 JSON 请求体
+      --forward stringArray    端口转发 name:port，可重复
+      --from-job string        从已有作业保存的模板创建
+      --from-template string   从导出的作业模板文件创建
+      --name string            作业显示名称
+      --selector stringArray   节点选择器 key=Operator:value1,value2，可重复
+      --set stringArray        覆盖模板 data 字段 PATH=JSON，可重复；在其它参数之后应用
+      --volume stringArray     工作区挂载 subPath:mountPath，可重复
+
+Global Flags:
+  -h, --help             显示帮助信息
+      --json             以原始 JSON 格式输出
+      --no-interactive   禁用交互式提示
+-- zh-CN/pytorch-help/stderr --

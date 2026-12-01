@@ -598,16 +598,47 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 
 作业容器的 `SYS_ADMIN` 默认关闭。所有创建命令的 `--file` 请求可显式设置 `sysAdminEnabled: true`；后端在创建时核对管理员授予的当前资格，未授权时返回 403。省略或设为 `false` 不注入该权限；模板内容本身不构成授权。
 
+### 从模板或源作业创建（五种通用作业类型）
+
+`job create custom|jupyter|webide|pytorch|tensorflow` 支持以下互斥来源：
+
+- `--file request.json`：原有的后端创建请求格式，直接校验请求并提交。
+- `--from-template template.json`：网页导出配置或 `crater job template NAME` 导出的原始 `{version,type,data}` 模板文件（不是 `--json` 输出信封）。
+- `--from-job NAME`：获取源作业保存的模板，再创建新作业；不会停止或修改源作业。
+
+模板类型必须匹配子命令。先按前端相同的版本链迁移并重置 `sysAdminEnabled=false`，再应用显式覆盖，校验后提交。未知类型、未知版本、缺失或无效模板均返回 `usage_error`，不创建作业。模板导入不会继承 SYS_ADMIN；需要时显式 `--set sysAdminEnabled=true`，资格仍由后端检查。
+
+模板导入按前端相同的精确字段名读取，非标准大小写键不能覆盖标准字段。未填写 `tensorboardLogDir` 时，WebIDE 默认使用 `/home/<username>/workspace/tensorboard-runs/__CRATER_JOB_NAME__`，其余四种类型使用 `/home/<username>/tensorboard-runs/__CRATER_JOB_NAME__`；显式目录优先。默认目录只用于创建请求中的 `TENSORBOARD_LOGDIR` 环境变量，不写回模板；模板保留覆盖后的原始字段值（包括空值或缺省），供下次恢复时重新计算默认目录。
+
+模板来源支持 `--name`、`--alert`、`--env`、`--volume`、`--dataset`、`--forward` 覆盖。custom / jupyter 还支持 `--cpu-pinning`；单机类型还支持原有镜像、架构、CPU、内存和 GPU 参数，custom 另支持命令、shell 和工作目录。只有显式传入的参数生效；布尔值可用 `--alert=false` 关闭。列表参数替换对应列表；volume 和 dataset 各替换自身类型的挂载，保留另一类型。模板模式下 `--selector` 仅接受一条 `kubernetes.io/hostname=In:...` 或 `NotIn:...`，以保证保存的模板能被网页准确恢复；其它选择器使用原有 `--file`。
+
+`--set PATH=JSON` 可重复，路径相对于模板 `data`，用于覆盖复杂字段，例如 `--set worker.replicas=4`、`--set 'nodeSelector.nodes=["node-a"]'`、`--set 'envs=[]'`。支持公共表单字段和当前类型的 `task`（单机）或 `ps` / `worker`（分布式）字段；拒绝未知字段、错误类型、null、数组下标及无效路径。对象/数组整体替换，不做隐式合并；重复路径按最后一次取值。先应用普通 flags，再按顺序应用 `--set`。节点限制可用 `--set nodeSelector.enable=false` 关闭；启用时节点列表不得为空。模板资源使用前端的非负整数 CPU 核数和 GiB 内存；`--memory` 必须能精确转换成整数 GiB。
+
+CLI 指定节点限制时自动启用开关：`--selector`、非空的 `--set nodeSelector.nodes=...` 会设置 `enable=true`；整体覆盖 `nodeSelector` 时，省略 `enable` 也按 `true` 处理，同一对象中显式给出的 `false` 则保留。覆盖按顺序执行，可在最后追加 `--set nodeSelector.enable=false` 关闭。仅修改 `mode` 或清空 `nodes` 不自动改变开关；启用状态下空名单仍报错。此便利行为只用于显式参数覆盖，导入模板本身不会自动启用节点限制。生成请求时对节点名单去空白、去重并移除空项；保存的模板保留覆盖后的原始名单，与前端一致。
+
+导入先执行对应前端页面已有的迁移与兼容处理，再拒绝表单字段及数组元素中的非法 `null`，错误说明字段路径；缺省的可选字段不等同于 `null`。镜像兼容也按类型处理：custom、jupyter、pytorch、tensorflow 的旧字符串镜像或缺省 `archs` 会补 `linux/amd64`；WebIDE 要求镜像对象，缺省 `archs` 补 `[]`。显式架构列表不改写，实际架构调度仍由后端决定。
+
+表单校验区分缺失字段和显式零值：导入的 `nodeSelector.enable` 必须存在，vGPU 列表每项必须提供非负整数 `value`（允许 `0`）；`nodeSelector.mode` 仅在缺失时默认 `include`，显式空字符串报错。作业名称沿用前端最多 40 个 UTF-16 编码单元的长度限制。`tensorboardLogDir` 按原值校验，仅允许空字符串或以 `/` 开头的路径，然后为请求计算默认值或去除两端空白；原值仍保存在模板中。转发名称及挂载路径也校验实际提交的原值，不因临时去空白而接受非法输入；这项修正同样适用于 `--file` 的请求校验。CLI 保留端口范围等额外有效性检查，以及缺省列表、GPU 和单机任务元数据的兼容补全。
+
+`--set` 只用于模板来源，`--template` 不可与模板来源组合。分布式命令通过 `--set ps...` / `--set worker...` 指定任务覆盖，不提供有歧义的全任务镜像/资源覆盖。最终请求与重新保存的模板都由覆盖后的同一份配置生成，后续网页克隆和 CLI 导出可继续使用。输出、当前身份/队列及退出码沿用普通创建命令。
+
+```bash
+crater job template source-job > template.json
+crater job create custom --from-template template.json --name retry --command 'bash retry.sh'
+crater job create custom --from-job source-job --name retry --set nodeSelector.enable=false
+crater job create pytorch --from-job source-ddp --set worker.replicas=4
+```
+
 ### `crater job create jupyter|webide`
 - **描述**: 创建交互式作业。支持 flags 构造常用请求，也支持 `--file` 传入完整 JSON 请求体。
 - **位置参数**: 无；如果提供任何位置参数，返回 `usage_error`。
 - **选项**:
   - `--file` (string): 从文件读取完整 JSON 请求体；提供后忽略其它创建 flags。文件必须只包含一个 JSON 对象，未知字段会在发起请求前被拒绝。
-  - `--name` (string, required without `--file`): 显示名称。
-  - `--image` (string, required without `--file`): 镜像地址。
+  - `--name` (string, required without `--file` or a template source): 显示名称。
+  - `--image` (string, required without `--file` or a template source): 镜像地址。
   - `--arch` (stringSlice): 镜像架构。
   - `--cpu` (float, default `1`): CPU 请求量，必须大于等于 0。
-  - `--memory` (string, required without `--file`): 内存请求量，不能为负数。
+  - `--memory` (string, required without `--file` or a template source): 内存请求量，不能为负数。
   - `--gpu` (int, default `0`): GPU 数量，必须大于等于 0。
   - `--gpu-resource` (string, default `nvidia.com/gpu`): GPU 资源名；`--gpu > 0` 时必填。
   - `--env` (stringArray): `KEY=VALUE`，可重复。
@@ -631,8 +662,8 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - **`--json` 的 `data`**：`job`。
 - **状态**: [x] Completed
 
-### `crater job create tensorflow|pytorch --file <json>`
-- **描述**: 创建 TensorFlow 或 PyTorch 分布式作业。由于后端 `tasks[]` 结构较复杂，CLI 要求通过 `--file` 传入与前端/后端 DTO 对齐的完整 JSON 请求体。
+### `crater job create tensorflow|pytorch`
+- **描述**: 创建 TensorFlow 或 PyTorch 分布式作业。使用 `--file` 提供完整 JSON 创建请求，或使用上文的 `--from-template` / `--from-job` 并覆盖配置。
 - **位置参数**: 无；如果提供任何位置参数，返回 `usage_error`。
 - **本地校验**:
   - `name` 必填。
