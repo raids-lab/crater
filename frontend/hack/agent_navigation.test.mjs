@@ -302,6 +302,44 @@ test('matching route but different form capability cannot start a continuation',
   assert.equal(h.calls(), 0)
 })
 
+test('form application waits for durable confirmation and leaves all values untouched on 503', async () => {
+  const runtime = {
+    instanceId: 'instance',
+    capability: { id: 'job.jupyter', schemaVersion: 1 },
+    apply: async (_patches, beforeApply) => {
+      await beforeApply(['gpu'])
+      applied += 1
+      return ['gpu']
+    },
+  }
+  let applied = 0
+  let fail = true
+  let switchAccount = false
+  const queueRef = { current: 'account-a' }
+  const apply = panelHandler('applyFormPatch', {
+    formRuntime: runtime,
+    formRuntimeRef: { current: runtime },
+    queueRef,
+    withToolAction: (action) => action(),
+    t: (key) => key,
+    toast: { success: () => {} },
+    saveToolOutput: async () => {
+      if (fail) throw new Error('503')
+      if (switchAccount) queueRef.current = 'account-b'
+      return { status: 'accepted' }
+    },
+  })
+  const part = { input: { instanceId: 'instance', capabilityId: 'job.jupyter', schemaVersion: 1 } }
+  await assert.rejects(apply('answer', part, []), /503/)
+  assert.equal(applied, 0)
+  fail = false
+  await apply('answer', part, [])
+  assert.equal(applied, 1)
+  switchAccount = true
+  await assert.rejects(apply('answer', part, []), /formChanged/)
+  assert.equal(applied, 1, 'an account switch while saving must not apply an old proposal')
+})
+
 test('image builds retain manual forms and template buttons without Agent registration', async () => {
   for (const name of ['pip-apt', 'dockerfile', 'envd', 'envd-raw']) {
     const source = await readFile(

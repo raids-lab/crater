@@ -74,7 +74,10 @@ export interface AgentFormRuntime {
   retryOptions?: () => Promise<void>
   options: () => Record<string, AgentFormOptionSet>
   preview?: (patches: readonly AgentFormPatch[]) => readonly string[]
-  apply: (patches: readonly AgentFormPatch[]) => Promise<string[]>
+  apply: (
+    patches: readonly AgentFormPatch[],
+    beforeApply?: (changedPaths: readonly string[]) => Promise<void>
+  ) => Promise<string[]>
 }
 
 export interface AgentPageContext {

@@ -278,6 +278,7 @@ func toServiceLLMConfig(req *updatePersonalLLMConfigReq) *service.LLMConfig {
 // UserChat starts an Agent turn and streams the response.
 //
 //	@Summary		Chat with Crater-Agent
+//	@Description	Continuation requests require continuationToolCallId and use saved history scoped to the active account.
 //	@Tags			Agent
 //	@Accept			json
 //	@Produce		text/event-stream

@@ -10,7 +10,6 @@ import type {
   AgentFormFieldDescriptor,
   AgentFormOption,
   AgentFormOptionSet,
-  AgentFormPatch,
   AgentFormRuntime,
 } from '@/components/agent/agent-context'
 
@@ -140,7 +139,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         }
         return options
       },
-      apply: async (patches: readonly AgentFormPatch[]) => {
+      apply: async (patches, beforeApply) => {
         const validatedPatches = patches.map((patch) => {
           const field = allowedFields.get(patch.path)
           if (!field || !matchesValueType(patch.value, field.valueType)) return undefined
@@ -174,28 +173,24 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           }
         }
 
-        const changedPaths: FieldPath<TValues>[] = []
+        const dependencies = changes.flatMap(({ path, value }) => {
+          if (!path.endsWith('.resource.gpu.model') || form.getValues(path) === value) return []
+          const resourcePath = path.slice(0, -'.gpu.model'.length)
+          return ['network.enabled', 'network.model', 'vgpu.enabled', 'vgpu.models'].map(
+            (dependency) => `${resourcePath}.${dependency}` as FieldPath<TValues>
+          )
+        })
+        const changedPaths = [...new Set([...dependencies, ...changes.map(({ path }) => path)])]
+        if (changedPaths.length === 0) return []
+        // Persist the confirmation before any values or dependent field state are changed.
+        if (beforeApply) await beforeApply(changedPaths)
         const setField = (path: FieldPath<TValues>, value: unknown) => {
           form.setValue(path, value as FieldPathValue<TValues, typeof path>, {
             shouldDirty: true,
             shouldTouch: true,
           })
-          changedPaths.push(path)
         }
-        for (const { path, value } of changes) {
-          if (!path.endsWith('.resource.gpu.model') || form.getValues(path) === value) continue
-          const resourcePath = path.slice(0, -'.gpu.model'.length)
-          for (const dependency of [
-            'network.enabled',
-            'network.model',
-            'vgpu.enabled',
-            'vgpu.models',
-          ]) {
-            const dependencyPath = `${resourcePath}.${dependency}` as FieldPath<TValues>
-            form.resetField(dependencyPath)
-            changedPaths.push(dependencyPath)
-          }
-        }
+        for (const path of dependencies) form.resetField(path)
         for (const { path, value } of changes) {
           setField(path, value)
         }

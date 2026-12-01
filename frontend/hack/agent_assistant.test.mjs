@@ -118,7 +118,27 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     { path: network, value: false, reason: 'Requested' },
   ]
   assert.equal(runtime.preview(patches)[0], 'craterAgent.gpuDependenciesReset')
-  await runtime.apply(patches)
+  const before = JSON.stringify(values)
+  await assert.rejects(
+    runtime.apply(patches, async () => {
+      throw new Error('503 confirmation unavailable')
+    }),
+    /503/
+  )
+  assert.equal(JSON.stringify(values), before)
+  assert.equal(resets.length, 0, 'failed confirmation must not reset RDMA or vGPU')
+  let confirm
+  const waiting = runtime.apply(
+    patches,
+    () =>
+      new Promise((resolve) => {
+        confirm = resolve
+      })
+  )
+  assert.equal(JSON.stringify(values), before, 'pending confirmation must not mutate values')
+  assert.equal(resets.length, 0)
+  confirm()
+  await waiting
   assert.equal(resets.length, 4)
   assert.equal(values[gpu], 'new')
   assert.equal(values[network], false)

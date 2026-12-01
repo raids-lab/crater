@@ -90,6 +90,7 @@ import {
   atomAgentPageResourceContext,
   atomAgentPanelOpen,
   atomAgentUserFloatingButtonEnabled,
+  atomUserContext,
   atomUserInfo,
 } from '@/utils/store'
 
@@ -546,6 +547,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const { t } = useTranslation()
   const user = useAtomValue(atomUserInfo)
   const userID = user?.id
+  const queue = useAtomValue(atomUserContext)?.queue
+  const queueRef = useRef(queue)
+  queueRef.current = queue
   const [input, setInput] = useState('')
   const [open, setOpen] = useAtom(atomAgentPanelOpen)
   const actionContext = useAtomValue(atomAgentActionContext)
@@ -1089,13 +1093,14 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       setMessages((current) =>
         current.map((message) => (message.id === saved.id ? saved : message))
       )
-      return
+      return response.data.output as Record<string, unknown>
     }
     await addToolOutput({
       tool: part.type.slice('tool-'.length),
       toolCallId: part.toolCallId,
       output,
     })
+    return output
   }
 
   const withToolAction = async <T,>(action: () => Promise<T>) => {
@@ -1184,9 +1189,22 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       ) {
         throw new Error(t('craterAgent.formChanged'))
       }
-      const changedPaths = await formRuntime.apply(patches)
+      const runtime = formRuntime
+      const originatingQueue = queueRef.current
+      const changedPaths = await runtime.apply(patches, async (paths) => {
+        const saved = await saveToolOutput(messageID, part, {
+          status: 'accepted',
+          changedPaths: paths,
+        })
+        if (
+          saved?.status !== 'accepted' ||
+          queueRef.current !== originatingQueue ||
+          formRuntimeRef.current?.instanceId !== runtime.instanceId
+        ) {
+          throw new Error(t('craterAgent.formChanged'))
+        }
+      })
       if (changedPaths.length === 0) throw new Error(t('craterAgent.formChanged'))
-      await saveToolOutput(messageID, part, { status: 'accepted', changedPaths })
       toast.success(t('craterAgent.formApplied'))
       return changedPaths
     })

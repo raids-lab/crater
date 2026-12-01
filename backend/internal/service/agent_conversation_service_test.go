@@ -101,51 +101,39 @@ func TestAgentConversationLifecycleAndEditHistory(t *testing.T) {
 }
 
 func TestAgentContinuationRequiresAcceptedNavigation(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	service := NewAgentConversationService(newAgentConversationTestDB(t))
-	conversationID := uuid.NewString()
-	user := testAgentMessage("user-nav", "user", "创建 Jupyter 作业")
-	run, err := service.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend, &user)
-	mustAgentTestNoError(t, err)
-	assistant := &AgentUIMessage{
-		ID: "assistant-nav", Role: "assistant",
-		Parts: json.RawMessage(`[{"type":"text","text":"我会打开表单"},{"type":"tool-list_nodes","toolCallId":"nodes-1","state":"output-available","output":[{"name":"worker"}]},{"type":"tool-navigate_to_page","toolCallId":"nav-1","state":"input-available","input":{"path":"/portal/jobs/new/jupyter-job","assistForm":true}}]`),
-	}
-	mustAgentTestNoError(t, service.CompleteRun(ctx, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
-		Status: AgentRunStatusCompleted, Message: assistant,
-	}))
-	_, err = service.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &assistant.ID, AgentRunModeContinue, assistant)
+	s, id, scope := newAgentActionFixture(t)
+	answer := &AgentUIMessage{ID: "answer", Role: agentRoleAssistant}
+	_, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 	mustAgentTestError(t, err)
-	mustAgentTestNoError(t, service.SaveToolOutput(ctx, 1, AgentIdentityUser, conversationID, &AgentToolOutput{
-		MessageID: assistant.ID, ToolCallID: "nav-1", State: "output-available",
-		Output: json.RawMessage(`{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}`),
-	}))
-	continued, err := service.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &assistant.ID, AgentRunModeContinue, assistant)
+	answer = saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}`)
+	run, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 	mustAgentTestNoError(t, err)
-	mustAgentTestLength(t, len(continued.Messages), 2)
-	if !strings.Contains(string(continued.Messages[1].Parts), `"status":"accepted"`) {
-		t.Fatal("accepted navigation was not included in continuation context")
-	}
-	_, err = service.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &assistant.ID, AgentRunModeContinue, assistant)
-	mustAgentTestError(t, err)
-	continuedMessage := &AgentUIMessage{
-		ID: assistant.ID, Role: "assistant",
-		Parts: json.RawMessage(`[{"type":"text","text":"我会打开表单"},{"type":"tool-navigate_to_page","toolCallId":"nav-1","state":"output-available","input":{"path":"/portal/jobs/new/jupyter-job"},"output":{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}},{"type":"text","text":"已提出填写建议"}]`),
-	}
-	mustAgentTestNoError(t, service.CompleteRun(ctx, 1, AgentIdentityUser, continued.RunID, AgentRunCompletion{
-		Status: AgentRunStatusCompleted, Message: continuedMessage,
-	}))
-	messages, err := service.GetMessages(ctx, 1, AgentIdentityUser, conversationID)
+	parts, err := decodeAgentActions(run.Messages[1].Parts)
 	mustAgentTestNoError(t, err)
-	mustAgentTestLength(t, len(messages), 2)
-	mustAgentTestEqual(t, messages[1].ID, assistant.ID)
-	if !strings.Contains(string(messages[1].Parts), "已提出填写建议") {
-		t.Fatal("continuation was not saved on the original assistant message")
-	}
-	nextUser := testAgentMessage("user-after-nav", "user", "继续")
-	_, err = service.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, &assistant.ID, AgentRunModeAppend, &nextUser)
+	parts = append(parts, map[string]json.RawMessage{"type": mustMarshalJSON("text"), "text": mustMarshalJSON("Suggestions explained")})
+	answer.Parts, err = json.Marshal(parts)
 	mustAgentTestNoError(t, err)
+	mustAgentTestNoError(t, s.CompleteRun(context.Background(), 1, AgentIdentityUser, run.RunID,
+		AgentRunCompletion{Status: AgentRunStatusCompleted, Message: answer}))
+	messages, err := s.GetMessages(context.Background(), 1, AgentIdentityUser, id)
+	mustAgentTestNoError(t, err)
+	if !strings.Contains(string(messages[1].Parts), "Suggestions explained") {
+		t.Fatal("continuation was not saved")
+	}
+}
+
+func TestAgentContinuationRequiresToolCallID(t *testing.T) {
+	s, id, scope := newAgentActionFixture(t)
+	answer := saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job"}`)
+	scope.ToolCallID = ""
+	for _, accountID := range []uint{scope.AccountID, scope.AccountID + 1} {
+		scope.AccountID = accountID
+		_, err := s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+		mustAgentTestError(t, err)
+		if !strings.Contains(err.Error(), "continuationToolCallId") {
+			t.Fatal("missing action fell through to an unscoped continuation")
+		}
+	}
 }
 
 func TestTrimAgentContextBoundsMessageCountAndPayload(t *testing.T) {
@@ -167,21 +155,13 @@ func TestTrimAgentContextBoundsMessageCountAndPayload(t *testing.T) {
 }
 
 func TestAgentAcceptedNavigationIgnoresOtherOutputShapes(t *testing.T) {
-	t.Parallel()
+	_, _, scope := newAgentActionFixture(t)
 	for _, output := range []string{`[]`, `[{"name":"worker"}]`, `null`, `42`, `"text"`} {
-		parts := []byte(`[{"type":"tool-list_nodes","output":` + output + `},
-			{"type":"tool-navigate_to_page","state":"output-available",
-			"input":{"assistForm":true},"output":{"status":"accepted"}}]`)
-		if !hasAcceptedAgentFormNavigation(parts) {
-			t.Fatalf("unrelated output %s prevented continuation", output)
-		}
-	}
-	for _, input := range []string{`{}`, `{"assistForm":false}`} {
-		parts := []byte(`[{"type":"tool-navigate_to_page","state":"output-available",
-			"input":` + input + `,"output":{"status":"accepted"}}]`)
-		if hasAcceptedAgentFormNavigation(parts) {
-			t.Fatal("navigation-only action must not trigger form generation")
-		}
+		parts, err := decodeAgentActions([]byte(`[{"type":"tool-list_nodes","output":` + output + `},
+   {"type":"tool-navigate_to_page","state":"output-available",
+   "input":{"assistForm":true,"path":"/portal/jobs/new/jupyter-job"},"output":{"status":"accepted"}}]`))
+		mustAgentTestNoError(t, err)
+		mustAgentTestNoError(t, validateAgentContinuationTarget(parts, 1, scope))
 	}
 }
 

@@ -8103,6 +8103,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: Continuation requests require continuationToolCallId and use saved
+        history scoped to the active account.
       parameters:
       - description: Agent identity scope
         enum:

@@ -5330,6 +5330,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Continuation requests require continuationToolCallId and use saved history scoped to the active account.",
                 "consumes": [
                     "application/json"
                 ],

@@ -153,9 +153,9 @@ func startAgentActionRun(
 		}
 	}
 	setAgentActionStatus(parts, scope.ToolCallID, AgentRunStatusRunning, runID)
-	encoded, err := json.Marshal(parts)
+	encoded, err := encodeAgentMessageParts(parts)
 	if err != nil {
-		return bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent action")
+		return err
 	}
 	message.Parts = datatypes.JSON(encoded)
 	if err := tx.Model(message).Update("parts", message.Parts).Error; err != nil {
@@ -243,9 +243,9 @@ func saveAgentActionProposal(
 		before = append(before, part)
 	}
 	setAgentActionStatus(before, run.TriggerToolCallID, status, run.ID)
-	encoded, err := json.Marshal(before)
+	encoded, err := encodeAgentMessageParts(before)
 	if err != nil {
-		return bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent action result")
+		return err
 	}
 	if err := tx.WithContext(ctx).Model(trigger).Update("parts", datatypes.JSON(encoded)).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent action proposal")
@@ -266,9 +266,9 @@ func finishAgentAction(ctx context.Context, tx *gorm.DB, run *model.AgentRun, st
 		return err
 	}
 	setAgentActionStatus(parts, run.TriggerToolCallID, status, run.ID)
-	encoded, err := json.Marshal(parts)
+	encoded, err := encodeAgentMessageParts(parts)
 	if err != nil {
-		return bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent action result")
+		return err
 	}
 	if err := tx.WithContext(ctx).Model(&message).Update("parts", datatypes.JSON(encoded)).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent action result")
@@ -277,7 +277,7 @@ func finishAgentAction(ctx context.Context, tx *gorm.DB, run *model.AgentRun, st
 }
 
 func mergeScopedAgentToolOutput(ctx context.Context, tx *gorm.DB, message *model.AgentMessage, result *AgentToolOutput) ([]byte, error) {
-	origin, err := loadAgentActionOrigin(tx.WithContext(ctx), message, result.AccountID)
+	origin, err := readAgentActionOrigin(tx.WithContext(ctx), message)
 	if err != nil {
 		return nil, err
 	}
@@ -299,20 +299,19 @@ func mergeScopedAgentToolOutput(ctx context.Context, tx *gorm.DB, message *model
 	if incoming.Status != agentActionAccepted && incoming.Status != agentActionRejected {
 		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation status")
 	}
+	if origin.AccountID != result.AccountID {
+		if !isAgentActionCancellation(&incoming) {
+			return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
+		}
+		return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
+	}
 	if ignoreResolvedAgentAction(part, &input, &incoming) {
-		return message.Parts, nil
+		return encodeAgentMessageParts(parts)
 	}
 	if err := applyAgentActionOutput(tx, message, origin, parts, index, &input, &incoming, result); err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(parts)
-	if err != nil {
-		return nil, bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent confirmation")
-	}
-	if len(encoded) > agentMaximumMessagePartsBytes {
-		return nil, bizerr.BadRequest.ParameterError.New("Agent message is too large")
-	}
-	return encoded, nil
+	return encodeAgentMessageParts(parts)
 }
 
 func ignoreResolvedAgentAction(part map[string]json.RawMessage, input *agentActionInput, incoming *agentActionOutput) bool {
@@ -422,6 +421,17 @@ func updateAgentActionDependencies(parts []map[string]json.RawMessage, kind stri
 }
 
 func loadAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage, accountID uint) (*model.AgentRun, error) {
+	origin, err := readAgentActionOrigin(tx, message)
+	if err != nil {
+		return nil, err
+	}
+	if accountID == 0 || origin.AccountID != accountID {
+		return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
+	}
+	return origin, nil
+}
+
+func readAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage) (*model.AgentRun, error) {
 	if message.RunID == nil || message.Role != agentRoleAssistant {
 		return nil, agentConversationChanged()
 	}
@@ -429,10 +439,35 @@ func loadAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage, accountID u
 	if err := tx.First(&origin, "id = ?", *message.RunID).Error; err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent action origin")
 	}
-	if accountID == 0 || origin.AccountID != accountID {
-		return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; send a new request")
-	}
 	return &origin, nil
+}
+
+func isAgentActionCancellation(output *agentActionOutput) bool {
+	return output.Status == agentActionRejected ||
+		(output.Status == agentActionAccepted && output.AssistanceStatus == agentActionSkipped)
+}
+
+func cancelOtherAccountActions(tx *gorm.DB, message *model.AgentMessage, accountID uint,
+	parts []map[string]json.RawMessage,
+) ([]byte, error) {
+	for _, part := range parts {
+		if !isAgentConfirmationPart(part["type"]) {
+			continue
+		}
+		if agentPartString(part, "state") == agentToolStatePending {
+			part["state"], part["output"] = mustMarshalJSON(agentToolStateAvailable), json.RawMessage(`{"status":"rejected"}`)
+		} else if agentNavigationUnfinished(part) {
+			setAgentActionStatus(parts, agentPartString(part, "toolCallId"), agentActionSkipped, "")
+		}
+	}
+	if err := tx.Model(&model.AgentRun{}).Where(
+		"conversation_id = ? AND trigger_message_id = ? AND account_id = ? AND status = ?",
+		message.ConversationID, message.ID, accountID, AgentRunStatusRunning,
+	).Updates(map[string]any{"status": AgentRunStatusCanceled, "finished_at": time.Now(),
+		"error_message": "Agent action canceled after account change"}).Error; err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to cancel earlier account actions")
+	}
+	return encodeAgentMessageParts(parts)
 }
 
 func validateAgentContinuationTarget(parts []map[string]json.RawMessage, index int, scope AgentRunScope) error {

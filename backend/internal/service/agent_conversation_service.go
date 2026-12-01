@@ -453,7 +453,7 @@ func (s *AgentConversationService) DeleteConversation(
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.ensureOwnedConversation(ctx, tx, userID, identity, conversationID); err != nil {
+		if err := ensureOwnedAgentConversation(ctx, tx, userID, identity, conversationID); err != nil {
 			return err
 		}
 		if err := tx.Unscoped().Where("conversation_id = ?", conversationID).
@@ -488,7 +488,7 @@ func (s *AgentConversationService) CancelActiveRun(
 	}
 	canceled := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.ensureOwnedConversation(ctx, tx, userID, identity, conversationID); err != nil {
+		if err := ensureOwnedAgentConversation(ctx, tx, userID, identity, conversationID); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -543,6 +543,9 @@ func (s *AgentConversationService) PrepareRun(
 	expectedRole := agentRoleUser
 	if mode == AgentRunModeContinue {
 		expectedRole = agentRoleAssistant
+		// Continuations only use the identifier; all parts come from the saved message.
+		candidate = &AgentUIMessage{ID: candidate.ID, Role: candidate.Role,
+			Parts: json.RawMessage(`[{"type":"text","text":"Continue saved action"}]`)}
 	}
 	if err := validateAgentUIMessage(candidate, expectedRole); err != nil {
 		return nil, err
@@ -553,18 +556,16 @@ func (s *AgentConversationService) PrepareRun(
 	if len(scopes) > 0 {
 		scope = scopes[0]
 	}
+	if mode == AgentRunModeContinue && scope.ToolCallID == "" {
+		return nil, bizerr.BadRequest.MissingParameter.New("continuationToolCallId is required; refresh the page and confirm again")
+	}
 	if err := ValidateAgentPageContext(scope.PageContext, identity); err != nil {
 		return nil, err
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if mode == AgentRunModeContinue && scope.ToolCallID != "" {
+		if mode == AgentRunModeContinue {
 			return prepareAgentActionContinuation(
 				ctx, tx, userID, identity, conversationID, parentMessageID, candidate, prepared, scope,
-			)
-		}
-		if mode == AgentRunModeContinue {
-			return prepareAgentContinuationTransaction(
-				ctx, tx, userID, identity, conversationID, parentMessageID, candidate, prepared,
 			)
 		}
 		return prepareAgentRunTransaction(
@@ -606,15 +607,9 @@ func (s *AgentConversationService) CompleteRun(
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var run model.AgentRun
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ? AND user_id = ? AND identity_scope = ?", runID, userID, identity).
-			First(&run).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return bizerr.NotFound.DataBaseNotFound.New("Agent run not found")
-		}
+		run, err := lockAgentRunForCompletion(ctx, tx, runID, userID, identity)
 		if err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent run")
+			return err
 		}
 		if isTerminalRunStatus(run.Status) {
 			return nil
@@ -639,6 +634,27 @@ func (s *AgentConversationService) CompleteRun(
 		}
 		return nil
 	})
+}
+
+func lockAgentRunForCompletion(ctx context.Context, tx *gorm.DB, runID string,
+	userID uint, identity AgentIdentity,
+) (model.AgentRun, error) {
+	var run model.AgentRun
+	err := tx.Where("id = ? AND user_id = ? AND identity_scope = ?", runID, userID, identity).First(&run).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return run, bizerr.NotFound.DataBaseNotFound.New("Agent run not found")
+	}
+	if err != nil {
+		return run, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent run")
+	}
+	// Confirmation, cancellation and completion must lock the conversation first.
+	if err := ensureOwnedAgentConversation(ctx, tx, userID, identity, run.ConversationID); err != nil {
+		return run, err
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&run).Error; err != nil {
+		return run, bizerr.Internal.DatabaseError.Wrap(err, "failed to lock Agent run")
+	}
+	return run, nil
 }
 
 func (s *AgentConversationService) finalizeFailedCompletion(
@@ -677,99 +693,6 @@ const (
 	agentMaximumContextMessages = 100
 	agentMaximumContextBytes    = 256 << 10
 )
-
-func prepareAgentContinuationTransaction(
-	ctx context.Context,
-	tx *gorm.DB,
-	userID uint,
-	identity AgentIdentity,
-	conversationID string,
-	parentMessageID *string,
-	candidate *AgentUIMessage,
-	prepared *PreparedAgentRun,
-) error {
-	conversation, err := findOrCreateAgentConversation(ctx, tx, userID, identity, conversationID)
-	if err != nil {
-		return err
-	}
-	if err := ensureNoRunningAgentRun(ctx, tx, conversationID); err != nil {
-		return err
-	}
-	active, err := activeAgentMessages(ctx, tx, conversationID)
-	if err != nil {
-		return err
-	}
-	if len(active) == 0 || parentMessageID == nil || *parentMessageID != candidate.ID ||
-		active[len(active)-1].ID != candidate.ID || active[len(active)-1].Role != agentRoleAssistant ||
-		!hasAcceptedAgentFormNavigation(active[len(active)-1].Parts) {
-		return agentConversationChanged()
-	}
-	var priorRuns int64
-	if err := tx.WithContext(ctx).Model(&model.AgentRun{}).
-		Where("conversation_id = ? AND trigger_message_id = ? AND status IN ?", conversationID, candidate.ID,
-			[]string{AgentRunStatusRunning, AgentRunStatusCompleted}).
-		Count(&priorRuns).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to check Agent continuation")
-	}
-	if priorRuns > 0 {
-		return agentConversationChanged()
-	}
-
-	runID := uuid.NewString()
-	now := time.Now()
-	run := model.AgentRun{
-		ID:               runID,
-		ConversationID:   conversationID,
-		UserID:           userID,
-		IdentityScope:    string(identity),
-		TriggerMessageID: candidate.ID,
-		Status:           AgentRunStatusRunning,
-		StartedAt:        now,
-	}
-	if err := tx.Create(&run).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to create Agent continuation")
-	}
-	if err := tx.Model(conversation).Update("updated_at", now).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to update Agent conversation")
-	}
-	contextRecords, err := excludeFailedAgentTurns(tx, conversationID, trimAgentContext(active))
-	if err != nil {
-		return err
-	}
-	prepared.RunID = runID
-	prepared.Messages = messageRecordsToDTO(contextRecords)
-	return nil
-}
-
-func hasAcceptedAgentFormNavigation(parts []byte) bool {
-	var values []struct {
-		Type   string          `json:"type"`
-		State  string          `json:"state"`
-		Output json.RawMessage `json:"output"`
-		Input  json.RawMessage `json:"input"`
-	}
-	if json.Unmarshal(parts, &values) != nil {
-		return false
-	}
-	for _, part := range values {
-		if part.Type != "tool-navigate_to_page" || part.State != agentToolStateAvailable {
-			continue
-		}
-		var output struct {
-			Status    string `json:"status"`
-			FormReady *bool  `json:"formReady"`
-		}
-		var input struct {
-			AssistForm bool `json:"assistForm"`
-		}
-		if json.Unmarshal(part.Input, &input) == nil && input.AssistForm &&
-			json.Unmarshal(part.Output, &output) == nil && output.Status == "accepted" &&
-			(output.FormReady == nil || *output.FormReady) {
-			return true
-		}
-	}
-	return false
-}
 
 func prepareAgentRunTransaction(
 	ctx context.Context,

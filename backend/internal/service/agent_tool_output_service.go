@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 
 	"gorm.io/datatypes"
@@ -173,14 +174,7 @@ func mergeAgentToolOutput(partsJSON []byte, toolOutput *AgentToolOutput) ([]byte
 	if !found {
 		return nil, bizerr.NotFound.DataBaseNotFound.New("Agent tool call not found")
 	}
-	updated, err := json.Marshal(parts)
-	if err != nil {
-		return nil, bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent message parts")
-	}
-	if len(updated) > agentMaximumMessagePartsBytes {
-		return nil, bizerr.BadRequest.ParameterError.New("Agent message is too large")
-	}
-	return updated, nil
+	return encodeAgentMessageParts(parts)
 }
 
 func isAgentConfirmationPart(raw json.RawMessage) bool {
@@ -209,5 +203,65 @@ func sameAgentToolOutput(part map[string]json.RawMessage, output *AgentToolOutpu
 
 func mustMarshalJSON(value string) json.RawMessage {
 	encoded, _ := json.Marshal(value)
+	return encoded
+}
+
+// Leave room for later confirmations without dropping text or interactive cards.
+func encodeAgentMessageParts(parts []map[string]json.RawMessage) ([]byte, error) {
+	encoded, err := json.Marshal(parts)
+	if err != nil {
+		return nil, bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent message")
+	}
+	const targetBytes = 240 << 10
+	indices := make([]int, 0, len(parts))
+	for index, part := range parts {
+		if strings.HasPrefix(agentPartString(part, "type"), "tool-") && !isAgentConfirmationPart(part["type"]) &&
+			len(part["output"]) > 512 {
+			indices = append(indices, index)
+		}
+	}
+	sort.Slice(indices, func(i, j int) bool { return len(parts[indices[i]]["output"]) > len(parts[indices[j]]["output"]) })
+	for _, index := range indices {
+		if len(encoded) <= targetBytes {
+			break
+		}
+		part := parts[index]
+		part["output"] = compactAgentReadEvidence(part)
+		encoded, err = json.Marshal(parts)
+		if err != nil {
+			return nil, bizerr.Internal.ServiceError.Wrap(err, "failed to encode shortened Agent message")
+		}
+	}
+	if len(encoded) > agentMaximumMessagePartsBytes {
+		return nil, bizerr.BadRequest.ParameterError.New("Agent message is too large; request a shorter answer")
+	}
+	return encoded, nil
+}
+
+func compactAgentReadEvidence(part map[string]json.RawMessage) json.RawMessage {
+	summary := map[string]any{
+		"truncated": true, "reference": agentPartString(part, "toolCallId"),
+		"notice": "Saved evidence shortened to fit the conversation. Query the object again for omitted details.",
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(part["output"], &items) == nil && items != nil {
+		const sampleCount = 3
+		const sampleBytes = 2 << 10
+		sample := make([]json.RawMessage, 0, sampleCount)
+		bytes := 0
+		for _, item := range items {
+			if len(sample) == sampleCount || bytes+len(item) > sampleBytes {
+				break
+			}
+			sample = append(sample, item)
+			bytes += len(item)
+		}
+		summary["items"], summary["total"], summary["omitted"] = sample, len(items), len(items)-len(sample)
+	}
+	encoded, _ := json.Marshal(summary)
+	if len(encoded) >= len(part["output"]) {
+		delete(summary, "items")
+		encoded, _ = json.Marshal(summary)
+	}
 	return encoded
 }
