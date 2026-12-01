@@ -14,7 +14,7 @@ type ImageClient interface {
 	CreateDockerfile(req DockerfileBuildRequest) (string, error)
 	CreateEnvd(req EnvdBuildRequest) (string, error)
 	RemoveKaniko(ids []uint, admin bool) (string, error)
-	ListImageRecords(admin bool) (*ListImageResponse, error)
+	ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error)
 	ListAvailableImages() ([]ImageInfo, error)
 	UploadImage(req ImageUploadRequest) (string, error)
 	DeleteImage(id uint) (string, error)
@@ -86,10 +86,6 @@ type ImageInfo struct {
 	ImagePackName    *string   `json:"imagepackName"`
 	ImageShareStatus string    `json:"imageShareStatus"`
 	Archs            []string  `json:"archs"`
-}
-
-type ListImageResponse struct {
-	ImageList []ImageInfo `json:"imageList"`
 }
 
 type AvailableImageListResp struct {
@@ -288,16 +284,9 @@ func (c *Client) RemoveKaniko(ids []uint, admin bool) (string, error) {
 	return c.postString(path, IDListRequest{IDList: ids})
 }
 
-func (c *Client) ListImageRecords(admin bool) (*ListImageResponse, error) {
-	path := ImagesPrefix + "/image"
-	if admin {
-		path = AdminImagesPrefix + "/image"
-	}
-	items, err := fetchAllListPages(c, path, "-createdAt", func(image ImageInfo) uint { return image.ID })
-	if err != nil {
-		return nil, err
-	}
-	return &ListImageResponse{ImageList: items}, nil
+func (c *Client) ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error) {
+	params := map[string]string{"sort": "-createdAt", "imageShareStatus": visibility}
+	return fetchResourceList(c, imageAdminPath("/image", admin), params, options, func(image ImageInfo) uint { return image.ID }, "imageList")
 }
 
 func (c *Client) ListAvailableImages() ([]ImageInfo, error) {
@@ -467,11 +456,8 @@ func (c *Client) get(path string, params map[string]string, result interface{}) 
 		}
 	}
 	resp, err := req.Get(path)
-	if err != nil {
-		return &NetworkError{Cause: err}
-	}
 	code, msg := responseCodeMsg(result)
-	return errorFromResponse(resp, code, msg)
+	return errorFromRequest(resp, err, code, msg)
 }
 
 func (c *Client) post(path string, body interface{}, result interface{}) error {
@@ -496,8 +482,6 @@ func responseCodeMsg(result interface{}) (int, string) {
 	case *Response[KanikoDetailResponse]:
 		return r.Code, r.Message
 	case *Response[KanikoPodResponse]:
-		return r.Code, r.Message
-	case *Response[ListImageResponse]:
 		return r.Code, r.Message
 	case *Response[AvailableImageListResp]:
 		return r.Code, r.Message

@@ -96,8 +96,8 @@ export const apiGetModelDownloadSummary = (category?: 'model' | 'dataset', signa
     }
   )
 
-export const apiGetModelDownload = (id: number) =>
-  apiV1Get<IResponse<ModelDownload>>(`model-download/models/downloads/${id}`)
+export const apiGetModelDownload = (id: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<ModelDownload>>(`model-download/models/downloads/${id}`, { signal })
 
 export const apiRetryModelDownload = ({ id, token, revision }: ModelDownloadActionReq) =>
   apiV1Post<IResponse<ModelDownload>>(`model-download/models/downloads/${id}/retry`, {
@@ -114,8 +114,8 @@ export const apiResumeModelDownload = ({ id, token }: ModelDownloadActionReq) =>
 export const apiDeleteModelDownload = (id: number) =>
   apiV1Delete<IResponse<string>>(`model-download/models/downloads/${id}`)
 
-export const apiGetModelDownloadLogs = (id: number) =>
-  apiV1Get<IResponse<string>>(`model-download/models/downloads/${id}/logs`)
+export const apiGetModelDownloadLogs = (id: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<string>>(`model-download/models/downloads/${id}/logs`, { signal })
 
 // Admin APIs
 

@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/snaptest"
 )
 
@@ -32,9 +35,9 @@ func TestCompleteResourceListsValidateIdentities(t *testing.T) {
 		{"admin account", []string{"admin", "account", "ls"}, "accounts", "9007199254740992", 2, "duplicate resource ID"},
 		{"template", []string{"template", "ls"}, "templates", "9007199254740992", 2, "duplicate resource ID"},
 		{"image builds", []string{"image", "build", "ls", "--all-pages", "--page-size", "1"}, "builds", "9007199254740992", 2, "duplicate resource ID"},
-		{"image", []string{"image", "ls"}, "images", "9007199254740992", 2, "duplicate resource ID"},
-		{"orders", []string{"order", "ls"}, "orders", "9007199254740992", 2, "duplicate resource ID"},
-		{"admin user", []string{"admin", "user", "ls"}, "users", "9007199254740992", 2, "duplicate resource ID"},
+		{"image", []string{"image", "ls", "--all-pages"}, "images", "9007199254740992", 2, "duplicate resource ID"},
+		{"orders", []string{"order", "ls", "--all-pages"}, "orders", "9007199254740992", 2, "duplicate resource ID"},
+		{"admin user", []string{"admin", "user", "ls", "--all-pages"}, "users", "9007199254740992", 2, "duplicate resource ID"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -53,7 +56,11 @@ func TestCompleteResourceListsValidateIdentities(t *testing.T) {
 					t.Errorf("unexpected request %s", r.URL)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"code":0,"data":{"items":[{"id":%s,"jobName":"job-b","extra":"kept"}],"page":%d,"page_size":1,"total":%d}}`, id, page, total)
+				items := fmt.Sprintf(`[{"id":%s,"jobName":"job-b","extra":"kept"}]`, id)
+				if tc.name == "account member removed" && page == 2 {
+					items = "[]"
+				}
+				_, _ = fmt.Fprintf(w, `{"code":0,"data":{"items":%s,"page":%d,"page_size":1,"total":%d}}`, items, page, total)
 			}))
 			defer server.Close()
 			env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
@@ -81,6 +88,109 @@ func TestCompleteResourceListsValidateIdentities(t *testing.T) {
 				t.Fatalf("rows=%+v", rows)
 			}
 		})
+	}
+}
+
+func TestResourceSinglePageFiltersUseBackend(t *testing.T) {
+	bin := snaptest.CraterExecutable(t)
+	for _, tc := range []struct {
+		command, path, query, key string
+	}{
+		{"image ls --visibility Private", api.ImagesPrefix + "/image", "imageShareStatus=Private&page=2&page_size=1&sort=-createdAt", "images"},
+		{"admin image ls", api.AdminImagesPrefix + "/image", "page=2&page_size=1&sort=-createdAt", "images"},
+		{"admin user ls --role User --status Active", api.AdminUsersPrefix, "page=2&page_size=1&role=2&sort=-id&status=2", "users"},
+		{"order ls --status pending --type job", api.ApprovalOrderPrefix, "page=2&page_size=1&status=Pending&type=job", "orders"},
+		{"admin order ls", api.AdminApprovalPrefix, "page=2&page_size=1", "orders"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) != 1 || r.URL.Path != tc.path || r.URL.Query().Encode() != tc.query {
+					t.Errorf("unexpected request %s", r.URL)
+					http.Error(w, "wrong list request", http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, `{"code":0,"data":{"items":[{"id":200}],"page":2,"page_size":1,"total":201}}`)
+			}))
+			defer server.Close()
+			env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
+			args := append(strings.Fields(tc.command), "--page", "2", "--page-size", "1", "--json", "--no-interactive")
+			result, err := snaptest.Run(bin, env, args)
+			var response struct{ Data map[string]json.RawMessage }
+			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			var rows []struct{ ID int }
+			var page api.Page[any]
+			if json.Unmarshal(response.Data[tc.key], &rows) != nil || len(rows) != 1 || rows[0].ID != 200 ||
+				json.Unmarshal(response.Data["pagination"], &page) != nil || page.Page != 2 || page.PageSize != 1 || page.Total != 201 || calls.Load() != 1 {
+				t.Fatalf("invalid single page %s, requests=%d", result.Stdout, calls.Load())
+			}
+		})
+	}
+}
+
+func TestLocallyFilteredListsUseOneCompleteRead(t *testing.T) {
+	bin := snaptest.CraterExecutable(t)
+	for _, tc := range []struct {
+		command, path, query, field, row string
+	}{
+		{"image ls --arch arm64 --owner k_ --search ä% --visibility Private", api.ImagesPrefix + "/image", "imageShareStatus=Private&sort=-createdAt", "images", `{"ID":1,"imageLink":"Ä%match","userInfo":{"nickname":"K_user"},"archs":["arm64"],"imageShareStatus":"Private"}`},
+		{"admin order ls --creator Alice --type job", api.AdminApprovalPrefix, "sort=-createdAt&type=job", "orders", `{"id":1,"creator":{"username":"alice"},"type":"job"}`},
+		{"admin user ls --search ALIce_ --role User --status Active", api.AdminUsersPrefix, "role=2&sort=-id&status=2", "users", `{"id":1,"name":"account","role":2,"status":2,"attributes":{"nickname":"Alice_1"}}`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) != 1 || r.URL.Path != tc.path || r.URL.Query().Encode() != tc.query {
+					t.Errorf("unexpected request %s", r.URL)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				rows := []json.RawMessage{json.RawMessage(tc.row)}
+				for id := 2; id <= 201; id++ {
+					rows = append(rows, json.RawMessage(fmt.Sprintf(`{"id":%d,"type":"job","imageShareStatus":"Private","userInfo":{"username":"match"}}`, id)))
+				}
+				var data any = rows
+				if tc.field == "images" {
+					data = map[string]any{"imageList": rows}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(api.Response[any]{Data: data})
+			}))
+			defer server.Close()
+			env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
+			result, err := snaptest.Run(bin, env, append(strings.Fields(tc.command), "--json", "--no-interactive", "--page-size", "1"))
+			var response struct{ Data map[string]json.RawMessage }
+			var rows []struct{ ID int }
+			var page api.Page[any]
+			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil ||
+				json.Unmarshal(response.Data[tc.field], &rows) != nil || len(rows) != 1 || rows[0].ID != 1 ||
+				json.Unmarshal(response.Data["pagination"], &page) != nil || page.Total != 1 || calls.Load() != 1 {
+				t.Fatalf("result=%+v err=%v requests=%d", result, err, calls.Load())
+			}
+		})
+	}
+}
+
+func TestLegacySharedUsersPreservesLargeIDs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/dataset/1/usersIn" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected shared users request %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"code":0,"data":[{"id":9007199254740992},{"id":9007199254740993}]}`)
+	}))
+	defer server.Close()
+	env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
+	result, err := snaptest.Run(snaptest.CraterExecutable(t), env, []string{"dataset", "users", "1", "--json", "--no-interactive"})
+	var response struct {
+		Data struct{ Users []struct{ ID uint64 } }
+	}
+	if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil || len(response.Data.Users) != 2 ||
+		response.Data.Users[0].ID != 9007199254740992 || response.Data.Users[1].ID != 9007199254740993 {
+		t.Fatalf("lost large IDs: result=%+v err=%v", result, err)
 	}
 }
 
@@ -120,33 +230,127 @@ func TestResourceListErrorSnapshots(t *testing.T) {
 	}
 }
 
+func TestAdminDownloadLiteralSearchBehindPageBoundary(t *testing.T) {
+	bin := snaptest.CraterExecutable(t)
+	prefix := strings.Repeat("x", 128)
+	for _, tc := range []struct{ input, name string }{
+		{prefix + "TAIL", prefix + "tail"},
+		{"ä_%", "Ä_%"},
+		{"group_x", "GROUP_x"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) != 1 || r.URL.Path != api.AdminModelDLPfx+"/models/downloads" || r.URL.Query().Encode() != "category=model" {
+					t.Errorf("unexpected request %s", r.URL)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				// The matching record at the end of the complete 201-row response
+				// would be missed by taking the first 200 rows before filtering.
+				items := make([]api.ModelDownloadResp, 201)
+				for i := range items {
+					items[i] = api.ModelDownloadResp{ID: uint(201 - i), Name: "other", Status: "Ready"}
+				}
+				items[0].Name, items[0].Status = tc.name, "Pending"
+				items[1].Name, items[2].Name, items[200].Name = tc.name, tc.name, tc.name
+				items[200].UpdatedAt = time.Unix(1, 0)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(api.Response[[]api.ModelDownloadResp]{Data: items})
+			}))
+			defer server.Close()
+			env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
+			result, err := snaptest.Run(bin, env, []string{"admin", "model-download", "ls", "--search", tc.input, "--category", "model", "--status", "Ready", "--page-size", "2", "--json", "--no-interactive"})
+			var response struct {
+				Data struct {
+					Downloads  []api.ModelDownloadResp
+					Pagination api.Page[any]
+				}
+			}
+			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil || calls.Load() != 1 ||
+				response.Data.Pagination.Total != 3 || len(response.Data.Downloads) != 2 || response.Data.Downloads[0].ID != 1 || response.Data.Downloads[1].ID != 200 {
+				t.Fatalf("result=%+v err=%v calls=%d", result, err, calls.Load())
+			}
+		})
+	}
+}
+
 func TestAdminDownloadReadPaths(t *testing.T) {
 	bin := snaptest.CraterExecutable(t)
 	for _, tc := range []struct {
-		name             string
-		args             []string
-		page, size, sort string
-		ids              []uint
-		total            int
+		name                           string
+		args                           []string
+		first, size, requests          int
+		sort, search, category, status string
+		ids                            []uint
+		total                          int
 	}{
-		{"single page", []string{"--page", "2", "--page-size", "1"}, "2", "1", "", []uint{1}, 2},
-		{"search before paging", []string{"--search", "Select", "--page-size", "1"}, "1", "200", "-id", []uint{1}, 1},
-		{"complete result", []string{"--all-pages"}, "1", "200", "-id", []uint{2, 1}, 0},
+		{
+			name: "single page", args: []string{"--page", "2", "--page-size", "1"},
+			first: 2, size: 1, requests: 1, ids: []uint{201}, total: 201,
+		},
+		{
+			name: "one search match among 201", args: []string{"--search", "Unique", "--page-size", "1"},
+			first: 1, size: 1, requests: 1, search: "Unique", ids: []uint{1}, total: 1,
+		},
+		{
+			name:  "second filtered page",
+			args:  []string{"--search", "Match", "--category", "model", "--status", "Ready", "--page", "2", "--page-size", "1"},
+			first: 2, size: 1, requests: 1, search: "Match", category: "model", status: "Ready", ids: []uint{3}, total: 3,
+		},
+		{
+			name:  "all filtered pages",
+			args:  []string{"--search", "Match", "--category", "model", "--status", "Ready", "--all-pages", "--page", "7", "--page-size", "2"},
+			first: 1, size: 2, requests: 2, sort: "-id", search: "Match", category: "model", status: "Ready", ids: []uint{1, 3, 2},
+		},
+		{
+			name: "default aggregation batch", args: []string{"--search", "Unique", "--all-pages"},
+			first: 1, size: 200, requests: 1, sort: "-id", search: "Unique", ids: []uint{1},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
+				call := int(calls.Add(1))
 				q := r.URL.Query()
-				if r.URL.Path != "/api/v1/admin/model-download/models/downloads" || q.Get("page") != tc.page || q.Get("page_size") != tc.size || q.Get("sort") != tc.sort || q.Get("include_summary") != "false" || q.Has("search") {
+				page := tc.first + call - 1
+				if call > tc.requests || r.URL.Path != "/api/v1/admin/model-download/models/downloads" ||
+					q.Get("page") != strconv.Itoa(page) || q.Get("page_size") != strconv.Itoa(tc.size) ||
+					q.Get("sort") != tc.sort || q.Get("include_summary") != "false" ||
+					q.Get("search") != tc.search || q.Get("category") != tc.category || q.Get("status") != tc.status {
 					t.Errorf("unexpected request %s", r.URL)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
 				}
-				items := `[{"id":2,"name":"other"},{"id":1,"name":"selected"}]`
-				if tc.page == "2" {
-					items = `[{"id":1,"name":"selected"}]`
+				// Page two sees a new, unrelated download. The matching set stays stable.
+				items := make([]api.ModelDownloadResp, 0)
+				for id := 200 + call; id > 0; id-- {
+					item := api.ModelDownloadResp{ID: uint(id), Name: "other", Category: "dataset", Status: "Pending"}
+					switch id {
+					case 1:
+						item.Name, item.Category, item.Status, item.UpdatedAt = "unique match", "model", "Ready", time.Unix(1, 0)
+					case 2, 3:
+						item.Name, item.Category, item.Status = "match", "model", "Ready"
+					case 4:
+						item.Name, item.Category = "match", "model"
+					case 5:
+						item.Name, item.Status = "match", "Ready"
+					}
+					if !strings.Contains(item.Name, strings.ToLower(q.Get("search"))) ||
+						(q.Has("category") && q.Get("category") != item.Category) ||
+						(q.Has("status") && q.Get("status") != item.Status) {
+						continue
+					}
+					items = append(items, item)
 				}
+				if tc.sort != "-id" {
+					slices.SortStableFunc(items, func(a, b api.ModelDownloadResp) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+				}
+				start, end := min((page-1)*tc.size, len(items)), min(page*tc.size, len(items))
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"code":0,"data":{"items":%s,"total":2,"page":%s,"page_size":%s}}`, items, tc.page, tc.size)
+				_ = json.NewEncoder(w).Encode(api.Response[api.Page[api.ModelDownloadResp]]{
+					Data: api.Page[api.ModelDownloadResp]{Items: items[start:end], Total: int64(len(items)), Page: page, PageSize: tc.size},
+				})
 			}))
 			defer server.Close()
 			env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
@@ -155,11 +359,14 @@ func TestAdminDownloadReadPaths(t *testing.T) {
 			var response struct {
 				Data struct {
 					Downloads  []struct{ ID uint }
-					Pagination *struct{ Total int }
-					Summary    json.RawMessage
+					Pagination *struct {
+						Page, Total int
+						PageSize    int `json:"page_size"`
+					}
+					Summary json.RawMessage
 				}
 			}
-			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil || calls.Load() != 1 {
+			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil || int(calls.Load()) != tc.requests {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, calls.Load())
 			}
 			var ids []uint
@@ -167,7 +374,8 @@ func TestAdminDownloadReadPaths(t *testing.T) {
 				ids = append(ids, item.ID)
 			}
 			p := response.Data.Pagination
-			if !slices.Equal(ids, tc.ids) || (tc.total == 0 && p != nil) || (tc.total > 0 && (p == nil || p.Total != tc.total)) || response.Data.Summary != nil {
+			if !slices.Equal(ids, tc.ids) || (tc.total == 0 && p != nil) ||
+				(tc.total > 0 && (p == nil || p.Total != tc.total || p.Page != tc.first || p.PageSize != tc.size)) || response.Data.Summary != nil {
 				t.Fatalf("unexpected payload: %s", result.Stdout)
 			}
 		})

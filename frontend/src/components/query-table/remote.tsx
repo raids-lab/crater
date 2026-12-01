@@ -48,8 +48,10 @@ export function RemoteDataTable<TData, TValue>({
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialColumnVisibility)
   const data = query.isError ? [] : (query.data?.items ?? [])
-  const rowsInactive = query.isPlaceholderData || query.isError || query.isPending
-  const total = query.data?.total ?? 0
+  const searchPending = state.search.trim() !== (state.params.search ?? '')
+  const rowsInactive = searchPending || query.isPlaceholderData || query.isError || query.isPending
+  const total =
+    !searchPending && query.isSuccess && !query.isPlaceholderData ? query.data.total : undefined
   const previousParams = useRef(state.params)
 
   const columnsWithSelection = useMemo(() => {
@@ -88,7 +90,7 @@ export function RemoteDataTable<TData, TValue>({
     data,
     columns: columnsWithSelection,
     getRowId,
-    pageCount: Math.ceil(total / state.pagination.pageSize),
+    pageCount: Math.ceil((total ?? 0) / state.pagination.pageSize),
     state: {
       pagination: state.pagination,
       sorting: state.sorting,
@@ -129,7 +131,7 @@ export function RemoteDataTable<TData, TValue>({
       toolbarConfig={toolbarConfig}
       multipleHandlers={rowsInactive ? undefined : multipleHandlers}
       rowsInactive={rowsInactive}
-      isShowingPlaceholder={query.isPlaceholderData}
+      isShowingPlaceholder={query.isPlaceholderData || searchPending}
       briefChildren={briefChildren}
       withI18n={withI18n}
       className={className}

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -226,13 +227,15 @@ func parseAdminUserIntFilters(c *gin.Context, key string) ([]uint8, error) {
 
 func parseAdminUserBannedFilters(c *gin.Context) ([]bool, error) {
 	values := c.QueryArray("banned")
-	result := make([]bool, 0, len(values))
+	result := make([]bool, 0, 2)
 	for _, value := range values {
 		parsed, err := strconv.ParseBool(value)
 		if err != nil {
 			return nil, bizerr.BadRequest.ParameterError.New(fmt.Sprintf("invalid banned filter %q", value))
 		}
-		result = append(result, parsed)
+		if !slices.Contains(result, parsed) {
+			result = append(result, parsed)
+		}
 	}
 	return result, nil
 }
@@ -299,8 +302,12 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 			db = db.Where(field.Or(u.BannedTimestamp.IsNull(), u.BannedTimestamp.Lte(now)))
 		}
 	}
-	db = db.Order(pagination.SortFields(request.Sort, adminUserSortFields, "id DESC")...)
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
+	unfiltered := request.Search == "" && len(roles) == 0 && len(statuses) == 0 && len(bannedFilters) == 0
+	if limit < 0 && c.Query("sort") == "" && unfiltered {
+		request.Sort = "-id" // The original complete user list used descending ID.
+	}
+	db = db.Order(pagination.SortFields(request.Sort, adminUserSortFields, "id DESC")...)
 	users, total, err := pagination.FindPage(db, offset, limit)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list users failed"))

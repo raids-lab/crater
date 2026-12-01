@@ -699,7 +699,7 @@ func TestAdminListProductionSort(t *testing.T) {
 		{"sort-fixture-c", "Alpha", stamp, model.RoleUser},
 		{"sort-fixture-a", "Alpha", stamp, model.RoleUser},
 		{"sort-fixture-b", "Alpha", stamp.Add(time.Hour), model.RoleUser},
-		{"sort-fixture-filtered", "Alpha", stamp.Add(2 * time.Hour), model.RoleAdmin},
+		{"sort-fixture-filtered", "Alpha", stamp.Add(-time.Hour), model.RoleAdmin},
 	} {
 		row := gorm.Model{ID: id, CreatedAt: testRow.created}
 		id++
@@ -720,6 +720,30 @@ func TestAdminListProductionSort(t *testing.T) {
 		t.Fatal(err)
 	}
 	type row struct{ ID uint }
+	t.Run("legacy defaults with no query parameters", func(t *testing.T) {
+		for _, tc := range []struct {
+			path string
+			want []row
+		}{
+			{"/v1/admin/accounts", []row{{101}, {102}, {103}, {104}}},
+			{"/v1/admin/users", []row{{105}, {104}, {103}, {102}, {101}}},
+		} {
+			t.Run(tc.path, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
+				var result resputil.Response[[]row]
+				requireListField(t, "HTTP status", rec.Code, http.StatusOK)
+				requireListSuccess(t, json.Unmarshal(rec.Body.Bytes(), &result))
+				var fixtures []row
+				for _, item := range result.Data {
+					if item.ID >= 101 {
+						fixtures = append(fixtures, item)
+					}
+				}
+				requireListSlice(t, fixtures, tc.want)
+			})
+		}
+	})
 	for _, tc := range []struct {
 		path, filters, explicitSort string
 		defaultIDs, explicitIDs     []row

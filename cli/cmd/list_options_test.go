@@ -294,7 +294,7 @@ func TestJobListIssuesAggregateSearchAndSortValidation(t *testing.T) {
 	cmd.Flags().String("from", "", "")
 	cmd.Flags().String("to", "", "")
 
-	_ = cmd.Flags().Set("search", strings.Repeat("界", jobMaxSearchRunes+1))
+	_ = cmd.Flags().Set("search", strings.Repeat("界", maxServerSearchRunes+1))
 	_ = cmd.Flags().Set("sort", "name,-name,unsupported,createdAt")
 	issues := jobListFilterIssues(cmd)
 

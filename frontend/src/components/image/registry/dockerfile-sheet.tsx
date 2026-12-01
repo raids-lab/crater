@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -36,15 +36,14 @@ import FormExportButton from '@/components/form/form-export-button'
 import FormImportButton from '@/components/form/form-import-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
-import { TagsInput } from '@/components/form/tags-input'
 import { MetadataFormDockerfile } from '@/components/form/types'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
 import {
-  FetchAllUniqueImageTagObjects,
   ImagePackSource,
   apiUserCreateByDockerfile,
   dockerfileImageLinkRegex,
@@ -218,11 +217,6 @@ function DockerfileSheetContent({
     submitDockerfileSheet(values)
   }
 
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
-  })
-
   useImageTemplateLoader({
     form: form,
     metadata: MetadataFormDockerfile,
@@ -264,13 +258,7 @@ function DockerfileSheetContent({
               </FormItem>
             )}
           />
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
           <FormField
             control={form.control}
             name="dockerfile"

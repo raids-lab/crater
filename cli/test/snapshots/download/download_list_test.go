@@ -114,23 +114,24 @@ func TestDownloadListProcessSummaryRequests(t *testing.T) {
 func TestDownloadListProcessPagination(t *testing.T) {
 	bin := snaptest.CraterExecutable(t)
 	for _, tc := range []struct {
-		name    string
-		items   []uint
-		total   int64
-		legacy  bool
-		page    int
-		code    string
-		message string
+		name           string
+		items          []uint
+		total          int64
+		legacy         bool
+		page, pageSize int
+		code           string
+		message        string
 	}{
-		{name: "V11 full page", page: 2, items: []uint{6, 7, 8, 9, 10}, total: 12},
-		{name: "V11 short last page", page: 2, items: []uint{6, 7}, total: 7},
-		{name: "V11 empty result", page: 2, items: []uint{}, total: 0},
+		{name: "V11 full page", page: 2, pageSize: 5, items: []uint{6, 7, 8, 9, 10}, total: 12},
+		{name: "V11 short last page", page: 2, pageSize: 5, items: []uint{6, 7}, total: 7},
+		{name: "V11 empty result", page: 2, pageSize: 5, items: []uint{}, total: 0},
+		{name: "server caps requested size", page: 2, pageSize: 2, items: []uint{3, 4}, total: 7},
 		{
 			name: "missing page metadata", legacy: true, total: 60,
 			items: []uint{21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40},
 			code:  errorcodes.ErrAPIOther, message: "page and page_size must be positive integers",
 		},
-		{name: "wrong page", page: 1, items: []uint{}, code: errorcodes.ErrAPIOther, message: "requested page 2, received page 1"},
+		{name: "wrong page", page: 1, pageSize: 5, items: []uint{}, code: errorcodes.ErrAPIOther, message: "requested page 2 (size 5), received page 1 (size 5)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +147,7 @@ func TestDownloadListProcessPagination(t *testing.T) {
 				}
 				data := map[string]any{"items": items, "total": tc.total, "summary": map[string]int64{}}
 				if !tc.legacy {
-					data["page"], data["page_size"] = tc.page, 5
+					data["page"], data["page_size"] = tc.page, tc.pageSize
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if err := json.NewEncoder(w).Encode(api.Response[map[string]any]{Data: data}); err != nil {
@@ -197,7 +198,7 @@ func TestDownloadListProcessPagination(t *testing.T) {
 				ids[i] = item.ID
 			}
 			if data.Downloads == nil || !reflect.DeepEqual(ids, tc.items) || data.Pagination.Page != 2 ||
-				data.Pagination.PageSize != 5 || data.Pagination.Total != tc.total {
+				data.Pagination.PageSize != tc.pageSize || data.Pagination.Total != tc.total {
 				t.Fatalf("incorrect downloads or pagination: %+v", data)
 			}
 		})

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -14,7 +15,10 @@ func TestPageResponseRequiresValidPaginationObject(t *testing.T) {
 		name, data string
 		valid      bool
 	}{
-		{"page", `{"items":[4,5],"total":5,"page":2,"page_size":3}`, true},
+		{"server-capped page", `{"items":[1,2,3],"total":5,"page":1,"page_size":3}`, true},
+		{"underfilled intermediate page", `{"items":[1,2],"total":5,"page":1,"page_size":3}`, false},
+		{"larger than requested", `{"items":[],"total":0,"page":1,"page_size":11}`, false},
+		{"wrong page", `{"items":[],"total":0,"page":2,"page_size":10}`, false},
 		{"empty", `{"items":[],"total":0,"page":1,"page_size":10}`, true},
 		{"historical array", `[1,2,3]`, false},
 		{"historical empty array", `[]`, false},
@@ -34,10 +38,40 @@ func TestPageResponseRequiresValidPaginationObject(t *testing.T) {
 		{"oversized page", `{"items":[1,2],"total":2,"page":1,"page_size":1}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var response pageResponse[int]
-			err := json.Unmarshal([]byte(tc.data), &response)
+			response, err := decodeListPage[int](Response[json.RawMessage]{Data: json.RawMessage(tc.data)}, http.StatusOK, ListOptions{Page: 1, PageSize: 10})
 			if tc.valid != (err == nil) || (tc.valid && response.Items == nil) {
-				t.Fatalf("page=%+v error=%v", response.Page, err)
+				t.Fatalf("page=%+v error=%v", response, err)
+			}
+		})
+	}
+}
+
+func TestPageResponseItemCountAtListEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		items []int
+		total int64
+		page  int
+		valid bool
+	}{
+		{"partial final page", []int{3}, 3, 2, true},
+		{"missing final row", []int{}, 3, 2, false},
+		{"empty after final page", []int{}, 3, 3, true},
+		{"row after final page", []int{4}, 3, 3, false},
+		{"empty after last full page", []int{}, 4, 3, true},
+		{"large page without overflow", []int{}, 3, math.MaxInt, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := pageResponse[int]{Items: tc.items, Total: &tc.total, Page: tc.page, PageSize: 2}
+			_, err := page.validated(ListOptions{Page: tc.page, PageSize: 2}, pageResponseFacts{status: http.StatusOK})
+			if tc.valid != (err == nil) {
+				t.Fatalf("page=%+v error=%v", page, err)
+			}
+			if err != nil {
+				var requestError *RequestError
+				if !errors.As(err, &requestError) || requestError.HTTPStatus != http.StatusOK {
+					t.Fatalf("expected HTTP response status to be preserved: %v", err)
+				}
 			}
 		})
 	}
@@ -305,7 +339,9 @@ func TestFetchAllListPagesRejectsMalformedLaterPage(t *testing.T) {
 				writeJobTestResponse(t, w, json.RawMessage(tc.data))
 			})
 
-			items, err := fetchAllListPages(client, "/test", "id", func(id int) int { return id })
+			page, err := fetchResourceList(client, "/test", map[string]string{"sort": "id"}, &ListOptions{PageSize: 200, AllPages: true}, func(id int) int { return id }, "")
+
+			items := page.Items
 			if !reflect.DeepEqual(requested, []string{"1", "2"}) {
 				t.Fatalf("unexpected sequence: %v", requested)
 			}
@@ -338,7 +374,8 @@ func TestResourceDriftRetainsFailingPageResponse(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	items, err := fetchAllListPages(client, "/test", "id", func(id int) int { return id })
+	page, err := fetchResourceList(client, "/test", map[string]string{"sort": "id"}, &ListOptions{PageSize: 200, AllPages: true}, func(id int) int { return id }, "")
+	items := page.Items
 	var requestErr *RequestError
 	if items != nil || !errors.As(err, &requestErr) {
 		t.Fatalf("expected a response error and no partial items, got %v, %v", items, err)

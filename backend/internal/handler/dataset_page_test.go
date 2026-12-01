@@ -538,6 +538,52 @@ func TestDatasetLegacyDefaultUsesUpdatedAt(t *testing.T) {
 	}
 }
 
+func TestDatasetLegacyOrderWithInterleavedDuplicates(t *testing.T) {
+	router := newDatasetLegacyOrderTestRouter(t)
+	db := compatibilityFixtureDB(t)
+	requireListSuccess(t, db.Where("id > ?", 3).Delete(&model.Dataset{}).Error)
+	// Update order is duplicate 2, unrelated 3, original 1. Legacy callers
+	// see resource 1 in the position of 2, with the original row's ID and data.
+	between := time.Date(2026, 10, 1, 16, 0, 0, 0, time.UTC)
+	requireListSuccess(t, db.Model(&model.Dataset{}).Where("id = ?", 3).Update("updated_at", between).Error)
+	checkArray := func(path string, want ...uint) {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		var response resputil.Response[[]DatasetResp]
+		requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+		if recorder.Code != http.StatusOK || response.Code != resputil.OK || response.Data == nil {
+			t.Fatalf("%s: %s", path, recorder.Body.String())
+		}
+		var ids []uint
+		for i := range response.Data {
+			ids = append(ids, response.Data[i].ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("%s: IDs %v, want %v", path, ids, want)
+		}
+	}
+	const personal = "/v1/dataset/mydataset"
+	const admin = "/v1/admin/dataset/alldataset"
+	for _, path := range []string{personal, admin} {
+		checkArray(path, 1, 3)
+		checkArray(path+"?type=dataset", 1, 3)
+		checkArray(path+"?sort=-createdAt&type=dataset", 3, 1)
+		checkArray(path + "?search=duplicate-only")
+		assertDatasetTraversal(t, router, path+"?sort=-updatedAt", []uint{3, 1}, 1, 2)
+	}
+	checkArray(personal + "?owner=others")
+	// Removing access to the most recently updated duplicate must also remove
+	// its influence on the personal list's ordering.
+	requireListSuccess(t, db.Where("dataset_id = ?", 2).Delete(&model.AccountDataset{}).Error)
+	checkArray(personal, 3, 1)
+	checkArray(admin, 1, 3)
+
+	requireListSuccess(t, db.Model(&model.Dataset{}).Where("id = ?", 2).UpdateColumn("type", model.DataTypeModel).Error)
+	checkArray(personal + "?sort=-createdAt&type=model")
+	checkArray(admin+"?sort=-createdAt&type=model", 2)
+}
+
 func TestDatasetPageUsesCanonicalSQLRowsThroughEnrichment(t *testing.T) {
 	router := newDatasetPageTestRouter(t, []uint{1, 3})
 	db := query.Dataset.WithContext(t.Context()).UnderlyingDB()

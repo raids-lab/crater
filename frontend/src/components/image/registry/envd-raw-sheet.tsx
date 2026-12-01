@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -35,15 +35,14 @@ import LoadableButton from '@/components/button/loadable-button'
 import FormExportButton from '@/components/form/form-export-button'
 import FormImportButton from '@/components/form/form-import-button'
 import FormLabelMust from '@/components/form/form-label-must'
-import { TagsInput } from '@/components/form/tags-input'
 import { MetadataFormEnvdRaw } from '@/components/form/types'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
 import {
-  FetchAllUniqueImageTagObjects,
   ImagePackSource,
   apiUserCreateByEnvd,
   imageNameRegex,
@@ -158,11 +157,6 @@ def build():
     },
   })
 
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
-  })
-
   const onSubmit = (values: EnvdRawFormValues) => {
     submitEnvdRawSheet(values)
   }
@@ -209,13 +203,7 @@ def build():
               </FormItem>
             )}
           />
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField
               control={form.control}

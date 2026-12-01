@@ -10,6 +10,7 @@ import {
   invalidateImageBuildLists,
   invalidateImageLists,
   invalidateModelDownloadLists,
+  invalidateSystemBilling,
 } from './pagination-cache.ts'
 
 test('mutations invalidate every matching page, filter and related count', async () => {
@@ -41,7 +42,11 @@ test('mutations invalidate every matching page, filter and related count', async
     {
       invalidate: () => invalidateDatasetLists(client, 'sharefile'),
       resources: ['admin-datasets'],
-      related: [['data', 'sharefile', 'page', { page: 2, owner: 'mine' }]],
+      related: [
+        ['data', 'sharefile', 'page', { page: 2, owner: 'mine' }],
+        ['data', 'mount-candidates', 'account-a'],
+        ['data', 'mount-candidates', 'account-b'],
+      ],
     },
   ]
   for (const { invalidate, resources, related } of cases) {
@@ -61,39 +66,80 @@ test('mutations invalidate every matching page, filter and related count', async
   }
 })
 
-test('approval list refresh completes while a scoped summary is still fetching', async (t) => {
+for (const scenario of [
+  {
+    label: 'approval orders',
+    resource: 'approval-orders-admin',
+    summary: 'approval-order-summary',
+    invalidate: invalidateApprovalOrderLists,
+  },
+  {
+    label: 'model downloads',
+    resource: 'model-downloads',
+    summary: 'model-downloads-summary',
+    invalidate: invalidateModelDownloadLists,
+  },
+]) {
+  test(
+    scenario.label + ' refresh completes while a scoped summary is still fetching',
+    async (t) => {
+      const client = new QueryClient()
+      const listKey = ['remote-list', scenario.resource, { page: 1 }]
+      const summaryKey = [scenario.summary, 'active-account-scope']
+      client.setQueryData(listKey, [{ id: 1, status: 'Pending' }])
+      client.setQueryData(summaryKey, { totalPending: 1 })
+
+      const listObserver = new QueryObserver(client, {
+        queryKey: listKey,
+        staleTime: Infinity,
+        queryFn: async () => [{ id: 1, status: 'Approved' }],
+      })
+      const summaryObserver = new QueryObserver(client, {
+        queryKey: summaryKey,
+        staleTime: Infinity,
+        queryFn: ({ signal }) =>
+          new Promise<{ totalPending: number }>((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          }),
+      })
+      const unsubscribeList = listObserver.subscribe(() => {})
+      const unsubscribeSummary = summaryObserver.subscribe(() => {})
+      t.after(() => {
+        unsubscribeList()
+        unsubscribeSummary()
+        client.clear()
+      })
+
+      const refresh = scenario.invalidate(client)
+      const finished = await Promise.race([refresh.then(() => true), setImmediate(false)])
+      assert.deepEqual(listObserver.getCurrentResult().data, [{ id: 1, status: 'Approved' }])
+      assert.equal(summaryObserver.getCurrentResult().isFetching, true)
+      assert.equal(finished, true, 'list completion must not await the summary request')
+    }
+  )
+}
+
+test('global billing writes invalidate derived account and user views across roles', async (t) => {
   const client = new QueryClient()
-  const listKey = ['remote-list', 'approval-orders-admin', { page: 1 }]
-  const summaryKey = ['approval-order-summary', 'active-account-scope']
-  client.setQueryData(listKey, [{ id: 1, status: 'Pending' }])
-  client.setQueryData(summaryKey, { totalPending: 1 })
-
-  const listObserver = new QueryObserver(client, {
-    queryKey: listKey,
-    staleTime: Infinity,
-    queryFn: async () => [{ id: 1, status: 'Approved' }],
-  })
-  const summaryObserver = new QueryObserver(client, {
-    queryKey: summaryKey,
-    staleTime: Infinity,
-    queryFn: ({ signal }) =>
-      new Promise<{ totalPending: number }>((_, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      }),
-  })
-  const unsubscribeList = listObserver.subscribe(() => {})
-  const unsubscribeSummary = summaryObserver.subscribe(() => {})
-  t.after(() => {
-    unsubscribeList()
-    unsubscribeSummary()
-    client.clear()
-  })
-
-  const refresh = invalidateApprovalOrderLists(client)
-  const finished = await Promise.race([refresh.then(() => true), setImmediate(false)])
-  assert.deepEqual(listObserver.getCurrentResult().data, [{ id: 1, status: 'Approved' }])
-  assert.equal(summaryObserver.getCurrentResult().isFetching, true)
-  assert.equal(finished, true, 'approval completion must not await the summary request')
+  t.after(() => client.clear())
+  const affected = [
+    ['system-config', 'billing-status'],
+    ['system-config', 'billing-status', 'price-preview'],
+    ['admin', 'system-config', 'billing-status'],
+    ['admin', 'users', 'billing-summary'],
+    ['context', 'billing-summary', 'overview'],
+    ['admin', 'users', 'alice', 'billing-accounts', 'tooltip'],
+    ['account', 4, 'billing-config', 'admin'],
+    ['account', 6, 'billing-config', 'user'],
+    ['account', 4, 'billing-members', 'admin', 'scope-a', [5]],
+    ['account', 6, 'billing-members', 'user', 'scope-b', [7]],
+  ]
+  const unrelated = ['account', 4, 'users', 'admin', { page: 1 }]
+  for (const key of [...affected, unrelated]) client.setQueryData(key, 'cached')
+  await invalidateSystemBilling(client)
+  for (const key of affected)
+    assert.equal(client.getQueryState(key)?.isInvalidated, true, JSON.stringify(key))
+  assert.equal(client.getQueryState(unrelated)?.isInvalidated, false)
 })
 
 test('image build refresh completes while the finished count is still fetching', async (t) => {

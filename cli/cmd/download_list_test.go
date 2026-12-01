@@ -125,7 +125,7 @@ func TestFetchDownloadListPreservesServerPage(t *testing.T) {
 		Category:    "model",
 	}
 
-	page, err := fetchDownloadList(fake, options)
+	page, err := fetchDownloadList(options, fake.ListDownloadPage)
 	if err != nil {
 		t.Fatalf("fetchDownloadList returned error: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestFetchDownloadListAllPagesSequentially(t *testing.T) {
 		Search:      "qwen",
 	}
 
-	page, err := fetchDownloadList(fake, options)
+	page, err := fetchDownloadList(options, fake.ListDownloadPage)
 	if err != nil {
 		t.Fatalf("fetchDownloadList returned error: %v", err)
 	}
@@ -219,9 +219,9 @@ func TestFetchDownloadListAllPagesWithConcurrentProgress(t *testing.T) {
 	for i := range fake.items {
 		fake.items[i] = api.ModelDownloadResp{ID: uint(i + 1), UpdatedAt: time.Unix(int64(i), 0)}
 	}
-	page, err := fetchDownloadList(fake, api.ModelDownloadListOptions{
+	page, err := fetchDownloadList(api.ModelDownloadListOptions{
 		ListOptions: api.ListOptions{AllPages: true, PageSize: 100},
-	})
+	}, fake.ListDownloadPage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,22 +263,5 @@ func TestDownloadListPayloadUsesCommonPagination(t *testing.T) {
 	allPagesPayload := downloadListPayload(page, true)
 	if _, exists := allPagesPayload["pagination"]; exists {
 		t.Fatalf("all-pages payload contains pagination: %#v", allPagesPayload)
-	}
-}
-
-func TestFilterAdminModelDownloadsBeforePagination(t *testing.T) {
-	downloads := []api.ModelDownloadResp{
-		{ID: 1, Name: "Qwen/Qwen3", Category: "model", Status: "Ready"},
-		{ID: 2, Name: "Qwen/Dataset", Category: "dataset", Status: "Ready"},
-		{ID: 3, Name: "Other/Model", Category: "model", Status: "Failed"},
-	}
-	filtered := filterAdminModelDownloads(downloads, api.ModelDownloadListOptions{
-		Category: "model",
-		Status:   "Ready",
-		Search:   "qwen",
-	})
-	page := paginateList(filtered, api.ListOptions{Page: 1, PageSize: 1})
-	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != 1 {
-		t.Fatalf("unexpected filtered page: %#v", page)
 	}
 }

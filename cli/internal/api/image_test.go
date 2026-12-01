@@ -52,8 +52,14 @@ func TestImageClientRoutesMatchBackend(t *testing.T) {
 		{"create envd build", http.MethodPost, "/api/v1/images/envd", "", func(c *Client) error { _, err := c.CreateEnvd(EnvdBuildRequest{}); return err }},
 		{"remove user builds", http.MethodPost, "/api/v1/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, false); return err }},
 		{"remove admin builds", http.MethodPost, "/api/v1/admin/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, true); return err }},
-		{"list user images", http.MethodGet, "/api/v1/images/image", "page=1&page_size=200&sort=-createdAt", func(c *Client) error { _, err := c.ListImageRecords(false); return err }},
-		{"list admin images", http.MethodGet, "/api/v1/admin/images/image", "page=1&page_size=200&sort=-createdAt", func(c *Client) error { _, err := c.ListImageRecords(true); return err }},
+		{"list user images", http.MethodGet, "/api/v1/images/image", "page=1&page_size=200&sort=-createdAt", func(c *Client) error {
+			_, err := c.ListImageRecords(false, &ListOptions{PageSize: 200}, "")
+			return err
+		}},
+		{"list admin images", http.MethodGet, "/api/v1/admin/images/image", "page=1&page_size=200&sort=-createdAt", func(c *Client) error {
+			_, err := c.ListImageRecords(true, &ListOptions{PageSize: 200}, "")
+			return err
+		}},
 		{"list available images", http.MethodGet, "/api/v1/images/available", "", func(c *Client) error { _, err := c.ListAvailableImages(); return err }},
 		{"upload image", http.MethodPost, "/api/v1/images/image", "", func(c *Client) error { _, err := c.UploadImage(ImageUploadRequest{}); return err }},
 		{"delete image", http.MethodDelete, "/api/v1/images/image/7", "", func(c *Client) error { _, err := c.DeleteImage(7); return err }},

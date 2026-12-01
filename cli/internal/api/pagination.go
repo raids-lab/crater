@@ -45,27 +45,39 @@ func (facts pageResponseFacts) validationError(format string, args ...any) error
 // pageResponse is the wire format for requests that explicitly ask for pagination.
 // Keep the non-paginated clients on their own historical response types.
 type pageResponse[T any] struct {
-	Page[T]
+	Items    []T    `json:"items"`
+	Total    *int64 `json:"total"`
+	Page     int    `json:"page"`
+	PageSize int    `json:"page_size"`
 }
 
-func (response *pageResponse[T]) UnmarshalJSON(data []byte) error {
-	var wire struct {
-		Items    []T    `json:"items"`
-		Total    *int64 `json:"total"`
-		Page     int    `json:"page"`
-		PageSize int    `json:"page_size"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return fmt.Errorf("invalid paginated list response: %w", err)
-	}
+func (wire pageResponse[T]) validated(options ListOptions, facts pageResponseFacts) (Page[T], error) {
 	if wire.Items == nil || wire.Total == nil || *wire.Total < int64(len(wire.Items)) {
-		return fmt.Errorf("invalid paginated list response: missing items or invalid total")
+		return Page[T]{}, facts.validationError("invalid paginated list response: missing items or invalid total")
 	}
-	if wire.Page < 1 || wire.PageSize < 1 || len(wire.Items) > wire.PageSize {
-		return fmt.Errorf("invalid paginated list response: invalid page, page_size or item count")
+	if wire.Page < 1 || wire.PageSize < 1 {
+		return Page[T]{}, facts.validationError("invalid paginated list response: page and page_size must be positive integers")
 	}
-	response.Page = Page[T]{Items: wire.Items, Total: *wire.Total, Page: wire.Page, PageSize: wire.PageSize}
-	return nil
+	if len(wire.Items) > wire.PageSize {
+		return Page[T]{}, facts.validationError("invalid paginated list response: item count exceeds page_size")
+	}
+	if wire.Page != options.Page || wire.PageSize > options.PageSize {
+		return Page[T]{}, facts.validationError("invalid pagination metadata: requested page %d (size %d), received page %d (size %d)",
+			options.Page, options.PageSize, wire.Page, wire.PageSize)
+	}
+	// Compare before multiplying so large page numbers cannot overflow.
+	pageIndex, pageSize := int64(wire.Page-1), int64(wire.PageSize)
+	var expected int64
+	if pageIndex <= *wire.Total/pageSize {
+		expected = min(pageSize, *wire.Total-pageIndex*pageSize)
+	}
+	if int64(len(wire.Items)) > expected {
+		return Page[T]{}, facts.validationError("invalid paginated list response: items extend past total")
+	}
+	if int64(len(wire.Items)) < expected {
+		return Page[T]{}, facts.validationError("invalid paginated list response: page %d has %d items, expected %d", wire.Page, len(wire.Items), expected)
+	}
+	return Page[T]{Items: wire.Items, Total: *wire.Total, Page: wire.Page, PageSize: wire.PageSize, pageResponseFacts: facts}, nil
 }
 
 type ListOptions struct {
@@ -156,7 +168,6 @@ func FetchAllPages[T any](
 // FetchAllResourcePages guards complete resource lists against observable offset drift.
 func FetchAllResourcePages[T any, K comparable](options ListOptions, key func(T) K, fetch func(ListOptions) (Page[T], error)) ([]T, error) {
 	seen := make(map[K]struct{})
-	var zero K
 	var total int64
 	return FetchAllPages(options, func(next ListOptions) (Page[T], error) {
 		page, err := fetch(next)
@@ -167,25 +178,69 @@ func FetchAllResourcePages[T any, K comparable](options ListOptions, key func(T)
 			return Page[T]{}, page.validationError("resource count changed from %d to %d on page %d; retry the command", total, page.Total, next.Page)
 		}
 		total = page.Total
-		for _, item := range page.Items {
-			id := key(item)
-			if id == zero {
-				return Page[T]{}, page.validationError("invalid resource ID on page %d", next.Page)
-			}
-			if _, ok := seen[id]; ok {
-				return Page[T]{}, page.validationError("duplicate resource ID %v on page %d; retry the command", id, next.Page)
-			}
-			seen[id] = struct{}{}
-		}
-		return page, nil
+		return page, checkResourceIDs(page, seen, key)
 	})
 }
 
-func fetchAllListPages[T any, K comparable](client *Client, path, sort string, key func(T) K) ([]T, error) {
-	params := map[string]string{"sort": sort}
-	return FetchAllResourcePages(ListOptions{PageSize: 200}, key, func(options ListOptions) (Page[T], error) {
-		return fetchListPage[T](client, path, params, options)
+func checkResourceIDs[T any, K comparable](page Page[T], seen map[K]struct{}, key func(T) K) error {
+	var zero K
+	for _, item := range page.Items {
+		id := key(item)
+		if id == zero {
+			return page.validationError("invalid resource ID on page %d", page.Page)
+		}
+		if _, ok := seen[id]; ok {
+			return page.validationError("duplicate resource ID %v on page %d; retry the command", id, page.Page)
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
+
+// Passing nil requests the route's complete legacy representation in one read.
+// Commands use it when local-only predicates require the entire candidate set.
+func fetchResourceList[T any, K comparable](client *Client, path string, params map[string]string, options *ListOptions, key func(T) K, legacyField string) (Page[T], error) {
+	if options == nil {
+		result, status, err := client.fetchListData(path, params)
+		if err != nil {
+			return Page[T]{}, err
+		}
+		data := result.Data
+		facts := result.pageFacts(status)
+		if legacyField != "" {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(data, &fields); err != nil || fields[legacyField] == nil {
+				return Page[T]{}, facts.validationError("invalid complete list: missing %s", legacyField)
+			}
+			data = fields[legacyField]
+		}
+		var items []T
+		if err := json.Unmarshal(data, &items); err != nil {
+			return Page[T]{}, facts.validationError("invalid complete list response: %s", err)
+		}
+		if legacyField != "" && items == nil {
+			return Page[T]{}, facts.validationError("invalid complete list: %s must be an array", legacyField)
+		}
+		page := Page[T]{Items: items, Total: int64(len(items)), Page: 1, pageResponseFacts: facts}
+		if err := checkResourceIDs(page, make(map[K]struct{}, len(items)), key); err != nil {
+			return Page[T]{}, err
+		}
+		return page, nil
+	}
+	if !options.AllPages {
+		page, err := fetchListPage[T](client, path, params, *options)
+		if err != nil {
+			return Page[T]{}, err
+		}
+		if err := checkResourceIDs(page, make(map[K]struct{}, len(page.Items)), key); err != nil {
+			return Page[T]{}, err
+		}
+		return page, nil
+	}
+	items, err := FetchAllResourcePages(*options, key, func(batch ListOptions) (Page[T], error) {
+		return fetchListPage[T](client, path, params, batch)
 	})
+	return Page[T]{Items: items, Total: int64(len(items))}, err
 }
 
 func fetchListPage[T any](client *Client, path string, params map[string]string, options ListOptions) (Page[T], error) {
@@ -206,15 +261,10 @@ func fetchListPage[T any](client *Client, path string, params map[string]string,
 func decodeListPage[T any](result Response[json.RawMessage], status int, options ListOptions) (Page[T], error) {
 	facts := result.pageFacts(status)
 	var data pageResponse[T]
-	if err := data.UnmarshalJSON(result.Data); err != nil {
-		return Page[T]{}, facts.validationError("%s", err)
+	if err := json.Unmarshal(result.Data, &data); err != nil {
+		return Page[T]{}, facts.validationError("invalid paginated list response: %s", err)
 	}
-	if data.Page.Page != options.Page || data.Page.PageSize > options.PageSize {
-		return Page[T]{}, facts.validationError("invalid pagination metadata: requested page %d (size %d), received page %d (size %d)",
-			options.Page, options.PageSize, data.Page.Page, data.Page.PageSize)
-	}
-	data.Page.pageResponseFacts = facts
-	return data.Page, nil
+	return data.validated(options, facts)
 }
 
 func (client *Client) fetchListData(path string, params map[string]string) (Response[json.RawMessage], int, error) {

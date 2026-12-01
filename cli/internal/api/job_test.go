@@ -217,7 +217,7 @@ func TestListJobsSendsPagingAndServerFilters(t *testing.T) {
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(Response[Page[JobInfo]]{
-			Data: Page[JobInfo]{Items: []JobInfo{{Name: "job"}}, Total: 1, Page: 2, PageSize: 25},
+			Data: Page[JobInfo]{Items: []JobInfo{{Name: "job"}}, Total: 26, Page: 2, PageSize: 25},
 		})
 	})
 
@@ -233,7 +233,7 @@ func TestListJobsSendsPagingAndServerFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListJobs returned error: %v", err)
 	}
-	if page.Total != 1 || len(page.Items) != 1 {
+	if page.Total != 26 || len(page.Items) != 1 {
 		t.Fatalf("unexpected page: %#v", page)
 	}
 }

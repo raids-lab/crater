@@ -47,7 +47,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 import LoadableButton from '@/components/button/loadable-button'
-import SelectBox from '@/components/custom/select-box'
+import { AdminUserSelect } from '@/components/form/admin-user-select'
 import { BillingPeriodFields } from '@/components/form/billing-period-fields'
 import FormExportButton from '@/components/form/form-export-button'
 import FormImportButton from '@/components/form/form-import-button'
@@ -56,7 +56,6 @@ import { MetadataFormAccount } from '@/components/form/types'
 import { SandwichLayout } from '@/components/sheet/sandwich-sheet'
 
 import { IAccount, apiAccountCreate, apiAccountUpdate } from '@/services/api/account'
-import { apiAdminUserListAll } from '@/services/api/admin/user'
 import {
   apiAdminGetAccountBillingConfig,
   apiAdminUpdateAccountBillingConfig,
@@ -164,17 +163,6 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
   const [cachedFormName, setCachedFormName] = useState<string | null>(null)
   const formSchema = useMemo(() => createAccountFormSchema(t), [t])
 
-  const { data: userList } = useQuery({
-    queryKey: ['admin', 'userlist'],
-    queryFn: ({ signal }) => apiAdminUserListAll(signal),
-    select: (res) =>
-      res.data.map((user) => ({
-        value: user.id.toString(),
-        label: user.attributes.nickname || user.name,
-        labelNote: user.name,
-      })),
-  })
-
   const resourceDimensionQuery = useQuery({
     queryKey: ['resources', 'list'],
     queryFn: () => apiResourceList(false),
@@ -219,7 +207,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
   const amountOverrideEnabled = billingStatus?.accountIssueAmountOverrideEnabled ?? false
   const periodOverrideEnabled = billingStatus?.accountIssuePeriodOverrideEnabled ?? false
   const accountBillingConfigQuery = useQuery({
-    queryKey: ['admin', 'accounts', account?.id, 'billing-config'],
+    queryKey: ['account', account?.id, 'billing-config', 'admin'],
     queryFn: () => apiAdminGetAccountBillingConfig(account?.id ?? 0).then((res) => res.data),
     enabled: billingEnabled && Boolean(account?.id),
   })
@@ -585,9 +573,8 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
                     <FormLabelMust />
                   </FormLabel>
                   <FormControl>
-                    <SelectBox
+                    <AdminUserSelect
                       className="my-0 h-8"
-                      options={userList ?? []}
                       inputPlaceholder={t('accountForm.adminsSearchPlaceholder')}
                       placeholder={t('accountForm.adminsPlaceholder')}
                       value={currentValues.admins}

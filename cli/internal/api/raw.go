@@ -25,18 +25,15 @@ func (c *Client) rawRequest(params map[string]string) *req.Request {
 }
 
 func (c *Client) GetRaw(path string, params map[string]string) (interface{}, error) {
-	var result Response[interface{}]
+	var result Response[rawValue]
 	resp, err := c.rawRequest(params).
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(path)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
-	return result.Data, nil
+	return result.Data.value, nil
 }
 
 func (c *Client) GetRawString(path string, params map[string]string) (string, error) {
@@ -45,10 +42,7 @@ func (c *Client) GetRawString(path string, params map[string]string) (string, er
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(path)
-	if err != nil {
-		return "", &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return "", err
 	}
 	return result.Data, nil
@@ -68,10 +62,20 @@ func NamedPath(prefix, name, suffix string) string {
 // rawResource retains all fields, including integer IDs above JSON float precision.
 type rawResource map[string]interface{}
 
-func (resource *rawResource) UnmarshalJSON(data []byte) error {
+type rawValue struct{ value any }
+
+func decodeRawJSON(data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	return decoder.Decode((*map[string]interface{})(resource))
+	return decoder.Decode(target)
+}
+
+func (value *rawValue) UnmarshalJSON(data []byte) error {
+	return decodeRawJSON(data, &value.value)
+}
+
+func (resource *rawResource) UnmarshalJSON(data []byte) error {
+	return decodeRawJSON(data, (*map[string]interface{})(resource))
 }
 
 func (resource rawResource) id() uint64 {

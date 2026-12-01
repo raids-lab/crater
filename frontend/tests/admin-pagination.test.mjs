@@ -6,7 +6,6 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 import { buildRemoteSearchParams } from '../src/components/query-table/remote-state.ts'
-import { fetchAllPages } from '../src/services/api/pagination.ts'
 
 const source = (path) => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
 
@@ -39,7 +38,6 @@ test('the admin user selector reads the complete array on the same authorized en
     exports: api,
     require: (name) => {
       if (name === '@/components/query-table/remote-state') return { buildRemoteSearchParams }
-      if (name === '@/services/api/pagination') return { fetchAllPages }
       if (name !== '@/services/client') return {}
       return {
         apiV1Get: (path, options) => {

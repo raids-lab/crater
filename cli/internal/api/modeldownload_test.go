@@ -50,7 +50,7 @@ func TestListDownloadPageSendsPagingAndServerFilters(t *testing.T) {
 					Relation:   "submitted", CanViewLogs: true,
 					SourceURL: "https://huggingface.co/Qwen/Qwen3",
 				}},
-				"total": 31,
+				"total": 26,
 				"page":  2, "page_size": 25,
 				"summary": map[string]int64{"Downloading": 4, "Ready": 27},
 			},
@@ -66,7 +66,7 @@ func TestListDownloadPageSendsPagingAndServerFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListDownloadPage returned error: %v", err)
 	}
-	if page.Page.Page != 2 || page.Page.PageSize != 25 || page.Total != 31 {
+	if page.Page.Page != 2 || page.Page.PageSize != 25 || page.Total != 26 {
 		t.Fatalf("unexpected pagination: %#v", page.Page)
 	}
 	if len(page.Items) != 1 || page.Items[0].ID != 7 {
@@ -104,6 +104,35 @@ func TestListDownloadPageNormalizesEmptyCollections(t *testing.T) {
 	}
 }
 
+func TestDownloadPagesUseServerCappedSize(t *testing.T) {
+	requests := 0
+	client := modelDownloadTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Query().Get("page_size") != "5" {
+			t.Fatal("unexpected request", r.URL.Query())
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			writeJobTestResponse(t, w, json.RawMessage(`{"items":[{"id":2}],"total":2,"page":1,"page_size":1,"summary":{"Ready":2}}`))
+		case "2":
+			writeJobTestResponse(t, w, json.RawMessage(`{"items":[{"id":1}],"total":2,"page":2,"page_size":1}`))
+		default:
+			t.Fatal("unexpected page", r.URL.Query())
+		}
+	})
+
+	options := ModelDownloadListOptions{ListOptions: ListOptions{Page: 2, PageSize: 5}}
+	page, err := client.ListDownloadPage(options)
+	if err != nil || page.PageSize != 1 || page.Page.Page != 2 || len(page.Items) != 1 || page.Items[0].ID != 1 {
+		t.Fatalf("capped single page=%+v error=%v", page, err)
+	}
+	all, err := FetchAllDownloadPages(options, client.ListDownloadPage)
+	if err != nil || all.PageSize != 1 || len(all.Items) != 2 || all.Items[0].ID != 2 || all.Items[1].ID != 1 ||
+		all.Summary["Ready"] != 2 || requests != 3 {
+		t.Fatalf("capped traversal=%+v error=%v requests=%d", all, err, requests)
+	}
+}
+
 func TestListDownloadPageValidatesResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name, data, message string
@@ -114,12 +143,13 @@ func TestListDownloadPageValidatesResponse(t *testing.T) {
 		{name: "missing both metadata fields without legacy summary", data: `{"items":[],"total":0}`, message: "positive integers"},
 		{name: "null metadata", data: `{"items":[],"total":0,"page":null,"page_size":null,"summary":{}}`, message: "positive integers"},
 		{name: "zero metadata", data: `{"items":[],"total":0,"page":0,"page_size":0,"summary":{}}`, message: "positive integers"},
-		{name: "wrong page", data: `{"items":[],"total":0,"page":1,"page_size":5}`, message: "requested page 2, received page 1"},
-		{name: "wrong page size", data: `{"items":[],"total":0,"page":2,"page_size":20}`, message: "requested page_size 5, received page_size 20"},
+		{name: "wrong page", data: `{"items":[],"total":0,"page":1,"page_size":5}`, message: "requested page 2 (size 5), received page 1 (size 5)"},
+		{name: "oversized page", data: `{"items":[],"total":0,"page":2,"page_size":20}`, message: "requested page 2 (size 5), received page 2 (size 20)"},
 		{name: "items are not an array", data: `{"items":{},"total":0,"page":2,"page_size":5}`, message: "invalid download list response"},
 		{name: "missing items", data: `{"total":0,"page":2,"page_size":5}`, message: "missing items"},
 		{name: "null items", data: `{"items":null,"total":0,"page":2,"page_size":5}`, message: "missing items"},
 		{name: "null item", data: `{"items":[null],"total":6,"page":2,"page_size":5}`, message: "item has no valid id"},
+		{name: "malformed summary", data: `{"items":[],"total":0,"page":2,"page_size":5,"summary":[]}`, message: "invalid download list response"},
 		{name: "missing total", data: `{"items":[],"page":2,"page_size":5}`, message: "invalid total"},
 		{name: "negative total", data: `{"items":[],"total":-1,"page":2,"page_size":5}`, message: "invalid total"},
 		{name: "total smaller than items", data: `{"items":[{"id":6}],"total":0,"page":2,"page_size":5}`, message: "invalid total"},
@@ -153,12 +183,12 @@ func TestDownloadAggregationRejectsRepeatedServerPage(t *testing.T) {
 		page, err := client.ListDownloadPage(ModelDownloadListOptions{ListOptions: options})
 		return page.Page, err
 	})
-	if items != nil || err == nil || !strings.Contains(err.Error(), "requested page 2, received page 1") || requests != 2 {
+	if items != nil || err == nil || !strings.Contains(err.Error(), "requested page 2 (size 1), received page 1 (size 1)") || requests != 2 {
 		t.Fatalf("items=%v err=%v requests=%d", items, err, requests)
 	}
 }
 
-func TestListDownloadsAggregatesSharedPages(t *testing.T) {
+func TestFetchAllDownloadPagesSendsFilters(t *testing.T) {
 	client := modelDownloadTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		if got := request.URL.Query().Get("page"); got != "1" {
 			t.Fatalf("first page = %q, want 1", got)
@@ -178,39 +208,40 @@ func TestListDownloadsAggregatesSharedPages(t *testing.T) {
 		})
 	})
 
-	items, err := client.ListDownloads("dataset")
+	options := ModelDownloadListOptions{ListOptions: ListOptions{PageSize: 200}, Category: "dataset", SkipSummary: true}
+	page, err := FetchAllDownloadPages(options, client.ListDownloadPage)
 	if err != nil {
-		t.Fatalf("ListDownloads returned error: %v", err)
+		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].ID != 9 {
-		t.Fatalf("unexpected items: %#v", items)
+	if len(page.Items) != 1 || page.Items[0].ID != 9 {
+		t.Fatalf("unexpected items: %#v", page.Items)
 	}
 }
 
-func TestListAdminDownloadsUsesAdminEndpoint(t *testing.T) {
+func TestListAdminDownloadPageUsesAdminEndpoint(t *testing.T) {
 	client := modelDownloadTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		wantPath := AdminModelDLPfx + "/models/downloads"
 		if request.Method != http.MethodGet || request.URL.Path != wantPath {
 			t.Fatalf("unexpected request: %s %s", request.Method, request.URL.Path)
 		}
-		if request.URL.Query().Get("sort") != "-id" || request.URL.Query().Get("page_size") != "200" {
-			t.Fatalf("admin list missing page size: %q", request.URL.RawQuery)
+		if request.URL.Query().Get("search") != "Qwen" || request.URL.Query().Get("page_size") != "1" {
+			t.Fatalf("unexpected admin list query: %q", request.URL.RawQuery)
 		}
 		if got := request.URL.Query().Get("include_summary"); got != "false" {
 			t.Fatalf("include_summary = %q, want false", got)
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(Response[Page[ModelDownloadResp]]{
-			Data: Page[ModelDownloadResp]{Items: []ModelDownloadResp{{ID: 11, Name: "Qwen/Qwen3"}}, Total: 1, Page: 1, PageSize: 200},
+			Data: Page[ModelDownloadResp]{Items: []ModelDownloadResp{{ID: 11, Name: "Qwen/Qwen3"}}, Total: 1, Page: 1, PageSize: 1},
 		})
 	})
 
-	items, err := client.ListAdminDownloads()
+	page, err := client.ListAdminDownloadPage(ModelDownloadListOptions{ListOptions: ListOptions{PageSize: 1}, Search: "Qwen"})
 	if err != nil {
-		t.Fatalf("ListAdminDownloads returned error: %v", err)
+		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].ID != 11 {
-		t.Fatalf("unexpected items: %#v", items)
+	if len(page.Items) != 1 || page.Items[0].ID != 11 {
+		t.Fatalf("unexpected items: %#v", page.Items)
 	}
 }
 

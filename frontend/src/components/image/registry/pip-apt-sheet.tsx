@@ -39,15 +39,14 @@ import FormImportButton from '@/components/form/form-import-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import ImageItem from '@/components/form/image-item'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
-import { TagsInput } from '@/components/form/tags-input'
 import { MetadataFormPipApt } from '@/components/form/types'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
 import {
-  FetchAllUniqueImageTagObjects,
   ImagePackSource,
   apiUserCreateKaniko,
   imageNameRegex,
@@ -207,11 +206,6 @@ function PipAptSheetContent({
     },
   })
 
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
-  })
-
   const onSubmit = (values: PipAptFormValues) => {
     if (isPending) {
       toast.error('正在提交，请稍后')
@@ -309,13 +303,7 @@ function PipAptSheetContent({
               </FormItem>
             )}
           />
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
           <FormField
             control={form.control}
             name="aptPackages"

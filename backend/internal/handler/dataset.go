@@ -180,6 +180,12 @@ func bindDatasetListPageQuery(c *gin.Context) (datasetListPageQuery, error) {
 	return request, nil
 }
 
+// The historical array takes a resource's position from its first visible row.
+// Explicit sorts and row filters operate on the representative row instead.
+func useLegacyDatasetOrder(c *gin.Context, hasRowFilter bool) bool {
+	return c.Query("sort") == "" && !hasRowFilter
+}
+
 // GetDatasets serves management tables and complete-list consumers through one paginated endpoint.
 //
 //	@Summary	获取可访问数据资源分页
@@ -209,26 +215,27 @@ func (mgr *DatasetMgr) GetDatasets(c *gin.Context) {
 	scope := sharedDatasets(c.Request.Context(), token).UnderlyingDB().Model(&model.Dataset{})
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	datasets, total, err := datasetservice.List(c.Request.Context(), &datasetservice.ListOptions{
-		Scope:  scope,
-		Offset: offset,
-		Limit:  limit,
-		Search: request.Search,
-		Owner:  request.Owner,
-		Sort:   request.Sort,
-		Type:   request.Type,
-		UserID: token.UserID,
+		Scope:       scope,
+		Offset:      offset,
+		Limit:       limit,
+		Search:      request.Search,
+		Owner:       request.Owner,
+		Sort:        request.Sort,
+		Type:        request.Type,
+		UserID:      token.UserID,
+		LegacyOrder: useLegacyDatasetOrder(c, request.Search != "" || request.Owner != "all"),
 	})
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list datasets failed"))
 		return
 	}
-	result, err := convertDatasetBatch(c, datasets, !pagination.Requested(c.Request.URL.Query()))
+	result, err := convertDatasetBatch(c, datasets, limit < 0)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "enrich datasets failed"))
 		return
 	}
 
-	if !pagination.Requested(c.Request.URL.Query()) {
+	if limit < 0 {
 		resputil.Success(c, result)
 		return
 	}
@@ -1203,8 +1210,8 @@ func convertDatasetBatch(c *gin.Context, datasets []*model.Dataset, legacyList b
 			}
 		}
 	}
-	// Page membership and totals use the database's CanonicalListScope. The
-	// historical complete response keeps Go's Unicode name comparison.
+	// The historical list keeps the first position and the lowest visible ID.
+	// All complete arrays also retain Go's Unicode name comparison.
 	if legacyList {
 		datasets = deduplicateDownloadedDatasets(datasets, downloadedResourceKeys)
 	}
@@ -1538,7 +1545,9 @@ func (mgr *DatasetMgr) GetAllDataset(c *gin.Context) {
 		return
 	}
 
-	db := datasetservice.CanonicalListScope(query.Dataset.WithContext(c.Request.Context()).UnderlyingDB().Model(&model.Dataset{}))
+	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
+	db := query.Dataset.WithContext(c.Request.Context()).UnderlyingDB().Model(&model.Dataset{})
+	db = datasetservice.ScopeForList(db, limit, useLegacyDatasetOrder(c, request.Search != ""))
 	if len(types) > 0 {
 		db = db.Where("type IN ?", types)
 	}
@@ -1550,7 +1559,6 @@ func (mgr *DatasetMgr) GetAllDataset(c *gin.Context) {
 		db = db.Order(clause)
 	}
 
-	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	var total int64
 	datasets := make([]*model.Dataset, 0)
 	readErrorMessage := "list admin datasets failed"
@@ -1569,12 +1577,12 @@ func (mgr *DatasetMgr) GetAllDataset(c *gin.Context) {
 		return
 	}
 
-	result, err := convertDatasetBatch(c, datasets, !pagination.Requested(c.Request.URL.Query()))
+	result, err := convertDatasetBatch(c, datasets, limit < 0)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "enrich admin datasets failed"))
 		return
 	}
-	if !pagination.Requested(c.Request.URL.Query()) {
+	if limit < 0 {
 		resputil.Success(c, result)
 		return
 	}

@@ -72,6 +72,7 @@ import UserRoleBadge, { userRoles } from '@/components/badge/user-role-badge'
 import { BillingInlineMeter } from '@/components/custom/billing-balance-meter'
 import SelectBox from '@/components/custom/select-box'
 import FormLabelMust from '@/components/form/form-label-must'
+import { ListQueryField } from '@/components/form/list-query-field'
 import UserLabel from '@/components/label/user-label'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
@@ -124,6 +125,7 @@ import {
 } from '@/services/error_code'
 import { queryAccountByID } from '@/services/query/account'
 import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import { invalidateAccountMemberBilling } from '@/services/query/pagination-cache'
 import type { IPage } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
@@ -278,21 +280,25 @@ export function AccountMemberTable({
     [billingMembersQuery.data]
   )
 
-  const refreshAccountMembers = () =>
-    Promise.all([
+  const refreshAccountMembers = () => {
+    void invalidateAccountMemberBilling(queryClient, accountId)
+    return Promise.all([
       queryClient.invalidateQueries({ queryKey: ['account', accountId, 'users'] }),
-      queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-members'] }),
       queryClient.invalidateQueries({ queryKey: ['usersOutOfProject', accountId] }),
     ])
+  }
 
   const { mutate: addUser } = useMutation({
-    mutationFn: (users: IUserInAccountCreate[]) =>
-      Promise.all(users.map((user) => addAccountMember(accountId, user))),
-    onSuccess: async () => {
-      toast.success(t('accountDetail.toast.added'))
-      await refreshAccountMembers()
+    mutationFn: async (users: IUserInAccountCreate[]) => {
+      const results = await Promise.allSettled(
+        users.map((user) => addAccountMember(accountId, user))
+      )
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed) throw failed.reason
     },
+    onSuccess: () => toast.success(t('accountDetail.toast.added')),
     onError: handleAccountMemberMutationError,
+    onSettled: refreshAccountMembers,
   })
 
   const { mutate: updateUser } = useMutation({
@@ -336,7 +342,6 @@ export function AccountMemberTable({
     onError: handleAccountMemberMutationError,
   })
 
-  const [usersOutOfProject, setUsersOutOfProject] = useState<IUserInAccount[]>([])
   const memberScope = JSON.stringify([accountId, view, scope, tableState.params])
   const [pendingRoleUpdate, setPendingRoleUpdate] = useRemoteRowAction(
     memberScope,
@@ -394,17 +399,14 @@ export function AccountMemberTable({
     onError: handleAccountMemberMutationError,
   })
 
-  const { data: usersOutOfProjectData, isLoading: isLoadingUsersOutOfProject } = useQuery({
-    queryKey: ['usersOutOfProject', accountId, isAdminView ? 'admin' : 'user'],
-    queryFn: () => listUsersOutOfAccount(accountId),
-    select: (res) => res.data,
+  const candidates = useQuery({
+    ...accountListQueryOptions(
+      ['usersOutOfProject', accountId, view, scope],
+      isCurrentScope,
+      async (signal) => (await listUsersOutOfAccount(accountId, signal)).data
+    ),
+    enabled: editable && Boolean(scope),
   })
-
-  useEffect(() => {
-    if (isLoadingUsersOutOfProject) return
-    if (!usersOutOfProjectData) return
-    setUsersOutOfProject(usersOutOfProjectData)
-  }, [usersOutOfProjectData, isLoadingUsersOutOfProject])
 
   const columns = useMemo<ColumnDef<IUserInAccount>[]>(
     () => [
@@ -621,21 +623,28 @@ export function AccountMemberTable({
         toolbarConfig={toolbarConfig}
       >
         {editable && (
-          <Dialog>
+          <Dialog key={JSON.stringify([scope, accountId, view])}>
             <DialogTrigger asChild>
               <Button>
                 <UserRoundPlusIcon className="mr-2 size-4" />
                 {t('accountDetail.addUser')}
               </Button>
             </DialogTrigger>
-            <AddMemberDialog
-              accountId={accountId}
-              onAddMembers={(users) => {
-                addUser(users)
-              }}
-              usersOutOfProject={usersOutOfProject}
-              accessModes={accessModes}
-            />
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('accountDetail.addUser')}</DialogTitle>
+              </DialogHeader>
+              <ListQueryField query={candidates}>
+                {candidates.isSuccess && (
+                  <AddMemberForm
+                    onAddMembers={(users) => {
+                      if (isCurrentScope()) addUser(users)
+                    }}
+                    usersOutOfProject={candidates.data}
+                  />
+                )}
+              </ListQueryField>
+            </DialogContent>
           </Dialog>
         )}
       </RemoteDataTable>
@@ -688,7 +697,7 @@ const BillingIssueAmountCell: FC<BillingIssueAmountCellProps> = ({
     onSuccess: async () => {
       toast.success('点数额度已更新')
       setBillingDialogOpen(false)
-      await queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-members'] })
+      await invalidateAccountMemberBilling(queryClient, accountId)
     },
     onError: (error) => {
       if (
@@ -1111,14 +1120,12 @@ const DeleteUserConfirmDialog: FC<DeleteUserConfirmDialogProps> = ({
   )
 }
 
-interface AddMemberDialogProps {
-  accountId: number
+interface AddMemberFormProps {
   onAddMembers: (users: IUserInAccountCreate[]) => void
   usersOutOfProject: IUserInAccount[]
-  accessModes: Array<{ label: string; value: string }>
 }
 
-function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogProps) {
+function AddMemberForm({ onAddMembers, usersOutOfProject }: AddMemberFormProps) {
   const { t } = useTranslation()
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -1131,16 +1138,24 @@ function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogPro
   })
 
   const onSubmit = (values: z.infer<typeof formSchema>) => {
-    const usersToAdd = values.userIds.map((userId) => {
+    const usersToAdd: IUserInAccountCreate[] = []
+    for (const userId of values.userIds) {
       const user = usersOutOfProject.find((u) => u.id.toString() === userId)
-      return {
-        id: user?.id as number,
-        name: user?.name as string,
+      if (!user) {
+        form.setValue(
+          'userIds',
+          values.userIds.filter((id) => usersOutOfProject.some((u) => String(u.id) === id))
+        )
+        form.setError('userIds', { message: t('accountDetail.form.selectUsersToAdd') })
+        return
+      }
+      usersToAdd.push({
+        id: user.id,
+        name: user.name,
         role: values.role,
         accessmode: values.accessmode,
-        attributes: user?.userInfo,
-      }
-    })
+      })
+    }
 
     onAddMembers(usersToAdd)
     form.reset()
@@ -1157,98 +1172,93 @@ function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogPro
   )
 
   return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{t('accountDetail.addUser')}</DialogTitle>
-      </DialogHeader>
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-          <FormField
-            control={form.control}
-            name="userIds"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.user')}
-                  <FormLabelMust />
-                </FormLabel>
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <FormField
+          control={form.control}
+          name="userIds"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.user')}
+                <FormLabelMust />
+              </FormLabel>
+              <FormControl>
+                <SelectBox
+                  options={userOptions}
+                  value={field.value}
+                  onChange={field.onChange}
+                  placeholder={t('accountDetail.form.selectUser')}
+                  inputPlaceholder={t('accountDetail.form.searchUser')}
+                  emptyPlaceholder={t('accountDetail.form.noUsersFound')}
+                />
+              </FormControl>
+              <FormDescription>{t('accountDetail.form.selectUsersToAdd')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="role"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.role')}
+                <FormLabelMust />
+              </FormLabel>
+              <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
                 <FormControl>
-                  <SelectBox
-                    options={userOptions}
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder={t('accountDetail.form.selectUser')}
-                    inputPlaceholder={t('accountDetail.form.searchUser')}
-                    emptyPlaceholder={t('accountDetail.form.noUsersFound')}
-                  />
+                  <SelectTrigger className="w-full" id="role">
+                    <SelectValue placeholder="Select users" />
+                  </SelectTrigger>
                 </FormControl>
-                <FormDescription>{t('accountDetail.form.selectUsersToAdd')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="role"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.role')}
-                  <FormLabelMust />
-                </FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
-                  <FormControl>
-                    <SelectTrigger className="w-full" id="role">
-                      <SelectValue placeholder="Select users" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="2">{t('accountDetail.form.userRole.normal')}</SelectItem>
-                      <SelectItem value="3">{t('accountDetail.form.userRole.admin')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FormDescription>{t('accountDetail.form.roleDescription')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="accessmode"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.access')}
-                  <FormLabelMust />
-                </FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
-                  <FormControl>
-                    <SelectTrigger className="w-full" id="accessmode">
-                      <SelectValue placeholder="Select users" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="2">{t('accountDetail.form.access.readOnly')}</SelectItem>
-                      <SelectItem value="3">{t('accountDetail.form.access.readWrite')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FormDescription>{t('accountDetail.form.accessDescription')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">{t('accountDetail.form.cancel')}</Button>
-            </DialogClose>
-            <Button type="submit">{t('accountDetail.form.add')}</Button>
-          </DialogFooter>
-        </form>
-      </Form>
-    </DialogContent>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="2">{t('accountDetail.form.userRole.normal')}</SelectItem>
+                    <SelectItem value="3">{t('accountDetail.form.userRole.admin')}</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>{t('accountDetail.form.roleDescription')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="accessmode"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.access')}
+                <FormLabelMust />
+              </FormLabel>
+              <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
+                <FormControl>
+                  <SelectTrigger className="w-full" id="accessmode">
+                    <SelectValue placeholder="Select users" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="2">{t('accountDetail.form.access.readOnly')}</SelectItem>
+                    <SelectItem value="3">{t('accountDetail.form.access.readWrite')}</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>{t('accountDetail.form.accessDescription')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">{t('accountDetail.form.cancel')}</Button>
+          </DialogClose>
+          <Button type="submit">{t('accountDetail.form.add')}</Button>
+        </DialogFooter>
+      </form>
+    </Form>
   )
 }

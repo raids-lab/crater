@@ -38,9 +38,22 @@ type ListOptions struct {
 	Sort   string
 	Type   model.DataType
 	UserID uint
+	// A historical array needs all visible duplicates in update order so its
+	// response can retain the first position while returning the lowest ID.
+	LegacyOrder bool
 }
 
-// List canonicalizes permission-scoped resources before display filters and pagination.
+// ScopeForList retains duplicates only for a complete list in historical order.
+// Pages count canonical resources, and explicit filters and sorts act on them.
+func ScopeForList(scope *gorm.DB, limit int, legacyOrder bool) *gorm.DB {
+	if limit < 0 && legacyOrder {
+		return scope
+	}
+	return CanonicalListScope(scope)
+}
+
+// List reads permission-scoped resources. Display filters and pagination use
+// canonical rows. Legacy ordering passes the visible duplicates to the response.
 // Sort expressions are selected by the handler's whitelist and always include ID
 // as a tie-breaker so adjacent pages remain stable when timestamps are equal.
 func List(ctx context.Context, options *ListOptions) ([]*model.Dataset, int64, error) {
@@ -48,7 +61,7 @@ func List(ctx context.Context, options *ListOptions) ([]*model.Dataset, int64, e
 		return nil, 0, bizerr.Internal.ServiceError.New("dataset list requires a permission scope")
 	}
 
-	datasetsQuery := CanonicalListScope(options.Scope.WithContext(ctx))
+	datasetsQuery := ScopeForList(options.Scope.WithContext(ctx), options.Limit, options.LegacyOrder)
 
 	if options.Type != "" {
 		datasetsQuery = datasetsQuery.Where("type = ?", options.Type)

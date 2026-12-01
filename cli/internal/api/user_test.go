@@ -39,7 +39,15 @@ func TestListAdminUsersUsesTypedEndpoints(t *testing.T) {
 				},
 			)
 
-			users, err := client.ListAdminUsers(test.base)
+			var users []AdminUser
+			var err error
+			if test.base {
+				users, err = client.ListBaseUsers()
+			} else {
+				var page Page[AdminUser]
+				page, err = client.ListAdminUsers(&ListOptions{PageSize: 200}, 0, 0)
+				users = page.Items
+			}
 			if err != nil {
 				t.Fatalf("ListAdminUsers: %v", err)
 			}

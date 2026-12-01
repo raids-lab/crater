@@ -371,8 +371,11 @@ func (mgr *AccountMgr) AdminListAccounts(c *gin.Context) {
 		pattern := util.ContainsPattern(request.Search)
 		db = db.Where(field.Or(a.Name.Lower().Like(pattern), a.Nickname.Lower().Like(pattern)))
 	}
-	db = db.Order(pagination.SortFields(request.Sort, adminAccountSortFields, "id DESC")...)
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
+	if limit < 0 && c.Query("sort") == "" && request.Search == "" {
+		request.Sort = "id" // The original complete account list used ascending ID.
+	}
+	db = db.Order(pagination.SortFields(request.Sort, adminAccountSortFields, "id DESC")...)
 	accounts, total, err := pagination.FindPage(db, offset, limit)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list accounts failed"))

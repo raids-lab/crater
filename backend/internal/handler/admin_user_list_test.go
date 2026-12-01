@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -83,4 +84,33 @@ func TestAdminUserListReadsBillingSettingOnce(t *testing.T) {
 	requireListSuccess(t, db.Model(&setting).Update("value", "false").Error)
 	check("/users?sort=id", 2, 1, 0)
 	check("/users?search=missing-fixture-user", 0, 0, 0)
+}
+
+func TestAdminUserListRepeatedBannedFilters(t *testing.T) {
+	db := newDatasetPageTestDB(t, "file:admin-user-banned-filters?mode=memory&cache=shared", nil)
+	requireListSuccess(t, db.Model(&model.User{}).Where("id = ?", 1).Update("banned_timestamp", time.Now().Add(time.Hour)).Error)
+	router := gin.New()
+	(&UserMgr{}).RegisterAdmin(router.Group("/users"))
+	for _, tc := range []struct {
+		filter string
+		ids    []uint
+	}{
+		{"banned=true&banned=true", []uint{1}},
+		{"banned=false&banned=false", []uint{2}},
+		{"banned=true&banned=false&banned=true", []uint{1, 2}},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users?page=1&sort=id&"+tc.filter, http.NoBody))
+			var result resputil.Response[resputil.Page[UserResp]]
+			requireListField(t, "HTTP status", w.Code, http.StatusOK)
+			requireListSuccess(t, json.Unmarshal(w.Body.Bytes(), &result))
+			requireListField(t, "total", result.Data.Total, int64(len(tc.ids)))
+			var ids []uint
+			for _, item := range result.Data.Items {
+				ids = append(ids, item.ID)
+			}
+			requireListSlice(t, ids, tc.ids)
+		})
+	}
 }

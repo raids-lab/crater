@@ -29,7 +29,7 @@ import {
   RotateCw,
   SearchIcon,
 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -60,8 +60,10 @@ import SimpleTooltip from '@/components/label/simple-tooltip'
 import UserLabel from '@/components/label/user-label'
 import { stopInactiveRowEvent } from '@/components/layout/data-list-remote'
 import PageTitle from '@/components/layout/page-title'
+import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 import ModelDownloadProgress from '@/components/model/model-download-progress'
 import ModelDownloadTokenDialog from '@/components/model/model-download-token-dialog'
+import { useDownloadTokenAction } from '@/components/model/use-download-token-action'
 import { DataTablePagination } from '@/components/query-table/pagination'
 import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
@@ -71,8 +73,6 @@ import {
   apiGetModelDownloadSummary,
   apiListModelDownloadsPage,
   apiPauseModelDownload,
-  apiResumeModelDownload,
-  apiRetryModelDownload,
 } from '@/services/api/modeldownload'
 import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
 import { invalidateModelDownloadLists } from '@/services/query/pagination-cache'
@@ -124,11 +124,6 @@ function AccountModelDownloads({
   const tableState = useRemoteTableState('model_downloads', {
     sorting: [{ id: 'updatedAt', desc: true }],
   })
-  const [tokenTarget, setTokenTarget] = useState<{
-    action: 'resume' | 'retry'
-    download: ModelDownload
-  } | null>(null)
-
   const getSingleFilter = useCallback(
     (id: string) => {
       const value = tableState.columnFilters.find((filter) => filter.id === id)?.value
@@ -164,7 +159,8 @@ function AccountModelDownloads({
       return active ? ACTIVE_REFETCH_MS : IDLE_REFETCH_MS
     },
   })
-  const rowsInactive = query.isPlaceholderData || query.isError || query.isPending
+  const searchPending = tableState.search.trim() !== (tableState.params.search ?? '')
+  const rowsInactive = searchPending || query.isPlaceholderData || query.isError || query.isPending
   const summaryQuery = useQuery({
     ...accountListQueryOptions(
       accountListQueryKey(['model-downloads-summary', categoryFilter], scope),
@@ -185,7 +181,7 @@ function AccountModelDownloads({
 
   const listData = query.data
   const summary = summaryQuery.data
-  const total = listData?.total ?? 0
+  const total = rowsInactive ? undefined : listData?.total
   useClampRemoteTablePage(tableState, query)
 
   const refetchDownloads = async () => {
@@ -205,25 +201,17 @@ function AccountModelDownloads({
     onError: showErrorToast,
   })
 
-  const { mutate: resumeDownload, isPending: isResuming } = useMutation({
-    mutationFn: apiResumeModelDownload,
-    onSuccess: async () => {
-      await refetchDownloads()
-      setTokenTarget(null)
-      toast.success(t('modelDownload.action.resumeSuccess'))
-    },
-    onError: showErrorToast,
-  })
-
-  const { mutate: retryDownload, isPending: isRetrying } = useMutation({
-    mutationFn: apiRetryModelDownload,
-    onSuccess: async () => {
-      await refetchDownloads()
-      setTokenTarget(null)
-      toast.success(t('modelDownload.action.retrySuccess'))
-    },
-    onError: showErrorToast,
-  })
+  const {
+    target: tokenTarget,
+    select: setTokenTarget,
+    submit: submitToken,
+    isPending: tokenPending,
+  } = useDownloadTokenAction(
+    JSON.stringify([scope, tableState.params]),
+    rowsInactive ? undefined : listData?.items,
+    isCurrentScope,
+    refetchDownloads
+  )
 
   const columns = useMemo<ColumnDef<ModelDownload>[]>(
     () => [
@@ -403,7 +391,7 @@ function AccountModelDownloads({
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8"
-                    disabled={isResuming}
+                    disabled={tokenPending}
                     onClick={() => setTokenTarget({ action: 'resume', download })}
                   >
                     <Play className="h-4 w-4" />
@@ -416,7 +404,7 @@ function AccountModelDownloads({
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8"
-                    disabled={isRetrying}
+                    disabled={tokenPending}
                     onClick={() => setTokenTarget({ action: 'retry', download })}
                   >
                     <RotateCw className="h-4 w-4" />
@@ -428,7 +416,7 @@ function AccountModelDownloads({
         },
       },
     ],
-    [isPausing, isResuming, isRetrying, pauseDownload, t]
+    [isPausing, tokenPending, pauseDownload, setTokenTarget, t]
   )
 
   const defaultData = useMemo<ModelDownload[]>(() => [], [])
@@ -436,7 +424,7 @@ function AccountModelDownloads({
   const table = useReactTable({
     data: listData?.items ?? defaultData,
     columns,
-    pageCount: total > 0 ? Math.ceil(total / tableState.pagination.pageSize) : 0,
+    pageCount: Math.ceil((total ?? 0) / tableState.pagination.pageSize),
     state: { pagination: tableState.pagination },
     onPaginationChange: tableState.setPagination,
     getCoreRowModel: getCoreRowModel(),
@@ -543,7 +531,9 @@ function AccountModelDownloads({
               <CardContent className="flex items-center justify-between p-4">
                 <div className="min-w-0">
                   <p className="text-muted-foreground text-xs">{card.label}</p>
-                  <p className="text-2xl font-semibold tabular-nums">{card.value}</p>
+                  <p className="text-2xl font-semibold tabular-nums">
+                    {summary ? card.value : '—'}
+                  </p>
                   {card.hint && (
                     <p className="text-muted-foreground truncate text-xs">{card.hint}</p>
                   )}
@@ -554,6 +544,7 @@ function AccountModelDownloads({
           )
         })}
       </div>
+      <StatisticsQueryStatus query={summaryQuery} />
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative">
@@ -596,7 +587,7 @@ function AccountModelDownloads({
       </div>
 
       {/* 数据表 */}
-      {query.isPlaceholderData && (
+      {(query.isPlaceholderData || searchPending) && (
         <p role="status" className="text-muted-foreground text-sm">
           {t('common.loading')}
         </p>
@@ -617,7 +608,7 @@ function AccountModelDownloads({
             ))}
           </TableHeader>
           <TableBody
-            inert={query.isPlaceholderData}
+            inert={query.isPlaceholderData || searchPending}
             onClickCapture={(event) => stopInactiveRowEvent(rowsInactive, event)}
             onKeyDownCapture={(event) => stopInactiveRowEvent(rowsInactive, event)}
             onPointerDownCapture={(event) => stopInactiveRowEvent(rowsInactive, event)}
@@ -667,28 +658,18 @@ function AccountModelDownloads({
         pageSizeOptions={[10, 20, 50, 100]}
         totalItems={total}
       />
-      {tokenTarget &&
-        !rowsInactive &&
-        query.data?.items.some((item) => item.id === tokenTarget.download.id) && (
-          <ModelDownloadTokenDialog
-            action={tokenTarget.action}
-            downloadName={tokenTarget.download.name}
-            initialRevision={tokenTarget.download.revision}
-            source={tokenTarget.download.source}
-            isPending={isResuming || isRetrying}
-            open
-            onOpenChange={(open) => !open && setTokenTarget(null)}
-            onSubmit={(token, revision) => {
-              if (rowsInactive) return
-              const request = { id: tokenTarget.download.id, token, revision }
-              if (tokenTarget.action === 'resume') {
-                resumeDownload(request)
-              } else {
-                retryDownload(request)
-              }
-            }}
-          />
-        )}
+      {tokenTarget && (
+        <ModelDownloadTokenDialog
+          action={tokenTarget.action}
+          downloadName={tokenTarget.download.name}
+          initialRevision={tokenTarget.download.revision}
+          source={tokenTarget.download.source}
+          isPending={tokenPending}
+          open
+          onOpenChange={(open) => !open && setTokenTarget(null)}
+          onSubmit={submitToken}
+        />
+      )}
     </div>
   )
 }

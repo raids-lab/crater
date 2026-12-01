@@ -137,6 +137,7 @@ export default function DataList({
   showMetadata = true,
   compactMetadata = false,
   remote,
+  localStatus,
 }: {
   items: DataItem[]
   title: string
@@ -149,10 +150,12 @@ export default function DataList({
   showMetadata?: boolean
   compactMetadata?: boolean
   remote?: DataListRemoteConfig
+  localStatus?: Pick<DataListRemoteConfig, 'isLoading' | 'isError' | 'onRetry'>
 }) {
   const { t } = useTranslation()
   const [localSortDirection, setLocalSortDirection] = useState<DataListSortDirection>('descending')
   const isRemote = remote !== undefined
+  const loadStatus = remote ?? localStatus
   const localHasMountCount = useMemo(
     () => items.some((item) => item.mountCount !== undefined),
     [items]
@@ -463,19 +466,19 @@ export default function DataList({
           {t('common.loading')}
         </p>
       )}
-      {remote?.isError ? (
+      {loadStatus?.isError ? (
         <div
           role="alert"
           className="text-muted-foreground flex min-h-48 flex-col items-center justify-center gap-3 text-sm"
         >
           <span>{t('dataList.loadError')}</span>
-          {remote.onRetry && (
-            <Button type="button" variant="outline" onClick={remote.onRetry}>
+          {loadStatus.onRetry && (
+            <Button type="button" variant="outline" onClick={loadStatus.onRetry}>
               {t('dataList.retry')}
             </Button>
           )}
         </div>
-      ) : remote?.isLoading && filteredItems.length === 0 ? (
+      ) : loadStatus?.isLoading && filteredItems.length === 0 ? (
         <div className="text-muted-foreground flex min-h-48 items-center justify-center gap-2 text-sm">
           <LoaderCircleIcon className="size-4 animate-spin" />
           <span>{t('common.loading')}</span>

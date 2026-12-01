@@ -28,6 +28,7 @@ import UserRoleBadge from '@/components/badge/user-role-badge'
 import UserStatusBadge from '@/components/badge/user-status-badge'
 import { UserPointsTooltip } from '@/components/custom/user-points-tooltip'
 import UserLabel from '@/components/label/user-label'
+import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
@@ -188,7 +189,11 @@ function UserList() {
       return apiAdminUserDelete(user.name)
     },
     onSuccess: async (_, { user }) => {
-      await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] }),
+        queryClient.invalidateQueries({ queryKey: ['usersOutOfProject'] }),
+      ])
       toast.success(t('userTable.deleteSuccess', { name: user.name }))
     },
   })
@@ -437,6 +442,7 @@ function UserList() {
   return (
     <>
       <RemoteDataTable
+        briefChildren={billingEnabled && <StatisticsQueryStatus query={billingSummaryQuery} />}
         info={{ title: t('userTable.title'), description: t('userTable.description') }}
         query={userQuery}
         state={tableState}

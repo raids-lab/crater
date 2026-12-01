@@ -442,7 +442,7 @@ func runDownloadLs(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	page, err := fetchDownloadList(client, options)
+	page, err := fetchDownloadList(options, client.ListDownloadPage)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
@@ -496,19 +496,15 @@ func readDownloadListOptions(cmd *cobra.Command) (api.ModelDownloadListOptions, 
 	}, nil
 }
 
-type modelDownloadLister interface {
-	ListDownloadPage(api.ModelDownloadListOptions) (api.ModelDownloadPage, error)
-}
-
 func fetchDownloadList(
-	client modelDownloadLister,
 	options api.ModelDownloadListOptions,
+	fetchPage func(api.ModelDownloadListOptions) (api.ModelDownloadPage, error),
 ) (api.ModelDownloadPage, error) {
 	if !options.AllPages {
-		return client.ListDownloadPage(options)
+		return fetchPage(options)
 	}
 
-	return api.FetchAllDownloadPages(options, client.ListDownloadPage)
+	return api.FetchAllDownloadPages(options, fetchPage)
 }
 
 func runDownloadGet(cmd *cobra.Command, args []string) error {

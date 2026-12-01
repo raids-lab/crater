@@ -149,6 +149,7 @@ function AccountDataView({
       return remoteData.isError ? [] : (remoteData.data?.items ?? [])
     }
 
+    if (localData.isError) return []
     return (
       localData.data?.filter(
         (dataset) =>
@@ -161,6 +162,7 @@ function AccountDataView({
   }, [
     isRemote,
     localData.data,
+    localData.isError,
     organization,
     remoteData.data?.items,
     remoteData.isError,
@@ -323,6 +325,15 @@ function AccountDataView({
   return (
     <DataList
       items={sourceType === 'model' && !organization ? organizationItems : resourceItems}
+      localStatus={
+        isRemote
+          ? undefined
+          : {
+              isLoading: localData.isPending,
+              isError: localData.isError,
+              onRetry: () => void localData.refetch(),
+            }
+      }
       remote={
         isRemote
           ? {
@@ -340,11 +351,13 @@ function AccountDataView({
       }
       title={organization || sourceTitle}
       description={
-        organization
-          ? `${organization} 组织下的模型，共 ${filteredData.length} 个。`
-          : sourceType === 'model'
-            ? `按组织聚合展示模型，共 ${organizationItems.length} 个组织。`
-            : undefined
+        !isRemote && !localData.isSuccess
+          ? undefined
+          : organization
+            ? `${organization} 组织下的模型，共 ${filteredData.length} 个。`
+            : sourceType === 'model'
+              ? `按组织聚合展示模型，共 ${organizationItems.length} 个组织。`
+              : undefined
       }
       showOwner={sourceType !== 'model' || !!organization}
       showDescriptionFallback={sourceType !== 'model' || !!organization}

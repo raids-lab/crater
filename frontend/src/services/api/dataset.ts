@@ -18,7 +18,6 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { fetchAllPages } from '@/services/api/pagination'
 import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
@@ -116,14 +115,11 @@ export interface cancelSharedQueueResp {
   queueID: number
 }
 export const apiGetDataset = (signal?: AbortSignal, type: DatasetListParams['type'] = '') =>
-  fetchAllPages(
-    (page) =>
-      apiGetDatasetPaged(
-        { page, pageSize: 200, search: '', owner: 'all', sort: '-createdAt', type },
-        signal
-      ),
-    (item) => item.id
-  )
+  // Mount selection and local model grouping both need the complete authorized collection.
+  apiV1Get<IResponse<IDataset[]>>('dataset/mydataset', {
+    searchParams: { sort: '-createdAt', type },
+    signal,
+  })
 
 export const apiGetDatasetPaged = (params: DatasetListParams, signal?: AbortSignal) => {
   const searchParams = new URLSearchParams({

@@ -360,7 +360,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - **处理逻辑**:
   - 调用 `/api/v1/model-download/models/downloads`，分页和筛选均由服务端执行。
   - `--all-pages` 保留第一页响应中的状态汇总，并合并各页任务。
-  - `crater model-download ls` 复用本命令的请求、响应和错误处理。分页响应缺少 `page` 或 `page_size` 时，CLI 返回 `api_error` + `ERR_API_OTHER`，退出码为 `4`，stdout 为空。版本诊断由用户显式执行 `crater compatibility`，根据兼容性接口的响应给出诊断。管理员下载列表使用独立的聚合和本地筛选路径。
+  - `crater model-download ls` 复用本命令的请求、响应和错误处理。分页响应缺少 `page` 或 `page_size` 时，CLI 返回 `api_error` + `ERR_API_OTHER`，退出码为 `4`，stdout 为空。版本诊断由用户显式执行 `crater compatibility`，根据兼容性接口的响应给出诊断。管理员下载列表通过管理员端点执行筛选和分页，省略状态汇总。搜索超过 128 个字符、包含非 ASCII 字符或包含 SQL 通配符及其转义字符时，CLI 通过管理员接口一次读取符合类别的完整数组，在本地按状态和完整名称筛选、按更新时间与 ID 倒序排列，再返回请求的页。
 - **输出格式**:
   - 默认模式：表格展示 `ID`、`NAME`、`CATEGORY`、`SOURCE`、`STATUS`、`PATH`。
   - `--json`：stdout 输出成功信封 JSON。
@@ -716,13 +716,13 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
   - `--available` (bool, user only): 调用 `/api/v1/images/available`，列出创建作业时可选择的镜像。
   - `--type` (string, user only): 本地过滤镜像适用的作业类型。
   - `--arch` (string): 本地过滤镜像架构，例如 `linux/amd64`。
-  - `--visibility` (string): 本地过滤镜像可见性：`Public | Private | UserShare | AccountShare`。
+  - `--visibility` (string): 按可见性筛选：`Public | Private | UserShare | AccountShare`。
   - `--owner` (string): 按所有者用户名或昵称子串本地过滤。
   - `--search` (string): 按镜像地址或描述子串本地过滤。
-  - `--page` (int, default `1`) / `--page-size` (int, default `15`, max `200`) / `--all-pages`: 使用公共本地分页契约。
+  - `--page` (int, default `1`) / `--page-size` (int, default `15`, max `200`) / `--all-pages`: 使用公共分页输出格式。
 - **处理逻辑**:
   - 用户命令默认调用 `/api/v1/images/image`，`--available` 改用 `/api/v1/images/available`；管理员命令调用管理员镜像列表接口。
-  - 所有过滤均在 CLI 本地完成；过滤后保持接口返回顺序并分页，不改变平台状态。
+  - 常规镜像列表由后端按可见性筛选。只指定可见性或省略筛选时直接请求目标页。使用类型、架构、所有者或搜索筛选时，一次读取完整候选集。后端先按可见性缩小范围，CLI 再匹配指定字段，保持创建时间和 ID 倒序，对匹配结果分页。`--available` 使用其独立的完整数组并在本地筛选。
   - 默认模式以表格展示 ID、镜像地址、类型、可见性、架构和所有者。
 - **`--json` 的 `data`**：`images`（当前页或完整数组）；非 `--all-pages` 时还包含 `pagination`。
 - **状态**: [x] Completed
@@ -834,7 +834,7 @@ This section covers account context and additional resource commands. All comman
 - `crater admin dataset ls`: `/api/v1/admin/dataset/alldataset`，按服务端顺序逐页读取完整数组。普通及管理员的数据集和账户成员列表遇到重复资源 ID 或跨页总数变化时返回错误，请重试整条命令。
 - `crater template ls`: `/api/v1/jobtemplate/list`，按创建时间、ID 升序自动读取全部分页，保持完整列表输出。`--json` 的 `data.templates` 为数组，空结果为 `[]`；任何一页读取失败时返回 API 错误，不输出不完整的成功列表。
 - `crater template get <id>`: `/api/v1/jobtemplate/{id}`.
-- API V11 为 CLI 提供统一数据库分页契约，覆盖模板、管理员用户和账户、账户成员、数据集、镜像、镜像构建、审批工单及模型下载，并统一操作日志的分页参数。完整列表命令会自动逐页读取。依赖分页响应的命令需要后端 API V11 或更新版本。GPU 分析、节点、节点 Pod 和资源规格仍通过各自的完整列表接口读取。API V9 的可选 CPU model 契约继续保留。
+- API V11 为 CLI 提供统一数据库分页契约，覆盖模板、管理员用户和账户、账户成员、数据集、镜像、镜像构建、审批工单及模型下载，并统一操作日志的分页参数。完整列表根据具体命令使用逐页聚合或一次完整读取。依赖分页响应的命令需要后端 API V11 或更新版本。GPU 分析、节点、节点 Pod 和资源规格仍通过各自的完整列表接口读取。API V9 的可选 CPU model 契约继续保留。
 - 后端在原路径和权限范围内兼容旧请求。未请求数据库分页的调用继续获得原有的数组或 `imageList`、`kanikoList` 包装，空模板列表保留 `data: null`。模型下载和操作日志保留原有分页参数别名及响应。后端最低支持 CLI API V8。API 版本头仅用于诊断。
 - 下载历史参数路径中，缺省或非正数 `page` 保留完整数组，正数 `page` 保留 `pageSize` 和原分页包装；显式 `page_size` 使用规范分页，要求页码和大小为正数。操作日志的 `limit` 正整数历史请求保持有效，非正数页码或大小返回 HTTP 400。
 - JSON payload keys: `datasets`, `dataset`, `users`, `queues`, `templates`, `template`.
@@ -843,8 +843,8 @@ This section covers account context and additional resource commands. All comman
 - `crater model-download ls [--category model|dataset] [--status STATUS] [--search TEXT] [--page N] [--page-size N] [--all-pages]`: `/api/v1/model-download/models/downloads`；这是 `download ls` 的兼容入口，复用相同的服务端分页、筛选和 JSON 契约，`page-size` 默认 `15`、最大 `100`。
 - `crater model-download get <id>`: `/api/v1/model-download/models/downloads/{id}`.
 - `crater model-download logs <id>`: `/api/v1/model-download/models/downloads/{id}/logs`.
-- `crater admin model-download ls [--category model|dataset] [--status STATUS] [--search TEXT] [--page N] [--page-size N] [--all-pages]`: `/api/v1/admin/model-download/models/downloads`。无筛选时直接读取指定页。指定筛选或 `--all-pages` 时逐页获取完整候选集合，再在本地筛选及输出。`page-size` 默认 `15`、最大 `100`。
-- 管理员列表在聚合全部候选页后由 CLI 本地执行 `category` 精确匹配、`status` 精确匹配和不区分大小写的 `search` 名称匹配。`total` 是过滤后的数量，管理员列表不输出后端 `summary`。任意聚合页失败时直接返回 API 错误，不输出部分成功结果。
+- `crater admin model-download ls [--category model|dataset] [--status STATUS] [--search TEXT] [--page N] [--page-size N] [--all-pages]`: `/api/v1/admin/model-download/models/downloads`。服务端按类别、状态和任务名称筛选后直接返回指定页，名称搜索最多 128 个字符。`--page-size` 默认 `15`，显式值范围为 `1..100`。`--all-pages` 从第 1 页读取全部匹配任务，使用显式页大小，未指定时每批读取 200 条。
+- 服务端精确匹配 `category` 和 `status`，按不区分大小写的名称子串匹配 `search`。`total` 表示匹配的任务数。任意聚合页失败时，命令返回错误，stdout 为空。
 - 普通列表 JSON payload 包含 `downloads` 与当前页 `pagination`，并保留后端 `summary`。管理员列表使用相同的 `downloads` 与 `pagination` 外壳，`--all-pages` 省略 `pagination`，但不包含 `summary`。其他 payload keys: `download`, `logs`.
 
 ### Context, Billing, User, And Approval Reads
@@ -858,12 +858,12 @@ This section covers account context and additional resource commands. All comman
 - `crater order ls [--status STATUS] [--type TYPE] [--search TEXT] [--page N] [--page-size N] [--all-pages]`, `get <id>`, `by-name <name>`。
 - `order ls` 和 `order get` 只查询当前用户创建的工单。`order by-name` 只返回与当前用户可访问的作业或数据集关联的工单。管理员跨用户按 ID 查询请使用 `crater admin order get <id>`。
 - `crater order get <id>` 默认显示工单名称、状态、申请原因和审核信息。作业工单还显示申请时长、实际批准时长、当前用户为该作业提交的工单历史，以及当前用户有权查询的作业所有者、队列和资源。有限的批准时长按整小时和剩余分钟显示。使用 `--json` 时，接口返回的工单字段位于 `data.order`。
-- `crater admin order ls` 支持相同的本地筛选和分页，并额外支持 `--creator TEXT`。普通用户 `order ls` 不提供 creator filter；两者的 `--search` 均匹配工单名称或创建者信息。
-- 两个工单列表的 `--status` 均忽略大小写，例如 `pending` 和 `Pending` 都匹配 `Pending`。
+- `crater admin order ls` 支持相同的筛选和分页，并额外支持 `--creator TEXT`。普通用户 `order ls` 不提供 creator filter；两者的 `--search` 均匹配工单名称或创建者信息。
+- 两个工单列表都将状态和类型筛选提交给后端，直接读取目标页。`--status` 忽略大小写，例如 `pending` 和 `Pending` 都匹配 `Pending`。使用 `--search` 或管理员 `--creator` 时，一次读取符合状态、类型的完整候选集，在本地按工单名称和创建者相关字段匹配后分页。
 - 工单列表默认按 `Pending`、`Approved`、`Rejected`、`Canceled` 分组，同状态按创建时间和 ID 倒序排列。
 - `crater admin user ls [--base] [--search TEXT] [--role Guest|User|Admin] [--status Pending|Active|Inactive] [--page N] [--page-size N] [--all-pages]`；搜索覆盖用户名与显示名，默认按 ID 倒序。`--base` 与 `--role` / `--status` 互斥。
-- 不带 `--base` 时自动读取 `/api/v1/admin/users` 的全部分页，再执行既有本地筛选、ID 排序和命令分页；任意页失败时返回错误，不输出部分列表。`--base` 保留独立的 `/baseinfo` 简要数组契约。
-- 上述工单和用户列表均先本地筛选再分页，`page-size` 默认 `15`、最大 `200`；JSON 当前页输出同时包含 `data.pagination`。
+- 角色和状态在服务端筛选。省略搜索时直接读取目标页。带 `--search` 时一次读取符合角色和状态的完整候选集，按实际显示的用户名、昵称做大小写不敏感的子串匹配，再分页。`--base` 使用 `/baseinfo` 简要数组并在本地搜索。
+- 上述工单和用户列表的 `page-size` 默认 `15`、最大 `200`；JSON 当前页输出同时包含 `data.pagination`。
 - `crater admin billing status|jobs`, `crater admin order get <id>`, `crater admin user billing summary|accounts <username>`.
 - `crater admin order get <id>` 对作业工单显示作业所有者、资源申请、申请序号和历次工单的状态、申请时长、实际批准时长及审核耗时。实际批准的有限时长按整小时和剩余分钟显示，例如 `3 小时` 或 `3 小时 30 分钟`。`--json` 返回 `data.order`、作业摘要 `data.job` 和历史 `data.history`，实际批准的有限时长使用 `durationMinutes`。作业摘要或历史查询失败时，分别通过 `data.job_error` 或 `data.history_error` 报告原因。
 
@@ -903,7 +903,7 @@ This section covers account context and additional resource commands. All comman
 - `crater admin queue-quotas`: `/api/v1/admin/queue-quotas`.
 - `crater admin gpu-analyses`: `/api/v1/admin/gpu-analysis`.
 - `crater admin operation-logs [--page N] [--limit N] [--operator USER] [--operation-type TYPE] [--target TARGET] [--start-time TIME] [--end-time TIME]`: `/api/v1/admin/operation-logs`.
-- 操作日志是独立的逻辑分页命令，不提供 `--page-size` 或 `--all-pages`。`--limit` 默认 20，必须为正整数且没有固定 CLI 上限，`--page` 从 1 开始。CLI 在一次请求中读取逻辑页。最多 200 条时使用 `page_size`，超过 200 条时使用同一路由的历史 `limit` 参数，以免并发写入日志改变页偏移。请求失败或响应不完整时返回 API 错误，不输出部分 items。成功 JSON 的 `data.operation_logs` 只有 `items` 和 `total`，没有独立 `pagination`。审批工单完整列表通过同一分页接口逐页聚合，`admin gpu-analyses` 保持完整数组读取。
+- 操作日志是独立的逻辑分页命令，不提供 `--page-size` 或 `--all-pages`。`--limit` 默认 20，必须为正整数且没有固定 CLI 上限，`--page` 从 1 开始。CLI 在一次请求中读取逻辑页。最多 200 条时使用 `page_size`，超过 200 条时使用同一路由的历史 `limit` 参数，以免并发写入日志改变页偏移。请求失败或响应不完整时返回 API 错误，不输出部分 items。成功 JSON 的 `data.operation_logs` 只有 `items` 和 `total`，没有独立 `pagination`。 `admin gpu-analyses` 保持完整数组读取。
 - `crater admin cronjobs`: `/api/v1/admin/operations/cronjob`.
 - `crater admin whitelist`: `/api/v1/admin/operations/whitelist`.
 - These commands surface existing admin GET APIs only. They do not perform update/delete/reconcile actions.

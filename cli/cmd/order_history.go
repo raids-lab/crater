@@ -33,7 +33,7 @@ func readJobApprovalHistory(client api.ApprovalOrderClient, current *api.Approva
 	if admin {
 		orders, err = client.ListApprovalOrdersByName(current.Name, "job")
 	} else {
-		orders, err = client.ListApprovalOrders(false)
+		orders, err = client.ListMyJobOrders()
 	}
 	if err != nil {
 		return nil, cliErrFromAPI(err).Message

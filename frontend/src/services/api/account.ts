@@ -18,7 +18,6 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { fetchAllPages } from '@/services/api/pagination'
 import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 
 import { IResponse } from '../types'
@@ -74,10 +73,7 @@ export const apiAdminAccountList = (params: RemoteTableParams, signal?: AbortSig
   })
 
 export const apiAdminAccountListAll = (signal?: AbortSignal) =>
-  fetchAllPages(
-    (page) => apiAdminAccountList({ page, page_size: 200, sort: 'id', filters: {} }, signal),
-    (item) => item.id
-  )
+  apiV1Get<IResponse<IAccount[]>>('admin/accounts', { searchParams: { sort: 'id' }, signal })
 
 export const apiAccountCreate = (account: ICreateOrUpdateAccount) =>
   apiV1Post<IResponse<ICreateProjectResponse>>('admin/accounts', account)
@@ -148,8 +144,8 @@ export const apiUserInProjectList = (
     signal,
   })
 
-export const apiUserOutOfProjectList = (pid: number) =>
-  apiV1Get<IResponse<IUserInAccount[]>>(`admin/accounts/userOutOf/${pid}`)
+export const apiUserOutOfProjectList = (pid: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IUserInAccount[]>>(`admin/accounts/userOutOf/${pid}`, { signal })
 
 export const apiUpdateUserOutOfProjectList = (user: IUserInAccountUpdateReq) =>
   apiV1Post<IResponse<IUserInAccountUpdateResp>>(`admin/accounts/update/${user.aid}/${user.uid}`, {
@@ -190,8 +186,8 @@ export const apiUserListAccountMembers = (
     signal,
   })
 
-export const apiUserListUsersOutOfAccount = (aid: number) =>
-  apiV1Get<IResponse<IUserInAccount[]>>(`accounts/${aid}/users/out`)
+export const apiUserListUsersOutOfAccount = (aid: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IUserInAccount[]>>(`accounts/${aid}/users/out`, { signal })
 
 export const apiAccountQuotaGet = (pid: number) => {
   return apiV1Get<IResponse<QuotaResp>>(`admin/accounts/${pid}/quota`)

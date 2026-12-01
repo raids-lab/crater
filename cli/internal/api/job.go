@@ -281,10 +281,7 @@ func selectedJobTypes(options JobListOptions) []string {
 func (c *Client) GetJob(name string) (*JobDetail, error) {
 	var result Response[JobDetail]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(VCJobsPrefix + "/" + url.PathEscape(name) + "/detail")
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return &result.Data, nil
@@ -293,10 +290,7 @@ func (c *Client) GetJob(name string) (*JobDetail, error) {
 func (c *Client) GetJobPods(name string) ([]PodDetail, error) {
 	var result Response[[]PodDetail]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(VCJobsPrefix + "/" + url.PathEscape(name) + "/pods")
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil
@@ -305,10 +299,7 @@ func (c *Client) GetJobPods(name string) ([]PodDetail, error) {
 func (c *Client) GetJobEvents(name string) ([]map[string]interface{}, error) {
 	var result Response[[]map[string]interface{}]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(VCJobsPrefix + "/" + url.PathEscape(name) + "/event")
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil
@@ -317,10 +308,7 @@ func (c *Client) GetJobEvents(name string) ([]map[string]interface{}, error) {
 func (c *Client) GetJobYAML(name string) (string, error) {
 	var result Response[string]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(VCJobsPrefix + "/" + url.PathEscape(name) + "/yaml")
-	if err != nil {
-		return "", &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return "", err
 	}
 	return result.Data, nil
@@ -329,10 +317,7 @@ func (c *Client) GetJobYAML(name string) (string, error) {
 func (c *Client) GetJobTemplate(name string) (string, error) {
 	var result Response[string]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(VCJobsPrefix + "/" + url.PathEscape(name) + "/template")
-	if err != nil {
-		return "", &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return "", err
 	}
 	return result.Data, nil

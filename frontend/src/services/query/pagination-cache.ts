@@ -10,12 +10,33 @@ export function invalidateAdminAccountLists(queryClient: QueryClient) {
   return invalidateLists(queryClient, adminAccountListKey, ['admin', 'accounts'])
 }
 
+export function invalidateAccountMemberBilling(queryClient: QueryClient, accountId: number) {
+  void invalidateLists(queryClient, ['admin', 'users'], ['context', 'billing-summary'])
+  return queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-members'] })
+}
+
 export function invalidateAccountBilling(queryClient: QueryClient, accountId: number) {
-  return invalidateLists(
-    queryClient,
-    ['account', accountId, 'billing-config'],
-    ['account', accountId, 'billing-members']
-  )
+  return Promise.all([
+    invalidateAccountMemberBilling(queryClient, accountId),
+    queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-config'] }),
+  ])
+}
+
+export function invalidateSystemBilling(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateLists(
+      queryClient,
+      ['admin', 'system-config', 'billing-status'],
+      ['system-config', 'billing-status'],
+      ['admin', 'users'],
+      ['context', 'billing-summary']
+    ),
+    queryClient.invalidateQueries({
+      queryKey: ['account'],
+      predicate: ({ queryKey }) =>
+        queryKey[2] === 'billing-members' || queryKey[2] === 'billing-config',
+    }),
+  ])
 }
 
 export function invalidateImageLists(queryClient: QueryClient) {
@@ -41,11 +62,8 @@ export function invalidateImageBuildLists(queryClient: QueryClient) {
 }
 
 export function invalidateModelDownloadLists(queryClient: QueryClient) {
-  return invalidateLists(
-    queryClient,
-    ['remote-list', 'model-downloads'],
-    ['model-downloads-summary']
-  )
+  void queryClient.invalidateQueries({ queryKey: ['model-downloads-summary'] })
+  return queryClient.invalidateQueries({ queryKey: ['remote-list', 'model-downloads'] })
 }
 
 export function invalidateApprovalOrderLists(queryClient: QueryClient) {
@@ -59,6 +77,11 @@ export function invalidateApprovalOrderLists(queryClient: QueryClient) {
   )
 }
 
+export const datasetMountListKey = ['data', 'mount-candidates'] as const
+
 export function invalidateDatasetLists(queryClient: QueryClient, type: string) {
-  return invalidateLists(queryClient, ['data', type], ['remote-list', 'admin-datasets'])
+  return invalidateLists(queryClient, ['data', type], datasetMountListKey, [
+    'remote-list',
+    'admin-datasets',
+  ])
 }

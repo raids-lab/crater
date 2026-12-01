@@ -29,6 +29,8 @@ func TestReviewListCommandsRejectInvalidResponses(t *testing.T) {
 		{"download bad gateway", []string{"download", "ls"}, 502, `{"broken"`, errorcodes.ErrServerInternal5XX},
 		{"V11 paginated request got array", []string{"template", "ls"}, 200, `{"code":0,"data":[{"id":1}]}`, errorcodes.ErrAPIOther},
 		{"download missing page metadata", []string{"download", "ls"}, 200, `{"code":0,"data":{"items":[],"total":0,"summary":{}}}`, errorcodes.ErrAPIOther},
+		{"image returns empty first page for nonempty list", []string{"image", "ls", "--page-size", "1"}, 200, `{"code":0,"data":{"items":[],"total":201,"page":1,"page_size":1}}`, errorcodes.ErrAPIOther},
+		{"download returns incomplete last page", []string{"download", "ls", "--page", "2", "--page-size", "2"}, 200, `{"code":0,"data":{"items":[],"total":3,"page":2,"page_size":2}}`, errorcodes.ErrAPIOther},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -168,6 +170,15 @@ func TestReviewPaginatedErrorClassification(t *testing.T) {
 		{"invalid HTTP 200 page", []string{"template", "ls"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":{},"total":0,"page":1,"page_size":200}}`, errorcodes.ErrAPIOther, 0, "fixture response", "invalid paginated list response"},
 		{"invalid HTTP 200 operation log data", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":{},"total":0}}`, errorcodes.ErrAPIOther, 0, "fixture response", "invalid operation log list response"},
 		{"HTTP 502 malformed operation log response", []string{"admin", "operation-logs", "--limit", "201"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway", ""},
+		{"HTTP 502 base users", []string{"admin", "user", "ls", "--base"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway", ""},
+		{"HTTP 502 available images", []string{"image", "ls", "--available"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway", ""},
+		{"HTTP 502 shared dataset users", []string{"dataset", "users", "1"}, http.StatusBadGateway, `{"marker":"private-fixture"`, errorcodes.ErrServerInternal5XX, 0, "Bad Gateway", ""},
+		{"complete image list rejects page shape", []string{"image", "ls", "--arch", "arm64"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":[],"page":1,"page_size":200,"total":0}}`, errorcodes.ErrAPIOther, 0, "fixture response", "missing imageList"},
+		{"complete image list rejects null payload", []string{"image", "ls", "--arch", "arm64"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"imageList":null}}`, errorcodes.ErrAPIOther, 0, "fixture response", "imageList must be an array"},
+		{"complete user list rejects null payload", []string{"admin", "user", "ls", "--search", "nickname"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":null}`, errorcodes.ErrAPIOther, 0, "fixture response", "expected an array"},
+		{"complete order results reject duplicate IDs", []string{"order", "ls", "--search", "job"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":[{"id":1},{"id":1}]}`, errorcodes.ErrAPIOther, 0, "fixture response", "duplicate resource ID"},
+		{"single user page rejects duplicate IDs", []string{"admin", "user", "ls", "--page-size", "2"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":[{"id":1},{"id":1}],"total":201,"page":1,"page_size":2}}`, errorcodes.ErrAPIOther, 0, "fixture response", "duplicate resource ID"},
+		{"download returns rows beyond total", []string{"download", "ls", "--page", "2", "--page-size", "1"}, http.StatusOK, `{"code":0,"msg":"fixture response","data":{"items":[{"id":1}],"total":1,"page":2,"page_size":1}}`, errorcodes.ErrAPIOther, 0, "fixture response", "items extend past total"},
 		{"HTTP 502 business error", []string{"template", "ls"}, http.StatusBadGateway, `{"code":50201,"msg":"gateway upstream error"}`, errorcodes.ErrServerInternal5XX, 50201, "gateway upstream error", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
