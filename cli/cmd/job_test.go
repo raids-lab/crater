@@ -62,7 +62,7 @@ func TestValidMountPath(t *testing.T) {
 			t.Errorf("validMountPath(%q) = false", path)
 		}
 	}
-	for _, path := range []string{"relative", "/", "/data/../secret", "/data//input"} {
+	for _, path := range []string{"relative", "/", "/data/../secret", "/data//input", " /workspace"} {
 		if validMountPath(path) {
 			t.Errorf("validMountPath(%q) = true", path)
 		}

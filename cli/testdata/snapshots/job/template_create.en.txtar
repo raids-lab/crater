@@ -1,0 +1,304 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- en/clone-custom/argv --
+crater job create custom --from-job custom --name retry --alert=false --no-interactive --json --command bash retry.sh
+-- en/clone-custom/exit --
+0
+-- en/clone-custom/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- en/clone-custom/stderr --
+-- en/clone-jupyter/argv --
+crater job create jupyter --from-job jupyter --name retry --alert=false --no-interactive --json
+-- en/clone-jupyter/exit --
+0
+-- en/clone-jupyter/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- en/clone-jupyter/stderr --
+-- en/clone-webide/argv --
+crater job create webide --from-job webide --name retry --alert=false --no-interactive --json
+-- en/clone-webide/exit --
+0
+-- en/clone-webide/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- en/clone-webide/stderr --
+-- en/clone-pytorch/argv --
+crater job create pytorch --from-job pytorch --name retry --alert=false --no-interactive --json --set worker.replicas=4
+-- en/clone-pytorch/exit --
+0
+-- en/clone-pytorch/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- en/clone-pytorch/stderr --
+-- en/clone-tensorflow/argv --
+crater job create tensorflow --from-job tensorflow --name retry --alert=false --no-interactive --json --set worker.replicas=4
+-- en/clone-tensorflow/exit --
+0
+-- en/clone-tensorflow/stdout --
+{
+  "data": {
+    "job": {
+      "metadata": {
+        "name": "new-job"
+      }
+    }
+  },
+  "status": "OK"
+}
+-- en/clone-tensorflow/stderr --
+-- en/file-custom/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --name retry --command bash retry.sh --alert=false --no-interactive
+-- en/file-custom/exit --
+0
+-- en/file-custom/stdout --
+job submitted
+JobName: new-job
+-- en/file-custom/stderr --
+-- en/source-conflict/argv --
+crater job create custom --from-job custom --from-template ../../../internal/jobtemplate/testdata/custom.json --json
+-- en/source-conflict/exit --
+2
+-- en/source-conflict/stdout --
+-- en/source-conflict/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file, --from-template and --from-job are mutually exclusive"
+}
+-- en/set-without-source/argv --
+crater job create custom --set alertEnabled=false --json
+-- en/set-without-source/exit --
+2
+-- en/set-without-source/stdout --
+-- en/set-without-source/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--set requires --from-template or --from-job"
+}
+-- en/future-version/argv --
+crater job create custom --from-job future --json
+-- en/future-version/exit --
+2
+-- en/future-version/stdout --
+-- en/future-version/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: unsupported template version \"20990101\" for custom (current 20261103)"
+}
+-- en/missing-template/argv --
+crater job create custom --from-job missing --json
+-- en/missing-template/exit --
+2
+-- en/missing-template/stdout --
+-- en/missing-template/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: unsupported template type \"\""
+}
+-- en/type-mismatch/argv --
+crater job create custom --from-job jupyter --json
+-- en/type-mismatch/exit --
+2
+-- en/type-mismatch/stdout --
+-- en/type-mismatch/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: template type \"jupyter\" does not match \"custom\""
+}
+-- en/invalid-set/argv --
+crater job create custom --from-job custom --set task.resource.typo=4 --json
+-- en/invalid-set/exit --
+2
+-- en/invalid-set/stdout --
+-- en/invalid-set/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: unknown override field task.resource.typo"
+}
+-- en/forbidden/argv --
+crater job create custom --from-job forbidden --json
+-- en/forbidden/exit --
+4
+-- en/forbidden/stdout --
+-- en/forbidden/stderr --
+{
+  "category": "api_error",
+  "code": "ERR_FORBIDDEN_403",
+  "message": "HTTP 403: template access denied",
+  "context": {
+    "crater_code": 40301,
+    "http_status": 403,
+    "msg": "template access denied"
+  }
+}
+-- en/null-alert/argv --
+crater job create custom --from-job null-alert --json
+-- en/null-alert/exit --
+2
+-- en/null-alert/stdout --
+-- en/null-alert/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: invalid template data: alertEnabled cannot be null; omit optional fields or provide a valid value"
+}
+-- en/empty-node-mode/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set nodeSelector.mode="" --json
+-- en/empty-node-mode/exit --
+2
+-- en/empty-node-mode/stdout --
+-- en/empty-node-mode/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: nodeSelector.mode must be include or exclude"
+}
+-- en/missing-vgpu-value/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.vgpu.models=[{"label":"vendor.example/vmemory"}] --json
+-- en/missing-vgpu-value/exit --
+2
+-- en/missing-vgpu-value/stdout --
+-- en/missing-vgpu-value/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: vgpu.models[0].value is required"
+}
+-- en/invalid-logdir/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set tensorboardLogDir=" /shared/logs" --json
+-- en/invalid-logdir/exit --
+2
+-- en/invalid-logdir/stdout --
+-- en/invalid-logdir/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: tensorboardLogDir must be empty or an absolute path"
+}
+-- en/invalid-forward/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set forwards=[{"name":" metrics ","port":8080}] --json
+-- en/invalid-forward/exit --
+2
+-- en/invalid-forward/stdout --
+-- en/invalid-forward/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "invalid forward name \" metrics \": use 1-20 lowercase letters"
+}
+-- en/invalid-mount/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set volumeMounts=[{"type":1,"subPath":"user","mountPath":" /workspace"}] --json
+-- en/invalid-mount/exit --
+2
+-- en/invalid-mount/stdout --
+-- en/invalid-mount/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "invalid mount path \" /workspace\": use an absolute non-root path without '..' or '//'"
+}
+-- en/custom-help/argv --
+crater job create custom --help
+-- en/custom-help/exit --
+0
+-- en/custom-help/stdout --
+Create a custom single-node training job from flags, an exact request file, an exported template, or a source job.
+
+Usage:
+  crater job create custom [flags]
+
+Flags:
+      --alert                  Enable job alert
+      --arch strings           Image architecture, repeatable or comma-separated
+      --command string         Command to run
+      --cpu float              CPU request (default 1)
+      --cpu-pinning            Enable CPU pinning
+      --dataset stringArray    Dataset mount id:mountPath, repeatable
+      --env stringArray        Environment variable KEY=VALUE, repeatable
+      --file string            Read exact JSON request body from file
+      --forward stringArray    Forward name:port, repeatable
+      --from-job string        Create from the saved template of an existing job
+      --from-template string   Create from an exported job template file
+      --gpu int                GPU count
+      --gpu-resource string    GPU resource name (default "nvidia.com/gpu")
+      --image string           Image link
+      --memory string          Memory request, for example 8Gi
+      --name string            Job display name
+      --selector stringArray   Node selector key=Operator:value1,value2, repeatable
+      --set stringArray        Override template data PATH=JSON, repeatable; applied after other flags
+      --shell string           Shell for --command (default "sh")
+      --template string        Template name or JSON
+      --volume stringArray     Workspace mount subPath:mountPath, repeatable
+      --working-dir string     Working directory (default "/workspace")
+
+Global Flags:
+  -h, --help             Help for crater
+      --json             Output in raw JSON format
+      --no-interactive   Disable interactive prompts
+-- en/custom-help/stderr --
+-- en/pytorch-help/argv --
+crater job create pytorch --help
+-- en/pytorch-help/exit --
+0
+-- en/pytorch-help/stdout --
+Create a PyTorch distributed job from an exact request file, an exported template, or a source job.
+
+Usage:
+  crater job create pytorch [flags]
+
+Flags:
+      --alert                  Enable job alert
+      --dataset stringArray    Dataset mount id:mountPath, repeatable
+      --env stringArray        Environment variable KEY=VALUE, repeatable
+      --file string            Read exact JSON request body from file
+      --forward stringArray    Forward name:port, repeatable
+      --from-job string        Create from the saved template of an existing job
+      --from-template string   Create from an exported job template file
+      --name string            Job display name
+      --selector stringArray   Node selector key=Operator:value1,value2, repeatable
+      --set stringArray        Override template data PATH=JSON, repeatable; applied after other flags
+      --volume stringArray     Workspace mount subPath:mountPath, repeatable
+
+Global Flags:
+  -h, --help             Help for crater
+      --json             Output in raw JSON format
+      --no-interactive   Disable interactive prompts
+-- en/pytorch-help/stderr --
