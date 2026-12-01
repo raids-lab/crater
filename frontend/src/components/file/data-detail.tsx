@@ -15,7 +15,7 @@
  */
 // i18n-processed-v1.1.0
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
+import { useMatch, useRouter } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
 import {
@@ -84,6 +84,8 @@ import {
   cancelSharedUserResp,
 } from '@/services/api/dataset'
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
+import { queryAdminDataByID, queryDataByID } from '@/services/query/data'
+import { invalidateDatasetDetails } from '@/services/query/dataset-detail-cache'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
@@ -134,7 +136,7 @@ function MetadataItem({
 
 export function SharedResourceTable({
   resourceType,
-  data,
+  data: loadedDataset,
   apiShareDatasetwithUser,
   apiShareDatasetwithQueue,
   apiCancelDatasetSharewithUser,
@@ -142,11 +144,24 @@ export function SharedResourceTable({
   apiDatasetDelete,
   ...props
 }: SharedResourceTableProps) {
-  const datasetId = data?.id || 0
+  const datasetId = loadedDataset?.id ?? 0
   const { t } = useTranslation()
   const router = useRouter()
+  const matchId = useMatch({ strict: false, select: (match) => match.id })
   const user = useAtomValue(atomUserInfo)
   const isAdminMode = useIsAdmin()
+  const detail = useQuery({
+    ...(isAdminMode ? queryAdminDataByID(datasetId) : queryDataByID(datasetId)),
+    enabled: loadedDataset !== undefined,
+  })
+  const data = detail.data?.[0]
+  useEffect(() => {
+    // The breadcrumb uses the route loader's name. A description edit only needs the query.
+    if (detail.isSuccess && data?.name !== loadedDataset?.name) {
+      void router.invalidate({ filter: (match) => match.id === matchId })
+    }
+  }, [data?.name, detail.isSuccess, loadedDataset?.name, matchId, router])
+
   const dataTypeLabel = (() => {
     switch (resourceType) {
       case 'dataset':
@@ -546,6 +561,7 @@ export function SharedResourceTable({
           {(user?.name === data?.userInfo.username || isAdminMode) && (
             <div className="flex flex-row space-x-1">
               <DatasetUpdateForm
+                key={datasetId}
                 type={resourceType}
                 initialData={{
                   datasetId: datasetId,
@@ -559,9 +575,7 @@ export function SharedResourceTable({
                   readOnly: !data?.extra.editable,
                 }}
                 onSuccess={() => {
-                  queryClient.invalidateQueries({
-                    queryKey: ['data', 'datasetByID', datasetId],
-                  })
+                  void invalidateDatasetDetails(queryClient, datasetId)
                 }}
               />
               <Dialog>
