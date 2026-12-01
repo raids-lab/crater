@@ -1,7 +1,7 @@
 ---
 name: crater-cli-job
-version: 0.6.1
-description: "Use Crater CLI to inspect, create, connect to, execute commands in, stop, and snapshot jobs."
+version: 0.7.0
+description: "Use Crater CLI to inspect, create, clone jobs with template overrides, connect to, execute commands in, stop, and snapshot jobs."
 metadata:
   requires:
     bins: ["crater"]
@@ -10,7 +10,7 @@ metadata:
 
 # Crater CLI Job
 
-Use this skill when the user asks to operate Crater jobs from the CLI: list jobs, inspect details, view pods/logs/events/YAML/templates, get Jupyter/WebIDE access, open SSH, create jobs, stop/delete jobs, or snapshot jobs.
+Use this skill when the user asks to operate Crater jobs from the CLI: list jobs, inspect details, view pods/logs/events/YAML/templates, get Jupyter/WebIDE access, open SSH, create jobs from flags or templates, clone jobs with configuration overrides, stop/delete jobs, or snapshot jobs.
 
 **CRITICAL — Before doing anything else, MUST read `crater-cli-shared` (possible path: [`../crater-cli-shared/SKILL.md`](../crater-cli-shared/SKILL.md)) for global options, non-interactive use, errors, confirmation, and secret handling.**
 
@@ -27,7 +27,11 @@ Use this skill when the user asks to operate Crater jobs from the CLI: list jobs
 - Lifecycle helpers: `crater job snapshot <jobName>`, `crater job alert <jobName>`, `crater job delete <jobName>`
 - Create interactive jobs: `crater job create jupyter|webide ...`
 - Create custom jobs: `crater job create custom ...`
-- Create distributed jobs: `crater job create tensorflow|pytorch --file request.json`
+- Create distributed jobs: `crater job create tensorflow|pytorch --file request.json` or use a template source below.
+- Create from an exported template: `crater job create TYPE --from-template template.json [overrides]`
+- Clone a saved job configuration: `crater job create TYPE --from-job JOB [overrides]`
+
+Template sources support `custom`, `jupyter`, `webide`, `pytorch`, and `tensorflow`. Read [references/crater-cli-job-templates.md](references/crater-cli-job-templates.md) before exporting, restoring, or cloning templates. A template is not the API request accepted by `--file`; cloning uses `--from-job`, not a separate `job clone` command.
 
 ## Safe Defaults
 
@@ -122,7 +126,7 @@ crater job delete jpt-alice-abcde --yes --json --no-interactive
 
 ## Notes
 
-`crater job create tensorflow|pytorch` intentionally uses `--file` because the backend accepts a nested `tasks[]` request. The CLI rejects unknown JSON fields. Keep the JSON aligned with the backend DTO fields: `name`, `tasks`, `resource`, `image.imageLink`, `volumeMounts`, `envs`, `selectors`, `alertEnabled`, and `template`.
+For exact API requests, `--file` retains the backend DTO format, including nested `tasks[]` for distributed jobs, and rejects unknown JSON fields. For exported form templates or an existing job's saved configuration, use `--from-template` or `--from-job`; the CLI migrates the template and builds the request. Do not manually rename template `data` to `tasks` or change its version to bypass migration.
 
 Pagination and job filter validation are aggregated. If a JSON `usage_error` contains `context.issues`, fix all listed fields before retrying.
 

@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "cli/internal/jobtemplate/testdata/migrations.json"
       - "backend/internal/handler/vcjob/testdata/filter_phases.json"
       - "hack/set-build-version.sh"
       - ".github/workflows/frontend-pr.yml"
@@ -56,6 +57,9 @@ jobs:
 
       - name: Run lint
         run: pnpm run lint
+
+      - name: Test job template compatibility
+        run: make test-job-templates
 
       - name: Test job phases
         run: make test-job-phases
