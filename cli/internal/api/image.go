@@ -6,7 +6,7 @@ import (
 )
 
 type ImageClient interface {
-	ListKaniko(admin bool) (*ListKanikoResponse, error)
+	ListKanikoPage(admin bool, options ListOptions) (Page[KanikoInfo], error)
 	GetKanikoByName(name string) (*KanikoDetailResponse, error)
 	GetKanikoTemplateByName(name string) (string, error)
 	GetKanikoPod(id uint) (*KanikoPodResponse, error)
@@ -14,7 +14,7 @@ type ImageClient interface {
 	CreateDockerfile(req DockerfileBuildRequest) (string, error)
 	CreateEnvd(req EnvdBuildRequest) (string, error)
 	RemoveKaniko(ids []uint, admin bool) (string, error)
-	ListImageRecords(admin bool) (*ListImageResponse, error)
+	ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error)
 	ListAvailableImages() ([]ImageInfo, error)
 	UploadImage(req ImageUploadRequest) (string, error)
 	DeleteImage(id uint) (string, error)
@@ -53,10 +53,6 @@ type KanikoInfo struct {
 	Archs         []string  `json:"archs"`
 }
 
-type ListKanikoResponse struct {
-	KanikoList []KanikoInfo `json:"kanikoList"`
-}
-
 type KanikoDetailResponse struct {
 	ID            uint      `json:"ID"`
 	ImageLink     string    `json:"imageLink"`
@@ -90,10 +86,6 @@ type ImageInfo struct {
 	ImagePackName    *string   `json:"imagepackName"`
 	ImageShareStatus string    `json:"imageShareStatus"`
 	Archs            []string  `json:"archs"`
-}
-
-type ListImageResponse struct {
-	ImageList []ImageInfo `json:"imageList"`
 }
 
 type AvailableImageListResp struct {
@@ -240,16 +232,12 @@ type CudaBaseImageRequest struct {
 	Value      string `json:"value"`
 }
 
-func (c *Client) ListKaniko(admin bool) (*ListKanikoResponse, error) {
+func (c *Client) ListKanikoPage(admin bool, options ListOptions) (Page[KanikoInfo], error) {
 	path := ImagesPrefix + "/kaniko"
 	if admin {
 		path = AdminImagesPrefix + "/kaniko"
 	}
-	var result Response[ListKanikoResponse]
-	if err := c.get(path, nil, &result); err != nil {
-		return nil, err
-	}
-	return &result.Data, nil
+	return fetchListPage[KanikoInfo](c, path, map[string]string{"sort": "-createdAt"}, options)
 }
 
 func (c *Client) GetKanikoByName(name string) (*KanikoDetailResponse, error) {
@@ -296,16 +284,9 @@ func (c *Client) RemoveKaniko(ids []uint, admin bool) (string, error) {
 	return c.postString(path, IDListRequest{IDList: ids})
 }
 
-func (c *Client) ListImageRecords(admin bool) (*ListImageResponse, error) {
-	path := ImagesPrefix + "/image"
-	if admin {
-		path = AdminImagesPrefix + "/image"
-	}
-	var result Response[ListImageResponse]
-	if err := c.get(path, nil, &result); err != nil {
-		return nil, err
-	}
-	return &result.Data, nil
+func (c *Client) ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error) {
+	params := map[string]string{"sort": "-createdAt", "imageShareStatus": visibility}
+	return fetchResourceList(c, imageAdminPath("/image", admin), params, options, func(image ImageInfo) uint { return image.ID }, "imageList")
 }
 
 func (c *Client) ListAvailableImages() ([]ImageInfo, error) {
@@ -475,11 +456,8 @@ func (c *Client) get(path string, params map[string]string, result interface{}) 
 		}
 	}
 	resp, err := req.Get(path)
-	if err != nil {
-		return &NetworkError{Cause: err}
-	}
 	code, msg := responseCodeMsg(result)
-	return errorFromResponse(resp, code, msg)
+	return errorFromRequest(resp, err, code, msg)
 }
 
 func (c *Client) post(path string, body interface{}, result interface{}) error {
@@ -501,13 +479,9 @@ func (c *Client) postString(path string, body interface{}) (string, error) {
 
 func responseCodeMsg(result interface{}) (int, string) {
 	switch r := result.(type) {
-	case *Response[ListKanikoResponse]:
-		return r.Code, r.Message
 	case *Response[KanikoDetailResponse]:
 		return r.Code, r.Message
 	case *Response[KanikoPodResponse]:
-		return r.Code, r.Message
-	case *Response[ListImageResponse]:
 		return r.Code, r.Message
 	case *Response[AvailableImageListResp]:
 		return r.Code, r.Message

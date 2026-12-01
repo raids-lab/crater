@@ -15,7 +15,7 @@
  */
 // i18n-processed-v1.1.0
 import { zodResolver } from '@hookform/resolvers/zod'
-import { UseQueryResult, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { t } from 'i18next'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -72,9 +72,10 @@ import UserRoleBadge, { userRoles } from '@/components/badge/user-role-badge'
 import { BillingInlineMeter } from '@/components/custom/billing-balance-meter'
 import SelectBox from '@/components/custom/select-box'
 import FormLabelMust from '@/components/form/form-label-must'
+import { ListQueryField } from '@/components/form/list-query-field'
 import UserLabel from '@/components/label/user-label'
-import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { RemoteDataTable } from '@/components/query-table/remote'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import {
   AlertDialog,
@@ -114,6 +115,7 @@ import {
   apiUpdateAccountBillingMemberIssueAmount,
 } from '@/services/api/billing'
 import { apiGetBillingStatus } from '@/services/api/system-config'
+import { getAuthSession } from '@/services/auth-session'
 import { handleApiErrorByCode } from '@/services/client'
 import {
   ERROR_DEPENDENCY_CONFLICT,
@@ -122,8 +124,14 @@ import {
   ERROR_RESOURCE_STATUS_ERROR,
 } from '@/services/error_code'
 import { queryAccountByID } from '@/services/query/account'
+import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import { invalidateAccountMemberBilling } from '@/services/query/pagination-cache'
+import type { IPage } from '@/services/types'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useIsAdmin from '@/hooks/use-admin'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
+import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { isBillingVisible } from '@/utils/billing-visibility'
 import { atomUserContext, atomUserInfo } from '@/utils/store'
@@ -153,7 +161,7 @@ interface AccountMemberTableProps {
   storageKey?: string
 }
 
-type AccountMemberRow = IUserInAccount & Partial<AccountBillingMember>
+type AccountMemberRow = IUserInAccount & AccountBillingMember
 
 export function AccountMemberTable({
   accountId,
@@ -163,6 +171,9 @@ export function AccountMemberTable({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const isAdminView = useIsAdmin()
+  const tableState = useRemoteTableState(
+    `${storageKey}_${accountId}_${isAdminView ? 'admin' : 'user'}`
+  )
   const editable = editableProp ?? isAdminView
   const currentUser = useAtomValue(atomUserInfo)
   const currentAccountContext = useAtomValue(atomUserContext)
@@ -238,28 +249,63 @@ export function AccountMemberTable({
     })
   }, [])
 
-  const accountUsersQuery = useQuery({
-    queryKey: ['account', accountId, 'users', isAdminView ? 'admin' : 'user'],
-    queryFn: () => listAccountMembers(accountId),
-    select: (res) => res.data,
-    retry: false, // Disable auto-retry to show errors immediately
+  const { scope, isCurrentScope } = useAccountListScope()
+  const view = isAdminView ? 'admin' : 'user'
+  const accountUsersQuery = useQuery<IPage<IUserInAccount>, Error>({
+    ...accountListQueryOptions(
+      ['account', accountId, 'users', view, scope, tableState.params],
+      isCurrentScope,
+      async (signal) => (await listAccountMembers(accountId, tableState.params, signal)).data
+    ),
+    enabled: Boolean(scope),
+    retry: false,
   })
 
+  const billingUserIds = useMemo(
+    () => (accountUsersQuery.data?.items ?? []).map(({ id }) => id).sort((a, b) => a - b),
+    [accountUsersQuery.data]
+  )
+  const billingMembersQuery = useQuery({
+    ...accountListQueryOptions(
+      ['account', accountId, 'billing-members', view, scope, billingUserIds],
+      isCurrentScope,
+      async (signal) => (await listBillingMembers(accountId, billingUserIds, signal)).data
+    ),
+    enabled:
+      Boolean(scope) && billingEnabled && accountUsersQuery.isSuccess && billingUserIds.length > 0,
+    retry: false,
+  })
+  const billingByUserId = useMemo(
+    () => new Map(billingMembersQuery.data?.map((row) => [row.userId, row])),
+    [billingMembersQuery.data]
+  )
+
+  const refreshAccountMembers = () => {
+    void invalidateAccountMemberBilling(queryClient, accountId)
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['account', accountId, 'users'] }),
+      queryClient.invalidateQueries({ queryKey: ['usersOutOfProject', accountId] }),
+    ])
+  }
+
   const { mutate: addUser } = useMutation({
-    mutationFn: (users: IUserInAccountCreate[]) =>
-      Promise.all(users.map((user) => addAccountMember(accountId, user))),
-    onSuccess: async () => {
-      toast.success(t('accountDetail.toast.added'))
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'users'],
-      })
+    mutationFn: async (users: IUserInAccountCreate[]) => {
+      const results = await Promise.allSettled(
+        users.map((user) => addAccountMember(accountId, user))
+      )
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed) throw failed.reason
     },
+    onSuccess: () => toast.success(t('accountDetail.toast.added')),
     onError: handleAccountMemberMutationError,
+    onSettled: refreshAccountMembers,
   })
 
   const { mutate: updateUser } = useMutation({
     mutationFn: (user: IUserInAccountCreate) => updateAccountMember(accountId, user),
-    onSuccess: async (_, user: IUserInAccountCreate) => {
+    onMutate: getAuthSession,
+    onSuccess: async (_, user, session) => {
+      if (session !== getAuthSession()) return
       toast.success(t('accountDetail.toast.updated'))
 
       // If updating own permissions in current account, refresh token first
@@ -270,49 +316,50 @@ export function AccountMemberTable({
         // Get current account ID by name to compare with accountId
         try {
           const currentAccountInfo = await apiAccountGetByName(currentAccountContext.queue)
+          if (session !== getAuthSession()) return
           if (currentAccountInfo.data?.id === accountId) {
             // Switch to current account to refresh token with new permissions
-            const authResponse = await apiQueueSwitch(currentAccountContext.queue)
-            // Update user context with new token data
-            if (authResponse?.context) {
-              setAccountContext(authResponse.context)
-            }
-            toast.success(t('accountDetail.toast.tokenUpdated'))
-            // Refresh member list after token update (token now has correct permissions)
-            await queryClient.invalidateQueries({
-              queryKey: ['account', accountId, 'users'],
+            await apiQueueSwitch(currentAccountContext.queue, async (context) => {
+              setAccountContext(context)
+              toast.success(t('accountDetail.toast.tokenUpdated'))
+              await refreshAccountMembers()
             })
             return
           }
         } catch {
+          if (session !== getAuthSession()) return
           // Token update failed, but user update succeeded
           toast.error(t('accountDetail.toast.tokenUpdateFailed'))
           // Still refresh cache even if token update failed (user is still in account)
-          await queryClient.invalidateQueries({
-            queryKey: ['account', accountId, 'users'],
-          })
+          await refreshAccountMembers()
           return
         }
       }
 
       // Refresh member list if not updating self
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'users'],
-      })
+      await refreshAccountMembers()
     },
     onError: handleAccountMemberMutationError,
   })
 
-  const [usersOutOfProject, setUsersOutOfProject] = useState<IUserInAccount[]>([])
-  const [pendingRoleUpdate, setPendingRoleUpdate] = useState<{
-    user: IUserInAccountCreate
-    newRole: string
-  } | null>(null)
-  const [pendingDeleteUser, setPendingDeleteUser] = useState<IUserInAccountCreate | null>(null)
+  const memberScope = JSON.stringify([accountId, view, scope, tableState.params])
+  const [pendingRoleUpdate, setPendingRoleUpdate] = useRemoteRowAction(
+    memberScope,
+    accountUsersQuery,
+    (items, action: { user: IUserInAccountCreate; newRole: string }) =>
+      editable && items.some((row) => row.id === action.user.id)
+  )
+  const [pendingDeleteUser, setPendingDeleteUser] = useRemoteRowAction(
+    memberScope,
+    accountUsersQuery,
+    (items, user: IUserInAccountCreate) => editable && items.some((row) => row.id === user.id)
+  )
 
   const { mutate: deleteUser } = useMutation({
     mutationFn: (user: IUserInAccountCreate) => removeAccountMember(accountId, user),
-    onSuccess: async (_, user: IUserInAccountCreate) => {
+    onMutate: getAuthSession,
+    onSuccess: async (_, user, session) => {
+      if (session !== getAuthSession()) return
       toast.success(t('accountDetail.toast.removed'))
 
       // Check if deleting self from current account
@@ -326,19 +373,19 @@ export function AccountMemberTable({
         // Get current account ID by name to compare with accountId
         try {
           const currentAccountInfo = await apiAccountGetByName(currentAccountContext.queue)
+          if (session !== getAuthSession()) return
           if (currentAccountInfo.data?.id === accountId) {
             // Switch to default account
-            const authResponse = await apiQueueSwitch('default')
-            // Update user context with new token data
-            if (authResponse?.context) {
-              setAccountContext(authResponse.context)
-            }
-            toast.success(t('accountDetail.toast.switchedToDefaultAccount'))
+            await apiQueueSwitch('default', (context) => {
+              setAccountContext(context)
+              toast.success(t('accountDetail.toast.switchedToDefaultAccount'))
+            })
             // Don't refresh cache for old account - component will be unmounted
             // and parent component will handle the account switch
             return
           }
         } catch {
+          if (session !== getAuthSession()) return
           // Token update failed, but user deletion succeeded
           toast.error(t('accountDetail.toast.accountSwitchFailed'))
           // Don't refresh member list if account switch failed (user is no longer in the account)
@@ -347,61 +394,21 @@ export function AccountMemberTable({
       }
 
       // Refresh member list if not deleting self
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'users'],
-      })
+      await refreshAccountMembers()
     },
     onError: handleAccountMemberMutationError,
   })
 
-  const billingMembersQuery = useQuery({
-    queryKey: ['account', accountId, 'billing-members', isAdminView ? 'admin' : 'user'],
-    queryFn: () => listBillingMembers(accountId).then((res) => res.data),
-    enabled: billingEnabled,
+  const candidates = useQuery({
+    ...accountListQueryOptions(
+      ['usersOutOfProject', accountId, view, scope],
+      isCurrentScope,
+      async (signal) => (await listUsersOutOfAccount(accountId, signal)).data
+    ),
+    enabled: editable && Boolean(scope),
   })
 
-  const mergedAccountUsers = useMemo<AccountMemberRow[]>(() => {
-    const billingByUserId = new Map(
-      (billingMembersQuery.data ?? []).map((item) => [item.userId, item] as const)
-    )
-    return (accountUsersQuery.data ?? []).map((user) => ({
-      ...user,
-      ...billingByUserId.get(user.id),
-    }))
-  }, [accountUsersQuery.data, billingMembersQuery.data])
-
-  const mergedAccountUsersQuery = useMemo(
-    () =>
-      ({
-        data: mergedAccountUsers,
-        isLoading: accountUsersQuery.isLoading || (billingEnabled && billingMembersQuery.isLoading),
-        dataUpdatedAt: Math.max(accountUsersQuery.dataUpdatedAt, billingMembersQuery.dataUpdatedAt),
-        refetch: accountUsersQuery.refetch,
-      }) as UseQueryResult<AccountMemberRow[], Error>,
-    [
-      accountUsersQuery.dataUpdatedAt,
-      accountUsersQuery.isLoading,
-      accountUsersQuery.refetch,
-      billingEnabled,
-      billingMembersQuery.dataUpdatedAt,
-      billingMembersQuery.isLoading,
-      mergedAccountUsers,
-    ]
-  )
-
-  const { data: usersOutOfProjectData, isLoading: isLoadingUsersOutOfProject } = useQuery({
-    queryKey: ['usersOutOfProject', accountId, isAdminView ? 'admin' : 'user'],
-    queryFn: () => listUsersOutOfAccount(accountId),
-    select: (res) => res.data,
-  })
-
-  useEffect(() => {
-    if (isLoadingUsersOutOfProject) return
-    if (!usersOutOfProjectData) return
-    setUsersOutOfProject(usersOutOfProjectData)
-  }, [usersOutOfProjectData, isLoadingUsersOutOfProject])
-
-  const columns = useMemo<ColumnDef<AccountMemberRow>[]>(
+  const columns = useMemo<ColumnDef<IUserInAccount>[]>(
     () => [
       {
         accessorKey: 'name',
@@ -468,16 +475,29 @@ export function AccountMemberTable({
         ? [
             {
               accessorKey: 'billing',
-              header: ({ column }) => <DataTableColumnHeader column={column} title="免费额度" />,
-              cell: ({ row }) => (
-                <BillingIssueAmountCell
-                  user={row.original}
-                  accountId={accountId}
-                  isAdminView={isAdminView}
-                  editable={editable}
+              header: ({ column }) => (
+                <DataTableColumnHeader
+                  column={column}
+                  title={t('accountDetail.table.headers.billing')}
                 />
               ),
-            } as ColumnDef<AccountMemberRow>,
+              enableSorting: false,
+              cell: ({ row }) => {
+                const billing = billingByUserId.get(row.original.id)
+                if (billingMembersQuery.isError || (billingMembersQuery.isSuccess && !billing)) {
+                  return t('accountDetail.table.billing.unavailable')
+                }
+                if (!billing) return '—'
+                return (
+                  <BillingIssueAmountCell
+                    user={{ ...row.original, ...billing }}
+                    accountId={accountId}
+                    isAdminView={isAdminView}
+                    editable={editable}
+                  />
+                )
+              },
+            } as ColumnDef<IUserInAccount>,
           ]
         : []),
       {
@@ -518,6 +538,9 @@ export function AccountMemberTable({
       accessModes,
       isDefaultAccount,
       billingEnabled,
+      billingByUserId,
+      billingMembersQuery.isError,
+      billingMembersQuery.isSuccess,
       isAdminView,
       currentUser,
       currentAccountContext,
@@ -525,20 +548,22 @@ export function AccountMemberTable({
   )
 
   const toolbarConfig: DataTableToolbarConfig = {
-    filterInput: {
+    globalSearch: {
+      enabled: true,
       placeholder: t('accountDetail.table.filter.searchUser'),
-      key: 'name',
     },
     filterOptions: [
       {
         key: 'role',
         title: t('accountDetail.table.filter.role'),
         option: userRoles,
+        remoteFacets: true,
       },
       {
         key: 'accessmode',
         title: t('accountDetail.table.filter.permissions'),
         option: accessModes,
+        remoteFacets: true,
       },
     ],
     getHeader: getHeader,
@@ -574,32 +599,55 @@ export function AccountMemberTable({
         onCancel={() => setPendingDeleteUser(null)}
       />
 
-      <DataTable
-        key={`${accountId}-${accountUsersQuery.data?.length}`}
-        columns={columns as ColumnDef<unknown>[]}
-        query={mergedAccountUsersQuery as UseQueryResult<unknown[], Error>}
-        storageKey={storageKey}
+      {billingEnabled && billingMembersQuery.isError && (
+        <div className="text-destructive flex items-center gap-2 text-sm" role="alert">
+          <span>{t('accountDetail.table.billing.loadError')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={billingMembersQuery.isFetching}
+            onClick={() => void billingMembersQuery.refetch()}
+          >
+            {t('dataList.retry')}
+          </Button>
+        </div>
+      )}
+
+      <RemoteDataTable
+        key={`${accountId}-${isAdminView ? 'admin' : 'user'}`}
+        columns={columns as ColumnDef<IUserInAccount, unknown>[]}
+        query={accountUsersQuery}
+        state={tableState}
+        getRowId={(row) => String(row.id)}
         toolbarConfig={toolbarConfig}
       >
         {editable && (
-          <Dialog>
+          <Dialog key={JSON.stringify([scope, accountId, view])}>
             <DialogTrigger asChild>
               <Button>
                 <UserRoundPlusIcon className="mr-2 size-4" />
                 {t('accountDetail.addUser')}
               </Button>
             </DialogTrigger>
-            <AddMemberDialog
-              accountId={accountId}
-              onAddMembers={(users) => {
-                addUser(users)
-              }}
-              usersOutOfProject={usersOutOfProject}
-              accessModes={accessModes}
-            />
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('accountDetail.addUser')}</DialogTitle>
+              </DialogHeader>
+              <ListQueryField query={candidates}>
+                {candidates.isSuccess && (
+                  <AddMemberForm
+                    onAddMembers={(users) => {
+                      if (isCurrentScope()) addUser(users)
+                    }}
+                    usersOutOfProject={candidates.data}
+                  />
+                )}
+              </ListQueryField>
+            </DialogContent>
           </Dialog>
         )}
-      </DataTable>
+      </RemoteDataTable>
     </div>
   )
 }
@@ -649,9 +697,7 @@ const BillingIssueAmountCell: FC<BillingIssueAmountCellProps> = ({
     onSuccess: async () => {
       toast.success('点数额度已更新')
       setBillingDialogOpen(false)
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'billing-members'],
-      })
+      await invalidateAccountMemberBilling(queryClient, accountId)
     },
     onError: (error) => {
       if (
@@ -670,8 +716,8 @@ const BillingIssueAmountCell: FC<BillingIssueAmountCellProps> = ({
     },
   })
 
-  const balance = user.periodFreeBalance ?? 0
-  const total = user.effectiveIssueAmount ?? 0
+  const balance = user.periodFreeBalance
+  const total = user.effectiveIssueAmount
 
   const meter = <BillingInlineMeter balance={balance} total={total} className="w-[112px]" />
 
@@ -743,7 +789,7 @@ const BillingIssueAmountCell: FC<BillingIssueAmountCellProps> = ({
 }
 
 interface ActionsCellProps {
-  user: AccountMemberRow
+  user: IUserInAccount
   accountId: number
   t: (key: string) => string
   updateUser: (user: IUserInAccountCreate) => void
@@ -1074,14 +1120,12 @@ const DeleteUserConfirmDialog: FC<DeleteUserConfirmDialogProps> = ({
   )
 }
 
-interface AddMemberDialogProps {
-  accountId: number
+interface AddMemberFormProps {
   onAddMembers: (users: IUserInAccountCreate[]) => void
   usersOutOfProject: IUserInAccount[]
-  accessModes: Array<{ label: string; value: string }>
 }
 
-function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogProps) {
+function AddMemberForm({ onAddMembers, usersOutOfProject }: AddMemberFormProps) {
   const { t } = useTranslation()
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -1094,16 +1138,24 @@ function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogPro
   })
 
   const onSubmit = (values: z.infer<typeof formSchema>) => {
-    const usersToAdd = values.userIds.map((userId) => {
+    const usersToAdd: IUserInAccountCreate[] = []
+    for (const userId of values.userIds) {
       const user = usersOutOfProject.find((u) => u.id.toString() === userId)
-      return {
-        id: user?.id as number,
-        name: user?.name as string,
+      if (!user) {
+        form.setValue(
+          'userIds',
+          values.userIds.filter((id) => usersOutOfProject.some((u) => String(u.id) === id))
+        )
+        form.setError('userIds', { message: t('accountDetail.form.selectUsersToAdd') })
+        return
+      }
+      usersToAdd.push({
+        id: user.id,
+        name: user.name,
         role: values.role,
         accessmode: values.accessmode,
-        attributes: user?.userInfo,
-      }
-    })
+      })
+    }
 
     onAddMembers(usersToAdd)
     form.reset()
@@ -1120,98 +1172,93 @@ function AddMemberDialog({ onAddMembers, usersOutOfProject }: AddMemberDialogPro
   )
 
   return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{t('accountDetail.addUser')}</DialogTitle>
-      </DialogHeader>
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-          <FormField
-            control={form.control}
-            name="userIds"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.user')}
-                  <FormLabelMust />
-                </FormLabel>
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <FormField
+          control={form.control}
+          name="userIds"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.user')}
+                <FormLabelMust />
+              </FormLabel>
+              <FormControl>
+                <SelectBox
+                  options={userOptions}
+                  value={field.value}
+                  onChange={field.onChange}
+                  placeholder={t('accountDetail.form.selectUser')}
+                  inputPlaceholder={t('accountDetail.form.searchUser')}
+                  emptyPlaceholder={t('accountDetail.form.noUsersFound')}
+                />
+              </FormControl>
+              <FormDescription>{t('accountDetail.form.selectUsersToAdd')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="role"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.role')}
+                <FormLabelMust />
+              </FormLabel>
+              <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
                 <FormControl>
-                  <SelectBox
-                    options={userOptions}
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder={t('accountDetail.form.selectUser')}
-                    inputPlaceholder={t('accountDetail.form.searchUser')}
-                    emptyPlaceholder={t('accountDetail.form.noUsersFound')}
-                  />
+                  <SelectTrigger className="w-full" id="role">
+                    <SelectValue placeholder="Select users" />
+                  </SelectTrigger>
                 </FormControl>
-                <FormDescription>{t('accountDetail.form.selectUsersToAdd')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="role"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.role')}
-                  <FormLabelMust />
-                </FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
-                  <FormControl>
-                    <SelectTrigger className="w-full" id="role">
-                      <SelectValue placeholder="Select users" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="2">{t('accountDetail.form.userRole.normal')}</SelectItem>
-                      <SelectItem value="3">{t('accountDetail.form.userRole.admin')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FormDescription>{t('accountDetail.form.roleDescription')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="accessmode"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('accountDetail.form.access')}
-                  <FormLabelMust />
-                </FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
-                  <FormControl>
-                    <SelectTrigger className="w-full" id="accessmode">
-                      <SelectValue placeholder="Select users" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="2">{t('accountDetail.form.access.readOnly')}</SelectItem>
-                      <SelectItem value="3">{t('accountDetail.form.access.readWrite')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FormDescription>{t('accountDetail.form.accessDescription')}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">{t('accountDetail.form.cancel')}</Button>
-            </DialogClose>
-            <Button type="submit">{t('accountDetail.form.add')}</Button>
-          </DialogFooter>
-        </form>
-      </Form>
-    </DialogContent>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="2">{t('accountDetail.form.userRole.normal')}</SelectItem>
+                    <SelectItem value="3">{t('accountDetail.form.userRole.admin')}</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>{t('accountDetail.form.roleDescription')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="accessmode"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('accountDetail.form.access')}
+                <FormLabelMust />
+              </FormLabel>
+              <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
+                <FormControl>
+                  <SelectTrigger className="w-full" id="accessmode">
+                    <SelectValue placeholder="Select users" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="2">{t('accountDetail.form.access.readOnly')}</SelectItem>
+                    <SelectItem value="3">{t('accountDetail.form.access.readWrite')}</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>{t('accountDetail.form.accessDescription')}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">{t('accountDetail.form.cancel')}</Button>
+          </DialogClose>
+          <Button type="submit">{t('accountDetail.form.add')}</Button>
+        </DialogFooter>
+      </form>
+    </Form>
   )
 }

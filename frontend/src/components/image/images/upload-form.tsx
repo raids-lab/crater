@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -32,18 +32,14 @@ import { Input } from '@/components/ui/input'
 
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
-import { TagsInput } from '@/components/form/tags-input'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
-import {
-  FetchAllUniqueImageTagObjects,
-  apiUserUploadImage,
-  imageLinkRegex,
-  parseImageLink,
-} from '@/services/api/imagepack'
+import { apiUserUploadImage, imageLinkRegex, parseImageLink } from '@/services/api/imagepack'
+import { invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
   imageLink: z
@@ -83,17 +79,10 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       })
     },
     onSuccess: async (_, { imageLink }) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['imagelink', 'list'],
-      })
+      await invalidateImageLists(queryClient)
       toast.success(`镜像 ${imageLink} 上传成功`)
       closeSheet()
     },
-  })
-
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
   })
 
   // 1. Define your form.
@@ -158,13 +147,7 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
             )}
           />
 
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
         </SandwichLayout>
       </form>
     </Form>

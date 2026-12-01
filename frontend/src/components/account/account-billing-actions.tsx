@@ -42,6 +42,7 @@ import {
   apiUpdateAccountBillingConfig,
 } from '@/services/api/billing'
 import { apiGetBillingStatus } from '@/services/api/system-config'
+import { invalidateAccountBilling } from '@/services/query/pagination-cache'
 
 import { isBillingVisible } from '@/utils/billing-visibility'
 
@@ -187,12 +188,7 @@ export function AccountBillingActions({
     onSuccess: async () => {
       toast.success('点数发放配置已更新')
       setDialogOpen(false)
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'billing-config'],
-      })
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'billing-members'],
-      })
+      await invalidateAccountBilling(queryClient, accountId)
     },
     onError: () => {
       toast.error('点数发放配置更新失败')
@@ -203,12 +199,7 @@ export function AccountBillingActions({
     mutationFn: () => resetAccountBilling(accountId),
     onSuccess: async () => {
       toast.success('已重置当前账户全部成员免费额度')
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'billing-config'],
-      })
-      await queryClient.invalidateQueries({
-        queryKey: ['account', accountId, 'billing-members'],
-      })
+      await invalidateAccountBilling(queryClient, accountId)
     },
     onError: () => {
       toast.error('重置免费额度失败')

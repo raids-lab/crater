@@ -46,10 +46,7 @@ func (c *Client) ListFiles(remotePath string) ([]FileInfo, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(requestPath)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	if result.Data == nil {

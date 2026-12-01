@@ -7,7 +7,7 @@ import (
 )
 
 type ApprovalOrderClient interface {
-	ListApprovalOrders(admin bool) ([]ApprovalOrder, error)
+	ListMyJobOrders() ([]ApprovalOrder, error)
 	GetApprovalOrder(id uint, admin bool) (*ApprovalOrder, error)
 	ListApprovalOrdersByName(name, orderType string) ([]ApprovalOrder, error)
 	CreateApprovalOrder(req ApprovalOrderRequest) (string, error)
@@ -83,20 +83,24 @@ type ApproveJobOrderResult struct {
 	ApprovedLock ApprovedJobLock `json:"approvedLock"`
 }
 
-func (c *Client) ListApprovalOrders(admin bool) ([]ApprovalOrder, error) {
+func (c *Client) ListMyJobOrders() ([]ApprovalOrder, error) {
+	params := map[string]string{"type": "job", "sort": "-createdAt"}
+	page, err := fetchResourceList(c, ApprovalOrderPrefix, params, nil, func(order ApprovalOrder) uint { return order.ID }, "")
+	return page.Items, err
+}
+
+func (c *Client) ListApprovalOrderPage(admin bool, options *ListOptions, status, orderType string) (Page[ApprovalOrder], error) {
 	path := ApprovalOrderPrefix
 	if admin {
 		path = AdminApprovalPrefix
 	}
-	var result Response[[]ApprovalOrder]
-	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(path)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
+	params := map[string]string{"status": status, "type": orderType}
+	if options == nil || options.AllPages {
+		// Read by immutable creation order while collecting. The command restores
+		// lifecycle order after the last page, as status can change between reads.
+		params["sort"] = "-createdAt"
 	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
-		return nil, err
-	}
-	return result.Data, nil
+	return fetchResourceList(c, path, params, options, func(order ApprovalOrder) uint { return order.ID }, "")
 }
 
 func (c *Client) GetApprovalOrder(id uint, admin bool) (*ApprovalOrder, error) {
@@ -106,10 +110,7 @@ func (c *Client) GetApprovalOrder(id uint, admin bool) (*ApprovalOrder, error) {
 	}
 	var result Response[ApprovalOrder]
 	resp, err := c.httpClient.R().SetSuccessResult(&result).SetErrorResult(&result).Get(fmt.Sprintf("%s/%d", prefix, id))
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return &result.Data, nil
@@ -122,10 +123,7 @@ func (c *Client) ListApprovalOrdersByName(name, orderType string) ([]ApprovalOrd
 		req.SetQueryParam("type", orderType)
 	}
 	resp, err := req.Get(ApprovalOrderPrefix + "/name/" + url.PathEscape(name))
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil

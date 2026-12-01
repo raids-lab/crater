@@ -13,5 +13,11 @@ export const Route = createFileRoute('/portal/data/models/')({
 
 function RouteComponent() {
   const { organization } = Route.useSearch()
-  return <DataView apiGetDataset={apiGetDataset} sourceType="model" organization={organization} />
+  return (
+    <DataView
+      apiGetDataset={(signal) => apiGetDataset(signal, 'model')}
+      sourceType="model"
+      organization={organization}
+    />
+  )
 }

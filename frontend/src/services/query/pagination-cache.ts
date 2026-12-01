@@ -1,0 +1,87 @@
+import type { QueryClient, QueryKey } from '@tanstack/react-query'
+
+function invalidateLists(queryClient: QueryClient, ...keys: QueryKey[]) {
+  return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}
+
+export const adminAccountListKey = ['remote-list', 'admin-accounts'] as const
+
+export function invalidateAdminAccountLists(queryClient: QueryClient) {
+  return invalidateLists(queryClient, adminAccountListKey, ['admin', 'accounts'])
+}
+
+export function invalidateAccountMemberBilling(queryClient: QueryClient, accountId: number) {
+  void invalidateLists(queryClient, ['admin', 'users'], ['context', 'billing-summary'])
+  return queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-members'] })
+}
+
+export function invalidateAccountBilling(queryClient: QueryClient, accountId: number) {
+  return Promise.all([
+    invalidateAccountMemberBilling(queryClient, accountId),
+    queryClient.invalidateQueries({ queryKey: ['account', accountId, 'billing-config'] }),
+  ])
+}
+
+export function invalidateSystemBilling(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateLists(
+      queryClient,
+      ['admin', 'system-config', 'billing-status'],
+      ['system-config', 'billing-status'],
+      ['admin', 'users'],
+      ['context', 'billing-summary']
+    ),
+    queryClient.invalidateQueries({
+      queryKey: ['account'],
+      predicate: ({ queryKey }) =>
+        queryKey[2] === 'billing-members' || queryKey[2] === 'billing-config',
+    }),
+  ])
+}
+
+export function invalidateImageLists(queryClient: QueryClient) {
+  return invalidateLists(
+    queryClient,
+    ['remote-list', 'imagelink-user'],
+    ['remote-list', 'imagelink-admin'],
+    ['images'],
+    ['allImageTags']
+  )
+}
+
+export const imageBuildFinishedCountKey = ['imagepack-finished-count'] as const
+
+export function invalidateImageBuildLists(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: imageBuildFinishedCountKey })
+  return invalidateLists(
+    queryClient,
+    ['remote-list', 'imagepack-user'],
+    ['remote-list', 'imagepack-admin'],
+    ['imagepack', 'quota']
+  )
+}
+
+export function invalidateModelDownloadLists(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['model-downloads-summary'] })
+  return queryClient.invalidateQueries({ queryKey: ['remote-list', 'model-downloads'] })
+}
+
+export function invalidateApprovalOrderLists(queryClient: QueryClient) {
+  // Approval completion only waits for order data. The summary refreshes independently.
+  void queryClient.invalidateQueries({ queryKey: ['approval-order-summary'] })
+  return invalidateLists(
+    queryClient,
+    ['remote-list', 'approval-orders-admin'],
+    ['remote-list', 'approval-orders-me'],
+    ['approvalorders', 'byName']
+  )
+}
+
+export const datasetMountListKey = ['data', 'mount-candidates'] as const
+
+export function invalidateDatasetLists(queryClient: QueryClient, type: string) {
+  return invalidateLists(queryClient, ['data', type], datasetMountListKey, [
+    'remote-list',
+    'admin-datasets',
+  ])
+}

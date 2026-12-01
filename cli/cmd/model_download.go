@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/completion"
@@ -40,13 +42,34 @@ func runAdminModelDownloadLs(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	downloads, err := client.ListAdminDownloads()
+	if options.AllPages && !cmd.Flags().Changed("page-size") {
+		options.PageSize = maxCLIPageSize
+	}
+	if requiresLocalDownloadSearch(options.Search) {
+		items, err := client.ListAdminDownloadCandidates(options.Category)
+		if err != nil {
+			return cliErrFromAPI(err)
+		}
+		search := strings.ToLower(options.Search)
+		items = slices.DeleteFunc(items, func(item api.ModelDownloadResp) bool {
+			return (options.Status != "" && item.Status != options.Status) || !strings.Contains(strings.ToLower(item.Name), search)
+		})
+		return writeListPage("downloads", paginateList(items, options.ListOptions), options.AllPages, printDownloadTable)
+	}
+	page, err := fetchDownloadList(options, client.ListAdminDownloadPage)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	downloads = filterAdminModelDownloads(downloads, options)
-	page := paginateList(downloads, options.ListOptions)
-	return writeListPage("downloads", page, options.AllPages, printDownloadTable)
+	return writeListPage("downloads", page.Page, options.AllPages, printDownloadTable)
+}
+
+// Repository names accepted by the backend are ASCII. Preserve the CLI's
+// literal substring semantics when a query exceeds the API bound, contains a
+// SQL LIKE metacharacter, or needs Go's Unicode case conversion.
+func requiresLocalDownloadSearch(search string) bool {
+	return len(search) > maxServerSearchRunes || strings.IndexFunc(search, func(r rune) bool {
+		return r > unicode.MaxASCII || r == '%' || r == '_' || r == '\\'
+	}) >= 0
 }
 
 func runModelDownloadGet(cmd *cobra.Command, args []string) error {
@@ -63,27 +86,6 @@ func runModelDownloadLogs(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	return runRawStringRead(cmd, fmt.Sprintf("%s/%s/logs", api.ModelDownloadListPath, api.UintPath(id)), nil, "logs")
-}
-
-func filterAdminModelDownloads(
-	downloads []api.ModelDownloadResp,
-	options api.ModelDownloadListOptions,
-) []api.ModelDownloadResp {
-	search := strings.ToLower(options.Search)
-	filtered := downloads[:0]
-	for _, download := range downloads {
-		if options.Category != "" && download.Category != options.Category {
-			continue
-		}
-		if options.Status != "" && download.Status != options.Status {
-			continue
-		}
-		if search != "" && !strings.Contains(strings.ToLower(download.Name), search) {
-			continue
-		}
-		filtered = append(filtered, download)
-	}
-	return filtered
 }
 
 func init() {

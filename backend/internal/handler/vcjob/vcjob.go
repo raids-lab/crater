@@ -345,7 +345,7 @@ func buildDeleteJobOperationRecorder(
 
 func (mgr *VolcanojobMgr) getDeleteJobRecord(c *gin.Context, jobName string) (*model.Job, error) {
 	token := util.GetToken(c)
-	return getJob(c, jobName, &token)
+	return getJob(c.Request.Context(), jobName, &token)
 }
 
 func (mgr *VolcanojobMgr) buildDeleteJobPlan(c *gin.Context, jobRecord *model.Job) (*deleteJobPlan, error) {
@@ -615,7 +615,7 @@ func (mgr *VolcanojobMgr) listJobs(c *gin.Context, defaultDays int, scope jobLis
 		resputil.HandleError(c, err)
 		return
 	}
-	jobs, total, err := findJobs(c, scope, &request, defaultDays)
+	jobs, total, err := findJobs(c.Request.Context(), scope, &request, defaultDays)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list jobs failed"))
 		return
@@ -707,7 +707,7 @@ func (mgr *VolcanojobMgr) listJobFacets(
 		resputil.HandleError(c, err)
 		return
 	}
-	facets, err := findJobFacets(c, scope, &request, defaultDays, includeOverview)
+	facets, err := findJobFacets(c.Request.Context(), scope, &request, defaultDays, includeOverview)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list job facets failed"))
 		return
@@ -722,7 +722,7 @@ func resolveJobUserScope(c *gin.Context) (jobListScope, bool) {
 		return jobListScope{}, false
 	}
 	u := query.User
-	targetUser, err := u.WithContext(c).Where(u.Name.Eq(username)).First()
+	targetUser, err := u.WithContext(c.Request.Context()).Where(u.Name.Eq(username)).First()
 	if err != nil {
 		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "user not found"))
 		return jobListScope{}, false
@@ -978,7 +978,7 @@ func (mgr *VolcanojobMgr) GetJobDetail(c *gin.Context) {
 	token := util.GetToken(c)
 
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1008,7 +1008,7 @@ func (mgr *VolcanojobMgr) AdminGetJobDetail(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("job not found"))
@@ -1079,7 +1079,7 @@ func (mgr *VolcanojobMgr) GetJobBillingDetail(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1115,7 +1115,7 @@ func (mgr *VolcanojobMgr) GetJobPods(c *gin.Context) {
 	token := util.GetToken(c)
 
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1188,7 +1188,7 @@ func (mgr *VolcanojobMgr) GetJobYaml(c *gin.Context) {
 
 	token := util.GetToken(c)
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1243,7 +1243,7 @@ func (mgr *VolcanojobMgr) GetJobTemplate(c *gin.Context) {
 		return
 	}
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1273,7 +1273,7 @@ func (mgr *VolcanojobMgr) GetJobEvents(c *gin.Context) {
 
 	token := util.GetToken(c)
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1365,7 +1365,7 @@ func (mgr *VolcanojobMgr) ToggleAlertState(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return

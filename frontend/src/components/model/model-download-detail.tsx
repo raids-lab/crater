@@ -32,7 +32,6 @@ import {
   RotateCw,
   UserIcon,
 } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -42,6 +41,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 
 import ModelDownloadPhaseBadge from '@/components/badge/model-download-phase-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { ListQueryField } from '@/components/form/list-query-field'
 import UserLabel from '@/components/label/user-label'
 import DetailPage from '@/components/layout/detail-page'
 import { DetailPageCoreProps } from '@/components/layout/detail-page'
@@ -49,15 +49,17 @@ import PageTitle from '@/components/layout/page-title'
 import ModelDownloadProgress from '@/components/model/model-download-progress'
 import ModelDownloadTokenDialog from '@/components/model/model-download-token-dialog'
 import RepositorySourceMark from '@/components/model/repository-source-mark'
+import { useDownloadTokenAction } from '@/components/model/use-download-token-action'
 
 import {
   apiGetModelDownload,
   apiGetModelDownloadLogs,
   apiPauseModelDownload,
-  apiResumeModelDownload,
-  apiRetryModelDownload,
 } from '@/services/api/modeldownload'
+import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import { invalidateModelDownloadLists } from '@/services/query/pagination-cache'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useFixedLayout from '@/hooks/use-fixed-layout'
 
 import { logger } from '@/utils/loglevel'
@@ -69,24 +71,27 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
   const { id } = useParams({ strict: false })
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [tokenAction, setTokenAction] = useState<'resume' | 'retry' | null>(null)
-
-  const { data: download, isLoading } = useQuery({
-    queryKey: ['model-downloads', id],
-    queryFn: async () => {
-      const res = await apiGetModelDownload(Number(id))
-      return res.data
-    },
+  const { scope, isCurrentScope } = useAccountListScope()
+  const detail = useQuery({
+    ...accountListQueryOptions(
+      ['model-downloads', id, scope],
+      isCurrentScope,
+      async (signal) => (await apiGetModelDownload(Number(id), signal)).data
+    ),
+    enabled: Boolean(scope),
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status === 'Downloading' || status === 'Pending' ? 3000 : false
     },
   })
 
+  const download = detail.data
   const refetchDownload = async () => {
     try {
-      await queryClient.invalidateQueries({ queryKey: ['model-downloads', id] })
-      await queryClient.invalidateQueries({ queryKey: ['model-downloads'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['model-downloads', id] }),
+        invalidateModelDownloadLists(queryClient),
+      ])
     } catch (error) {
       logger.error('failed to refresh model download queries', error)
     }
@@ -101,25 +106,17 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
     onError: showErrorToast,
   })
 
-  const resumeMutation = useMutation({
-    mutationFn: apiResumeModelDownload,
-    onSuccess: async () => {
-      await refetchDownload()
-      setTokenAction(null)
-      toast.success(t('modelDownload.action.resumeSuccess'))
-    },
-    onError: showErrorToast,
-  })
-
-  const retryMutation = useMutation({
-    mutationFn: apiRetryModelDownload,
-    onSuccess: async () => {
-      await refetchDownload()
-      setTokenAction(null)
-      toast.success(t('modelDownload.action.retrySuccess'))
-    },
-    onError: showErrorToast,
-  })
+  const {
+    target,
+    select,
+    submit,
+    isPending: tokenPending,
+  } = useDownloadTokenAction(
+    JSON.stringify([scope, id]),
+    detail.isSuccess ? [detail.data] : undefined,
+    isCurrentScope,
+    refetchDownload
+  )
 
   const copyPath = () => {
     if (download?.path) {
@@ -138,9 +135,7 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
     navigate({ to: '/portal/data/models/$id', params, search: { tab: '' } })
   }
 
-  if (isLoading || !download) {
-    return <></>
-  }
+  if (!detail.isSuccess || !download) return <ListQueryField query={detail}>{null}</ListQueryField>
 
   return (
     <>
@@ -203,8 +198,8 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
               {download.canManage && download.status === 'Paused' && (
                 <Button
                   variant="secondary"
-                  disabled={resumeMutation.isPending}
-                  onClick={() => setTokenAction('resume')}
+                  disabled={tokenPending}
+                  onClick={() => select({ action: 'resume', download })}
                 >
                   <Play className="size-4" />
                   {t('modelDownload.action.resume.confirm')}
@@ -213,8 +208,8 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
               {download.canManage && download.status === 'Failed' && (
                 <Button
                   variant="secondary"
-                  disabled={retryMutation.isPending}
-                  onClick={() => setTokenAction('retry')}
+                  disabled={tokenPending}
+                  onClick={() => select({ action: 'retry', download })}
                 >
                   <RotateCw className="size-4" />
                   {t('modelDownload.action.retry.confirm')}
@@ -351,42 +346,43 @@ export function ModelDownloadDetail({ ...props }: DetailPageCoreProps) {
             : []),
         ]}
       />
-      <ModelDownloadTokenDialog
-        action={tokenAction ?? 'resume'}
-        downloadName={download.name}
-        initialRevision={download.revision}
-        source={download.source}
-        isPending={resumeMutation.isPending || retryMutation.isPending}
-        open={tokenAction !== null}
-        onOpenChange={(open) => !open && setTokenAction(null)}
-        onSubmit={(token, revision) => {
-          if (tokenAction === 'resume') {
-            resumeMutation.mutate({ id: download.id, token })
-          } else if (tokenAction === 'retry') {
-            retryMutation.mutate({ id: download.id, token, revision })
-          }
-        }}
-      />
+      {target && (
+        <ModelDownloadTokenDialog
+          action={target.action}
+          downloadName={download.name}
+          initialRevision={download.revision}
+          source={download.source}
+          isPending={tokenPending}
+          open
+          onOpenChange={(open) => !open && select(null)}
+          onSubmit={submit}
+        />
+      )}
     </>
   )
 }
 
 function ModelDownloadStoredLogs({ id, status }: { id: number; status: string }) {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
-    queryKey: ['model-downloads', id, 'logs'],
-    queryFn: () => apiGetModelDownloadLogs(id),
+  const { scope, isCurrentScope } = useAccountListScope()
+  const logs = useQuery({
+    ...accountListQueryOptions(
+      ['model-downloads', String(id), scope, 'logs'],
+      isCurrentScope,
+      (signal) => apiGetModelDownloadLogs(id, signal)
+    ),
+    enabled: Boolean(scope),
     refetchInterval: status === 'Downloading' || status === 'Pending' ? 5000 : false,
   })
 
   return (
     <Card className="dark:bg-muted/30 bg-sidebar h-[calc(100vh_-_300px)] overflow-hidden rounded-md p-1 dark:border">
       <ScrollArea className="h-full">
-        <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
-          {isLoading
-            ? t('modelDownload.detail.logsLoading')
-            : data?.data || t('modelDownload.detail.noLogs')}
-        </pre>
+        <ListQueryField query={logs}>
+          <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
+            {logs.data?.data || t('modelDownload.detail.noLogs')}
+          </pre>
+        </ListQueryField>
       </ScrollArea>
     </Card>
   )

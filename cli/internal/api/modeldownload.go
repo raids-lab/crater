@@ -1,18 +1,20 @@
 package api
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/url"
-	"strconv"
+	"slices"
 	"time"
 )
 
 // ModelDownloadClient handles model and dataset download task APIs.
 type ModelDownloadClient interface {
 	CreateDownload(req CreateModelDownloadReq) (*ModelDownloadResp, string, error)
-	ListDownloads(category string) ([]ModelDownloadResp, error)
 	ListDownloadPage(opts ModelDownloadListOptions) (ModelDownloadPage, error)
-	ListAdminDownloads() ([]ModelDownloadResp, error)
+	ListAdminDownloadPage(opts ModelDownloadListOptions) (ModelDownloadPage, error)
+	ListAdminDownloadCandidates(category string) ([]ModelDownloadResp, error)
 	GetDownload(id uint) (*ModelDownloadResp, error)
 	GetDownloadLogs(id uint) (string, error)
 	RetryDownload(id uint) (*ModelDownloadResp, error)
@@ -75,9 +77,10 @@ type ModelDownloadResp struct {
 // model and dataset download tasks.
 type ModelDownloadListOptions struct {
 	ListOptions
-	Category string
-	Status   string
-	Search   string
+	Category    string
+	Status      string
+	Search      string
+	SkipSummary bool
 }
 
 // ModelDownloadPage is one page of download tasks and the backend's
@@ -120,86 +123,127 @@ func (c *Client) CreateDownload(req CreateModelDownloadReq) (*ModelDownloadResp,
 	return &result.Data, result.Message, nil
 }
 
-// ListDownloads lists model or dataset download tasks for the active user.
-func (c *Client) ListDownloads(category string) ([]ModelDownloadResp, error) {
-	var result Response[[]ModelDownloadResp]
-	req := c.httpClient.R().
-		SetSuccessResult(&result).
-		SetErrorResult(&result)
-	if category != "" {
-		req.SetQueryParam("category", category)
-	}
-	resp, err := req.Get(ModelDownloadListPath)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
-		return nil, err
-	}
-	return result.Data, nil
+func (c *Client) ListAdminDownloadPage(opts ModelDownloadListOptions) (ModelDownloadPage, error) {
+	opts.SkipSummary = true
+	return c.listDownloadPage(AdminModelDLPfx+"/models/downloads", opts)
 }
 
-// ListAdminDownloads lists every model or dataset download visible to a platform administrator.
-func (c *Client) ListAdminDownloads() ([]ModelDownloadResp, error) {
-	var result Response[[]ModelDownloadResp]
-	resp, err := c.httpClient.R().
-		SetSuccessResult(&result).
-		SetErrorResult(&result).
-		Get(AdminModelDLPfx + "/models/downloads")
+func (c *Client) ListAdminDownloadCandidates(category string) ([]ModelDownloadResp, error) {
+	params := map[string]string{"category": category}
+	page, err := fetchResourceList(c, AdminModelDLPfx+"/models/downloads", params, nil,
+		func(download ModelDownloadResp) uint { return download.ID }, "")
 	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
 		return nil, err
 	}
-	if result.Data == nil {
-		result.Data = []ModelDownloadResp{}
+	if page.Items == nil {
+		return nil, page.validationError("invalid download list: expected an array")
 	}
-	return result.Data, nil
+	sortDownloads(page.Items)
+	return page.Items, nil
+}
+
+// FetchAllDownloadPages traverses immutable IDs and restores the download display order.
+// Progress updates cannot move an ID across offsets. Changes in membership can still
+// invalidate an offset read, and observed total or ID inconsistencies are errors.
+func FetchAllDownloadPages(
+	options ModelDownloadListOptions,
+	fetch func(ModelDownloadListOptions) (ModelDownloadPage, error),
+) (ModelDownloadPage, error) {
+	options.ListOptions = options.ListOptions.Normalize()
+	traversal := options.ListOptions
+	traversal.Sort = "-id"
+	var total int64
+	var lastID uint
+	var pageSize int
+	summary := map[string]int64{}
+	items, err := FetchAllPages(traversal, func(current ListOptions) (Page[ModelDownloadResp], error) {
+		next := options
+		next.ListOptions = current
+		next.SkipSummary = options.SkipSummary || current.Page > 1
+		page, err := fetch(next)
+		if err != nil {
+			return Page[ModelDownloadResp]{}, err
+		}
+		if current.Page == 1 {
+			total = page.Total
+			pageSize = page.PageSize
+			if page.Summary != nil {
+				summary = page.Summary
+			}
+		} else if page.Total != total {
+			return Page[ModelDownloadResp]{}, page.validationError("download list total changed from %d to %d on page %d; retry the command",
+				total, page.Total, current.Page)
+		}
+		for _, item := range page.Items {
+			if item.ID == 0 || (lastID != 0 && item.ID >= lastID) {
+				return Page[ModelDownloadResp]{}, page.validationError("download list page %d returned invalid, duplicate or out-of-order ID %d",
+					current.Page, item.ID)
+			}
+			lastID = item.ID
+		}
+		return page.Page, nil
+	})
+	if err != nil {
+		return ModelDownloadPage{}, err
+	}
+	sortDownloads(items)
+	return ModelDownloadPage{
+		Page:    Page[ModelDownloadResp]{Items: items, Total: total, Page: 1, PageSize: pageSize},
+		Summary: summary,
+	}, nil
+}
+
+func sortDownloads(items []ModelDownloadResp) {
+	slices.SortFunc(items, func(a, b ModelDownloadResp) int {
+		if order := b.UpdatedAt.Compare(a.UpdatedAt); order != 0 {
+			return order
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
 }
 
 // ListDownloadPage lists one server-side page of model or dataset download
 // tasks for the active user.
 func (c *Client) ListDownloadPage(opts ModelDownloadListOptions) (ModelDownloadPage, error) {
+	return c.listDownloadPage(ModelDownloadListPath, opts)
+}
+
+func (c *Client) listDownloadPage(path string, opts ModelDownloadListOptions) (ModelDownloadPage, error) {
 	opts.ListOptions = opts.ListOptions.Normalize()
-	var result Response[struct {
-		Items   []ModelDownloadResp `json:"items"`
-		Total   int64               `json:"total"`
-		Summary map[string]int64    `json:"summary"`
-	}]
+	var result Response[json.RawMessage]
 	resp, err := c.httpClient.R().
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		SetQueryParamsFromValues(modelDownloadListValues(opts)).
-		Get(ModelDownloadListPath)
-	if err != nil {
-		return ModelDownloadPage{}, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+		Get(path)
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return ModelDownloadPage{}, err
 	}
-	if result.Data.Items == nil {
-		result.Data.Items = []ModelDownloadResp{}
+	var data struct {
+		pageResponse[ModelDownloadResp]
+		Summary map[string]int64 `json:"summary"`
 	}
-	if result.Data.Summary == nil {
-		result.Data.Summary = map[string]int64{}
+	facts := result.pageFacts(resp.GetStatusCode())
+	if err := json.Unmarshal(result.Data, &data); err != nil {
+		return ModelDownloadPage{}, facts.validationError("invalid download list response: %s", err)
 	}
-	return ModelDownloadPage{
-		Page: Page[ModelDownloadResp]{
-			Items:    result.Data.Items,
-			Total:    result.Data.Total,
-			Page:     opts.Page,
-			PageSize: opts.PageSize,
-		},
-		Summary: result.Data.Summary,
-	}, nil
+	for _, item := range data.Items {
+		if item.ID == 0 {
+			return ModelDownloadPage{}, facts.validationError("invalid download list response: item has no valid id")
+		}
+	}
+	page, err := data.validated(opts.ListOptions, facts)
+	if err != nil {
+		return ModelDownloadPage{}, err
+	}
+	if data.Summary == nil {
+		data.Summary = map[string]int64{}
+	}
+	return ModelDownloadPage{Page: page, Summary: data.Summary}, nil
 }
 
 func modelDownloadListValues(opts ModelDownloadListOptions) url.Values {
-	values := url.Values{
-		"page":     {strconv.Itoa(opts.Page)},
-		"pageSize": {strconv.Itoa(opts.PageSize)},
-	}
+	values := opts.ListOptions.Values()
 	if opts.Category != "" {
 		values.Set("category", opts.Category)
 	}
@@ -208,6 +252,9 @@ func modelDownloadListValues(opts ModelDownloadListOptions) url.Values {
 	}
 	if opts.Search != "" {
 		values.Set("search", opts.Search)
+	}
+	if opts.SkipSummary {
+		values.Set("include_summary", "false")
 	}
 	return values
 }
@@ -219,10 +266,7 @@ func (c *Client) GetDownload(id uint) (*ModelDownloadResp, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(downloadItemPath(id))
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return &result.Data, nil
@@ -235,10 +279,7 @@ func (c *Client) GetDownloadLogs(id uint) (string, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(downloadItemPath(id) + "/logs")
-	if err != nil {
-		return "", &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return "", err
 	}
 	return result.Data, nil

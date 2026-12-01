@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ColumnDef, PaginationState, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { InfoIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -33,6 +33,7 @@ import {
 } from '@/services/api/statistics'
 
 import useIsAdmin from '@/hooks/use-admin'
+import { useClampPageIndex } from '@/hooks/use-remote-table-state'
 
 import { cn } from '@/lib/utils'
 
@@ -72,7 +73,18 @@ export function ResourceRankings({ request, data, enabled }: Props) {
     placeholderData: keepPreviousData,
     refetchInterval: 60000,
   })
-  const total = query.data?.total ?? 0
+  const total =
+    enabled && query.isSuccess && !query.isPlaceholderData ? query.data.total : undefined
+  const setPageIndex = useCallback(
+    (pageIndex: number) => setPagination((current) => ({ ...current, pageIndex })),
+    []
+  )
+  useClampPageIndex(
+    pagination.pageIndex,
+    pagination.pageSize,
+    query.fetchStatus === 'idle' ? total : undefined,
+    setPageIndex
+  )
   const resourceIDs = new Set([
     'cpu',
     'memory',
@@ -170,10 +182,10 @@ export function ResourceRankings({ request, data, enabled }: Props) {
   }, [t, dimension, unit])
 
   const table = useReactTable({
-    data: query.data?.rows ?? [],
+    data: query.isError ? [] : (query.data?.rows ?? []),
     columns,
     getRowId: (row) => String(row.id),
-    pageCount: Math.ceil(total / pagination.pageSize),
+    pageCount: Math.ceil((total ?? 0) / pagination.pageSize),
     state: { pagination },
     manualPagination: true,
     onPaginationChange: setPagination,
@@ -223,6 +235,7 @@ export function ResourceRankings({ request, data, enabled }: Props) {
       withI18n
       className="min-w-0"
       isLoading={query.isLoading || !enabled}
+      isShowingPlaceholder={query.isPlaceholderData}
       isError={query.isError}
       errorMessage={query.isError ? t('statistics.loadError') : undefined}
       refetch={() => void query.refetch()}

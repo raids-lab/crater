@@ -115,10 +115,7 @@ func (c *Client) ListNodes() ([]NodeBrief, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(NodeListPath)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil
@@ -130,10 +127,7 @@ func (c *Client) GetNode(name string) (*NodeDetail, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(NodeListPath + "/" + name)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return &result.Data, nil
@@ -145,10 +139,7 @@ func (c *Client) GetNodePods(name string) ([]PodInfo, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(NodeListPath + "/" + name + "/pods")
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil
@@ -160,10 +151,7 @@ func (c *Client) GetNodeGPU(name string) (*NodeGPUInfo, error) {
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(NodeListPath + "/" + name + "/gpu")
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return &result.Data, nil
