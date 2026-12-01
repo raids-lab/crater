@@ -528,24 +528,25 @@ type GetJobLogResp struct {
 
 type (
 	JobResp struct {
-		Name                    string          `json:"name"`
-		JobName                 string          `json:"jobName"`
-		Owner                   string          `json:"owner"`
-		UserInfo                model.UserInfo  `json:"userInfo"`
-		JobType                 string          `json:"jobType"`
-		WaitingToleranceSeconds *int64          `json:"waitingToleranceSeconds,omitempty"`
-		Queue                   string          `json:"queue"`
-		Status                  string          `json:"status"`
-		PodGroupPhase           string          `json:"podGroupPhase,omitempty"`
-		CreationTimestamp       metav1.Time     `json:"createdAt"`
-		RunningTimestamp        metav1.Time     `json:"startedAt"`
-		CompletedTimestamp      metav1.Time     `json:"completedAt"`
-		Nodes                   []string        `json:"nodes"`
-		Resources               v1.ResourceList `json:"resources"`
-		Locked                  bool            `json:"locked"`
-		PermanentLocked         bool            `json:"permanentLocked"`
-		LockedTimestamp         metav1.Time     `json:"lockedTimestamp"`
-		BilledPointsTotal       float64         `json:"billedPointsTotal"`
+		Name                    string           `json:"name"`
+		JobName                 string           `json:"jobName"`
+		Owner                   string           `json:"owner"`
+		UserInfo                model.UserInfo   `json:"userInfo"`
+		JobType                 string           `json:"jobType"`
+		ClientInfo              *util.ClientInfo `json:"clientInfo"`
+		WaitingToleranceSeconds *int64           `json:"waitingToleranceSeconds,omitempty"`
+		Queue                   string           `json:"queue"`
+		Status                  string           `json:"status"`
+		PodGroupPhase           string           `json:"podGroupPhase,omitempty"`
+		CreationTimestamp       metav1.Time      `json:"createdAt"`
+		RunningTimestamp        metav1.Time      `json:"startedAt"`
+		CompletedTimestamp      metav1.Time      `json:"completedAt"`
+		Nodes                   []string         `json:"nodes"`
+		Resources               v1.ResourceList  `json:"resources"`
+		Locked                  bool             `json:"locked"`
+		PermanentLocked         bool             `json:"permanentLocked"`
+		LockedTimestamp         metav1.Time      `json:"lockedTimestamp"`
+		BilledPointsTotal       float64          `json:"billedPointsTotal"`
 	}
 
 	JobBillingResp struct {
@@ -881,6 +882,7 @@ func convertJobResp(jobs []*model.Job) []JobResp {
 				Nickname: job.User.Nickname,
 			},
 			JobType:                 string(job.JobType),
+			ClientInfo:              util.DecodeClientInfo(job.ClientInfo),
 			WaitingToleranceSeconds: job.WaitingToleranceSeconds,
 			Queue:                   job.Account.Nickname, // 向后兼容，保持展示账号昵称
 			Status:                  string(job.Status),
@@ -908,6 +910,7 @@ type (
 		UserInfo                model.UserInfo                `json:"userInfo"`
 		JobName                 string                        `json:"jobName"`
 		JobType                 model.JobType                 `json:"jobType"`
+		ClientInfo              *util.ClientInfo              `json:"clientInfo"`
 		WaitingToleranceSeconds *int64                        `json:"waitingToleranceSeconds,omitempty"`
 		Queue                   string                        `json:"queue"`
 		Resources               v1.ResourceList               `json:"resources"`
@@ -964,7 +967,7 @@ type (
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			name	path		string					true	"Job Name"
-//	@Success		200		{object}	resputil.Response[any]	"作业详情（含 locked、permanentLocked 和 lockedTimestamp）"
+//	@Success		200		{object}	resputil.Response[JobDetailResp]	"作业详情（含 locked、permanentLocked 和 lockedTimestamp）"
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/vcjobs/{name}/detail [get]
@@ -995,7 +998,7 @@ func (mgr *VolcanojobMgr) GetJobDetail(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			name	path		string					true	"Job Name"
-//	@Success		200		{object}	resputil.Response[any]	"作业详情（含 locked、permanentLocked 和 lockedTimestamp）"
+//	@Success		200		{object}	resputil.Response[JobDetailResp]	"作业详情（含 locked、permanentLocked 和 lockedTimestamp）"
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		404		{object}	resputil.Response[any]	"Job not found"
 //	@Failure		500		{object}	resputil.Response[any]	"Database error"
@@ -1048,6 +1051,7 @@ func writeJobDetail(c *gin.Context, job *model.Job) {
 		},
 		JobName:                 job.JobName,
 		JobType:                 job.JobType,
+		ClientInfo:              util.DecodeClientInfo(job.ClientInfo),
 		WaitingToleranceSeconds: job.WaitingToleranceSeconds,
 		Queue:                   job.Account.Nickname,
 		Status:                  job.Status,

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
+	"gorm.io/datatypes"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -14,6 +16,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -41,11 +44,55 @@ const (
 	annotationKeyForwards     = "crater.raids.io/forwards"
 	// AnnotationKeyMountedDatasetIDs stores mounted dataset IDs as JSON array on job annotations.
 	AnnotationKeyMountedDatasetIDs = "crater.raids.io/mounted-dataset-ids"
+	// AnnotationKeyClientInfo stores display-only client metadata inferred from User-Agent.
+	AnnotationKeyClientInfo = "crater.raids.io/client-info"
 
 	jobTypeJupyter = "jupyter"
 	jobTypeWebIDE  = "webide"
 	jupyterPort    = 8888
 )
+
+// ApplyClientInfoAnnotations records the UA-derived metadata on the Volcano Job.
+func ApplyClientInfoAnnotations(annotations map[string]string, info util.ClientInfo) {
+	if annotations == nil {
+		return
+	}
+	data, err := json.Marshal(util.NormalizeClientInfo(info))
+	if err != nil {
+		return
+	}
+	annotations[AnnotationKeyClientInfo] = string(data)
+}
+
+// ResolveClientInfo reads and validates the client metadata annotation.
+func ResolveClientInfo(annotations map[string]string) datatypes.JSON {
+	raw := strings.TrimSpace(annotations[AnnotationKeyClientInfo])
+	if raw == "" {
+		return nil
+	}
+	var info util.ClientInfo
+	if err := json.Unmarshal([]byte(raw), &info); err != nil {
+		return nil
+	}
+	data, err := json.Marshal(util.NormalizeClientInfo(info))
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// ApplyClientInfoToRecord copies the job's client metadata onto a database
+// record. It is used by both the create and update reconciliation paths.
+func ApplyClientInfoToRecord(record *model.Job, job *batch.Job) {
+	if record == nil {
+		return
+	}
+	if job == nil {
+		record.ClientInfo = nil
+		return
+	}
+	record.ClientInfo = ResolveClientInfo(job.Annotations)
+}
 
 func CalculateJobResources(job *batch.Job) v1.ResourceList {
 	return utils.CalculateReplicatedResources(
