@@ -135,7 +135,7 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	}
 	configService := service.NewConfigService(query.Use(db))
 	mgr := &SystemConfigMgr{service: configService, client: nativeTestClient(), kubeClient: fake.NewClientset()}
-	deploymentMgr := &KthenaMgr{configService: configService, client: mgr.client, namespace: "workspace"}
+	deploymentMgr := &KthenaMgr{configService: configService, client: mgr.client, apiReader: mgr.client, namespace: "workspace"}
 	router := gin.New()
 	role := model.RoleUser
 	router.Use(func(c *gin.Context) {

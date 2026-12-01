@@ -70,3 +70,26 @@ func TestKthenaMeterProtectsPodBeforeScheduling(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKthenaTerminatingPodWaitsForContainerExit(t *testing.T) {
+	start := time.Now().UTC()
+	now := start.Add(time.Minute)
+	deadline := now.Add(30 * time.Second)
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &metav1.Time{Time: deadline}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "engine"}}},
+		Status: corev1.PodStatus{StartTime: &metav1.Time{Time: start}, Phase: corev1.PodRunning,
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "engine", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}
+	if end := servingPodEnd(pod, now); end != nil {
+		t.Fatalf("charged termination grace until %v", end)
+	}
+	finished := now.Add(2 * time.Second)
+	pod.Status.ContainerStatuses[0].State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{FinishedAt: metav1.Time{Time: finished}}}
+	if end := servingPodEnd(pod, deadline); end == nil || !end.Equal(finished) {
+		t.Fatalf("final cutoff = %v, want %v", end, finished)
+	}
+	pod.Status.ContainerStatuses = nil
+	pod.Status.Phase = corev1.PodUnknown
+	if end := servingPodEnd(pod, deadline.Add(time.Minute)); end == nil || !end.Equal(deadline) {
+		t.Fatalf("lost node cutoff = %v", end)
+	}
+}

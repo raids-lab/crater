@@ -31,6 +31,7 @@ const fallback = {
   loginDisabled: '暂未开放登录，请联系管理员',
   usernameRequired: '用户名不能为空',
   usernameTooLong: '用户名最多 20 个字符',
+  storageUnavailable: '请允许浏览器保存本站数据后重试。如无法退出登录，请在浏览器中清除本站数据。',
   usernameFormat: '只能包含小写字母和数字，中划线可作为连接符',
   passwordTooLong: '密码过长，请缩短后重试',
 } as const

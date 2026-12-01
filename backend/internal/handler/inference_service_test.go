@@ -38,15 +38,15 @@ func TestKthenaServiceOwnerUsesCreatorAnnotation(t *testing.T) {
 
 	obj := &unstructured.Unstructured{}
 	obj.SetAnnotations(map[string]string{
-		inferenceServiceAnnotationUsername: "  alice  ",
+		inferenceServiceAnnotationUsername: "  " + testServingUsername + "  ",
 	})
 
 	owner, userInfo := kthenaServiceOwner(obj)
-	if owner != "alice" {
-		t.Fatalf("owner = %q, want alice", owner)
+	if owner != testServingUsername {
+		t.Fatalf("owner = %q, want %q", owner, testServingUsername)
 	}
-	if userInfo.Username != "alice" {
-		t.Fatalf("userInfo.username = %q, want alice", userInfo.Username)
+	if userInfo.Username != testServingUsername {
+		t.Fatalf("userInfo.username = %q, want %q", userInfo.Username, testServingUsername)
 	}
 	if userInfo.Nickname != "" {
 		t.Fatalf("userInfo.nickname = %q, want empty", userInfo.Nickname)
@@ -72,10 +72,10 @@ func TestKthenaServiceToRespIncludesOwnerUserInfo(t *testing.T) {
 		t.Fatalf("inferenceServiceToResp() error = %v", err)
 	}
 	if resp.Owner != testServingUsername {
-		t.Fatalf("response owner = %q, want alice", resp.Owner)
+		t.Fatalf("response owner = %q, want "+testServingUsername+"", resp.Owner)
 	}
 	if resp.UserInfo.Username != testServingUsername {
-		t.Fatalf("response userInfo.username = %q, want alice", resp.UserInfo.Username)
+		t.Fatalf("response userInfo.username = %q, want "+testServingUsername+"", resp.UserInfo.Username)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 	if err := db.AutoMigrate(&model.Resource{}, &model.Dataset{}); err != nil {
 		t.Fatal(err)
 	}
-	modelEntry := &model.Dataset{Name: "Qwen demo", Type: model.DataTypeModel, URL: "users/alice/demo", UserID: 1}
+	modelEntry := &model.Dataset{Name: "Qwen demo", Type: model.DataTypeModel, URL: "users/alice/demo", UserID: 99}
 	gpuType := model.ResourceTypeGPU
 	for _, item := range []any{modelEntry, &model.Resource{
 		ResourceName: "nvidia.com/gpu", Type: &gpuType, Amount: 8, AmountSingleMax: 2,
@@ -237,6 +237,12 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 		if err := db.Create(item).Error; err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := db.AutoMigrate(&model.UserDataset{}, &model.AccountDataset{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.AccountDataset{DatasetID: modelEntry.ID, AccountID: model.DefaultAccountID}).Error; err != nil {
+		t.Fatal(err)
 	}
 	rootCreates := 0
 	k8s := interceptor.NewClient(nativeTestClient(), interceptor.Funcs{
@@ -252,7 +258,7 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 	kube.PrependReactor("list", "pods", func(_ kubetest.Action) (bool, runtime.Object, error) {
 		return true, nil, bizerr.Internal.K8sServiceError.New("status observation unavailable")
 	})
-	manager := &KthenaMgr{db: query.Use(db), client: k8s, kubeClient: kube, namespace: testServingNamespace}
+	manager := &KthenaMgr{db: query.Use(db), client: k8s, apiReader: k8s, kubeClient: kube, namespace: testServingNamespace}
 	body := fmt.Sprintf(`{"name":"ack-demo","platformModelId":%d,"cpu":4,"memoryGiB":16,"gpuCount":2,"gpuModel":"nvidia.com/gpu"}`, modelEntry.ID)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

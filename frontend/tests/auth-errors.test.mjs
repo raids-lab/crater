@@ -5,6 +5,7 @@ import { test } from 'node:test'
 
 import { getAuthErrorMessage } from '../src/services/auth-errors.ts'
 import { authMutationOptions } from '../src/services/auth-mutation.ts'
+import { AuthStorageUnavailable, withAuthStorageLock } from '../src/services/auth-storage-lock.ts'
 import {
   ERROR_ACCOUNT_DISABLED,
   ERROR_ACCOUNT_LOCKED,
@@ -116,4 +117,28 @@ test('local login failures use short accurate hints without assuming a directory
     assert.doesNotMatch(hint, /LDAP|HTTP|technical|\n/)
     assert(hint.length <= 18)
   }
+})
+
+test('unavailable site storage refuses a credential change and explains how to recover', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'indexedDB', previous)
+    else delete globalThis.indexedDB
+  })
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: {
+      open() {
+        throw new DOMException('Site storage is disabled', 'SecurityError')
+      },
+    },
+  })
+  await assert.rejects(
+    withAuthStorageLock(() => assert.fail('credentials changed')),
+    (error) => {
+      assert.ok(error instanceof AuthStorageUnavailable)
+      assert.match(getAuthErrorMessage(error), /浏览器|browser/i)
+      return true
+    }
+  )
 })

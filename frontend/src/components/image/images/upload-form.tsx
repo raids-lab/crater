@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -30,20 +30,22 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
+import { AgentActionButton } from '@/components/agent/agent-action-button'
+import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import {
+  defineAgentFormFields,
+  useAgentFormCapability,
+} from '@/components/agent/use-agent-form-capability'
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
-import { TagsInput } from '@/components/form/tags-input'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
-import {
-  FetchAllUniqueImageTagObjects,
-  apiUserUploadImage,
-  imageLinkRegex,
-  parseImageLink,
-} from '@/services/api/imagepack'
+import { apiUserUploadImage, imageLinkRegex, parseImageLink } from '@/services/api/imagepack'
+import { invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
   imageLink: z
@@ -64,6 +66,22 @@ const formSchema = z.object({
 
 type FormSchema = z.infer<typeof formSchema>
 
+const agentFields = defineAgentFormFields<FormSchema>()([
+  {
+    path: 'imageLink',
+    label: 'craterAgent.formFields.imageURL',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  {
+    path: 'description',
+    label: 'craterAgent.formFields.imageDescription',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  { path: 'tags', label: 'craterAgent.formFields.tags', valueType: 'option-array' },
+])
+
 interface ImageUploadSheetContentProps {
   closeSheet: () => void
 }
@@ -83,17 +101,10 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       })
     },
     onSuccess: async (_, { imageLink }) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['imagelink', 'list'],
-      })
+      await invalidateImageLists(queryClient)
       toast.success(`镜像 ${imageLink} 上传成功`)
       closeSheet()
     },
-  })
-
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
   })
 
   // 1. Define your form.
@@ -104,6 +115,12 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       description: '',
       tags: [],
     },
+  })
+
+  useAgentFormCapability({
+    capability: agentFormCapabilities.imageImport,
+    fields: agentFields,
+    form,
   })
 
   // 2. Define a submit handler.
@@ -118,10 +135,21 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 px-6">
         <SandwichLayout
           footer={
-            <LoadableButton isLoading={isPending} isLoadingText="正在提交" type="submit">
-              <PackagePlusIcon />
-              确认提交
-            </LoadableButton>
+            <div className="flex gap-2">
+              <AgentActionButton
+                context={{
+                  action: 'assist-form',
+                  title: '镜像导入辅助填写',
+                  prompt: '说明要导入的镜像及用途，Agent 将生成可确认的表单建议。',
+                  route: agentFormCapabilities.imageImport.route,
+                  capabilityId: agentFormCapabilities.imageImport.id,
+                }}
+              />
+              <LoadableButton isLoading={isPending} isLoadingText="正在提交" type="submit">
+                <PackagePlusIcon />
+                确认提交
+              </LoadableButton>
+            </div>
           }
         >
           <FormField
@@ -158,13 +186,7 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
             )}
           />
 
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
         </SandwichLayout>
       </form>
     </Form>

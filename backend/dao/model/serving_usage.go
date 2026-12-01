@@ -24,3 +24,12 @@ type ServingUsage struct {
 	BilledPointsTotal int64 `gorm:"not null;default:0"`
 	UpdatedAt         time.Time
 }
+
+// ServingPriceChange keeps the rates on either side of a price update for delayed Pod observations.
+type ServingPriceChange struct {
+	ID            uint      `gorm:"primaryKey"`
+	ResourceName  string    `gorm:"not null;index:idx_serving_price_time,priority:1"`
+	EffectiveAt   time.Time `gorm:"not null;index:idx_serving_price_time,priority:2"`
+	PreviousPrice int64     `gorm:"not null"`
+	UnitPrice     int64     `gorm:"not null"`
+}

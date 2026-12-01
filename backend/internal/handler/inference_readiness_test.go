@@ -154,3 +154,24 @@ func TestServingRuntimeDistinguishesSchedulingStartingAndBlockedPods(t *testing.
 		t.Fatalf("blocked pod = %+v", got)
 	}
 }
+
+func TestKthenaInvalidDeploymentKeepsResourceMapInList(t *testing.T) {
+	healthy := nativeTestServing(t, nativeTestRequest(t))
+	invalid := healthy.DeepCopy()
+	invalid.SetName("invalid-deployment")
+	delete(invalid.Object, "spec")
+	mgr := &KthenaMgr{client: nativeTestClient(healthy, invalid), namespace: healthy.GetNamespace()}
+	rows, err := mgr.listKthenaServices(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("got %d deployments", len(rows))
+	}
+	for i := range rows {
+		row := &rows[i]
+		if (row.Phase == "Invalid") != (row.Name == invalid.GetName()) || row.TotalResources == nil {
+			t.Fatalf("unexpected deployment summary: %+v", row)
+		}
+	}
+}

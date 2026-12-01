@@ -96,6 +96,7 @@ func (ci *ConfigInitializer) InitializeRegisterConfig() (*handler.RegisterConfig
 // SetupManagerDependencies 设置管理器依赖项
 func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) {
 	registerConfig.Client = mgr.GetClient()
+	registerConfig.APIReader = mgr.GetAPIReader()
 
 	registerConfig.ConfigService = service.NewConfigService(query.Q)
 	registerConfig.AgentConfigService = service.NewAgentConfigService(query.GetDB(), registerConfig.ConfigService)

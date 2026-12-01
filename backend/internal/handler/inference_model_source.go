@@ -33,7 +33,8 @@ func (mgr *KthenaMgr) loadAccessibleModelDataset(ctx context.Context, datasetID 
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "check platform model access failed")
 	}
 	qd := mgr.db.AccountDataset
-	if _, err := qd.WithContext(ctx).Where(qd.AccountID.Eq(token.AccountID), qd.DatasetID.Eq(datasetID)).First(); err == nil {
+	accountGrants := qd.WithContext(ctx).Where(qd.AccountID.In(token.AccountID, model.DefaultAccountID), qd.DatasetID.Eq(datasetID))
+	if _, err := accountGrants.First(); err == nil {
 		return dataset, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "check platform model access failed")

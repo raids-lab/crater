@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -46,8 +47,9 @@ func (mgr *KthenaMgr) listKthenaServices(
 		resp, err := inferenceServiceSummary(&items[i])
 		if err != nil {
 			resp = &KthenaServiceResp{Name: items[i].GetName(),
-				Namespace: items[i].GetNamespace(),
-				Phase:     "Invalid",
+				Namespace:      items[i].GetNamespace(),
+				Phase:          "Invalid",
+				TotalResources: corev1.ResourceList{},
 				Diagnostics: []KthenaDiagnostic{{Level: "error",
 					Reason:  "InvalidSpecification",
 					Message: "Deployment configuration is invalid; inspect its resources"}}}

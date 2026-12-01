@@ -26,7 +26,8 @@ type Manager interface {
 // RegisterConfig is a struct that holds the configuration for a Manager.
 type RegisterConfig struct {
 	// Client is the controller-runtime client.
-	Client client.Client
+	Client    client.Client
+	APIReader client.Reader
 
 	// KubeConfig is the kubernetes client config.
 	KubeConfig *rest.Config

@@ -1,14 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import {
-  ColumnDef,
-  PaginationState,
-  SortingState,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-} from '@tanstack/react-table'
+import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import { format } from 'date-fns'
 import { ArrowRight, CalendarIcon, EyeIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -27,37 +19,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 
-import LoadingCircleIcon from '@/components/icon/loading-circle-icon'
+import { getLLMConfigAuditRows } from '@/components/agent/llm-config-audit'
 import PageTitle from '@/components/layout/page-title'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
-import { DataTablePagination } from '@/components/query-table/pagination'
+import { RemoteDataTable } from '@/components/query-table/remote'
+import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
 import {
-  IGetOperationLogsParams,
   IOperationLog,
   JsonObject,
   JsonValue,
-  getOperationLogs,
+  getOperationLogsPaged,
 } from '@/services/api/admin/operationLog'
+
+import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { betterResourceQuantity, convertKResourceToResource } from '@/utils/resource'
 
 import { cn } from '@/lib/utils'
-
-type OperationLogFilters = {
-  operation_type: string
-  operator: string
-  target: string
-}
 
 type ResourceDiffRow = {
   resourceName: string
@@ -73,27 +53,24 @@ type ResourceDiffCard = {
 type ContainerResourceMap = Record<string, Record<string, string>>
 type OperationLogTimeRange = 'all' | '1d' | '3d' | '7d' | '15d' | '1m' | '3m'
 
-const INITIAL_FILTERS: OperationLogFilters = {
-  operation_type: 'all',
-  operator: '',
-  target: '',
-}
-
 const DEFAULT_SORTING: SortingState = [
   {
-    id: 'created_at',
+    id: 'createdAt',
     desc: true,
   },
 ]
 
 const OPERATION_TYPE_KEYS = [
   'DeleteJob',
+  'AdminJobExec',
   'SetExclusive',
   'CancelExclusive',
   'SetUnschedulable',
   'CancelUnschedulable',
   'DrainNode',
   'UpdateVPA',
+  'UpdateLLMConfig',
+  'ResetLLMConfig',
 ] as const
 
 const OPERATION_LOG_TIME_RANGE_OPTIONS: Array<{
@@ -146,6 +123,8 @@ const OPERATION_TYPE_BADGE_STYLES: Record<string, string> = {
   CancelUnschedulable: 'text-highlight-orange bg-highlight-orange/20',
   DrainNode: 'text-highlight-red bg-highlight-red/20',
   UpdateVPA: 'text-highlight-blue bg-highlight-blue/20',
+  UpdateLLMConfig: 'text-highlight-blue bg-highlight-blue/20',
+  ResetLLMConfig: 'text-highlight-orange bg-highlight-orange/20',
 }
 
 const DEFAULT_OPERATION_TYPE_BADGE_STYLE = 'text-highlight-slate bg-highlight-slate/20'
@@ -387,9 +366,9 @@ const formatVpaLimitValue = (
   return betterResourceQuantity(resourceName, converted, true)
 }
 
-const getOperationLogStartTime = (timeRange: OperationLogTimeRange): string | undefined => {
+const getOperationLogTimeRange = (timeRange: OperationLogTimeRange) => {
   if (timeRange === 'all') {
-    return undefined
+    return {}
   }
 
   const now = new Date()
@@ -415,10 +394,10 @@ const getOperationLogStartTime = (timeRange: OperationLogTimeRange): string | un
       start.setMonth(start.getMonth() - 3)
       break
     default:
-      return undefined
+      return {}
   }
 
-  return start.toISOString()
+  return { start_time: start.toISOString(), end_time: now.toISOString() }
 }
 
 const OperationTypeBadge = ({ operationType, label }: { operationType: string; label: string }) => (
@@ -522,6 +501,26 @@ const DeleteJobDetailsView = ({ details }: { details?: JsonObject }) => {
             <span className="break-all">{value}</span>
           </div>
         ))}
+      </CardContent>
+    </Card>
+  )
+}
+
+const LLMConfigDetailsView = ({ details }: { details: JsonObject }) => {
+  const { t } = useTranslation()
+  const rows = getLLMConfigAuditRows(details, t)
+  return (
+    <Card className="bg-muted/30">
+      <CardContent className="space-y-3 py-4">
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {rows.map(({ key, label, value }) => (
+            <div key={key} className="min-w-0 space-y-1 text-sm">
+              <dt className="text-muted-foreground font-medium">{label}</dt>
+              <dd className="wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-muted-foreground text-xs">{t('operationLog.details.llm.noSecrets')}</p>
       </CardContent>
     </Card>
   )
@@ -741,23 +740,31 @@ const VpaResourceDiff = ({ details }: { details?: JsonObject }) => {
 
 function OperationLogsPage() {
   const { t } = useTranslation()
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10,
+  const tableState = useRemoteTableState('admin_operation_logs', {
+    sorting: DEFAULT_SORTING,
   })
-  const [filters, setFilters] = useState<OperationLogFilters>(INITIAL_FILTERS)
   const [timeRange, setTimeRange] = useState<OperationLogTimeRange>('all')
-  const [sorting, setSorting] = useState<SortingState>(() => [...DEFAULT_SORTING])
   const [selectedLog, setSelectedLog] = useState<IOperationLog | null>(null)
 
-  const handleFilterChange = (next: Partial<OperationLogFilters>) => {
-    setFilters((prev) => ({ ...prev, ...next }))
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  const getFilterValue = (id: string): string => {
+    const filter = tableState.columnFilters.find((item) => item.id === id)
+    return typeof filter?.value === 'string' ? filter.value : ''
+  }
+
+  const setFilterValue = (id: string, value: string) => {
+    tableState.setColumnFilters((current) => {
+      const next = current.filter((item) => item.id !== id)
+      if (value && value !== 'all') {
+        next.push({ id, value })
+      }
+      return next
+    })
   }
 
   const operationTypeLabelMap = useMemo<Record<string, string>>(
     () => ({
       DeleteJob: t('operationLog.type.DeleteJob', { defaultValue: '删除作业' }),
+      AdminJobExec: t('operationLog.type.AdminJobExec', { defaultValue: '管理员进入作业' }),
       SetExclusive: t('operationLog.type.SetExclusive', { defaultValue: '设为独占' }),
       CancelExclusive: t('operationLog.type.CancelExclusive', { defaultValue: '取消独占' }),
       SetUnschedulable: t('operationLog.type.SetUnschedulable', {
@@ -768,6 +775,8 @@ function OperationLogsPage() {
       }),
       DrainNode: t('operationLog.type.DrainNode', { defaultValue: '驱逐节点' }),
       UpdateVPA: t('operationLog.type.UpdateVPA', { defaultValue: '更新 VPA' }),
+      UpdateLLMConfig: t('operationLog.type.UpdateLLMConfig'),
+      ResetLLMConfig: t('operationLog.type.ResetLLMConfig'),
     }),
     [t]
   )
@@ -794,7 +803,8 @@ function OperationLogsPage() {
   const columns = useMemo<ColumnDef<IOperationLog>[]>(
     () => [
       {
-        accessorKey: 'created_at',
+        id: 'createdAt',
+        accessorFn: (row) => row.created_at,
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
@@ -820,7 +830,8 @@ function OperationLogsPage() {
         ),
       },
       {
-        accessorKey: 'operation_type',
+        id: 'operationType',
+        accessorFn: (row) => row.operation_type,
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
@@ -881,70 +892,21 @@ function OperationLogsPage() {
     [operationTypeLabelMap, statusLabels, t]
   )
 
-  const queryParams: IGetOperationLogsParams = useMemo(() => {
-    const params: IGetOperationLogsParams = {
-      page: pagination.pageIndex + 1,
-      limit: pagination.pageSize,
-    }
-    const startTime = getOperationLogStartTime(timeRange)
-
-    if (filters.operation_type && filters.operation_type !== 'all') {
-      params.operation_type = filters.operation_type
-    }
-    if (filters.operator) {
-      params.operator = filters.operator
-    }
-    if (filters.target) {
-      params.target = filters.target
-    }
-    if (startTime) {
-      params.start_time = startTime
-      params.end_time = new Date().toISOString()
-    }
-
-    return params
-  }, [filters, pagination, timeRange])
-
-  const { data, isLoading, refetch, dataUpdatedAt } = useQuery({
-    queryKey: ['operation-logs', queryParams],
-    queryFn: () => getOperationLogs(queryParams),
-  })
-
-  const defaultData = useMemo<IOperationLog[]>(() => [], [])
-
-  const table = useReactTable({
-    data: data?.data?.items ?? defaultData,
-    columns,
-    pageCount: data?.data?.total ? Math.ceil(data.data.total / pagination.pageSize) : -1,
-    state: {
-      pagination,
-      sorting,
-    },
-    onPaginationChange: setPagination,
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    manualPagination: true,
+  const operationLogsQuery = useQuery({
+    queryKey: [...buildRemoteQueryKey('admin-operation-logs', tableState.params), timeRange],
+    queryFn: ({ signal }) =>
+      getOperationLogsPaged(tableState.params, getOperationLogTimeRange(timeRange), signal),
+    select: (response) => response.data,
+    placeholderData: keepPreviousData,
+    refetchInterval: 30000,
   })
 
   const resetFilters = () => {
-    setFilters(INITIAL_FILTERS)
+    tableState.setColumnFilters([])
+    tableState.setSearch('')
     setTimeRange('all')
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-    setSorting([...DEFAULT_SORTING])
+    tableState.setSorting(DEFAULT_SORTING)
   }
-
-  const lastUpdatedAt = useMemo(() => {
-    if (!dataUpdatedAt) {
-      return '--'
-    }
-
-    return new Date(dataUpdatedAt).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-  }, [dataUpdatedAt])
 
   const timeRangeLabelMap = useMemo(
     () =>
@@ -970,7 +932,7 @@ function OperationLogsPage() {
             value={timeRange}
             onValueChange={(value) => {
               setTimeRange(value as OperationLogTimeRange)
-              setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+              tableState.setPagination((prev) => ({ ...prev, pageIndex: 0 }))
             }}
           >
             <SelectTrigger className="bg-background h-9 w-max min-w-[156px] shrink-0 pr-2 pl-3">
@@ -988,120 +950,85 @@ function OperationLogsPage() {
         </div>
       </PageTitle>
 
-      <section className="bg-card/40 rounded-lg border p-4 shadow-xs">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs font-medium">
-              {t('operationLog.column.type', { defaultValue: '操作类型' })}
-            </span>
-            <Select
-              value={filters.operation_type}
-              onValueChange={(value) => handleFilterChange({ operation_type: value })}
-            >
-              <SelectTrigger className="h-9 w-full">
-                <SelectValue
-                  placeholder={t('operationLog.column.type', { defaultValue: '操作类型' })}
+      <RemoteDataTable
+        query={operationLogsQuery}
+        state={tableState}
+        columns={columns}
+        getRowId={(row) => String(row.id)}
+        toolbarConfig={{
+          globalSearch: {
+            enabled: true,
+            placeholder: t('operationLog.filters.searchPlaceholder', {
+              defaultValue: '搜索操作人、类型、对象或消息',
+            }),
+          },
+          filterOptions: [],
+          getHeader: (key) => key,
+        }}
+        briefChildren={
+          <section className="bg-card/40 rounded-lg border p-4 shadow-xs">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+              <div className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-xs font-medium">
+                  {t('operationLog.column.type', { defaultValue: '操作类型' })}
+                </span>
+                <Select
+                  value={getFilterValue('operation_type') || 'all'}
+                  onValueChange={(value) => setFilterValue('operation_type', value)}
+                >
+                  <SelectTrigger className="h-9 w-full">
+                    <SelectValue
+                      placeholder={t('operationLog.column.type', { defaultValue: '操作类型' })}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {operationTypeOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-xs font-medium">
+                  {t('operationLog.column.operator', { defaultValue: '操作人' })}
+                </span>
+                <Input
+                  value={getFilterValue('operator')}
+                  onChange={(event) => setFilterValue('operator', event.target.value)}
+                  placeholder={t('operationLog.filters.operatorPlaceholder', {
+                    defaultValue: '输入操作人姓名，例如：张三',
+                  })}
+                  className="h-9"
                 />
-              </SelectTrigger>
-              <SelectContent>
-                {operationTypeOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+              </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs font-medium">
-              {t('operationLog.column.operator', { defaultValue: '操作人' })}
-            </span>
-            <Input
-              value={filters.operator}
-              onChange={(event) => handleFilterChange({ operator: event.target.value })}
-              placeholder={t('operationLog.filters.operatorPlaceholder', {
-                defaultValue: '输入操作人姓名，例如：张三',
-              })}
-              className="h-9"
-            />
-          </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-xs font-medium">
+                  {t('operationLog.column.target', { defaultValue: '操作对象' })}
+                </span>
+                <Input
+                  value={getFilterValue('target')}
+                  onChange={(event) => setFilterValue('target', event.target.value)}
+                  placeholder={t('operationLog.filters.targetPlaceholder', {
+                    defaultValue: '输入操作对象，例如：节点或资源',
+                  })}
+                  className="h-9"
+                />
+              </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs font-medium">
-              {t('operationLog.column.target', { defaultValue: '操作对象' })}
-            </span>
-            <Input
-              value={filters.target}
-              onChange={(event) => handleFilterChange({ target: event.target.value })}
-              placeholder={t('operationLog.filters.targetPlaceholder', {
-                defaultValue: '输入操作对象，例如：节点或资源',
-              })}
-              className="h-9"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <Button variant="outline" className="h-9 w-full lg:w-auto" onClick={resetFilters}>
-              {t('common.reset', { defaultValue: '重置' })}
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      <div className="bg-background overflow-hidden rounded-lg border shadow-xs">
-        <Table>
-          <TableHeader>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead
-                    key={header.id}
-                    className="text-muted-foreground px-4 py-3 text-xs font-medium whitespace-nowrap"
-                  >
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="px-4 py-3 text-sm">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center text-sm">
-                  {isLoading ? (
-                    <div className="flex items-center justify-center">
-                      <LoadingCircleIcon className="text-muted-foreground h-6 w-6 animate-spin" />
-                    </div>
-                  ) : (
-                    t('common.noData', { defaultValue: '暂无数据' })
-                  )}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-
-      <div className="pt-2">
-        <DataTablePagination
-          table={table}
-          updatedAt={lastUpdatedAt}
-          refetch={() => void refetch()}
-        />
-      </div>
+              <div className="flex items-end">
+                <Button variant="outline" className="h-9 w-full lg:w-auto" onClick={resetFilters}>
+                  {t('common.reset', { defaultValue: '重置' })}
+                </Button>
+              </div>
+            </div>
+          </section>
+        }
+        withI18n
+      />
 
       <Dialog open={!!selectedLog} onOpenChange={(open) => !open && setSelectedLog(null)}>
         <DialogContent className="max-w-3xl">
@@ -1185,6 +1112,9 @@ function OperationLogsPage() {
                     <VpaResourceDiff details={selectedLog.details} />
                   ) : selectedLog.operation_type === 'DeleteJob' ? (
                     <DeleteJobDetailsView details={selectedLog.details} />
+                  ) : selectedLog.operation_type === 'UpdateLLMConfig' ||
+                    selectedLog.operation_type === 'ResetLLMConfig' ? (
+                    <LLMConfigDetailsView details={selectedLog.details} />
                   ) : (
                     <ResourceChangeView changes={selectedLog.details} />
                   ))}

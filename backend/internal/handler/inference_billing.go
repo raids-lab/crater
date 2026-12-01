@@ -67,7 +67,8 @@ func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Po
 			return err
 		}
 	}
-	if pod.DeletionTimestamp != nil && controllerutil.ContainsFinalizer(pod, servingBillingFinalizer) {
+	if pod.DeletionTimestamp != nil && (usage == nil || usage.EndedAt != nil) &&
+		controllerutil.ContainsFinalizer(pod, servingBillingFinalizer) {
 		base := pod.DeepCopy()
 		controllerutil.RemoveFinalizer(pod, servingBillingFinalizer)
 		return r.mgr.client.Patch(ctx, pod, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
@@ -94,7 +95,7 @@ func servingPodUsage(pod *corev1.Pod, now time.Time) (*model.ServingUsage, error
 	usage := &model.ServingUsage{PodUID: string(pod.UID), DeploymentID: pod.Labels[kthena.PodDeploymentLabel],
 		Namespace: pod.Namespace, ServiceName: pod.Labels["modelserving.volcano.sh/name"], UserID: uint(userID), AccountID: uint(accountID),
 		Resources: datatypes.NewJSONType(resources), StartedAt: pod.Status.StartTime.Time, ObservedUntil: now}
-	usage.EndedAt = servingPodEnd(pod)
+	usage.EndedAt = servingPodEnd(pod, now)
 	if usage.EndedAt != nil {
 		usage.ObservedUntil = *usage.EndedAt
 	}
@@ -105,23 +106,42 @@ func servingPodResources(pod *corev1.Pod) corev1.ResourceList {
 	return kthena.PodRequests(&pod.Spec)
 }
 
-func servingPodEnd(pod *corev1.Pod) *time.Time {
-	var endedAt *time.Time
-	if pod.DeletionTimestamp != nil {
+func servingPodEnd(pod *corev1.Pod, now time.Time) *time.Time {
+	terminal := pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
+	if !terminal && pod.DeletionTimestamp == nil {
+		return nil
+	}
+	last, terminated := latestContainerFinish(pod.Status.ContainerStatuses)
+	if terminal || (terminated > 0 && terminated == len(pod.Spec.Containers)) {
+		initEnd, _ := latestContainerFinish(pod.Status.InitContainerStatuses)
+		if initEnd.After(last) {
+			last = initEnd
+		}
+		if !last.IsZero() {
+			return &last
+		}
+	}
+	// A lost node may never deliver terminal status. Only use the deletion deadline after it has passed.
+	if pod.DeletionTimestamp != nil && !pod.DeletionTimestamp.After(now) {
 		end := pod.DeletionTimestamp.Time
-		endedAt = &end
+		return &end
 	}
-	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-		end := pod.Status.StartTime.Time
-		statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
-		for i := range statuses {
-			if state := statuses[i].State.Terminated; state != nil && state.FinishedAt.After(end) {
-				end = state.FinishedAt.Time
-			}
+	if terminal {
+		return &now
+	}
+	return nil
+}
+
+func latestContainerFinish(statuses []corev1.ContainerStatus) (latest time.Time, terminated int) {
+	for i := range statuses {
+		state := statuses[i].State.Terminated
+		if state == nil || state.FinishedAt.IsZero() {
+			continue
 		}
-		if endedAt == nil || end.Before(*endedAt) {
-			endedAt = &end
+		terminated++
+		if state.FinishedAt.After(latest) {
+			latest = state.FinishedAt.Time
 		}
 	}
-	return endedAt
+	return latest, terminated
 }

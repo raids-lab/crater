@@ -18,14 +18,6 @@ import (
 // into PodGroup.spec.queue. Reuse the same queues as ordinary Volcano jobs.
 func (mgr *KthenaMgr) prepareKthenaScheduling(ctx context.Context, token util.JWTMessage) error {
 	queueName := strings.TrimSpace(vcqueue.ResolveJobQueueName(token))
-	if token.UserID == 0 || token.AccountID == 0 || queueName == "" {
-		return bizerr.BadRequest.ParameterError.New("current user and account queue are required")
-	}
-	// Do not allow Kthena's optional PodGroup support to silently fall back to
-	// individually scheduled pods in a cluster without Volcano's scheduling API.
-	if err := mgr.client.List(ctx, &scheduling.PodGroupList{}, client.InNamespace(mgr.namespace), client.Limit(1)); err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "Volcano PodGroup API is required for model deployments")
-	}
 	if err := mgr.checkKthenaScheduling(ctx, token, true); err != nil {
 		return err
 	}
@@ -33,7 +25,7 @@ func (mgr *KthenaMgr) prepareKthenaScheduling(ctx context.Context, token util.JW
 		return err
 	}
 
-	return mgr.checkKthenaScheduling(ctx, token, false)
+	return mgr.checkServingQueues(ctx, token, false)
 }
 
 func (mgr *KthenaMgr) checkKthenaScheduling(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
@@ -44,6 +36,11 @@ func (mgr *KthenaMgr) checkKthenaScheduling(ctx context.Context, token util.JWTM
 	if err := mgr.client.List(ctx, &scheduling.PodGroupList{}, client.InNamespace(mgr.namespace), client.Limit(1)); err != nil {
 		return err
 	}
+	return mgr.checkServingQueues(ctx, token, allowMissing)
+}
+
+func (mgr *KthenaMgr) checkServingQueues(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
+	queueName := vcqueue.ResolveJobQueueName(token)
 	names := []string{queueName}
 	if token.AccountID != model.DefaultAccountID {
 		names = append(names, vcqueue.GetAccountLogicQueueName(token.AccountID))
@@ -57,7 +54,7 @@ func (mgr *KthenaMgr) checkKthenaScheduling(ctx context.Context, token util.JWTM
 }
 
 func (mgr *KthenaMgr) checkServingQueue(ctx context.Context, token util.JWTMessage, queueName string, allowMissing bool) error {
-	queue, err := vcqueue.GetQueue(ctx, mgr.client, queueName)
+	queue, err := vcqueue.GetQueue(ctx, mgr.apiReader, queueName)
 	if apierrors.IsNotFound(err) && allowMissing && token.AccountID != model.DefaultAccountID {
 		return nil
 	}
@@ -79,14 +76,14 @@ func (mgr *KthenaMgr) ensureKthenaAccountQueues(ctx context.Context, token util.
 		return nil
 	}
 	parent := vcqueue.GetAccountLogicQueueName(token.AccountID)
-	if _, err := vcqueue.GetQueue(ctx, mgr.client, parent); apierrors.IsNotFound(err) {
+	if _, err := vcqueue.GetQueue(ctx, mgr.apiReader, parent); apierrors.IsNotFound(err) {
 		if err := vcqueue.EnsureAccountQueueExists(ctx, mgr.client, token, token.AccountID); err != nil {
 			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference account queue failed")
 		}
 	} else if err != nil {
 		return bizerr.Internal.K8sServiceError.Wrap(err, "read inference account queue failed")
 	}
-	if _, err := vcqueue.GetQueue(ctx, mgr.client, queueName); apierrors.IsNotFound(err) {
+	if _, err := vcqueue.GetQueue(ctx, mgr.apiReader, queueName); apierrors.IsNotFound(err) {
 		if err := vcqueue.EnsureUserQueueExists(ctx, mgr.client, token, token.AccountID, token.UserID); err != nil {
 			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference user queue failed")
 		}

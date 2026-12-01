@@ -74,7 +74,7 @@ func buildKthenaNetworking(serving *unstructured.Unstructured, req *CreateKthena
 			kthena.EntryLabel:              "true",
 			"modelserving.volcano.sh/name": serving.GetName(),
 		}},
-		"workloadPort": map[string]any{"port": kthenaConfiguredPort(req)},
+		"workloadPort": map[string]any{"port": kthenaConfiguredPort(req), "protocol": "http"},
 	}
 	if req.Layout == kthena.LayoutPD {
 		spec := server.Object["spec"].(map[string]any)
@@ -87,11 +87,15 @@ func buildKthenaNetworking(serving *unstructured.Unstructured, req *CreateKthena
 			spec["kvConnector"] = map[string]any{"type": "nixl"}
 		}
 	}
+	const defaultRouteWeight int64 = 100
 	route := kthenaOwnedObject(serving, kthena.RouteGVK)
 	route.Object["spec"] = map[string]any{
 		"modelName": kthenaRouterModel(serving),
 		"rules": []any{
-			map[string]any{"name": "default", "targetModels": []any{map[string]any{"modelServerName": server.GetName()}}},
+			map[string]any{
+				"name":         "default",
+				"targetModels": []any{map[string]any{"modelServerName": server.GetName(), "weight": defaultRouteWeight}},
+			},
 		},
 	}
 	return []*unstructured.Unstructured{server, route}

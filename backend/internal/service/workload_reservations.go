@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"slices"
-	"strconv"
 
 	"gorm.io/datatypes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,8 +43,7 @@ func (s *QueueQuotaService) liveJobReservations(
 	}
 	for i := range list.Items {
 		job := &list.Items[i]
-		if known[job.Name] || job.Annotations["crater.raids.io/user-id"] != strconv.FormatUint(uint64(userID), 10) ||
-			job.Annotations["crater.raids.io/account-id"] != strconv.FormatUint(uint64(accountID), 10) {
+		if known[job.Name] || !vcjobservice.MatchesUserQueue(job, userID, accountID) {
 			continue
 		}
 		phase := phases[job.Name+"/"+string(job.UID)]

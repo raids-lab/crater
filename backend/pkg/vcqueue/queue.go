@@ -168,7 +168,7 @@ func CreateQueue(
 	return nil
 }
 
-func GetQueue(ctx context.Context, cli client.Client, queueName string) (*scheduling.Queue, error) {
+func GetQueue(ctx context.Context, cli client.Reader, queueName string) (*scheduling.Queue, error) {
 	q := &scheduling.Queue{}
 	if err := cli.Get(ctx, client.ObjectKey{Name: queueName}, q); err != nil {
 		return nil, err

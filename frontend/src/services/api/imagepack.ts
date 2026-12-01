@@ -14,16 +14,16 @@
  * limitations under the License.
  */
 import { Visibility } from '@/components/badge/visibility-badge'
+import {
+  type RemoteTableParams,
+  buildRemoteSearchParams,
+} from '@/components/query-table/remote-state'
 
 import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
-import { IResponse } from '@/services/types'
+import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
 import { IUserInfo, JobType } from './vcjob'
-
-export type ListKanikoResponse = {
-  kanikoList: KanikoInfoResponse[]
-}
 
 export type KanikoInfoResponse = {
   ID: number
@@ -67,6 +67,7 @@ export type ListImageResponse = {
 
 export type ImageInfoResponse = {
   ID: number
+  imageBuildID?: number
   imageLink: string
   description: string
   status: string
@@ -347,42 +348,27 @@ export const ImageDefaultArchs = [
   { value: 'linux/arm/v6' },
 ]
 
-export async function FetchAllUniqueImageTagObjects(): Promise<{ value: string }[]> {
-  const res = await apiUserListImage()
-  const imageList = res.data.imageList ?? []
-  // 用 ImageDefaultTags 初始化 Set
-  const tagSet = new Set<string>(ImageDefaultTags.map((item) => item.value))
-  const lowerCaseTagSet = new Set<string>(ImageDefaultTags.map((item) => item.value.toLowerCase()))
-
-  // 统计所有镜像tags出现频次（忽略大小写）
-  const tagCount: Record<string, { count: number; raw: string }> = {}
-  imageList.forEach((image) => {
-    if (Array.isArray(image.tags)) {
-      image.tags.forEach((tag) => {
-        const lower = tag.toLowerCase()
-        if (lowerCaseTagSet.has(lower)) return // 跳过已在默认标签中的
-        if (!tagCount[lower]) {
-          tagCount[lower] = { count: 1, raw: tag }
-        } else {
-          tagCount[lower].count += 1
-        }
-      })
+export async function FetchAllUniqueImageTagObjects(
+  signal?: AbortSignal
+): Promise<{ value: string }[]> {
+  const { data } = await apiUserListImage(signal)
+  const defaults = new Set(ImageDefaultTags.map((tag) => tag.value.toLowerCase()))
+  const frequencies = new Map<string, { count: number; value: string }>()
+  for (const image of data.imageList) {
+    if (!Array.isArray(image.tags)) continue
+    for (const value of image.tags) {
+      const key = value.toLowerCase()
+      if (defaults.has(key)) continue
+      const existing = frequencies.get(key)
+      if (existing) existing.count++
+      else frequencies.set(key, { count: 1, value })
     }
-  })
-
-  // 取出现频次最高的5个tag
-  const topTags = Object.values(tagCount)
+  }
+  const topTags = [...frequencies.values()]
     .sort((a, b) => b.count - a.count)
     .slice(0, 5)
-    .map((item) => item.raw)
-
-  // 合并到set
-  topTags.forEach((tag) => {
-    tagSet.add(tag)
-  })
-
-  // 返回与 ImageDefaultTags 相同格式
-  return Array.from(tagSet).map((tag) => ({ value: tag }))
+    .map(({ value }) => ({ value }))
+  return [...ImageDefaultTags, ...topTags]
 }
 
 export const imageLinkRegex =
@@ -415,7 +401,11 @@ export function parseImageLink(imageLink: string) {
   return { imageName: '', imageTag: '' }
 }
 
-export const apiUserListKaniko = () => apiV1Get<IResponse<ListKanikoResponse>>('images/kaniko')
+export const apiUserListKanikoPage = (params: RemoteTableParams, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IPage<KanikoInfoResponse>>>('images/kaniko', {
+    searchParams: buildRemoteSearchParams(params),
+    signal,
+  })
 
 export const apiUserCreateKaniko = async (imagepack: KanikoCreate) => {
   const response = await apiV1Post<IResponse<string>>('images/kaniko', imagepack)
@@ -445,7 +435,17 @@ export const apiUserGetKaniko = (name: string, signal?: AbortSignal) =>
     signal,
   })
 
-export const apiUserListImage = () => apiV1Get<IResponse<ListImageResponse>>('images/image')
+export const apiUserListImage = (signal?: AbortSignal) =>
+  apiV1Get<IResponse<ListImageResponse>>('images/image', {
+    searchParams: { sort: '-createdAt' },
+    signal,
+  })
+
+export const apiUserListImagePage = (params: RemoteTableParams, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IPage<ImageInfoResponse>>>('images/image', {
+    searchParams: buildRemoteSearchParams(params),
+    signal,
+  })
 
 export const apiUserChangeImagePublicStatus = (id: number) =>
   apiV1Post<IResponse<string>>(`images/change/${id}`)

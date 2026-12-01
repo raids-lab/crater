@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -58,15 +59,17 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 }
 
 // Called by the same periodic, price-change and account-credit transactions as jobs.
-func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, accountID uint, prices map[string]int64) (int, error) {
+func unsettledServingUsages(tx *gorm.DB, accountID uint) ([]model.ServingUsage, error) {
 	var usages []model.ServingUsage
-	q := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Order("pod_uid")
+	q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Order("pod_uid")
 	if accountID != 0 {
 		q = q.Where("account_id = ?", accountID)
 	}
-	if err := q.Where("last_settled_at IS NULL OR last_settled_at < observed_until").Find(&usages).Error; err != nil {
-		return 0, err
-	}
+	err := q.Where("last_settled_at IS NULL OR last_settled_at < observed_until").Find(&usages).Error
+	return usages, err
+}
+
+func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, usages []model.ServingUsage, prices map[string]int64) (int, error) {
 	count := 0
 	for i := range usages {
 		cost, err := settleServingUsageTx(ctx, tx, &usages[i], prices)
@@ -102,11 +105,17 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 	if !ok {
 		return 0, nil
 	}
-	total, cost := calcSettlementCharge(job, prices, duration)
-	if _, _, _, err := deductSettlementCost(tx, job, cost); err != nil {
+	total, cost, err := servingChargeAtRates(tx, job, prices, until, duration)
+	if err != nil {
 		return 0, err
 	}
-	err := tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "updated_at": time.Now()}).Error
+	if _, _, _, err := deductSettlementCost(tx, job, cost); errors.Is(err, gorm.ErrRecordNotFound) {
+		// Keep the final interval unpaid and retryable when the owner or membership was deleted.
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	err = tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "updated_at": time.Now()}).Error
 	return cost, err
 }
 

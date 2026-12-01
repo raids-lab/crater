@@ -33,6 +33,7 @@ import (
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/imageregistry"
+	"github.com/raids-lab/crater/pkg/jobevents"
 	"github.com/raids-lab/crater/pkg/monitor"
 	"github.com/raids-lab/crater/pkg/packer"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -131,6 +132,7 @@ func (mgr *VolcanojobMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("billing/user/:username", mgr.GetUserJobBillingInDays)
 	g.GET(":name/detail", mgr.AdminGetJobDetail)
 	g.GET(":name/billing", mgr.GetJobBillingDetail)
+	g.GET(":name/exec", mgr.AdminExec)
 	// delete job
 	g.DELETE(":name", mgr.AdminDeleteJob)
 }
@@ -335,7 +337,7 @@ func buildDeleteJobOperationRecorder(
 
 func (mgr *VolcanojobMgr) getDeleteJobRecord(c *gin.Context, jobName string) (*model.Job, error) {
 	token := util.GetToken(c)
-	return getJob(c, jobName, &token)
+	return getJob(c.Request.Context(), jobName, &token)
 }
 
 func (mgr *VolcanojobMgr) buildDeleteJobPlan(c *gin.Context, jobRecord *model.Job) (*deleteJobPlan, error) {
@@ -605,7 +607,7 @@ func (mgr *VolcanojobMgr) listJobs(c *gin.Context, defaultDays int, scope jobLis
 		resputil.HandleError(c, err)
 		return
 	}
-	jobs, total, err := findJobs(c, scope, &request, defaultDays)
+	jobs, total, err := findJobs(c.Request.Context(), scope, &request, defaultDays)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list jobs failed"))
 		return
@@ -697,7 +699,7 @@ func (mgr *VolcanojobMgr) listJobFacets(
 		resputil.HandleError(c, err)
 		return
 	}
-	facets, err := findJobFacets(c, scope, &request, defaultDays, includeOverview)
+	facets, err := findJobFacets(c.Request.Context(), scope, &request, defaultDays, includeOverview)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list job facets failed"))
 		return
@@ -712,7 +714,7 @@ func resolveJobUserScope(c *gin.Context) (jobListScope, bool) {
 		return jobListScope{}, false
 	}
 	u := query.User
-	targetUser, err := u.WithContext(c).Where(u.Name.Eq(username)).First()
+	targetUser, err := u.WithContext(c.Request.Context()).Where(u.Name.Eq(username)).First()
 	if err != nil {
 		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "user not found"))
 		return jobListScope{}, false
@@ -968,7 +970,7 @@ func (mgr *VolcanojobMgr) GetJobDetail(c *gin.Context) {
 	token := util.GetToken(c)
 
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -998,7 +1000,7 @@ func (mgr *VolcanojobMgr) AdminGetJobDetail(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("job not found"))
@@ -1069,7 +1071,7 @@ func (mgr *VolcanojobMgr) GetJobBillingDetail(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1105,7 +1107,7 @@ func (mgr *VolcanojobMgr) GetJobPods(c *gin.Context) {
 	token := util.GetToken(c)
 
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1178,7 +1180,7 @@ func (mgr *VolcanojobMgr) GetJobYaml(c *gin.Context) {
 
 	token := util.GetToken(c)
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1233,7 +1235,7 @@ func (mgr *VolcanojobMgr) GetJobTemplate(c *gin.Context) {
 		return
 	}
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1263,7 +1265,7 @@ func (mgr *VolcanojobMgr) GetJobEvents(c *gin.Context) {
 
 	token := util.GetToken(c)
 	// find from db
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
@@ -1278,48 +1280,18 @@ func (mgr *VolcanojobMgr) GetJobEvents(c *gin.Context) {
 		resputil.HandleError(c, err)
 	}
 
-	// get job events
-	jobEvents, err := mgr.kubeClient.CoreV1().Events(vcjob.Namespace).List(c, metav1.ListOptions{
-		FieldSelector: fmt.Sprintf("involvedObject.name=%s", vcjob.Name),
-		TypeMeta:      metav1.TypeMeta{Kind: "Job", APIVersion: "batch.volcano.sh/v1alpha1"},
-	})
-	if err != nil {
-		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list job events"))
+	if vcjob == nil {
+		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.New("job specification is unavailable"))
 		return
 	}
-	events := jobEvents.Items
-	containsPodEvents := false
-
-	// get pod events
-	var podList = &v1.PodList{}
-	if value, ok := vcjob.Labels[crclient.LabelKeyBaseURL]; !ok {
-		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.New("job label not found"))
+	evidence := jobevents.Collect(c, mgr.kubeClient, vcjob, 0)
+	if len(evidence.Errors) > 0 {
+		fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(evidence.Errors[0], "failed to read job events"))
 		return
-	} else {
-		labels := client.MatchingLabels{crclient.LabelKeyBaseURL: value}
-		err = mgr.client.List(c, podList, client.InNamespace(vcjob.Namespace), labels)
-		if err != nil {
-			fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list job pods"))
-			return
-		}
 	}
-
-	for i := range podList.Items {
-		pod := &podList.Items[i]
-		podEvents, err := mgr.kubeClient.CoreV1().Events(vcjob.Namespace).List(c, metav1.ListOptions{
-			FieldSelector: fmt.Sprintf("involvedObject.name=%s", pod.Name),
-			TypeMeta:      metav1.TypeMeta{Kind: "Pod"},
-		})
-		if err != nil {
-			fallbackToStoredEvents(bizerr.Internal.K8sServiceError.Wrap(err, "failed to list pod events"))
-			return
-		}
-		// 如果存在 Pod 事件，则不返回 Job 事件
-		if len(podEvents.Items) > 0 && !containsPodEvents {
-			containsPodEvents = true
-			events = []v1.Event{}
-		}
-		events = append(events, podEvents.Items...)
+	events := evidence.JobEvents
+	if len(evidence.PodEvents) > 0 {
+		events = evidence.PodEvents
 	}
 
 	if len(events) == 0 && len(storedEvents) > 0 {
@@ -1355,7 +1327,7 @@ func (mgr *VolcanojobMgr) ToggleAlertState(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return

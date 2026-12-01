@@ -279,3 +279,38 @@ func TestKthenaNativeMissingRouteCannotReportReady(t *testing.T) {
 		t.Fatalf("phase without routing = %s", response.Phase)
 	}
 }
+
+func TestKthenaDefaultedRoutingIsNotUpdated(t *testing.T) {
+	req := nativeTestRequest(t)
+	serving := nativeTestServing(t, req)
+	children := buildKthenaNetworking(serving, req)
+	if err := unstructured.SetNestedField(children[0].Object, "http", "spec", "workloadPort", "protocol"); err != nil {
+		t.Fatal(err)
+	}
+	rules, _, _ := unstructured.NestedSlice(children[1].Object, "spec", "rules")
+	target := rules[0].(map[string]any)["targetModels"].([]any)[0].(map[string]any)
+	target["weight"] = int64(100)
+	if err := unstructured.SetNestedSlice(children[1].Object, rules, "spec", "rules"); err != nil {
+		t.Fatal(err)
+	}
+	c := nativeTestClient(serving, children[0], children[1])
+	mgr := &KthenaMgr{client: c}
+	before := make([]string, len(children))
+	for i, obj := range children {
+		if err := c.Get(t.Context(), client.ObjectKeyFromObject(obj), obj); err != nil {
+			t.Fatal(err)
+		}
+		before[i] = obj.GetResourceVersion()
+	}
+	if err := mgr.reconcileKthenaNetworking(t.Context(), serving); err != nil {
+		t.Fatal(err)
+	}
+	for i, obj := range children {
+		if err := c.Get(t.Context(), client.ObjectKeyFromObject(obj), obj); err != nil {
+			t.Fatal(err)
+		}
+		if obj.GetResourceVersion() != before[i] {
+			t.Fatalf("healthy %s was updated", obj.GetKind())
+		}
+	}
+}

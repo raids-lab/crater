@@ -31,14 +31,14 @@ func TestLiveJobReservationsCoverObserverLagWithoutDoubleCounting(t *testing.T) 
 				Namespace: "jobs",
 				UID:       types.UID(name),
 				Annotations: map[string]string{
-					"crater.raids.io/user-id":    "1",
-					"crater.raids.io/account-id": "2",
+					"crater.raids.io/user-id": "1",
 				},
 			},
 		}
+		job.Spec.Queue = "q-a2-u1"
 		switch name {
 		case "foreign":
-			job.Annotations["crater.raids.io/account-id"] = "3"
+			job.Spec.Queue = "q-a3-u1"
 		case "completed":
 			job.Status.State.Phase = batch.Completed
 		case "unobserved":

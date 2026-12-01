@@ -53,12 +53,12 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 	}
 
 	ao := query.ApprovalOrder
-	ordersByName := ao.WithContext(c).Where(ao.Name.Eq(nameReq.Name))
+	ordersByName := ao.WithContext(c.Request.Context()).Where(ao.Name.Eq(nameReq.Name))
 	datasetOrder := ao.Type.Eq(string(model.ApprovalOrderTypeDataset))
 	visibility := datasetOrder
 	if filter.Type != string(model.ApprovalOrderTypeDataset) {
 		// Older job orders stored a placeholder type ID. The job name is the unique key.
-		visibleJobs := vcjobservice.VisibleJobByName(c, nameReq.Name, token).Select(query.Job.JobName)
+		visibleJobs := vcjobservice.VisibleJobByName(c.Request.Context(), nameReq.Name, token).Select(query.Job.JobName)
 		visibility = field.And(
 			ao.Type.Eq(string(model.ApprovalOrderTypeJob)),
 			ordersByName.Columns(ao.Name).In(visibleJobs),
@@ -106,9 +106,9 @@ func approvalOrderVisibleDatasetIDs(c *gin.Context, token util.JWTMessage, order
 	}
 
 	d := query.Dataset
-	datasets := d.WithContext(c)
+	datasets := d.WithContext(c.Request.Context())
 	if token.RolePlatform != model.RoleAdmin {
-		datasets = sharedDatasets(c, token)
+		datasets = sharedDatasets(c.Request.Context(), token)
 	}
 	var ids []uint
 	if err := datasets.Where(d.ID.In(slices.Collect(maps.Keys(candidates))...)).Pluck(d.ID, &ids); err != nil {

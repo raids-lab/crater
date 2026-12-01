@@ -25,6 +25,7 @@ func init() {
 type KthenaMgr struct {
 	name          string
 	client        client.Client
+	apiReader     client.Reader
 	db            *query.Query
 	kubeClient    kubernetes.Interface
 	configService *service.ConfigService
@@ -38,6 +39,7 @@ func NewKthenaMgr(conf *RegisterConfig) Manager {
 	return &KthenaMgr{
 		name:          "kthena",
 		client:        conf.Client,
+		apiReader:     conf.APIReader,
 		db:            query.Q,
 		kubeClient:    conf.KubeClient,
 		configService: conf.ConfigService, admissionBans: conf.UserBanService, billing: conf.BillingService, quota: conf.QueueQuotaService,

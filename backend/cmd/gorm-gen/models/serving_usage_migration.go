@@ -14,3 +14,11 @@ func servingUsageMigration() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.ServingUsage{}) },
 	}
 }
+
+func servingPriceChangeMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID:       "202612020001",
+		Migrate:  func(tx *gorm.DB) error { return createTableIfMissing(tx, &model.ServingPriceChange{}) },
+		Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.ServingPriceChange{}) },
+	}
+}

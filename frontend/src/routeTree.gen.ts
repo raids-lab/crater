@@ -51,7 +51,6 @@ import { Route as PortalMoreUserRouteImport } from './routes/portal/more/user'
 import { Route as PortalMonitorNetworkRouteImport } from './routes/portal/monitor/network'
 import { Route as PortalMonitorIdleRouteImport } from './routes/portal/monitor/idle'
 import { Route as PortalMonitorGpuRouteImport } from './routes/portal/monitor/gpu'
-import { Route as PortalInferenceServicesNewRouteImport } from './routes/portal/inference-services/new'
 import { Route as PortalInferenceServicesNameRouteImport } from './routes/portal/inference-services/$name'
 import { Route as PortalFilesSplatRouteImport } from './routes/portal/files/$'
 import { Route as PortalAccountStatisticsRouteImport } from './routes/portal/account/statistics'
@@ -103,6 +102,7 @@ import { Route as PortalJobsNewJupyterJobRouteImport } from './routes/portal/job
 import { Route as PortalJobsNewEmiasJupyterJobRouteImport } from './routes/portal/jobs/new/emias-jupyter-job'
 import { Route as PortalJobsNewEmiasJobRouteImport } from './routes/portal/jobs/new/emias-job'
 import { Route as PortalJobsDetailNameRouteImport } from './routes/portal/jobs/detail/$name'
+import { Route as PortalInferenceServicesActionsNewRouteImport } from './routes/portal/inference-services/actions/new'
 import { Route as PortalEnvRegistryNameRouteImport } from './routes/portal/env/registry/$name'
 import { Route as PortalDataModelsIdRouteImport } from './routes/portal/data/models/$id'
 import { Route as PortalDataDatasetsIdRouteImport } from './routes/portal/data/datasets/$id'
@@ -327,12 +327,6 @@ const PortalMonitorGpuRoute = PortalMonitorGpuRouteImport.update({
   path: '/monitor/gpu',
   getParentRoute: () => PortalRouteRoute,
 } as any)
-const PortalInferenceServicesNewRoute =
-  PortalInferenceServicesNewRouteImport.update({
-    id: '/new',
-    path: '/new',
-    getParentRoute: () => PortalInferenceServicesRouteRoute,
-  } as any)
 const PortalInferenceServicesNameRoute =
   PortalInferenceServicesNameRouteImport.update({
     id: '/$name',
@@ -596,6 +590,12 @@ const PortalJobsDetailNameRoute = PortalJobsDetailNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => PortalJobsDetailRouteRoute,
 } as any)
+const PortalInferenceServicesActionsNewRoute =
+  PortalInferenceServicesActionsNewRouteImport.update({
+    id: '/actions/new',
+    path: '/actions/new',
+    getParentRoute: () => PortalInferenceServicesRouteRoute,
+  } as any)
 const PortalEnvRegistryNameRoute = PortalEnvRegistryNameRouteImport.update({
   id: '/$name',
   path: '/$name',
@@ -702,7 +702,6 @@ export interface FileRoutesByFullPath {
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
   '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
-  '/portal/inference-services/new': typeof PortalInferenceServicesNewRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -733,6 +732,7 @@ export interface FileRoutesByFullPath {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -786,7 +786,6 @@ export interface FileRoutesByTo {
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
   '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
-  '/portal/inference-services/new': typeof PortalInferenceServicesNewRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -817,6 +816,7 @@ export interface FileRoutesByTo {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -894,7 +894,6 @@ export interface FileRoutesById {
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
   '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
-  '/portal/inference-services/new': typeof PortalInferenceServicesNewRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -925,6 +924,7 @@ export interface FileRoutesById {
   '/portal/data/datasets/$id': typeof PortalDataDatasetsIdRoute
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -1003,7 +1003,6 @@ export interface FileRouteTypes {
     | '/portal/account/statistics'
     | '/portal/files/$'
     | '/portal/inference-services/$name'
-    | '/portal/inference-services/new'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1034,6 +1033,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1087,7 +1087,6 @@ export interface FileRouteTypes {
     | '/portal/account/statistics'
     | '/portal/files/$'
     | '/portal/inference-services/$name'
-    | '/portal/inference-services/new'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1118,6 +1117,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1194,7 +1194,6 @@ export interface FileRouteTypes {
     | '/portal/account/statistics'
     | '/portal/files/$'
     | '/portal/inference-services/$name'
-    | '/portal/inference-services/new'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1225,6 +1224,7 @@ export interface FileRouteTypes {
     | '/portal/data/datasets/$id'
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1560,13 +1560,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/portal/monitor/gpu'
       preLoaderRoute: typeof PortalMonitorGpuRouteImport
       parentRoute: typeof PortalRouteRoute
-    }
-    '/portal/inference-services/new': {
-      id: '/portal/inference-services/new'
-      path: '/new'
-      fullPath: '/portal/inference-services/new'
-      preLoaderRoute: typeof PortalInferenceServicesNewRouteImport
-      parentRoute: typeof PortalInferenceServicesRouteRoute
     }
     '/portal/inference-services/$name': {
       id: '/portal/inference-services/$name'
@@ -1925,6 +1918,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalJobsDetailNameRouteImport
       parentRoute: typeof PortalJobsDetailRouteRoute
     }
+    '/portal/inference-services/actions/new': {
+      id: '/portal/inference-services/actions/new'
+      path: '/actions/new'
+      fullPath: '/portal/inference-services/actions/new'
+      preLoaderRoute: typeof PortalInferenceServicesActionsNewRouteImport
+      parentRoute: typeof PortalInferenceServicesRouteRoute
+    }
     '/portal/env/registry/$name': {
       id: '/portal/env/registry/$name'
       path: '/$name'
@@ -2222,15 +2222,16 @@ const PortalAccountRouteRouteWithChildren =
 
 interface PortalInferenceServicesRouteRouteChildren {
   PortalInferenceServicesNameRoute: typeof PortalInferenceServicesNameRoute
-  PortalInferenceServicesNewRoute: typeof PortalInferenceServicesNewRoute
   PortalInferenceServicesIndexRoute: typeof PortalInferenceServicesIndexRoute
+  PortalInferenceServicesActionsNewRoute: typeof PortalInferenceServicesActionsNewRoute
 }
 
 const PortalInferenceServicesRouteRouteChildren: PortalInferenceServicesRouteRouteChildren =
   {
     PortalInferenceServicesNameRoute: PortalInferenceServicesNameRoute,
-    PortalInferenceServicesNewRoute: PortalInferenceServicesNewRoute,
     PortalInferenceServicesIndexRoute: PortalInferenceServicesIndexRoute,
+    PortalInferenceServicesActionsNewRoute:
+      PortalInferenceServicesActionsNewRoute,
   }
 
 const PortalInferenceServicesRouteRouteWithChildren =

@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
-	"time"
+
+	"gorm.io/driver/postgres"
 
 	"gorm.io/gorm"
 
@@ -16,9 +16,27 @@ const postgresDialect = "postgres"
 
 var localAdmissionLocks [256]sync.Mutex
 
-type admissionLockBusy struct{}
+// Admission transactions wait for Kubernetes writes while the callbacks use the application pool.
+var admissionPool = sync.OnceValues(func() (*gorm.DB, error) {
+	return newAdmissionPool(query.GetDB())
+})
 
-func (admissionLockBusy) Error() string { return "admission lock busy" }
+func newAdmissionPool(main *gorm.DB) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(main.Dialector.(*postgres.Dialector).DSN), &gorm.Config{DisableAutomaticPing: true})
+	if err != nil {
+		return nil, err
+	}
+	mainPool, err := main.DB()
+	if err != nil {
+		return nil, err
+	}
+	pool, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(mainPool.Stats().MaxOpenConnections)
+	return db, nil
+}
 
 // WithWorkloadAdmission serializes quota observation and reservation for both
 // training jobs and serving deployments across API and controller replicas.
@@ -32,31 +50,19 @@ func WithWorkloadAdmission(ctx context.Context, userID, accountID uint, fn func(
 		defer lock.Unlock()
 		return fn()
 	}
-	// Do not leave waiting transactions occupying the pool while the lock holder
-	// needs other DB connections for policy checks and reservation writes.
-	busy := admissionLockBusy{}
-	const retryDelay = 50 * time.Millisecond
-	for {
-		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			scope := fmt.Sprintf("crater-admission:%d:%d", accountID, userID)
-			var locked bool
-			if err := tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", scope).Scan(&locked).Error; err != nil {
-				return err
-			}
-			if !locked {
-				return busy
-			}
-			return fn()
-		})
-		if !errors.Is(err, busy) {
+	locks, err := admissionPool()
+	if err != nil {
+		return err
+	}
+	return withAdmissionLock(ctx, locks, userID, accountID, fn)
+}
+
+func withAdmissionLock(ctx context.Context, db *gorm.DB, userID, accountID uint, fn func() error) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scope := fmt.Sprintf("crater-admission:%d:%d", accountID, userID)
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", scope).Error; err != nil {
 			return err
 		}
-		timer := time.NewTimer(retryDelay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
+		return fn()
+	})
 }

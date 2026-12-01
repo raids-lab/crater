@@ -89,7 +89,7 @@ function DeploymentsPage() {
     >
       {feature.data?.enabled && (
         <Button asChild>
-          <Link to="/portal/inference-services/new">
+          <Link to="/portal/inference-services/actions/new">
             <PlusIcon className="size-4" />
             {t('kthena.form.title')}
           </Link>

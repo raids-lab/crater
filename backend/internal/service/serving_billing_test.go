@@ -16,7 +16,7 @@ import (
 
 func servingBillingFixture(t *testing.T) (*BillingService, *gorm.DB) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{IgnoreRelationshipsWhenMigrating: true, DisableForeignKeyConstraintWhenMigrating: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,9 +26,17 @@ func servingBillingFixture(t *testing.T) (*BillingService, *gorm.DB) {
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err = db.AutoMigrate(&model.ServingUsage{}, &model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.Resource{}); err != nil {
+	return seedServingBilling(t, db), db
+}
+
+func seedServingBilling(t *testing.T, db *gorm.DB) *BillingService {
+	t.Helper()
+	if err := db.AutoMigrate(&model.ServingUsage{}, &model.ServingPriceChange{}, &model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.Resource{}); err != nil {
 		t.Fatal(err)
 	}
+	// User and Job declare the same legacy index name. This fixture exercises billing, not user status lookups.
+	must(t, db.Migrator().DropIndex(&model.User{}, "status"))
+	must(t, db.AutoMigrate(&model.Job{}))
 	for _, row := range []any{
 		&model.User{Model: gorm.Model{ID: 1}, ExtraBalance: 10 * BillingPointScale},
 		&model.UserAccount{UserID: 1, AccountID: 2, PeriodFreeBalance: 100 * BillingPointScale},
@@ -37,11 +45,11 @@ func servingBillingFixture(t *testing.T) (*BillingService, *gorm.DB) {
 		&model.SystemConfig{Key: model.ConfigKeyBillingJobFreeMinutes, Value: "0"},
 		&model.Resource{ResourceName: "cpu", UnitPrice: 60 * BillingPointScale},
 	} {
-		if err = db.Create(row).Error; err != nil {
+		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	return NewBillingService(query.Use(db)), db
+	return NewBillingService(query.Use(db))
 }
 
 func TestServingBillingReplayAndFinalSettlement(t *testing.T) {
@@ -55,7 +63,7 @@ func TestServingBillingReplayAndFinalSettlement(t *testing.T) {
 	settle := func() {
 		t.Helper()
 		if err := db.Transaction(func(tx *gorm.DB) error {
-			_, err := settleServingUsagesTx(t.Context(), tx, 0, map[string]int64{"cpu": 60 * BillingPointScale})
+			_, err := settleRunningJobsAtTx(t.Context(), tx, 0, observed.ObservedUntil)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -150,20 +158,50 @@ func TestServingBillingActivationEpochAfterCollectorDowntime(t *testing.T) {
 	}
 }
 
-func TestServingBillingFailureRollsBackFinalCheckpoint(t *testing.T) {
+func TestServingBillingRetainsUnpaidIntervalForDeletedOwner(t *testing.T) {
 	svc, db := servingBillingFixture(t)
 	start := time.Now().UTC().Truncate(time.Second)
 	end := start.Add(time.Hour)
-	usage := &model.ServingUsage{PodUID: "rollback-pod", DeploymentID: "deployment", UserID: 999, AccountID: 2,
+	usage := &model.ServingUsage{PodUID: "unpaid-pod", DeploymentID: "deployment", UserID: 1, AccountID: 2,
 		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}), StartedAt: start, ObservedUntil: end, EndedAt: &end}
-	if err := svc.ObserveServingUsage(t.Context(), usage); err == nil {
-		t.Fatal("settlement with missing payer succeeded")
+	must(t, db.Delete(&model.User{}, usage.UserID).Error)
+	must(t, svc.ObserveServingUsage(t.Context(), usage))
+	var saved model.ServingUsage
+	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
+	if saved.EndedAt == nil || !saved.EndedAt.Equal(end) || saved.LastSettledAt != nil || saved.BilledPointsTotal != 0 {
+		t.Fatalf("unpaid final interval was lost: %+v", saved)
 	}
-	var count int64
-	if err := db.Model(&model.ServingUsage{}).Where("pod_uid = ?", usage.PodUID).Count(&count).Error; err != nil {
-		t.Fatal(err)
+	must(t, db.Unscoped().Model(&model.User{}).Where("id = ?", usage.UserID).Update("deleted_at", nil).Error)
+	must(t, db.Transaction(func(tx *gorm.DB) error {
+		_, err := settleRunningJobsAtTx(t.Context(), tx, 0, end)
+		return err
+	}))
+	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
+	if saved.BilledPointsTotal != 60*BillingPointScale {
+		t.Fatalf("recovered charge = %d", saved.BilledPointsTotal)
 	}
-	if count != 0 {
-		t.Fatal("failed settlement committed its final checkpoint")
+}
+
+func TestServingPriceChangeDuringObservationGap(t *testing.T) {
+	svc, db := servingBillingFixture(t)
+	var cpu model.Resource
+	must(t, db.Where("resource_name = ?", "cpu").First(&cpu).Error)
+	start := time.Now().UTC().Add(-2 * time.Hour)
+	usage := &model.ServingUsage{PodUID: "price-pod", UserID: 1, AccountID: 2,
+		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}), StartedAt: start, ObservedUntil: start.Add(time.Hour)}
+	must(t, svc.ObserveServingUsage(t.Context(), usage))
+	must(t, svc.UpdateResourceUnitPrice(t.Context(), cpu.ID, 120*BillingPointScale))
+	var change model.ServingPriceChange
+	must(t, db.First(&change).Error)
+	end := change.EffectiveAt.Add(time.Hour)
+	usage.ObservedUntil, usage.EndedAt = end, &end
+	must(t, svc.ObserveServingUsage(t.Context(), usage))
+	var saved model.ServingUsage
+	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
+	oldRate := map[string]int64{"cpu": 60 * BillingPointScale}
+	// The price change first settles one observed hour. The next observation spans both rates.
+	want := 60*BillingPointScale + calcJobCostMicroPoints(usage.Resources.Data(), oldRate, change.EffectiveAt.Sub(start.Add(time.Hour))) + 120*BillingPointScale
+	if saved.BilledPointsTotal != want {
+		t.Fatalf("charge across price change = %d, want %d", saved.BilledPointsTotal, want)
 	}
 }

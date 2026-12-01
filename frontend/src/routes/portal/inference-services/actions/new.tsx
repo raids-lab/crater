@@ -47,7 +47,7 @@ import { jobNameSchema } from '@/utils/form'
 import { atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
-export const Route = createFileRoute('/portal/inference-services/new')({
+export const Route = createFileRoute('/portal/inference-services/actions/new')({
   component: CreateDeployment,
   loader: () => ({ crumb: t('kthena.form.title') }),
 })
