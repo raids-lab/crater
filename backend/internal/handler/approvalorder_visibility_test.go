@@ -150,7 +150,7 @@ func TestAdminJobApprovalHistoryKeepsWithdrawnOrders(t *testing.T) {
 	request(owner, http.MethodDelete, withdrawnPath)
 	after := list(admin, historyPath)
 	assertSameApprovalRequests(t, before, after)
-	if after[1].Status != model.ApprovalOrderStatusCancelled {
+	if !after[1].Withdrawn || after[0].Withdrawn || after[1].Status != model.ApprovalOrderStatusCancelled {
 		t.Fatalf("withdrawn order status = %q, want Canceled", after[1].Status)
 	}
 	if got := list(admin, jobPath); len(got) != 2 {
@@ -159,12 +159,18 @@ func TestAdminJobApprovalHistoryKeepsWithdrawnOrders(t *testing.T) {
 	if got := list(owner, historyPath); len(got) != 2 {
 		t.Fatalf("owner listing with history flag contains %d orders, want 2", len(got))
 	}
+	assertWithdrawnApprovalDetail(t, request(admin, http.MethodGet, "/admin"+withdrawnPath), withdrawnID)
+}
+
+func assertWithdrawnApprovalDetail(t *testing.T, recorder *httptest.ResponseRecorder, withdrawnID uint) {
+	t.Helper()
 	var detail resputil.Response[ApprovalOrderResp]
-	if err := json.Unmarshal(request(admin, http.MethodGet, "/admin"+withdrawnPath).Body.Bytes(), &detail); err != nil {
+	if err := json.Unmarshal(recorder.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Data.ID != withdrawnID || detail.Data.Status != model.ApprovalOrderStatusCancelled {
-		t.Fatalf("withdrawn order detail = (%d, %q), want (%d, Canceled)", detail.Data.ID, detail.Data.Status, withdrawnID)
+	order := detail.Data
+	if order.ID != withdrawnID || !order.Withdrawn || order.ReviewerID != 0 || order.Status != model.ApprovalOrderStatusCancelled {
+		t.Fatalf("expected withdrawn order %d without a reviewer, got %+v", withdrawnID, order)
 	}
 }
 

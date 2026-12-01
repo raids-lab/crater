@@ -39,15 +39,14 @@ import FormImportButton from '@/components/form/form-import-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import ImageItem from '@/components/form/image-item'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
-import { TagsInput } from '@/components/form/tags-input'
 import { MetadataFormPipApt } from '@/components/form/types'
+import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
 import {
-  FetchAllUniqueImageTagObjects,
   ImagePackSource,
   apiUserCreateKaniko,
   imageNameRegex,
@@ -55,6 +54,7 @@ import {
 } from '@/services/api/imagepack'
 import { JobType } from '@/services/api/vcjob'
 import { queryBaseImages } from '@/services/query/image'
+import { invalidateImageBuildLists } from '@/services/query/pagination-cache'
 
 import { useImageTemplateLoader } from '@/hooks/use-template-loader'
 
@@ -200,17 +200,10 @@ function PipAptSheetContent({
         archs: values.imageArchs?.map((item) => item.value) ?? [],
       }),
     onSuccess: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 500)).then(() =>
-        queryClient.invalidateQueries({ queryKey: ['imagepack', 'list'] })
-      )
+      await invalidateImageBuildLists(queryClient)
       closeSheet()
       toast.success(`镜像开始制作，请在下方列表中查看制作状态`)
     },
-  })
-
-  const { data: allImageTags } = useQuery({
-    queryKey: ['allImageTags'],
-    queryFn: FetchAllUniqueImageTagObjects,
   })
 
   const onSubmit = (values: PipAptFormValues) => {
@@ -310,13 +303,7 @@ function PipAptSheetContent({
               </FormItem>
             )}
           />
-          <TagsInput
-            form={form}
-            tagsPath="tags"
-            label={`镜像标签`}
-            description={`为镜像添加标签，以便分类和搜索`}
-            customTags={allImageTags}
-          />
+          <ImageTagsInput form={form} tagsPath="tags" />
           <FormField
             control={form.control}
             name="aptPackages"

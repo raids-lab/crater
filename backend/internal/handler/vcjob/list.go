@@ -17,6 +17,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 )
@@ -185,7 +186,7 @@ func findJobs(
 			q = q.Order(expression.Asc())
 		}
 	}
-	return q.FindByPage(request.offset(), request.PageSize)
+	return pagination.FindPage(q, request.offset(), request.PageSize)
 }
 
 func applyJobFilters(

@@ -65,6 +65,7 @@ import {
 } from '@/services/api/vcjob'
 import { queryJobApprovalOrders } from '@/services/query/job'
 import { queryNodes } from '@/services/query/node'
+import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 
@@ -181,6 +182,7 @@ function RouteComponent() {
     queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['portal', 'approvalorders'] })
+    void invalidateApprovalOrderLists(queryClient)
   }
 
   const approveMutation = useMutation({
@@ -222,6 +224,7 @@ function RouteComponent() {
 
   const reviewerName = useMemo(() => {
     if (!order) return '-'
+    if (order.withdrawn) return '—'
     const hasReviewer = order.reviewer && order.reviewer.username
 
     if (order.status !== 'Pending' && !hasReviewer) {
@@ -320,7 +323,7 @@ function RouteComponent() {
           {
             title: '状态',
             icon: CheckCircle,
-            value: <ApprovalOrderStatusBadge status={order.status} />,
+            value: <ApprovalOrderStatusBadge status={order.status} withdrawn={order.withdrawn} />,
           },
           { title: '创建者', icon: User, value: creatorName },
           {
@@ -344,6 +347,7 @@ function RouteComponent() {
                     historyLoading={isHistoryLoading}
                     job={isJobError ? undefined : jobDetail}
                     jobLoading={isJobLoading}
+                    jobStatus={jobStatus}
                   />
                 )}
                 {order.type === 'job' && order.status === 'Pending' && (
@@ -428,7 +432,10 @@ function RouteComponent() {
                     <div className="flex justify-between">
                       <span className="text-muted-foreground text-sm">当前状态</span>
                       <span className="font-medium">
-                        <ApprovalOrderStatusBadge status={order.status} />
+                        <ApprovalOrderStatusBadge
+                          status={order.status}
+                          withdrawn={order.withdrawn}
+                        />
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -484,6 +491,8 @@ function RouteComponent() {
           open={isDelayDialogOpen}
           setOpen={onDelayDialogOpenChange}
           submitLock={submitApprovalLock}
+          onSuccess={() => void refetch()}
+          setExtend={selectedJob.locked}
           defaultDays={Math.floor(selectedExtHours / 24)}
           defaultHours={selectedExtHours % 24}
         />

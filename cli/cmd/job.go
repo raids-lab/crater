@@ -26,7 +26,6 @@ import (
 const (
 	volumeTypeFile    = 1
 	volumeTypeDataset = 2
-	jobMaxSearchRunes = 128
 )
 
 var (
@@ -148,7 +147,7 @@ func listJobs(cmd *cobra.Command, opts api.JobListOptions) error {
 	var items []api.JobInfo
 	if fetchAll {
 		fetchOptions := jobFetchListOptions(opts, localFilters)
-		items, err = api.FetchAllPages(fetchOptions, func(listOptions api.ListOptions) (api.Page[api.JobInfo], error) {
+		items, err = api.FetchAllResourcePages(fetchOptions, func(job api.JobInfo) string { return job.JobName }, func(listOptions api.ListOptions) (api.Page[api.JobInfo], error) {
 			next := opts
 			next.ListOptions = listOptions
 			return client.ListJobs(next)
@@ -1133,10 +1132,10 @@ func jobListFilterIssues(cmd *cobra.Command) []usageIssue {
 	if days < -1 {
 		issues = append(issues, invalidIssue("days", i18n.T("err_invalid_job_days")))
 	}
-	if utf8.RuneCountInString(strings.TrimSpace(search)) > jobMaxSearchRunes {
+	if utf8.RuneCountInString(strings.TrimSpace(search)) > maxServerSearchRunes {
 		issues = append(issues, invalidIssue(
 			"search",
-			i18n.T("err_job_search_too_long", jobMaxSearchRunes),
+			i18n.T("err_job_search_too_long", maxServerSearchRunes),
 		))
 	}
 	issues = append(issues, jobSortIssues(strings.TrimSpace(sortFields))...)

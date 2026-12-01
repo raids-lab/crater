@@ -1,0 +1,35 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- zh-CN/duplicate-resource/argv --
+crater admin dataset ls --json --no-interactive
+-- zh-CN/duplicate-resource/exit --
+4
+-- zh-CN/duplicate-resource/stdout --
+-- zh-CN/duplicate-resource/stderr --
+{
+  "category": "api_error",
+  "code": "ERR_API_OTHER",
+  "message": "请求失败（HTTP 200）：duplicate resource ID 1 on page 1; retry the command",
+  "context": {
+    "crater_code": 0,
+    "detail": "duplicate resource ID 1 on page 1; retry the command",
+    "http_status": 200,
+    "msg": ""
+  }
+}
+-- zh-CN/wrong-page/argv --
+crater dataset ls --json --no-interactive
+-- zh-CN/wrong-page/exit --
+4
+-- zh-CN/wrong-page/stdout --
+-- zh-CN/wrong-page/stderr --
+{
+  "category": "api_error",
+  "code": "ERR_API_OTHER",
+  "message": "请求失败（HTTP 206）：invalid pagination metadata: requested page 1 (size 200), received page 2 (size 1)",
+  "context": {
+    "crater_code": 0,
+    "detail": "invalid pagination metadata: requested page 1 (size 200), received page 2 (size 1)",
+    "http_status": 206,
+    "msg": "server supplied metadata"
+  }
+}

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery } from '@tanstack/react-query'
+import { type UseQueryResult, useQuery } from '@tanstack/react-query'
 import { BoxIcon, HardDriveIcon, KeyIcon, UserRoundIcon } from 'lucide-react'
 import { type FC, useState } from 'react'
 
@@ -21,16 +21,17 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 import LoadingCircleIcon from '@/components/icon/loading-circle-icon'
+import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 
 import { apiUserGetQuota } from '@/services/api/imagepack'
 
 import { UserHarborCredentialsDialog } from './user-harbor-credentials-dialog'
 
 interface ProjectDetailProps {
-  successImageNumber: number
+  imageCountQuery: UseQueryResult<number, Error>
 }
 
-export const ProjectDetail: FC<ProjectDetailProps> = ({ successImageNumber }) => {
+export const ProjectDetail: FC<ProjectDetailProps> = ({ imageCountQuery }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const quotaQuery = useQuery({
     queryKey: ['imagepack', 'quota'],
@@ -48,9 +49,8 @@ export const ProjectDetail: FC<ProjectDetailProps> = ({ successImageNumber }) =>
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">
-              {quotaQuery.isLoading ? <LoadingCircleIcon /> : <>{successImageNumber}</>}
-            </p>
+            <p className="text-2xl font-bold">{imageCountQuery.data ?? '—'}</p>
+            <StatisticsQueryStatus query={imageCountQuery} />
           </CardContent>
         </Card>
         <Card className="shadow-xs">

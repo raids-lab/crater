@@ -55,7 +55,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 	}
 
 	ao := query.ApprovalOrder
-	ordersByName := ao.WithContext(c).Where(ao.Name.Eq(nameReq.Name))
+	ordersByName := ao.WithContext(c.Request.Context()).Where(ao.Name.Eq(nameReq.Name))
 	if filter.IncludeWithdrawn && filter.Type == string(model.ApprovalOrderTypeJob) && token.RolePlatform == model.RoleAdmin {
 		ordersByName = ordersByName.Unscoped()
 	}
@@ -66,7 +66,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderByName(c *gin.Context) {
 		// Administrators can read approval history after the associated job is deleted.
 		if token.RolePlatform != model.RoleAdmin {
 			// Older job orders store a placeholder type ID. Match them by job name.
-			visibleJobs := vcjobservice.VisibleJobByName(c, nameReq.Name, token).Select(query.Job.JobName)
+			visibleJobs := vcjobservice.VisibleJobByName(c.Request.Context(), nameReq.Name, token).Select(query.Job.JobName)
 			visibility = field.And(visibility, ordersByName.Columns(ao.Name).In(visibleJobs))
 		}
 		if filter.Type == "" {
@@ -112,9 +112,9 @@ func approvalOrderVisibleDatasetIDs(c *gin.Context, token util.JWTMessage, order
 	}
 
 	d := query.Dataset
-	datasets := d.WithContext(c)
+	datasets := d.WithContext(c.Request.Context())
 	if token.RolePlatform != model.RoleAdmin {
-		datasets = sharedDatasets(c, token)
+		datasets = sharedDatasets(c.Request.Context(), token)
 	}
 	var ids []uint
 	if err := datasets.Where(d.ID.In(slices.Collect(maps.Keys(candidates))...)).Pluck(d.ID, &ids); err != nil {

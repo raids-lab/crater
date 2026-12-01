@@ -177,7 +177,24 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/crater/main.go
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-tensorboard-launcher test-job-sessions test-job-phases ## Run lint, docs, launcher, session and phase tests.
+pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases ## Run lint, docs, and isolated service tests.
+
+.PHONY: test-llm-config-audit
+test-llm-config-audit: ## Test secret-free LLM audit metadata without database initialization.
+	go test -race internal/handler/llm_config_audit.go internal/handler/llm_config_audit_test.go
+
+.PHONY: test-agent-tools
+test-agent-tools: ## Test Agent services without loading cluster configuration.
+	go test internal/service/agent_identity.go internal/service/agent_context.go \
+		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
+		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
+		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
+		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
+		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \
+		internal/service/agent_node_resources.go \
+		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go
+	go test ./pkg/jobevents
+	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).
@@ -186,8 +203,15 @@ test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard
 .PHONY: test-job-sessions
 test-job-sessions: ## Test job sessions and browser/native request compatibility without infrastructure.
 	go test -race ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob
-	# Test request parsing separately from service initialization and its database migration.
-	go test -race ./internal/middleware/jwt_request.go ./internal/middleware/jwt_request_test.go
+	# Test credential parsing and access logs without service initialization.
+	go test -race \
+		./internal/middleware/jwt_request.go ./internal/middleware/jwt_request_test.go \
+		./internal/middleware/access_log.go ./internal/middleware/access_log_test.go
+
+.PHONY: compatibility-test
+compatibility-test: ## Verify published and current CLI binaries with isolated handler fixtures.
+	@test -n "$(OLD_CLI_BIN)" -a -n "$(NEW_CLI_BIN)" || (echo "OLD_CLI_BIN and NEW_CLI_BIN are required" >&2; exit 1)
+	OLD_CLI_BIN="$(OLD_CLI_BIN)" NEW_CLI_BIN="$(NEW_CLI_BIN)" go test -tags=cli_compatibility ./internal/handler/image -run '^Test(ReleasedCLICompatibility|SupportedLegacyCLIListResponses)$$' -count=1 -v
 
 ##@ Build
 
@@ -253,6 +277,11 @@ build-storage: fmt lint ## Build storage server binary.
 	go build -ldflags="-w -s $(VERSION_LDFLAGS)" -o bin/storage-server cmd/storage-server/main.go
 	go build -ldflags="-w -s $(VERSION_LDFLAGS)" -o bin/model-dataset-governance cmd/model-dataset-governance/main.go
 	@echo "$(GREEN)Storage server binary built successfully: bin/storage-server$(RESET)"
+
+.PHONY: test-dataset-postgres
+test-dataset-postgres: ## Execute dataset list regressions on an isolated PostgreSQL 16 database.
+	@test -n "$(CRATER_TEST_POSTGRES_DSN)" || (echo "CRATER_TEST_POSTGRES_DSN is required" >&2; exit 1)
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/service/dataset -count=1 -v
 
 .PHONY: test-job-phases
 test-job-phases: ## Verify UI-phase filters and counts without external services.

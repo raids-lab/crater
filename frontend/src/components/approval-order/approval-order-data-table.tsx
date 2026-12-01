@@ -36,18 +36,23 @@ import { TimeDistance } from '@/components/custom/time-distance'
 import UserLabel from '@/components/label/user-label'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { RemoteDataTable } from '@/components/query-table/remote'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
 import { type ApprovalOrder } from '@/services/api/approvalorder'
 import { NodeStatus } from '@/services/api/cluster'
 import { PodDetail, apiJobGetPods } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
+import type { IPage } from '@/services/types'
+
+import type { RemoteTableState } from '@/hooks/use-remote-table-state'
 
 import { formatApprovalTimestamp, formatApprovedLockDuration } from '@/utils/approval-order-history'
 
 export interface ApprovalOrderDataTableProps {
-  query: UseQueryResult<ApprovalOrder[]>
+  query: UseQueryResult<ApprovalOrder[]> | UseQueryResult<IPage<ApprovalOrder>>
   storageKey: string
+  remoteState?: RemoteTableState
   info?: {
     title: string
     description: string
@@ -171,6 +176,7 @@ const JobInfoWrapper = ({
 export function ApprovalOrderDataTable({
   query,
   storageKey,
+  remoteState,
   info,
   showExtensionHours = false,
   currentOrderId,
@@ -225,12 +231,14 @@ export function ApprovalOrderDataTable({
               key: 'type',
               title: (getHeader || defaultGetHeader)('type'),
               option: approvalOrderTypes,
+              remoteFacets: Boolean(remoteState),
             },
           ]),
       {
         key: 'status',
         title: (getHeader || defaultGetHeader)('status'),
         option: approvalOrderStatuses,
+        remoteFacets: Boolean(remoteState),
       },
     ],
     getHeader: getHeader || defaultGetHeader,
@@ -269,6 +277,7 @@ export function ApprovalOrderDataTable({
     },
     {
       accessorKey: 'creator',
+      enableSorting: !remoteState,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={(getHeader || defaultGetHeader)('creator')} />
       ),
@@ -276,6 +285,7 @@ export function ApprovalOrderDataTable({
     },
     {
       accessorKey: 'reviewer',
+      enableSorting: !remoteState,
       header: ({ column }) => (
         <DataTableColumnHeader
           column={column}
@@ -283,6 +293,7 @@ export function ApprovalOrderDataTable({
         />
       ),
       cell: ({ row }) => {
+        if (row.original.withdrawn) return '—'
         const { status, reviewer } = row.original
         const hasReviewer = reviewer && reviewer.username
 
@@ -307,7 +318,12 @@ export function ApprovalOrderDataTable({
         <DataTableColumnHeader column={column} title={(getHeader || defaultGetHeader)('status')} />
       ),
       cell: ({ row }) => {
-        return <ApprovalOrderStatusBadge status={row.getValue('status')} />
+        return (
+          <ApprovalOrderStatusBadge
+            status={row.original.status}
+            withdrawn={row.original.withdrawn}
+          />
+        )
       },
     },
     {
@@ -376,12 +392,28 @@ export function ApprovalOrderDataTable({
     })
   }
 
+  if (remoteState) {
+    return (
+      <RemoteDataTable
+        info={info}
+        toolbarConfig={toolbarConfig}
+        query={query as UseQueryResult<IPage<ApprovalOrder>, Error>}
+        state={remoteState}
+        columns={columns}
+        getRowId={(row) => String(row.id)}
+        initialColumnVisibility={{ reviewer: false }}
+      >
+        {children}
+      </RemoteDataTable>
+    )
+  }
+
   return (
     <DataTable
       info={info}
       toolbarConfig={toolbarConfig}
       storageKey={storageKey}
-      query={query}
+      query={query as UseQueryResult<ApprovalOrder[], Error>}
       columns={columns}
       initialColumnVisibility={showHistory ? { reviewer: false, type: false } : { reviewer: false }}
     >

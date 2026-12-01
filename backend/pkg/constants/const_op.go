@@ -9,7 +9,10 @@ const (
 	OpTypeDrainNode           = "DrainNode"
 	OpTypeUpdateVPA           = "UpdateVPA"
 	OpTypeDeleteJob           = "DeleteJob"
+	OpTypeAdminJobExec        = "AdminJobExec"
 	OpTypeSetStorageQuota     = "SetStorageQuota"
+	OpTypeUpdateLLMConfig     = "UpdateLLMConfig"
+	OpTypeResetLLMConfig      = "ResetLLMConfig"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

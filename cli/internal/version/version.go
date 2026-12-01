@@ -21,10 +21,13 @@ import (
 )
 
 const (
-	// v9 adds the optional CPU model to node details.
-	APIVersion = 9
-	// Job order approval requires the v8 approve-and-lock endpoint.
-	MinSupportedBackendAPIVersion    = 8
+	// v9 adds the optional node CPU model.
+	// v10 adds administrator scope and acknowledgement to job exec.
+	// v11 consolidates optionally paginated database lists with legacy complete reads.
+	APIVersion = 11
+	// Job order approval requires the v8 approve-and-lock endpoint, and the
+	// unified list pagination contract requires v11.
+	MinSupportedBackendAPIVersion    = 11
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

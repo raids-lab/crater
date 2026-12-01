@@ -36,6 +36,7 @@ import {
   apiAdminSetUserSpaceQuota,
 } from '@/services/api/storage'
 
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import StorageQuotaAuditPanel from './-components/storage-quota-audit-panel'
@@ -96,8 +97,6 @@ export default function StorageManagementPage() {
   const tableState = useRemoteTableState('admin-storage', { pageSize: 20 })
 
   // Quota confirmation dialog state.
-  const [isQuotaDialogOpen, setIsQuotaDialogOpen] = useState(false)
-  const [selectedUser, setSelectedUser] = useState<UserSpace | null>(null)
   const [quotaValue, setQuotaValue] = useState<number>(0)
   const [quotaUnit, setQuotaUnit] = useState<string>('GB')
 
@@ -136,15 +135,23 @@ export default function StorageManagementPage() {
     placeholderData: keepPreviousData,
   })
 
+  const [selectedUser, setSelectedUser, checkQuotaTarget] = useRemoteRowAction(
+    JSON.stringify(tableState.params),
+    userSpacesQuery,
+    (items, user: UserSpace) => quotaWritable && items.some((row) => row.user === user.user)
+  )
+
   // Apply a quota only after explicit confirmation in the dialog.
   const setQuotaMutation = useMutation({
-    mutationFn: ({ user, quota }: { user: string; quota: number }) =>
-      apiAdminSetUserSpaceQuota(user, quota),
+    mutationFn: ({ user, quota }: { user: string; quota: number }) => {
+      checkQuotaTarget()
+      return apiAdminSetUserSpaceQuota(user, quota)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'user-spaces'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'storage-quota-audit'] })
       toast.success(t('storageManagement.setQuotaSuccess'))
-      setIsQuotaDialogOpen(false)
+      setSelectedUser(null)
     },
   })
 
@@ -208,7 +215,6 @@ export default function StorageManagementPage() {
       setQuotaValue(normalized.value)
       setQuotaUnit(normalized.unit)
     }
-    setIsQuotaDialogOpen(true)
   }
 
   const usageColumns: ColumnDef<UserSpace>[] = [
@@ -346,7 +352,10 @@ export default function StorageManagementPage() {
       {quotaWritable && <StorageQuotaAuditPanel />}
 
       {quotaWritable && (
-        <Dialog open={isQuotaDialogOpen} onOpenChange={setIsQuotaDialogOpen}>
+        <Dialog
+          open={Boolean(selectedUser)}
+          onOpenChange={(open) => !open && setSelectedUser(null)}
+        >
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>

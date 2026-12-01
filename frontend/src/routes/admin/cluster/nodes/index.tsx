@@ -67,6 +67,7 @@ import {
   apiDrainNode,
   apichangeNodeScheduling,
 } from '@/services/api/cluster'
+import { queryAdminAccounts, selectNodeOccupationAccounts } from '@/services/query/account'
 import { queryNodes } from '@/services/query/node'
 import { queryResources } from '@/services/query/resource'
 
@@ -199,8 +200,17 @@ function NodesForAdmin() {
   })
 
   const nodeQuery = useQuery(queryNodes())
+  const accounts = useQuery({
+    ...queryAdminAccounts(),
+    enabled: open && isOccupation,
+    select: selectNodeOccupationAccounts,
+  })
+  const canSubmitOccupation =
+    !isOccupation ||
+    (accounts.isSuccess && accounts.data.some((account) => account.name === selectedAccount))
 
   const handleOccupation = useCallback(() => {
+    if (!canSubmitOccupation) return
     // 在占有时验证原因
     if (isOccupation) {
       if (!occupationReason || occupationReason.trim() === '') {
@@ -223,7 +233,15 @@ function NodesForAdmin() {
     setOpen(false)
     setOccupationReason('')
     setOccupationReasonError('')
-  }, [selectedAccount, selectedNode, isOccupation, occupationReason, addNodeTaint, deleteNodeTaint])
+  }, [
+    selectedAccount,
+    selectedNode,
+    isOccupation,
+    occupationReason,
+    addNodeTaint,
+    deleteNodeTaint,
+    canSubmitOccupation,
+  ])
 
   const { getNicknameByName } = useAccountNameLookup()
 
@@ -347,6 +365,7 @@ function NodesForAdmin() {
                     onClick={() => {
                       setSelectedNode(nodeId)
                       setIsOccupation(true)
+                      setSelectedAccount('')
                       setOpen(true)
                     }}
                   >
@@ -424,8 +443,14 @@ function NodesForAdmin() {
             <div className="grid w-full gap-4 py-4">
               {/* 账号选择 */}
               <div className="grid gap-2">
-                <Label className="text-muted-foreground text-sm">账户</Label>
-                <AccountSelect value={selectedAccount} onChange={setSelectedAccount} />
+                <Label htmlFor="account-select" className="text-muted-foreground text-sm">
+                  账户
+                </Label>
+                <AccountSelect
+                  accounts={accounts}
+                  value={selectedAccount}
+                  onChange={setSelectedAccount}
+                />
               </div>
               {/* 占有原因输入 */}
               <div className="grid gap-2">
@@ -465,7 +490,7 @@ function NodesForAdmin() {
             <DialogClose asChild>
               <Button variant="outline">{t('nodeManagement.cancel')}</Button>
             </DialogClose>
-            <Button variant="default" onClick={handleOccupation}>
+            <Button variant="default" disabled={!canSubmitOccupation} onClick={handleOccupation}>
               {t('nodeManagement.submit')}
             </Button>
           </DialogFooter>

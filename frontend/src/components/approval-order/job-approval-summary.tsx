@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 import type { ApprovalOrder } from '@/services/api/approvalorder'
-import type { IJupyterDetail } from '@/services/api/vcjob'
+import { type IJupyterDetail, JobStatus } from '@/services/api/vcjob'
 
 import {
   formatApprovalDuration,
@@ -33,6 +33,7 @@ interface JobApprovalSummaryProps {
   historyLoading: boolean
   job?: IJupyterDetail
   jobLoading: boolean
+  jobStatus: JobStatus
 }
 
 export function JobApprovalSummary({
@@ -41,6 +42,7 @@ export function JobApprovalSummary({
   historyLoading,
   job,
   jobLoading,
+  jobStatus,
 }: JobApprovalSummaryProps) {
   const { t, i18n } = useTranslation()
   const summary = orders && summarizeJobApprovalOrders(orders, order)
@@ -75,6 +77,8 @@ export function JobApprovalSummary({
   let currentLock = t('ApprovalOrderTable.history.currentLockUnavailable')
   if (jobLoading) {
     currentLock = t('ApprovalOrderTable.history.loading')
+  } else if (job && (jobStatus === JobStatus.Terminated || jobStatus === JobStatus.MetadataOnly)) {
+    currentLock = t('ApprovalOrderTable.history.jobEnded')
   } else if (job?.permanentLocked) {
     currentLock = t('ApprovalOrderTable.detail.approvedLockPermanent')
   } else if (job?.locked) {

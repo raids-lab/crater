@@ -118,12 +118,20 @@ func runImageBuildList(cmd *cobra.Command, admin bool) error {
 	if err != nil {
 		return err
 	}
-	resp, err := client.ListKaniko(admin)
+	if options.AllPages {
+		items, err := api.FetchAllResourcePages(options, func(build api.KanikoInfo) uint { return build.ID }, func(current api.ListOptions) (api.Page[api.KanikoInfo], error) {
+			return client.ListKanikoPage(admin, current)
+		})
+		if err != nil {
+			return cliErrFromAPI(err)
+		}
+		return writeListPage("builds", api.Page[api.KanikoInfo]{Items: items}, true, printKanikoTable)
+	}
+	page, err := client.ListKanikoPage(admin, options)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	page := paginateList(resp.KanikoList, options)
-	return writeListPage("builds", page, options.AllPages, printKanikoTable)
+	return writeListPage("builds", page, false, printKanikoTable)
 }
 
 func runImageBuildPipApt(cmd *cobra.Command, _ []string) error {
@@ -252,7 +260,15 @@ func runImageBuildPod(_ *cobra.Command, args []string) error {
 }
 
 func runImageLs(cmd *cobra.Command, _ []string) error {
-	options, taskType, err := readImageListOptions(cmd, true)
+	return runImageList(cmd, false)
+}
+
+func runAdminImageLs(cmd *cobra.Command, _ []string) error {
+	return runImageList(cmd, true)
+}
+
+func runImageList(cmd *cobra.Command, admin bool) error {
+	options, taskType, err := readImageListOptions(cmd, !admin)
 	if err != nil {
 		return err
 	}
@@ -261,43 +277,35 @@ func runImageLs(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	available, _ := cmd.Flags().GetBool("available")
-	var images []api.ImageInfo
+	var page api.Page[api.ImageInfo]
 	if available {
-		images, err = client.ListAvailableImages()
+		page.Items, err = client.ListAvailableImages()
 	} else {
-		var resp *api.ListImageResponse
-		resp, err = client.ListImageRecords(false)
-		if resp != nil {
-			images = resp.ImageList
+		arch, _ := cmd.Flags().GetString("arch")
+		owner, _ := cmd.Flags().GetString("owner")
+		search, _ := cmd.Flags().GetString("search")
+		visibility, _ := cmd.Flags().GetString("visibility")
+		search, owner = strings.TrimSpace(search), strings.TrimSpace(owner)
+		localFilters := search != "" || owner != "" || strings.TrimSpace(arch) != "" || (taskType != "" && taskType != "all")
+		request := &options
+		if localFilters {
+			request = nil
+		}
+		// Go's literal Unicode match may differ from a database collation or LIKE.
+		page, err = client.ListImageRecords(admin, request, strings.TrimSpace(visibility))
+		if err == nil && !localFilters {
+			return writeListPage("images", page, options.AllPages, printImageTable)
 		}
 	}
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
+	images := page.Items
 	if taskType != "" && taskType != "all" {
 		images = filterImagesByTaskType(images, taskType)
 	}
 	images = filterImages(cmd, images)
-	page := paginateList(images, options)
-	return writeListPage("images", page, options.AllPages, printImageTable)
-}
-
-func runAdminImageLs(cmd *cobra.Command, _ []string) error {
-	options, _, err := readImageListOptions(cmd, false)
-	if err != nil {
-		return err
-	}
-	client, err := activeAPIClient()
-	if err != nil {
-		return err
-	}
-	resp, err := client.ListImageRecords(true)
-	if err != nil {
-		return cliErrFromAPI(err)
-	}
-	images := filterImages(cmd, resp.ImageList)
-	page := paginateList(images, options)
-	return writeListPage("images", page, options.AllPages, printImageTable)
+	return writeListPage("images", paginateList(images, options), options.AllPages, printImageTable)
 }
 
 func readImageListOptions(
