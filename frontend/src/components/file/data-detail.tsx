@@ -100,6 +100,7 @@ import { TimeDistance } from '../custom/time-distance'
 import DetailTitle from '../layout/detail-title'
 import { DataTableColumnHeader } from '../query-table/column-header'
 import { DatasetUpdateForm } from './data-update-form'
+import { loadDatasetEditValues } from './dataset-edit-values'
 import { FileSizeComponent } from './file-size'
 
 interface SharedResourceTableProps extends DetailPageCoreProps {
@@ -323,12 +324,6 @@ export function SharedResourceTable({
       toast.success(t('sharedResource.shareCanceled'))
     },
   })
-
-  const formattedTags = useMemo(() => {
-    const tags = data?.extra.tag
-    if (!tags || !Array.isArray(tags)) return []
-    return tags.map((tag) => ({ value: tag }))
-  }, [data?.extra.tag])
 
   const sourceAccess = useMemo(() => {
     if (data?.sourcePrivate) return t('sharedResource.access.private')
@@ -563,17 +558,8 @@ export function SharedResourceTable({
               <DatasetUpdateForm
                 key={datasetId}
                 type={resourceType}
-                initialData={{
-                  datasetId: datasetId,
-                  datasetName: data?.name || '',
-                  describe: data?.describe || '',
-                  url: data?.url || '',
-                  type: resourceType,
-                  tags: formattedTags,
-                  weburl: data?.extra.weburl || '',
-                  ispublic: true,
-                  readOnly: !data?.extra.editable,
-                }}
+                datasetId={datasetId}
+                loadValues={() => loadDatasetEditValues(detail.refetch, resourceType)}
                 onSuccess={() => {
                   void invalidateDatasetDetails(queryClient, datasetId)
                 }}

@@ -760,6 +760,7 @@
   "dataset.form.weburlLabel": "{{type}}仓库地址",
   "dataset.tags.description": "为{{type}}添加标签，以便分类和搜索",
   "dataset.tags.label": "{{type}}标签",
+  "dataset.toast.detailUnavailable": "无法读取最新详情。请检查网络，并在列表中确认资源仍然存在后重试。",
   "dataset.toast.failure": "更新失败，请检查网络或数据格式",
   "dataset.toast.success": "{{name}} 更新成功",
   "dataset.type.dataset": "数据集",

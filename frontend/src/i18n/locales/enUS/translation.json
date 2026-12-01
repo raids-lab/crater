@@ -760,6 +760,7 @@
   "dataset.form.weburlLabel": "{{type}} Repository Address",
   "dataset.tags.description": "Add tags to {{type}} for classification and search",
   "dataset.tags.label": "{{type}} Tags",
+  "dataset.toast.detailUnavailable": "Could not load the latest details. Check your connection and make sure the resource is still listed, then try again.",
   "dataset.toast.failure": "Update failed. Please check the network or data format.",
   "dataset.toast.success": "{{name}} updated successfully",
   "dataset.type.dataset": "Dataset",

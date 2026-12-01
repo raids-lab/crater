@@ -17,9 +17,8 @@
 // Modified code
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Pencil } from 'lucide-react'
-import { useEffect } from 'react'
-import * as React from 'react'
+import { Loader2, Pencil } from 'lucide-react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -51,18 +50,22 @@ import { TagsInput } from '@/components/form/tags-input'
 import { apiDatasetUpdate } from '@/services/api/dataset'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 
+import { showErrorToast } from '@/utils/toast'
+
 // 复用创建表单的Schema
 
 interface UpdateFormProps {
   type?: 'dataset' | 'model' | 'sharefile'
-  initialData: DataFormSchema & { datasetId: number } // 添加id字段
+  datasetId: number
+  loadValues: () => Promise<DataFormSchema | undefined>
   onSuccess?: () => void // 添加回调函数
 }
 
-export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormProps) {
+export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: UpdateFormProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [isOpen, setIsOpen] = React.useState(false)
+  const [isOpen, setIsOpen] = useState(false)
+  const [isOpening, setIsOpening] = useState(false)
   const typestring = (() => {
     switch (type) {
       case 'dataset':
@@ -77,23 +80,12 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
   })()
   const form = useForm<DataFormSchema>({
     resolver: zodResolver(dataFormSchema),
-    defaultValues: {
-      ...initialData,
-      tags: initialData.tags || [], // 强制转换为数组
-    },
   })
-
-  useEffect(() => {
-    const subscription = form.watch(() => {
-      // console.log("Form values changed:", value);
-    })
-    return () => subscription.unsubscribe()
-  }, [form])
 
   const { mutate: updateDataset, isPending } = useMutation({
     mutationFn: (values: DataFormSchema) =>
       apiDatasetUpdate({
-        datasetId: initialData.datasetId, // 使用传入的ID
+        datasetId,
         describe: values.describe,
         name: values.datasetName,
         url: values.url,
@@ -125,14 +117,24 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) => {
-        setIsOpen(open)
-        if (open) {
-          // 只在对话框打开时重置表单，不要在关闭时重置
-          form.reset({
-            ...initialData,
-            tags: initialData.tags || [],
-          })
+      onOpenChange={async (open) => {
+        if (!open) {
+          setIsOpen(false)
+          return
+        }
+        setIsOpening(true)
+        try {
+          const values = await loadValues()
+          if (!values) {
+            toast.error(t('dataset.toast.detailUnavailable'))
+            return
+          }
+          form.reset(values)
+          setIsOpen(true)
+        } catch (error) {
+          showErrorToast(error)
+        } finally {
+          setIsOpening(false)
         }
       }}
     >
@@ -142,8 +144,14 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
           className="h-8 w-8"
           size="icon"
           title={t('dataset.form.editTitle')}
+          disabled={isOpening || isPending}
+          aria-busy={isOpening}
         >
-          <Pencil size={16} strokeWidth={2} />
+          {isOpening ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : (
+            <Pencil size={16} strokeWidth={2} />
+          )}
         </Button>
       </DialogTrigger>
 
