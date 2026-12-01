@@ -249,4 +249,23 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 			requireListSlice(t, saved.Extra.Data().Tags, []string{"tag"})
 		})
 	}
+
+	t.Run("failed metadata write preserves the entire registration", func(t *testing.T) {
+		row := model.Dataset{Name: "original", URL: userPath, Describe: "original description", UserID: 1}
+		requireListSuccess(t, db.Create(&row).Error)
+		requireListSuccess(t, db.Exec(`CREATE TRIGGER reject_metadata BEFORE UPDATE OF extra ON datasets
+			BEGIN SELECT RAISE(ABORT, 'metadata write failed'); END`).Error)
+
+		// The original handler had already committed the new path when its last write failed.
+		body := fmt.Sprintf(`{"datasetId":%d,"name":"renamed","describe":"changed","selectedUrl":"user/new"}`, row.ID)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
+		requireListField(t, "HTTP status", recorder.Code, http.StatusInternalServerError)
+
+		var saved model.Dataset
+		requireListSuccess(t, db.First(&saved, row.ID).Error)
+		requireListField(t, "name", saved.Name, row.Name)
+		requireListField(t, "description", saved.Describe, row.Describe)
+		requireListField(t, "storage path", saved.URL, row.URL)
+	})
 }
