@@ -1,4 +1,4 @@
-import { UseQueryResult, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
@@ -28,8 +28,9 @@ import UserRoleBadge from '@/components/badge/user-role-badge'
 import UserStatusBadge from '@/components/badge/user-status-badge'
 import { UserPointsTooltip } from '@/components/custom/user-points-tooltip'
 import UserLabel from '@/components/label/user-label'
-import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { RemoteDataTable } from '@/components/query-table/remote'
+import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import {
   AlertDialog,
@@ -54,6 +55,8 @@ import { apiAdminGetUserBillingSummary } from '@/services/api/billing'
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { USER_BAN_STATUS_REFETCH_INTERVAL } from '@/services/api/user-ban'
 
+import useRemoteTableState from '@/hooks/use-remote-table-state'
+
 import { atomUserInfo } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
@@ -72,12 +75,13 @@ const roles = [
 ]
 
 const createToolbarConfig = (t: TFunction): DataTableToolbarConfig => ({
-  filterInput: { placeholder: '搜索用户名', key: 'name' },
+  globalSearch: { enabled: true, placeholder: t('accountDetail.table.filter.searchUser') },
   filterOptions: [
-    { key: 'role', title: '权限', option: roles },
+    { key: 'role', title: '权限', option: roles, remoteFacets: true },
     {
       key: 'status',
       title: '状态',
+      remoteFacets: true,
       option: [
         { label: '已激活', value: ProjectStatus.Active.toString() },
         { label: '已禁用', value: ProjectStatus.Inactive.toString() },
@@ -86,6 +90,7 @@ const createToolbarConfig = (t: TFunction): DataTableToolbarConfig => ({
     {
       key: 'banned',
       title: t('userBan.status.header'),
+      remoteFacets: true,
       option: [
         { label: t('userBan.status.banned'), value: 'true' },
         { label: t('userBan.status.normal'), value: 'false' },
@@ -109,6 +114,7 @@ function UserList() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const userInfo = useAtomValue(atomUserInfo)
+  const tableState = useRemoteTableState('admin_user')
   const [editUser, setEditUser] = useState<AdminUserRow | null>(null)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [adjustUser, setAdjustUser] = useState<AdminUserRow | null>(null)
@@ -124,65 +130,43 @@ function UserList() {
   })
   const billingEnabled = billingStatus?.featureEnabled ?? false
 
-  const userQuery = useQuery({
-    queryKey: ['admin', 'userlist'],
-    queryFn: apiAdminUserList,
-    refetchInterval: USER_BAN_STATUS_REFETCH_INTERVAL,
-    select: (res): AdminUserRow[] =>
-      res.data.map((item) => ({
-        containerSysAdminEnabled: item.containerSysAdminEnabled,
-        id: item.id,
-        name: item.name,
-        role: item.role.toString(),
-        status: item.status.toString(),
-        banned: item.banned,
-        permanentBanned: item.permanentBanned,
-        bannedTimestamp: item.bannedTimestamp,
-        banRestrictions: item.banRestrictions,
-        extraBalance: item.extraBalance,
-        attributes: item.attributes,
-      })),
-  })
-
   const billingSummaryQuery = useQuery({
     queryKey: ['admin', 'users', 'billing-summary'],
     queryFn: () => apiAdminGetUserBillingSummary().then((res) => res.data),
     enabled: billingEnabled,
   })
 
-  const mergedUserQuery = useMemo(
-    () =>
-      ({
-        data: (userQuery.data ?? []).map((user) => {
-          const summary = (billingSummaryQuery.data ?? []).find((item) => item.userId === user.id)
-          return {
-            ...user,
-            extraBalance: summary?.extraBalance ?? user.extraBalance,
-            periodFreeTotal: summary?.periodFreeTotal ?? 0,
-            totalIssueAmount: summary?.totalIssueAmount ?? 0,
-            totalAvailable: summary?.totalAvailable ?? 0,
-          }
-        }),
-        isLoading: userQuery.isLoading || (billingEnabled && billingSummaryQuery.isLoading),
-        dataUpdatedAt: Math.max(userQuery.dataUpdatedAt, billingSummaryQuery.dataUpdatedAt),
-        refetch: userQuery.refetch,
-      }) as unknown as UseQueryResult<AdminUserRow[], Error>,
-    [
-      billingEnabled,
-      billingSummaryQuery.data,
-      billingSummaryQuery.dataUpdatedAt,
-      billingSummaryQuery.isLoading,
-      userQuery.data,
-      userQuery.dataUpdatedAt,
-      userQuery.isLoading,
-      userQuery.refetch,
-    ]
+  const summariesByUser = useMemo(
+    () => new Map(billingSummaryQuery.data?.map((entry) => [entry.userId, entry])),
+    [billingSummaryQuery.data]
   )
+
+  const userQuery = useQuery({
+    queryKey: buildRemoteQueryKey('admin-users', tableState.params),
+    queryFn: ({ signal }) => apiAdminUserList(tableState.params, signal),
+    refetchInterval: USER_BAN_STATUS_REFETCH_INTERVAL,
+    select: (res) => ({
+      ...res.data,
+      items: res.data.items.map((item): AdminUserRow => {
+        const summary = summariesByUser.get(item.id)
+        return {
+          ...item,
+          role: item.role.toString(),
+          status: item.status.toString(),
+          extraBalance: summary?.extraBalance ?? item.extraBalance,
+          periodFreeTotal: summary?.periodFreeTotal,
+          totalIssueAmount: summary?.totalIssueAmount,
+          totalAvailable: summary?.totalAvailable,
+        }
+      }),
+    }),
+    placeholderData: keepPreviousData,
+  })
 
   const { mutate: deleteUser } = useMutation({
     mutationFn: apiAdminUserDelete,
     onSuccess: async (_, userName) => {
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] })
+      await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
       toast.success(t('userTable.deleteSuccess', { name: userName }))
     },
   })
@@ -191,7 +175,7 @@ function UserList() {
     mutationFn: ({ userName, role }: { userName: string; role: Role }) =>
       apiAdminUserUpdateRole(userName, role),
     onSuccess: async (_, variables) => {
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] })
+      await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
       toast.success(t('userTable.roleUpdateSuccess', { name: variables.userName }))
     },
   })
@@ -215,6 +199,7 @@ function UserList() {
           <DataTableColumnHeader column={column} title={t('userTable.headers.group')} />
         ),
         cell: ({ row }) => <div>{row.original.attributes.group}</div>,
+        enableSorting: false,
       },
       {
         accessorKey: 'teacher',
@@ -222,6 +207,7 @@ function UserList() {
           <DataTableColumnHeader column={column} title={t('userTable.headers.teacher')} />
         ),
         cell: ({ row }) => <div>{row.original.attributes.teacher}</div>,
+        enableSorting: false,
       },
       {
         accessorKey: 'role',
@@ -254,6 +240,7 @@ function UserList() {
           />
         ),
         filterFn: (row, id, value) => (value as string[]).includes(String(row.getValue(id))),
+        enableSorting: false,
       },
     ]
 
@@ -266,18 +253,28 @@ function UserList() {
             title={t('userTable.headers.totalPoints', { defaultValue: '点数' })}
           />
         ),
-        cell: ({ row }) => (
-          <UserPointsTooltip
-            userName={row.original.name}
-            totalPoints={row.original.totalAvailable ?? 0}
-            extraPoints={row.original.extraBalance ?? 0}
-            periodFreePoints={row.original.periodFreeTotal ?? 0}
-            effectiveIssueAmount={row.original.totalIssueAmount ?? 0}
-            showInlineBreakdown
-            inlineVariant="minimal"
-            fetchDetail
-          />
-        ),
+        cell: ({ row }) =>
+          row.original.totalAvailable === undefined ? (
+            <span className="text-muted-foreground">
+              {t(
+                billingSummaryQuery.isPending
+                  ? 'common.loading'
+                  : 'accountDetail.table.billing.unavailable'
+              )}
+            </span>
+          ) : (
+            <UserPointsTooltip
+              userName={row.original.name}
+              totalPoints={row.original.totalAvailable}
+              extraPoints={row.original.extraBalance}
+              periodFreePoints={row.original.periodFreeTotal}
+              effectiveIssueAmount={row.original.totalIssueAmount}
+              showInlineBreakdown
+              inlineVariant="minimal"
+              fetchDetail
+            />
+          ),
+        enableSorting: false,
       })
     }
 
@@ -403,15 +400,16 @@ function UserList() {
       },
     })
     return baseColumns
-  }, [billingEnabled, deleteUser, t, updateRole, userInfo?.name])
+  }, [billingEnabled, billingSummaryQuery.isPending, deleteUser, t, updateRole, userInfo?.name])
 
   return (
     <>
-      <DataTable
+      <RemoteDataTable
         info={{ title: t('userTable.title'), description: t('userTable.description') }}
-        storageKey="admin_user"
-        query={mergedUserQuery}
+        query={userQuery}
+        state={tableState}
         columns={columns}
+        getRowId={(row) => String(row.id)}
         toolbarConfig={toolbarConfig}
       />
       <UserEditDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} user={editUser} />

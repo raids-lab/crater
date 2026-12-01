@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -61,4 +63,36 @@ func NamedPath(prefix, name, suffix string) string {
 		return fmt.Sprintf("%s/%s", prefix, name)
 	}
 	return fmt.Sprintf("%s/%s/%s", prefix, name, suffix)
+}
+
+// rawResource retains all fields, including integer IDs above JSON float precision.
+type rawResource map[string]interface{}
+
+func (resource *rawResource) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*map[string]interface{})(resource))
+}
+
+func (resource rawResource) id() uint64 {
+	number, _ := resource["id"].(json.Number)
+	id, err := strconv.ParseUint(number.String(), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+func (c *Client) GetRawPages(path string, params map[string]string) ([]interface{}, error) {
+	resources, err := FetchAllResourcePages(ListOptions{PageSize: 200}, rawResource.id, func(options ListOptions) (Page[rawResource], error) {
+		return fetchListPage[rawResource](c, path, params, options)
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]interface{}, len(resources))
+	for i, resource := range resources {
+		items[i] = map[string]interface{}(resource)
+	}
+	return items, nil
 }

@@ -6,7 +6,7 @@ import (
 )
 
 type ImageClient interface {
-	ListKaniko(admin bool) (*ListKanikoResponse, error)
+	ListKanikoPage(admin bool, options ListOptions) (Page[KanikoInfo], error)
 	GetKanikoByName(name string) (*KanikoDetailResponse, error)
 	GetKanikoTemplateByName(name string) (string, error)
 	GetKanikoPod(id uint) (*KanikoPodResponse, error)
@@ -51,10 +51,6 @@ type KanikoInfo struct {
 	Tags          []string  `json:"tags"`
 	ImagePackName string    `json:"imagepackName"`
 	Archs         []string  `json:"archs"`
-}
-
-type ListKanikoResponse struct {
-	KanikoList []KanikoInfo `json:"kanikoList"`
 }
 
 type KanikoDetailResponse struct {
@@ -240,16 +236,12 @@ type CudaBaseImageRequest struct {
 	Value      string `json:"value"`
 }
 
-func (c *Client) ListKaniko(admin bool) (*ListKanikoResponse, error) {
+func (c *Client) ListKanikoPage(admin bool, options ListOptions) (Page[KanikoInfo], error) {
 	path := ImagesPrefix + "/kaniko"
 	if admin {
 		path = AdminImagesPrefix + "/kaniko"
 	}
-	var result Response[ListKanikoResponse]
-	if err := c.get(path, nil, &result); err != nil {
-		return nil, err
-	}
-	return &result.Data, nil
+	return fetchListPage[KanikoInfo](c, path, map[string]string{"sort": "-createdAt"}, options)
 }
 
 func (c *Client) GetKanikoByName(name string) (*KanikoDetailResponse, error) {
@@ -301,11 +293,11 @@ func (c *Client) ListImageRecords(admin bool) (*ListImageResponse, error) {
 	if admin {
 		path = AdminImagesPrefix + "/image"
 	}
-	var result Response[ListImageResponse]
-	if err := c.get(path, nil, &result); err != nil {
+	items, err := fetchAllListPages(c, path, "-createdAt", func(image ImageInfo) uint { return image.ID })
+	if err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &ListImageResponse{ImageList: items}, nil
 }
 
 func (c *Client) ListAvailableImages() ([]ImageInfo, error) {
@@ -501,8 +493,6 @@ func (c *Client) postString(path string, body interface{}) (string, error) {
 
 func responseCodeMsg(result interface{}) (int, string) {
 	switch r := result.(type) {
-	case *Response[ListKanikoResponse]:
-		return r.Code, r.Message
 	case *Response[KanikoDetailResponse]:
 		return r.Code, r.Message
 	case *Response[KanikoPodResponse]:

@@ -148,7 +148,7 @@ func listJobs(cmd *cobra.Command, opts api.JobListOptions) error {
 	var items []api.JobInfo
 	if fetchAll {
 		fetchOptions := jobFetchListOptions(opts, localFilters)
-		items, err = api.FetchAllPages(fetchOptions, func(listOptions api.ListOptions) (api.Page[api.JobInfo], error) {
+		items, err = api.FetchAllResourcePages(fetchOptions, func(job api.JobInfo) string { return job.JobName }, func(listOptions api.ListOptions) (api.Page[api.JobInfo], error) {
 			next := opts
 			next.ListOptions = listOptions
 			return client.ListJobs(next)

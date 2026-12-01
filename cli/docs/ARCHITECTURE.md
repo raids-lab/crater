@@ -125,16 +125,19 @@ WebSocket 子协议为 `crater.exec.v1`。目标选择通过 `pod`、`container`
 
 后端定期发送 ping 保持空闲会话，写操作有超时。CLI 的 stdin/尺寸同步网络写入失败会停止相应发送协程，接收侧继续读取输出和最终退出帧；本地 stdin 读取失败或用户取消仍关闭会话。断连与取消会关闭 socket、stdin pipe 和尺寸队列，取消 Kubernetes exec；CLI 完成后取消输入读取并恢复终端。JSON 捕获限制在命令层实施，普通模式流式输出。
 
-后端与 CLI 的 `APIVersion` 为 9，节点详情新增可选的 `cpuModel` 字段，旧后端缺少该字段时 CLI 将型号显示为 `-`。作业审批依赖 v8 引入的原子审批与锁定接口，因此 `MinSupportedBackendAPIVersion` 与 `MinSupportedCLIAPIVersion` 均保持为 8。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
+后端与 CLI 的 `APIVersion` 为 11。API v9 提供节点详情的可选 `cpuModel` 字段，API v10 引入管理员作业 exec 的作用域和确认，API v11 提供数据库列表分页。旧后端缺少 `cpuModel` 时 CLI 将型号显示为 -。CLI 使用 API v11 的数据库分页列表，因此 `MinSupportedBackendAPIVersion` 为 11。后端最低支持 CLI API v8，以保留作业审批并锁定能力。`job exec` 继续使用 API v7 引入的 WebSocket 接口。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
 
 ## 列表分页
 
 列表分页由 `internal/api` 的传输模型与 `cmd` 的公共展示 helper 两层协作：
 
-- `internal/api/pagination.go` 定义 typed `ListOptions`、`Page[T]`、默认页大小 `15` 与 `FetchAllPages`。支持分页的域客户端负责把这些选项转换成端点真实 query（例如 Job 使用 `page_size`，download 使用 `pageSize`），命令层不手写分页 URL。
+- `internal/api/pagination.go` 定义 typed `ListOptions`、`Page[T]`、默认页大小 `15` 与 `FetchAllPages`。支持数据库分页的域客户端统一发送 `page` / `page_size`；需要完整列表的调用方通过 `fetchAllListPages` 或 `FetchAllPages` 聚合，命令层不手写分页 URL。
 - `cmd/list_options.go` 统一挂载 `--page` / `--page-size` / `--all-pages`、收集分页用法问题、本地切页、构造 `data.pagination` 与打印表格页摘要。服务端分页命令使用 `--all-pages` 且用户未显式指定 `--page-size` 时，公共解析器采用对应端点最大批量；显式值保持不变。领域命令先把分页问题和自己的筛选问题合并，再一次返回 `errUsageFromIssues`。
 - Job 与 download 列表使用服务端分页。Job 还支持 owner / 时间范围等本地筛选：存在这些筛选时，命令先以服务端允许的批次顺序拉取全部候选页，再筛选并按用户请求的页大小重新切页；无本地筛选时保留后端返回的页码和总数。
-- Node Pod、Job Pod、审批工单、管理员用户、镜像/构建记录和计费作业等数组端点使用本地分页：typed 响应先经过命令约定的过滤与稳定排序，再调用公共 helper。`--all-pages` 绕过本地截断；JSON 完整结果省略 `pagination`。
+- 资源规格单次读取原完整数组。Node Pod 从原 Pod 列表端点单次读取完整数组，在 CLI 中筛选、稳定排序后本地分页，不发送页码或游标。Job Pod 和计费作业保留既有本地分页。审批工单、管理员用户和镜像记录先聚合服务端分页，再按命令约定完成本地筛选与分页。镜像构建列表直接请求目标页，`--all-pages` 时逐页聚合。JSON 完整结果省略 `pagination`。
+- 完整资源列表保留领域排序，在聚合期间按唯一标识检查重复并核对各页总数。Job 使用 `jobName`，数据集、账户与成员、模板、用户、工单和镜像/构建使用数值 ID。检测到变化时整条命令失败，调用方可重试。多个 offset 请求读取的记录可能来自不同时间点。
+- 普通下载列表调用用户端分页接口，由 Backend 执行筛选和分页，并保留响应中的状态 `summary`。`model-download ls` 直接复用该命令入口。缺少分页元数据的响应通过通用 API 错误路径保留实际 HTTP 状态，普通下载命令不调用版本握手接口。管理员下载使用独立的管理员端点，指定 `include_summary=false`。无筛选的单页请求直接复用服务端分页。其余请求以 200 条为一批按 ID 遍历，再恢复更新时间和 ID 降序，应用本地筛选并输出。
+- 操作日志使用独立的 `--page` / `--limit` 契约。每个逻辑页只发送一次请求。`limit` 在 200 以内时发送 `page_size`，超过 200 时发送历史 `limit`。成功信封保留 `items` 和 `total`。
 
 这样，服务端和本地列表向用户暴露相同的 JSON / 表格契约，但 `total` 始终描述最终筛选结果，而不是某个中间候选页。
 

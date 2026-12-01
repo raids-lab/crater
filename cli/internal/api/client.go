@@ -50,7 +50,7 @@ func applyHTTPSim(rc *req.Client) {
 	case "passthrough":
 		wrapLoopbackPassthrough(rc)
 	case "compatibility-compatible":
-		wrapSimCompatibility(rc, internalversion.APIVersion, internalversion.APIVersion)
+		wrapSimCompatibility(rc, internalversion.APIVersion, 8)
 	case "compatibility-cli-too-old":
 		wrapSimCompatibility(rc, internalversion.APIVersion+1, internalversion.APIVersion+1)
 	case "compatibility-backend-zero":

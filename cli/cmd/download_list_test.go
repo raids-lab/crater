@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"cmp"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/spf13/cobra"
@@ -142,6 +145,7 @@ func TestFetchDownloadListAllPagesSequentially(t *testing.T) {
 				Page: api.Page[api.ModelDownloadResp]{
 					Items: []api.ModelDownloadResp{{ID: 3}, {ID: 2}},
 					Total: 3,
+					Page:  1, PageSize: 2,
 				},
 				Summary: summary,
 			},
@@ -149,6 +153,7 @@ func TestFetchDownloadListAllPagesSequentially(t *testing.T) {
 				Page: api.Page[api.ModelDownloadResp]{
 					Items: []api.ModelDownloadResp{{ID: 1}},
 					Total: 3,
+					Page:  2, PageSize: 2,
 				},
 			},
 		},
@@ -181,6 +186,54 @@ func TestFetchDownloadListAllPagesSequentially(t *testing.T) {
 	}
 	if page.Total != 3 || !reflect.DeepEqual(page.Summary, summary) {
 		t.Fatalf("unexpected aggregate page: %#v", page)
+	}
+}
+
+type changingDownloadLister struct {
+	items []api.ModelDownloadResp
+}
+
+func (fake *changingDownloadLister) ListDownloadPage(options api.ModelDownloadListOptions) (api.ModelDownloadPage, error) {
+	if options.Page == 2 {
+		// Simulate progress moving the last task to the top between requests.
+		fake.items[0].UpdatedAt = time.Unix(1000, 0)
+	}
+	items := slices.Clone(fake.items)
+	slices.SortFunc(items, func(a, b api.ModelDownloadResp) int {
+		if options.Sort != "-id" {
+			if order := b.UpdatedAt.Compare(a.UpdatedAt); order != 0 {
+				return order
+			}
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
+	start := (options.Page - 1) * options.PageSize
+	end := min(start+options.PageSize, len(items))
+	return api.ModelDownloadPage{Page: api.Page[api.ModelDownloadResp]{
+		Items: items[start:end], Total: int64(len(items)), Page: options.Page, PageSize: options.PageSize,
+	}}, nil
+}
+
+func TestFetchDownloadListAllPagesWithConcurrentProgress(t *testing.T) {
+	fake := &changingDownloadLister{items: make([]api.ModelDownloadResp, 201)}
+	for i := range fake.items {
+		fake.items[i] = api.ModelDownloadResp{ID: uint(i + 1), UpdatedAt: time.Unix(int64(i), 0)}
+	}
+	page, err := fetchDownloadList(fake, api.ModelDownloadListOptions{
+		ListOptions: api.ListOptions{AllPages: true, PageSize: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[uint]bool, len(page.Items))
+	for _, item := range page.Items {
+		seen[item.ID] = true
+	}
+	if len(page.Items) != 201 || len(seen) != 201 {
+		t.Fatalf("received %d rows and %d unique IDs; want 201 of each", len(page.Items), len(seen))
+	}
+	if page.Items[0].ID != 1 || page.Items[1].ID != 201 {
+		t.Fatalf("lost updatedAt descending display order: first IDs %d, %d", page.Items[0].ID, page.Items[1].ID)
 	}
 }
 

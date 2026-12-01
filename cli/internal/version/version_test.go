@@ -153,21 +153,76 @@ func TestFileContractCompatibility(t *testing.T) {
 	}
 }
 
-func TestAdminJobExecContractCompatibility(t *testing.T) {
-	if APIVersion != 10 || MinSupportedBackendAPIVersion != 10 {
-		t.Fatalf("admin job exec contract = %d, minimum backend = %d, want 10/10",
+func TestUserContainerPermissionContractCompatibility(t *testing.T) {
+	if APIVersion < 6 || MinSupportedBackendAPIVersion < 8 {
+		t.Fatalf("user container permission contract = %d, minimum backend = %d, want >=6/>=8",
 			APIVersion, MinSupportedBackendAPIVersion)
 	}
-	if got := EvaluateCompatibility(9, 8); got != CompatibilityBackendTooOld {
-		t.Fatalf("backend without admin job exec: got %s, want %s", got, CompatibilityBackendTooOld)
+	for _, backendVersion := range []int{3, 4, 5} {
+		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
+			t.Fatalf("backend API %d with minimum CLI 3: got %s, want backend too old", backendVersion, got)
+		}
 	}
-	if got := evaluateCompatibility(7, 7, 10, 8); got != CompatibilityCLITooOld {
+}
+
+func TestTensorboardLogDirContractCompatibility(t *testing.T) {
+	if APIVersion < 5 || MinSupportedBackendAPIVersion < 8 {
+		t.Fatalf("TensorBoard log directory contract = %d, minimum backend = %d, want >=5/>=8",
+			APIVersion, MinSupportedBackendAPIVersion)
+	}
+	for _, backendVersion := range []int{3, 4, 5} {
+		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
+			t.Fatalf("backend API %d with minimum CLI 3: got %s, want backend too old", backendVersion, got)
+		}
+	}
+}
+
+func TestJobExecContractCompatibility(t *testing.T) {
+	if APIVersion < 7 || MinSupportedBackendAPIVersion < 7 {
+		t.Fatalf("job exec requires contract 7: CLI=%d minimum=%d", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := EvaluateCompatibility(6, 3); got != CompatibilityBackendTooOld {
+		t.Fatalf("backend API 6: got %s, want %s", got, CompatibilityBackendTooOld)
+	}
+	if got := EvaluateCompatibility(MinSupportedBackendAPIVersion, 3); got != CompatibilityCompatible {
+		t.Fatalf("current required backend: got %s, want %s", got, CompatibilityCompatible)
+	}
+}
+
+func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
+	if APIVersion < 8 || MinSupportedBackendAPIVersion < 8 {
+		t.Fatalf("atomic job approval contract = %d, minimum backend = %d, want >=8/>=8",
+			APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := EvaluateCompatibility(7, 3); got != CompatibilityBackendTooOld {
+		t.Fatalf("backend without approve-and-lock: got %s, want %s", got, CompatibilityBackendTooOld)
+	}
+	if got := evaluateCompatibility(7, 7, 8, 8); got != CompatibilityCLITooOld {
 		t.Fatalf("CLI with split job approval: got %s, want %s", got, CompatibilityCLITooOld)
 	}
-	if got := evaluateCompatibility(8, 8, 10, 8); got != CompatibilityCompatible {
-		t.Fatalf("v8 CLI on new backend: got %s, want %s", got, CompatibilityCompatible)
+	if got := EvaluateCompatibility(MinSupportedBackendAPIVersion, 8); got != CompatibilityCompatible {
+		t.Fatalf("backend with approve-and-lock: got %s, want %s", got, CompatibilityCompatible)
 	}
-	if got := EvaluateCompatibility(10, 8); got != CompatibilityCompatible {
-		t.Fatalf("backend with admin job exec: got %s, want %s", got, CompatibilityCompatible)
+}
+
+func TestUnifiedListContractCompatibility(t *testing.T) {
+	if APIVersion != 11 || MinSupportedBackendAPIVersion != 11 {
+		t.Fatalf("paginated list contract = %d, minimum backend = %d, want 11/11", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10} {
+		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
+			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
+		}
+	}
+	if got := EvaluateCompatibility(11, 8); got != CompatibilityCompatible {
+		t.Fatalf("backend API 11: got %s, want compatible", got)
+	}
+}
+
+func TestPreviousCLIContractsRemainCompatibleWithBackend(t *testing.T) {
+	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}} {
+		if got := evaluateCompatibility(client.api, client.minimumBackend, 11, 8); got != CompatibilityCompatible {
+			t.Fatalf("CLI API %d with Backend API 11/min CLI 8: got %s, want compatible", client.api, got)
+		}
 	}
 }

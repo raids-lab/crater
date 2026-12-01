@@ -40,6 +40,13 @@ func runAdminModelDownloadLs(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if !options.AllPages && options.Category == "" && options.Status == "" && options.Search == "" {
+		page, err := client.ListAdminDownloadPage(options.ListOptions)
+		if err != nil {
+			return cliErrFromAPI(err)
+		}
+		return writeListPage("downloads", page.Page, false, printDownloadTable)
+	}
 	downloads, err := client.ListAdminDownloads()
 	if err != nil {
 		return cliErrFromAPI(err)

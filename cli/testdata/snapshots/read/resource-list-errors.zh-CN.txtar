@@ -1,0 +1,15 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- zh-CN/duplicate-resource/argv --
+crater admin dataset ls --json --no-interactive
+-- zh-CN/duplicate-resource/exit --
+4
+-- zh-CN/duplicate-resource/stdout --
+-- zh-CN/duplicate-resource/stderr --
+{
+  "category": "api_error",
+  "code": "ERR_API_OTHER",
+  "message": "接口错误（未分类）：duplicate resource ID 1 on page 1; retry the command",
+  "context": {
+    "msg": "duplicate resource ID 1 on page 1; retry the command"
+  }
+}

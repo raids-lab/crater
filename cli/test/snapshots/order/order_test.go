@@ -126,12 +126,12 @@ func TestOrderReadWithResourceDetails(t *testing.T) {
 		case "/api/v1/approvalorder/18":
 			_, _ = io.WriteString(w, `{"code":0,"data":{"id":18,"name":"deleted-job","type":"job","status":"Approved"}}`)
 		case "/api/v1/approvalorder":
-			_, _ = io.WriteString(w, `{"code":0,"data":[
+			_, _ = io.WriteString(w, `{"code":0,"data":{"items":[
 				`+personalOrder+`,
 				{"id":9,"name":"my-job","type":"job","status":"Approved","createdAt":"2026-11-07T01:00:00Z","content":{"approvalorderExtensionHours":8,"approvedLock":{"durationMinutes":180}}},
 				{"id":8,"name":"my-job","type":"dataset","status":"Approved","createdAt":"2026-11-06T01:00:00Z"},
 				{"id":18,"name":"deleted-job","type":"job","status":"Approved"}
-			]}`)
+			],"total":4,"page":1,"page_size":200}}`)
 		case "/api/v1/approvalorder/17":
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"code":40301,"msg":"permission denied to view this approval order"}`)

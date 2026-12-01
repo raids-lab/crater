@@ -615,7 +615,7 @@ func (mgr *VolcanojobMgr) listJobs(c *gin.Context, defaultDays int, scope jobLis
 		resputil.HandleError(c, err)
 		return
 	}
-	jobs, total, err := findJobs(c, scope, &request, defaultDays)
+	jobs, total, err := findJobs(c.Request.Context(), scope, &request, defaultDays)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list jobs failed"))
 		return

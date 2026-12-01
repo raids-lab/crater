@@ -118,12 +118,20 @@ func runImageBuildList(cmd *cobra.Command, admin bool) error {
 	if err != nil {
 		return err
 	}
-	resp, err := client.ListKaniko(admin)
+	if options.AllPages {
+		items, err := api.FetchAllResourcePages(options, func(build api.KanikoInfo) uint { return build.ID }, func(current api.ListOptions) (api.Page[api.KanikoInfo], error) {
+			return client.ListKanikoPage(admin, current)
+		})
+		if err != nil {
+			return cliErrFromAPI(err)
+		}
+		return writeListPage("builds", api.Page[api.KanikoInfo]{Items: items}, true, printKanikoTable)
+	}
+	page, err := client.ListKanikoPage(admin, options)
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	page := paginateList(resp.KanikoList, options)
-	return writeListPage("builds", page, options.AllPages, printKanikoTable)
+	return writeListPage("builds", page, false, printKanikoTable)
 }
 
 func runImageBuildPipApt(cmd *cobra.Command, _ []string) error {

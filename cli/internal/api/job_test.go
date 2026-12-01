@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/imroc/req/v3"
@@ -55,7 +56,7 @@ func TestJobClientAdminListRoute(t *testing.T) {
 		if got := r.URL.Query().Get("days"); got != "-1" {
 			t.Errorf("days = %q, want -1", got)
 		}
-		writeJobTestResponse(t, w, Page[JobInfo]{})
+		writeJobTestResponse(t, w, Page[JobInfo]{Items: []JobInfo{}, Page: 1, PageSize: DefaultCLIPageSize})
 	})
 
 	page, err := client.ListJobs(JobListOptions{Admin: true, Days: -1})
@@ -261,7 +262,7 @@ func TestListJobsSendsShortcutJobTypes(t *testing.T) {
 				if got := request.URL.Query()["job_type"]; !reflect.DeepEqual(got, tt.want) {
 					t.Fatalf("job_type = %v, want %v", got, tt.want)
 				}
-				writeJobTestResponse(t, writer, Page[JobInfo]{})
+				writeJobTestResponse(t, writer, Page[JobInfo]{Items: []JobInfo{}, Page: 1, PageSize: DefaultCLIPageSize})
 			})
 
 			if _, err := client.ListJobs(tt.options); err != nil {
@@ -275,6 +276,7 @@ func TestFetchAllJobPagesSequentially(t *testing.T) {
 	requested := make([]string, 0, 2)
 	client := jobTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		page := request.URL.Query().Get("page")
+		pageNumber, _ := strconv.Atoi(page)
 		requested = append(requested, page)
 		items := map[string][]JobInfo{
 			"1": {{Name: "job-1"}, {Name: "job-2"}},
@@ -282,7 +284,7 @@ func TestFetchAllJobPagesSequentially(t *testing.T) {
 		}[page]
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(Response[Page[JobInfo]]{
-			Data: Page[JobInfo]{Items: items, Total: 3, PageSize: 2},
+			Data: Page[JobInfo]{Items: items, Total: 3, Page: pageNumber, PageSize: 2},
 		})
 	})
 
@@ -316,6 +318,30 @@ func TestJobCreateSysAdminOptInIsExplicit(t *testing.T) {
 			})
 			if _, err := client.CreateJupyterJob(CreateInteractiveJobRequest{JobCommonRequest: JobCommonRequest{Name: "job", SysAdminEnabled: enabled}}); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestListJobsRejectsInvalidPageEnvelope(t *testing.T) {
+	for _, tc := range []struct{ name, data string }{
+		{"legacy array", `[]`},
+		{"null data", `null`},
+		{"missing total", `{"items":[],"page":1,"page_size":15}`},
+		{"missing page", `{"items":[],"total":0,"page_size":15}`},
+		{"missing page size", `{"items":[],"total":0,"page":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := jobTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("page") != "1" || r.URL.Query().Get("page_size") != "15" {
+					t.Fatalf("job list did not request pagination: %s", r.URL)
+				}
+				writeJobTestResponse(t, w, json.RawMessage(tc.data))
+			})
+
+			page, err := client.ListJobs(JobListOptions{})
+			if err == nil || page.Items != nil || page.Page != 0 {
+				t.Fatalf("invalid pagination returned a page: %+v, error=%v", page, err)
 			}
 		})
 	}

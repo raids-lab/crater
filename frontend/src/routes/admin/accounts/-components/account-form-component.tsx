@@ -56,7 +56,7 @@ import { MetadataFormAccount } from '@/components/form/types'
 import { SandwichLayout } from '@/components/sheet/sandwich-sheet'
 
 import { IAccount, apiAccountCreate, apiAccountUpdate } from '@/services/api/account'
-import { apiAdminUserList } from '@/services/api/admin/user'
+import { apiAdminUserListAll } from '@/services/api/admin/user'
 import {
   apiAdminGetAccountBillingConfig,
   apiAdminUpdateAccountBillingConfig,
@@ -71,6 +71,10 @@ import { apiResourceList } from '@/services/api/resource'
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { handleApiErrorByCode } from '@/services/client'
 import { ERROR_RESOURCE_ALREADY_EXISTS, ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
+import {
+  invalidateAccountBilling,
+  invalidateAdminAccountLists,
+} from '@/services/query/pagination-cache'
 
 import { convertFormToQueueQuota, convertFormToQuota, convertQuotaToForm } from '@/utils/quota'
 import { globalSettings } from '@/utils/store'
@@ -162,7 +166,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
 
   const { data: userList } = useQuery({
     queryKey: ['admin', 'userlist'],
-    queryFn: apiAdminUserList,
+    queryFn: ({ signal }) => apiAdminUserListAll(signal),
     select: (res) =>
       res.data.map((user) => ({
         value: user.id.toString(),
@@ -400,9 +404,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
       }
     },
     onSuccess: async ({ billingConfigError }, { name }) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['admin', 'accounts'],
-      })
+      await invalidateAdminAccountLists(queryClient)
       if (billingConfigError) {
         toast.warning(t('toast.accountCreatedPartialFailure', { name, error: billingConfigError }))
       } else {
@@ -433,9 +435,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
     },
     onSuccess: async ({ billingConfigError, queueQuotaError }, { name }) => {
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ['admin', 'accounts'],
-        }),
+        invalidateAdminAccountLists(queryClient),
         queryClient.invalidateQueries({
           queryKey: ['admin', 'queue-quotas'],
         }),
@@ -444,9 +444,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
         }),
       ])
       if (account?.id) {
-        await queryClient.invalidateQueries({
-          queryKey: ['admin', 'accounts', account?.id, 'billing-config'],
-        })
+        await invalidateAccountBilling(queryClient, account.id)
       }
       if (queueQuotaError || billingConfigError) {
         toast.warning(

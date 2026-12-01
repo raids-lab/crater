@@ -27,6 +27,7 @@ import {
   JobPhase,
   apiAdminGetJobDetail,
 } from '@/services/api/vcjob'
+import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
 import { showErrorToast } from '@/utils/toast'
 
@@ -67,6 +68,7 @@ export function useApprovalOrderLock() {
     await adminApproveJobOrder(order.id, duration)
     toast.success(t('ApprovalOrderTable.toast.approveSuccess'))
     await Promise.all([
+      invalidateApprovalOrderLists(queryClient),
       queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorder', order.id] }),
       queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] }),
       queryClient.invalidateQueries({ queryKey: ['approvalorders'] }),

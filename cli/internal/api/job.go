@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"time"
@@ -223,6 +224,7 @@ func (c *Client) ListJobs(opts JobListOptions) (Page[JobInfo], error) {
 		prefix = AdminVCJobsPrefix
 	}
 	path := prefix
+	opts.ListOptions = opts.ListOptions.Normalize()
 	values := jobListValues(opts)
 	switch {
 	case opts.Username != "":
@@ -230,19 +232,16 @@ func (c *Client) ListJobs(opts JobListOptions) (Page[JobInfo], error) {
 	case opts.All && !opts.Admin:
 		path += "/all"
 	}
-	var result Response[Page[JobInfo]]
+	var result Response[json.RawMessage]
 	resp, err := c.httpClient.R().
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		SetQueryParamsFromValues(values).
 		Get(path)
-	if err != nil {
-		return Page[JobInfo]{}, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return Page[JobInfo]{}, err
 	}
-	return result.Data, nil
+	return decodeListPage[JobInfo](result.Data, resp.GetStatusCode(), opts.ListOptions)
 }
 
 func jobListValues(options JobListOptions) url.Values {
