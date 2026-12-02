@@ -291,9 +291,10 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		pattern := util.ContainsPattern(request.Search)
+		// Apply the same database case rules to both operands.
+		pattern := util.LiteralContainsPattern(request.Search)
 		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE ? ESCAPE ? OR LOWER(? ->> 'nickname') LIKE ? ESCAPE ?)",
+			"(LOWER(?) LIKE LOWER(?) ESCAPE ? OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ?)",
 			u.Name.RawExpr(), pattern, `\`, u.Attributes.RawExpr(), pattern, `\`,
 		))
 	}

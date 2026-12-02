@@ -103,7 +103,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	users[10].BannedTimestamp, users[11].BannedTimestamp = &bannedUntil, &bannedUntil
 	requireListSuccess(t, db.Create(&users).Error)
 	for id, attributes := range map[uint]string{
-		3: `{"nickname":"OldDisplay"}`, 4: `{"nickname":"VisibleHistory"}`,
+		3: `{"nickname":"OldDisplay"}`, 4: `{"nickname":"Élodie VisibleHistory"}`,
 		5: `{"nickname":"mix-both"}`, 6: `{"nickname":"mix-display"}`, 8: `{"nickname":"mix-role-mismatch"}`,
 		10: `{"nickname":"mix-status-mismatch"}`, 12: `{"nickname":"mix-banned"}`, 14: `{"nickname":"mix-deleted"}`,
 		15: `{"nickname":""}`, 17: `{"nickname":null}`,
@@ -191,7 +191,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			query string
 			ids   []uint
 		}{
-			{"  VISIBLEhistory  ", []uint{4}}, {"StaleOnly", nil}, {"MissingStale", nil}, {"NullStale", nil},
+			{"Élodie VisibleHistory", []uint{4}}, {"  VISIBLEhistory  ", []uint{4}},
+			{"StaleOnly", nil}, {"MissingStale", nil}, {"NullStale", nil},
 			{"json-user", []uint{17}}, {"null", nil}, {"empty-display", []uint{15}}, {"missing-display", []uint{16}},
 			{longName, []uint{18}}, {"中文", []uint{22, 21}},
 			{`O'REILLY%_\end`, []uint{21}}, {`NAME%_\END`, []uint{19}},
@@ -238,7 +239,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			sql := strings.NewReplacer("\"", "", "`", "").Replace(strings.ToLower(statement.sql))
 			sql = placeholders.ReplaceAllString(sql, "bind")
 			for _, fragment := range []string{
-				`(lower(users.name) like bind escape bind or lower(users.attributes ->> 'nickname') like bind escape bind)`,
+				`(lower(users.name) like lower(bind) escape bind or lower(users.attributes ->> 'nickname') like lower(bind) escape bind)`,
 				" and users.role in ", " and users.status in ", " and (users.banned_timestamp is null or ",
 				" and users.deleted_at is null",
 			} {
@@ -246,7 +247,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 					t.Errorf("SQL missing %q", fragment)
 				}
 			}
-			const pattern = `%o'reilly\%\_\\end%`
+			const pattern = `%O'Reilly\%\_\\end%`
 			wantArgs := []any{pattern, `\`, pattern, `\`}
 			if len(statement.args) < len(wantArgs) {
 				t.Fatalf("SQL should bind both search patterns and escape characters, got %#v", statement.args)
