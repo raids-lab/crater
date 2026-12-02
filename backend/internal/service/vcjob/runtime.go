@@ -15,7 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
-	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
@@ -105,23 +104,6 @@ func CalculateJobResources(job *batch.Job) v1.ResourceList {
 			return task.Replicas
 		},
 	)
-}
-
-func RestoreJobFromRecord(record *model.Job) (*batch.Job, error) {
-	if record == nil || record.Attributes.Data() == nil {
-		return nil, fmt.Errorf("job record has no stored template")
-	}
-
-	job := record.Attributes.Data().DeepCopy()
-	job.Status = batch.JobStatus{}
-	job.UID = ""
-	job.ResourceVersion = ""
-	job.Generation = 0
-	job.CreationTimestamp = metav1.Time{}
-	job.ManagedFields = nil
-	job.DeletionTimestamp = nil
-	job.DeletionGracePeriodSeconds = nil
-	return job, nil
 }
 
 func CreateForwardIngresses(

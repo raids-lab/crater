@@ -162,10 +162,15 @@ type GetCronjobConfigStatusReq struct {
 	Name []string `json:"name" form:"name"`
 }
 
+// GetCronjobConfigStatusRespItem omits Scheduled and NextRun when the serving replica is not the elected scheduler.
+// Timezone is the scheduler's default zone; a CRON_TZ= or TZ= prefix in a job's spec overrides it for that job.
 type GetCronjobConfigStatusRespItem struct {
-	Name    string                    `json:"name"`
-	Status  model.CronJobConfigStatus `json:"status"`
-	EntryID int                       `json:"entry_id"`
+	Name      string                    `json:"name"`
+	Status    model.CronJobConfigStatus `json:"status"`
+	EntryID   int                       `json:"entry_id"`
+	Scheduled *bool                     `json:"scheduled,omitempty"`
+	NextRun   *time.Time                `json:"next_run,omitempty"`
+	Timezone  string                    `json:"timezone"`
 }
 
 func (mgr *OperationsMgr) GetCronjobConfigStatus(c *gin.Context) {
@@ -183,12 +188,24 @@ func (mgr *OperationsMgr) GetCronjobConfigStatus(c *gin.Context) {
 		resputil.Error(c, err.Error(), resputil.ServiceError)
 		return
 	}
+	timezone := mgr.cronJobManager.Timezone()
+	states, scheduling := mgr.cronJobManager.ScheduleStates()
 	status := lo.SliceToMap(configs, func(item *model.CronJobConfig) (string, *GetCronjobConfigStatusRespItem) {
-		return item.Name, &GetCronjobConfigStatusRespItem{
-			Name:    item.Name,
-			Status:  item.Status,
-			EntryID: item.EntryID,
+		resp := &GetCronjobConfigStatusRespItem{
+			Name:     item.Name,
+			Status:   item.Status,
+			Timezone: timezone,
 		}
+		if !scheduling {
+			return item.Name, resp
+		}
+		state := states[item.Name]
+		resp.EntryID = int(state.EntryID)
+		resp.Scheduled = &state.Scheduled
+		if state.Scheduled && !state.NextRun.IsZero() {
+			resp.NextRun = &state.NextRun
+		}
+		return item.Name, resp
 	})
 	resputil.Success(c, status)
 }
