@@ -1,11 +1,15 @@
 import { QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
+import { HTTPError } from 'ky'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createFormControl } from 'react-hook-form'
 
 import { loadDatasetEditValues } from '../src/components/file/dataset-edit-values.ts'
-import { datasetDetailKey } from '../src/services/query/dataset-detail-cache.ts'
+import {
+  datasetDetailKey,
+  shouldRetryDatasetDetail,
+} from '../src/services/query/dataset-detail-cache.ts'
 
 const original = {
   id: 7,
@@ -15,14 +19,15 @@ const original = {
   extra: { tag: [], editable: true, weburl: '' },
 }
 
-function observeDetails(t, read) {
+function observeDetails(t, read, retry = false) {
   const client = new QueryClient()
   const queryKey = [...datasetDetailKey(original.id), 'user']
   client.setQueryData(queryKey, { data: [original] })
   const observer = new QueryObserver(client, {
     queryKey,
     staleTime: Infinity,
-    retry: false,
+    retry,
+    retryDelay: 0,
     queryFn: async () => ({ data: await read() }),
     select: (response) => response.data,
   })
@@ -88,6 +93,62 @@ test('a failed or empty detail read never opens a cached record and can be retri
 
   read = () => [{ ...original, describe: 'Recovered description' }]
   assert.equal((await open()).describe, 'Recovered description')
+})
+
+function detailHTTPError(status) {
+  const request = new Request('https://crater.example/api/v1/dataset/detail/7')
+  return new HTTPError(new Response(null, { status }), request, {})
+}
+
+for (const status of [400, 403, 404]) {
+  test(`opening the editor does not retry a detail request rejected with HTTP ${status}`, async (t) => {
+    let attempts = 0
+    const error = detailHTTPError(status)
+    const detail = observeDetails(
+      t,
+      () => {
+        attempts++
+        throw error
+      },
+      shouldRetryDatasetDetail
+    )
+
+    await assert.rejects(loadDatasetEditValues(detail.refetch, 'dataset'), error)
+    assert.equal(attempts, 1)
+  })
+}
+
+test('opening the editor retries a temporary detail service failure and reads the latest value', async (t) => {
+  let attempts = 0
+  const detail = observeDetails(
+    t,
+    () => {
+      attempts++
+      if (attempts === 1) throw detailHTTPError(503)
+      return [{ ...original, describe: 'Recovered description' }]
+    },
+    shouldRetryDatasetDetail
+  )
+
+  const values = await loadDatasetEditValues(detail.refetch, 'dataset')
+  assert.equal(values.describe, 'Recovered description')
+  assert.equal(attempts, 2)
+})
+
+test('a continuing detail service failure stops after the usual retry limit', async (t) => {
+  let attempts = 0
+  const error = detailHTTPError(503)
+  const detail = observeDetails(
+    t,
+    () => {
+      attempts++
+      throw error
+    },
+    shouldRetryDatasetDetail
+  )
+
+  await assert.rejects(loadDatasetEditValues(detail.refetch, 'dataset'), error)
+  assert.equal(attempts, 4)
 })
 
 test('opening offline does not queue an edit for when the connection returns', async (t) => {

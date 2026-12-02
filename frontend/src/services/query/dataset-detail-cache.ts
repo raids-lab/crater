@@ -1,6 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { HTTPError } from 'ky'
 
 export const datasetDetailKey = (id: number) => ['data', 'detail', id] as const
+
+export function shouldRetryDatasetDetail(failureCount: number, error: unknown) {
+  if (error instanceof HTTPError && [400, 403, 404].includes(error.response.status)) {
+    return false
+  }
+  return failureCount < 3
+}
 
 export function invalidateDatasetDetails(queryClient: QueryClient, id: number) {
   const queryKey = datasetDetailKey(id)

@@ -85,7 +85,10 @@ import {
 } from '@/services/api/dataset'
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
 import { queryAdminDataByID, queryDataByID } from '@/services/query/data'
-import { invalidateDatasetDetails } from '@/services/query/dataset-detail-cache'
+import {
+  invalidateDatasetDetails,
+  shouldRetryDatasetDetail,
+} from '@/services/query/dataset-detail-cache'
 import { type DatasetDirectory, datasetFilesLocation } from '@/services/query/dataset-files'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
@@ -95,6 +98,7 @@ import useIsAdmin from '@/hooks/use-admin'
 import { formatFileSize } from '@/utils/file-size'
 import { formatParameterCount } from '@/utils/model-metadata'
 import { atomUserInfo } from '@/utils/store'
+import { showErrorToast } from '@/utils/toast'
 
 import TooltipButton from '../button/tooltip-button'
 import { TimeDistance } from '../custom/time-distance'
@@ -153,10 +157,15 @@ export function SharedResourceTable({
   const user = useAtomValue(atomUserInfo)
   const isAdminMode = useIsAdmin()
   const detail = useQuery({
-    ...(isAdminMode ? queryAdminDataByID(datasetId) : queryDataByID(datasetId)),
+    ...(isAdminMode ? queryAdminDataByID(datasetId, 'caller') : queryDataByID(datasetId, 'caller')),
     enabled: loadedDataset !== undefined,
+    retry: shouldRetryDatasetDetail,
   })
   const data = detail.data?.[0]
+  useEffect(() => {
+    // Show background refresh errors only after the query has finished retrying.
+    if (detail.error) showErrorToast(detail.error)
+  }, [detail.error])
   useEffect(() => {
     // The breadcrumb uses the route loader's name. A description edit only needs the query.
     if (detail.isSuccess && data?.name !== loadedDataset?.name) {
