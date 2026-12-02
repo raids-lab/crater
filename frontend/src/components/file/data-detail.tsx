@@ -192,7 +192,12 @@ export function SharedResourceTable({
   const queryClient = useQueryClient()
   const baseStoragePath = data?.url?.replace(/\/+$/, '') ?? ''
   const [directory, setDirectory] = useState<DatasetDirectory>()
-  const { pathname, queryKey } = datasetFilesLocation(datasetId, baseStoragePath, directory)
+  const { pathname, queryKey } = datasetFilesLocation(
+    datasetId,
+    baseStoragePath,
+    data?.updatedAt,
+    directory
+  )
   useEffect(() => {
     setDirectory(undefined)
   }, [activeTab, datasetId, baseStoragePath])
@@ -238,8 +243,8 @@ export function SharedResourceTable({
 
   const queryDataset = useQuery({
     queryKey,
-    queryFn: async ({ queryKey: [, id, root, path] }) => {
-      const response = await apiGetDatasetFiles(id, path)
+    queryFn: async ({ queryKey: [, id, root, path], signal }) => {
+      const response = await apiGetDatasetFiles(id, path, signal)
 
       // Older storage-server versions return the resource directory itself for
       // a root request, then list its contents only after the same directory
@@ -249,7 +254,7 @@ export function SharedResourceTable({
         const rootName = root.split('/').filter(Boolean).at(-1)
         const [onlyEntry] = response.data ?? []
         if (response.data?.length === 1 && onlyEntry?.isdir && onlyEntry.name === rootName) {
-          return apiGetDatasetFiles(id, `/${rootName}`)
+          return apiGetDatasetFiles(id, `/${rootName}`, signal)
         }
       }
 
