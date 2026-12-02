@@ -692,6 +692,7 @@
   "cronPolicy.timeRange": "Time Range (minutes, TIME_RANGE)",
   "cronPolicy.timeRangeShort": "Detection window",
   "cronPolicy.timezoneHint": "The expression is evaluated in the server time zone {{timezone}}",
+  "cronPolicy.timezoneHintSpec": "The expression is evaluated in {{timezone}}, set by its time zone prefix",
   "cronPolicy.title": "Scheduled Policy",
   "cronPolicy.unitDays": "days",
   "cronPolicy.unitMinutes": "min",

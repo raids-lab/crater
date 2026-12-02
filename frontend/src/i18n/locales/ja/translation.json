@@ -692,6 +692,7 @@
   "cronPolicy.timeRange": "時間範囲（分、TIME_RANGE）",
   "cronPolicy.timeRangeShort": "検出範囲",
   "cronPolicy.timezoneHint": "式はサーバーのタイムゾーン {{timezone}} で解釈されます",
+  "cronPolicy.timezoneHintSpec": "式は先頭で指定されたタイムゾーン {{timezone}} で解釈されます",
   "cronPolicy.title": "スケジュールポリシー",
   "cronPolicy.unitDays": "日",
   "cronPolicy.unitMinutes": "分",

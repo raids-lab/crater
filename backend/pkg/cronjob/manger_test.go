@@ -151,11 +151,10 @@ func TestUpdateJobConfig(t *testing.T) {
 		So(manager.entries, ShouldNotContainKey, jobB)
 		So(manager.cron.Entry(idB).Valid(), ShouldBeFalse)
 		So(manager.cron.Entry(idA).Valid(), ShouldBeTrue)
-		stateB, ok := manager.GetScheduleState(jobB)
+		states, ok := manager.ScheduleStates()
 		So(ok, ShouldBeTrue)
-		So(stateB.Scheduled, ShouldBeFalse)
-		stateA, _ := manager.GetScheduleState(jobA)
-		So(stateA.Scheduled, ShouldBeTrue)
+		So(states[jobB].Scheduled, ShouldBeFalse)
+		So(states[jobA].Scheduled, ShouldBeTrue)
 	})
 
 	PatchConvey("a replica without leadership only writes the database", t, func() {
@@ -174,8 +173,23 @@ func TestUpdateJobConfig(t *testing.T) {
 		So(saved.Spec, ShouldEqual, "0 16 * * *")
 		So(manager.entries, ShouldBeEmpty)
 		So(manager.cron.Entries(), ShouldBeEmpty)
-		_, ok := manager.GetScheduleState(jobB)
+		_, ok := manager.ScheduleStates()
 		So(ok, ShouldBeFalse)
+	})
+}
+
+func TestScheduleStates(t *testing.T) {
+	PatchConvey("all jobs are read from one scheduler snapshot", t, func() {
+		manager, idA, idB := scheduledManager(t)
+		nextA := time.Date(2026, 12, 2, 16, 0, 0, 0, time.UTC)
+		snapshot := Mock((*cron.Cron).Entries).Return([]cron.Entry{{ID: idA, Next: nextA}}).Build()
+
+		states, ok := manager.ScheduleStates()
+
+		So(ok, ShouldBeTrue)
+		So(snapshot.MockTimes(), ShouldEqual, 1)
+		So(states[jobA], ShouldResemble, ScheduleState{EntryID: idA, Scheduled: true, NextRun: nextA})
+		So(states[jobB], ShouldResemble, ScheduleState{EntryID: idB})
 	})
 }
 
@@ -189,7 +203,7 @@ func TestStart(t *testing.T) {
 		So(manager.Start(ctx), ShouldBeNil)
 		So(sync.MockTimes(), ShouldEqual, 1)
 		So(manager.NeedLeaderElection(), ShouldBeTrue)
-		_, ok := manager.GetScheduleState(jobA)
+		_, ok := manager.ScheduleStates()
 		So(ok, ShouldBeFalse)
 	})
 }

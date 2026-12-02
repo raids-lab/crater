@@ -163,6 +163,7 @@ type GetCronjobConfigStatusReq struct {
 }
 
 // GetCronjobConfigStatusRespItem omits Scheduled and NextRun when the serving replica is not the elected scheduler.
+// Timezone is the scheduler's default zone; a CRON_TZ= or TZ= prefix in a job's spec overrides it for that job.
 type GetCronjobConfigStatusRespItem struct {
 	Name      string                    `json:"name"`
 	Status    model.CronJobConfigStatus `json:"status"`
@@ -188,16 +189,17 @@ func (mgr *OperationsMgr) GetCronjobConfigStatus(c *gin.Context) {
 		return
 	}
 	timezone := mgr.cronJobManager.Timezone()
+	states, scheduling := mgr.cronJobManager.ScheduleStates()
 	status := lo.SliceToMap(configs, func(item *model.CronJobConfig) (string, *GetCronjobConfigStatusRespItem) {
 		resp := &GetCronjobConfigStatusRespItem{
 			Name:     item.Name,
 			Status:   item.Status,
 			Timezone: timezone,
 		}
-		state, ok := mgr.cronJobManager.GetScheduleState(item.Name)
-		if !ok {
+		if !scheduling {
 			return item.Name, resp
 		}
+		state := states[item.Name]
 		resp.EntryID = int(state.EntryID)
 		resp.Scheduled = &state.Scheduled
 		if state.Scheduled && !state.NextRun.IsZero() {

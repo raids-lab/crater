@@ -81,20 +81,26 @@ func NewCronJobManager(
 	}
 }
 
-// GetScheduleState returns ok=false on a replica that does not run the scheduler, since it cannot see the leader's state.
-func (cm *CronJobManager) GetScheduleState(name string) (state ScheduleState, ok bool) {
+// ScheduleStates reads every job from a single scheduler snapshot, because each Entries call copies the whole table.
+// It returns ok=false on a replica that does not run the scheduler, since that replica cannot see the leader's state.
+func (cm *CronJobManager) ScheduleStates() (states map[string]ScheduleState, ok bool) {
 	cm.cronMutex.RLock()
 	defer cm.cronMutex.RUnlock()
 
 	if !cm.scheduling {
-		return ScheduleState{}, false
+		return nil, false
 	}
-	id, found := cm.entries[name]
-	if !found {
-		return ScheduleState{}, true
+	snapshot := cm.cron.Entries()
+	nextRuns := make(map[cron.EntryID]time.Time, len(snapshot))
+	for i := range snapshot {
+		nextRuns[snapshot[i].ID] = snapshot[i].Next
 	}
-	entry := cm.cron.Entry(id)
-	return ScheduleState{EntryID: id, Scheduled: entry.Valid(), NextRun: entry.Next}, true
+	states = make(map[string]ScheduleState, len(cm.entries))
+	for name, id := range cm.entries {
+		next, found := nextRuns[id]
+		states[name] = ScheduleState{EntryID: id, Scheduled: found, NextRun: next}
+	}
+	return states, true
 }
 
 // Timezone reports the offset cron specs are evaluated in; time.Local only ever names itself "Local".

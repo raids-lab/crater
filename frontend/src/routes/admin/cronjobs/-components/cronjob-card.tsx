@@ -75,6 +75,11 @@ export interface CronJobCardProps {
 
 const HIDDEN_PARAMS = ['jobTypes']
 
+// robfig/cron lets a CRON_TZ= or TZ= prefix override the scheduler's time zone for a single spec
+const SPEC_TIMEZONE_PREFIX = /^(?:CRON_TZ|TZ)=(\S+)\s+/
+
+const getSpecTimezone = (spec: string) => spec.match(SPEC_TIMEZONE_PREFIX)?.[1]
+
 const DAY_PARAMS = ['batchDays', 'interactiveDays']
 const MINUTE_PARAMS = ['timeRange', 'waitTime', 'waitMinitues']
 
@@ -141,6 +146,8 @@ export default function CronJobCard({
 
   const isSuspended = status === CronJobConfigStatus.Suspended
   const isMissingFromScheduler = !isSuspended && scheduled === false
+  const specTimezone = getSpecTimezone(cronSpec)
+  const effectiveTimezone = specTimezone ?? timezone
   const visibleParams = Object.entries(jobParams).filter(
     ([key, value]) => !HIDDEN_PARAMS.includes(key) && !Array.isArray(value)
   )
@@ -220,7 +227,7 @@ export default function CronJobCard({
   }
 
   const getScheduleSummary = (spec: string) => {
-    const value = spec.replace(/^CRON_TZ=\S+\s+/, '')
+    const value = spec.replace(SPEC_TIMEZONE_PREFIX, '')
     const everyMinutes = value.match(/^\*\/(\d+) \* \* \* \*$/)
     if (everyMinutes) {
       return t('cronPolicy.scheduleEveryMinutes', { count: Number(everyMinutes[1]) })
@@ -299,7 +306,7 @@ export default function CronJobCard({
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{getScheduleSummary(cronSpec)}</p>
             <p className="text-muted-foreground truncate font-mono text-xs">
-              {timezone ? `${cronSpec} · ${timezone}` : cronSpec}
+              {effectiveTimezone ? `${cronSpec} · ${effectiveTimezone}` : cronSpec}
             </p>
             {nextRun && !isSuspended && (
               <p className="text-muted-foreground truncate text-xs">
@@ -367,9 +374,11 @@ export default function CronJobCard({
                   placeholder="*/5 * * * *"
                 />
                 <p className="text-muted-foreground text-xs">{getScheduleSummary(cronSpec)}</p>
-                {timezone && (
+                {effectiveTimezone && (
                   <p className="text-muted-foreground text-xs">
-                    {t('cronPolicy.timezoneHint', { timezone })}
+                    {specTimezone
+                      ? t('cronPolicy.timezoneHintSpec', { timezone: specTimezone })
+                      : t('cronPolicy.timezoneHint', { timezone })}
                   </p>
                 )}
               </div>
