@@ -215,11 +215,17 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 		return fmt.Errorf("unable to set up vcjob controller: %w", err)
 	}
 
+	queueWarnings := extender.NewQueueWarnings(registerConfig.KubeClient, ms.backendConfig.Namespaces.Job)
+	if err := mgr.Add(queueWarnings); err != nil {
+		return fmt.Errorf("unable to add queue warnings informer: %w", err)
+	}
+	registerConfig.QueueWarnings = queueWarnings
+
 	// No port means the endpoint stays off: answering volcano requires a matching configmap change.
 	if ms.backendConfig.SchedulerExtenderPort != "" {
 		extenderServer := extender.New(
 			mgr.GetClient(),
-			mgr.GetEventRecorderFor("crater-volcano-extender"),
+			mgr.GetEventRecorderFor(extender.EventSource),
 			registerConfig.QueueQuotaService,
 			registerConfig.ConfigService,
 			ms.backendConfig.SchedulerExtenderPort,
