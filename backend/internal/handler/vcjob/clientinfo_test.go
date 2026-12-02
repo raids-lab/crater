@@ -32,7 +32,7 @@ func TestGetLabelAndAnnotationsClientInfo(t *testing.T) {
 		"base",
 		common,
 		nil,
-		util.ClientInfo{Type: model.ClientTypeCLI, Version: "1.4.1"},
+		"crater-cli/1.4.1",
 	)
 
 	var info util.ClientInfo

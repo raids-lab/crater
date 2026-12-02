@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/mileusna/useragent"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -27,7 +26,6 @@ import (
 
 const (
 	clientUserAgentPrefix = "crater-cli/"
-	clientInfoKey         = "crater-client-info"
 	maxUserAgentLength    = 512
 )
 
@@ -101,6 +99,10 @@ func normalizeBrowser(name string) string {
 		return "Samsung Internet"
 	case useragent.InternetExplorer, useragent.Msie:
 		return "Internet Explorer"
+	case "Huawei Browser":
+		return "Huawei Browser"
+	case "Miui Browser":
+		return "Miui Browser"
 	default:
 		return ""
 	}
@@ -168,30 +170,6 @@ func NormalizeClientInfo(info ClientInfo) ClientInfo {
 		info = ClientInfo{Type: model.ClientTypeUnknown}
 	}
 	return info
-}
-
-// SetClientInfo stores normalized metadata in the gin request context.
-func SetClientInfo(c *gin.Context, info ClientInfo) {
-	if c == nil {
-		return
-	}
-	c.Set(clientInfoKey, NormalizeClientInfo(info))
-}
-
-// GetClientInfo returns the parsed metadata, or unknown when unavailable.
-func GetClientInfo(c *gin.Context) ClientInfo {
-	if c == nil {
-		return ClientInfo{Type: model.ClientTypeUnknown}
-	}
-	value, ok := c.Get(clientInfoKey)
-	if !ok {
-		return ClientInfo{Type: model.ClientTypeUnknown}
-	}
-	info, ok := value.(ClientInfo)
-	if !ok {
-		return ClientInfo{Type: model.ClientTypeUnknown}
-	}
-	return NormalizeClientInfo(info)
 }
 
 func normalizeClientType(raw model.ClientType) model.ClientType {

@@ -309,6 +309,7 @@ func (r *VcJobReconciler) createOrUpdateJobRecord(ctx context.Context, record *m
 			"user_id",
 			"account_id",
 			"job_type",
+			"client_info",
 			"waiting_tolerance_seconds",
 			"status",
 			"pod_group_phase",

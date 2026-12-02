@@ -63,6 +63,20 @@ func TestParseClientInfo(t *testing.T) {
 			want: ClientInfo{Type: model.ClientTypeWeb, OS: "Windows", Browser: "Edge"},
 		},
 		{
+			name: "huawei android",
+			ua: "Mozilla/5.0 (Linux; Android 10; MED-LX9N; HMSCore 6.6.0.311) " +
+				"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.105 " +
+				"HuaweiBrowser/12.1.0.303 Mobile Safari/537.36",
+			want: ClientInfo{Type: model.ClientTypeWeb, OS: "Android", Browser: "Huawei Browser"},
+		},
+		{
+			name: "miui android",
+			ua: "Mozilla/5.0 (Linux; U; Android 11; ru-ru; Redmi Note 10S Build/RP1A.200720.011) " +
+				"AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/89.0.4389.116 " +
+				"Mobile Safari/537.36 XiaoMi/MiuiBrowser/12.13.2-gn",
+			want: ClientInfo{Type: model.ClientTypeWeb, OS: "Android", Browser: "Miui Browser"},
+		},
+		{
 			name: "curl",
 			ua:   "curl/8.7.1",
 			want: ClientInfo{Type: model.ClientTypeUnknown},

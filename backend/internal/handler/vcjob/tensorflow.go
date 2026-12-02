@@ -126,7 +126,7 @@ func (mgr *VolcanojobMgr) CreateTensorflowJob(c *gin.Context) {
 		baseURL,
 		&req.CreateJobCommon,
 		waitingToleranceSeconds,
-		util.GetClientInfo(c),
+		c.Request.UserAgent(),
 	)
 
 	// 4. Create the task spec
