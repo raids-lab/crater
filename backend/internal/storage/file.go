@@ -18,6 +18,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
@@ -258,11 +259,12 @@ func Download(c *gin.Context) {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
-	release := reserveStorageUse(c, realPath)
-	if release == nil {
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{ReadOnly: true}, realPath)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	defer release()
+	defer use.Release()
 	f, err := fs.FileSystem.OpenFile(c.Request.Context(), realPath, os.O_RDWR, 0)
 	if err != nil {
 		fmt.Println("err:", err)
@@ -548,11 +550,12 @@ func GetDatasetFiles(c *gin.Context) {
 		return
 	}
 
-	release := reserveStorageUse(c, realPath)
-	if release == nil {
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{ReadOnly: true}, realPath)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	defer release()
+	defer use.Release()
 	// Stat the target first so we can distinguish "not found in storage" from
 	// "is a directory" / "is a single file", and return an accurate error.
 	fi, err := fs.FileSystem.Stat(c.Request.Context(), realPath)

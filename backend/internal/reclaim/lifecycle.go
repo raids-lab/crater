@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -38,7 +39,7 @@ func addSnapshotUse(uses []model.DataReclaimReference, ref Reference, at time.Ti
 	return append(uses, snapshotUse(ref, at))
 }
 
-// 监听 Volcano Job 状态变化，及时释放占用，无需定时全量扫描。
+// 监听作业和镜像构建状态变化，及时释放占用。
 func (service *Service) watchLifecycle(ctx context.Context) {
 	queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Reference]())
 	defer queue.ShutDown()
@@ -75,9 +76,10 @@ func (service *Service) watchLifecycle(ctx context.Context) {
 		klog.Warningf("Idle data reclaim Volcano Job watch: %v", err)
 	}
 	factory.Start(ctx.Done())
+	go service.watchImageBuilds(ctx, queue)
 	go service.recheckWorkloadsAtMidnight(ctx, queue)
 	// Restart recovery also checks releases missed while the backend was stopped.
-	if err := enqueueStoredVolcanoJobs(ctx, queue); err != nil {
+	if err := enqueueStoredWorkloads(ctx, queue); err != nil {
 		klog.Warningf("Could not recover idle data reclaim workload registrations: %v", err)
 	}
 	for {
@@ -85,7 +87,7 @@ func (service *Service) watchLifecycle(ctx context.Context) {
 		if stopped {
 			return
 		}
-		if err := service.reconcileVolcanoJob(ctx, ref); err != nil {
+		if err := service.reconcileWorkload(ctx, ref); err != nil {
 			klog.V(workloadReconcileLogLevel).Infof("Idle data reclaim lifecycle %v: %v", ref, err)
 			queue.AddRateLimited(ref)
 		} else {
@@ -95,7 +97,7 @@ func (service *Service) watchLifecycle(ctx context.Context) {
 	}
 }
 
-func enqueueStoredVolcanoJobs(ctx context.Context, queue workqueue.TypedRateLimitingInterface[Reference]) error {
+func enqueueStoredWorkloads(ctx context.Context, queue workqueue.TypedRateLimitingInterface[Reference]) error {
 	var rows []model.Dataset
 	err := query.GetDB().WithContext(ctx).Unscoped().Select("reclaim_info").
 		Where("reclaim_info->'uses' IS NOT NULL").Find(&rows).Error
@@ -104,7 +106,7 @@ func enqueueStoredVolcanoJobs(ctx context.Context, queue workqueue.TypedRateLimi
 	}
 	for i := range rows {
 		for _, use := range rows[i].ReclaimInfo.Data().Uses {
-			if use.StorageKey == storageKey() && use.Kind == volcanoJobKind {
+			if use.StorageKey == storageKey() && trackedWorkloadKind(use.Kind) {
 				queue.Add(Reference{Kind: use.Kind, Namespace: use.Namespace, Name: use.Name})
 			}
 		}
@@ -119,7 +121,7 @@ func registeredWorkload(tx *gorm.DB, ref Reference) *gorm.DB {
 	return tx.Unscoped().Model(&model.Dataset{}).Where("reclaim_info @> CAST(? AS jsonb)", string(selector))
 }
 
-func (service *Service) reconcileVolcanoJob(ctx context.Context, ref Reference) error {
+func (service *Service) reconcileWorkload(ctx context.Context, ref Reference) error {
 	ctx, cancel := context.WithTimeout(ctx, workloadReconcileTimeout)
 	defer cancel()
 	db := query.GetDB().WithContext(ctx)
@@ -128,13 +130,12 @@ func (service *Service) reconcileVolcanoJob(ctx context.Context, ref Reference) 
 		return err
 	}
 	started := time.Now().UTC()
-	obj, err := service.dynamic.Resource(volcanoJobResource).Namespace(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+	obj, finished, err := service.getWorkload(ctx, ref)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	missing := apierrors.IsNotFound(err)
-	finished := missing || volcanoJobFinished(obj)
-	if finished {
+	missing := obj == nil
+	if missing || finished {
 		if err := service.verifyWorkloadPodsStopped(ctx, ref); err != nil {
 			return err
 		}
@@ -161,25 +162,47 @@ func (service *Service) reconcileVolcanoJob(ctx context.Context, ref Reference) 
 	})
 }
 
+func (service *Service) getWorkload(ctx context.Context, ref Reference) (obj metav1.Object, finished bool, err error) {
+	if ref.Kind == imageBuildJobKind {
+		job, err := service.kube.BatchV1().Jobs(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if err != nil || !isDockerfileBuild(job) {
+			return nil, false, err
+		}
+		return job, imageBuildFinished(job), nil
+	}
+	job, err := service.dynamic.Resource(volcanoJobResource).Namespace(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+	if err != nil {
+		return nil, false, err
+	}
+	return job, volcanoJobFinished(job), nil
+}
+
 func (service *Service) verifyWorkloadPodsStopped(ctx context.Context, ref Reference) error {
-	selector := labels.Set{volcanoJobNameLabel: ref.Name}.AsSelector().String()
+	label := volcanoJobNameLabel
+	if ref.Kind == imageBuildJobKind {
+		label = nativeJobNameLabel
+	}
+	selector := labels.Set{label: ref.Name}.AsSelector().String()
 	pods, err := service.kube.CoreV1().Pods(ref.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return err
 	}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		if volcanoPodStopped(pod) {
-			continue
-		}
-		for j := range pod.OwnerReferences {
-			if volcanoPodOwner(pod.Namespace, &pod.OwnerReferences[j]) == ref {
-				// 作业已结束，但其 Pod 尚未停用目录；只重查这个作业。
-				return fmt.Errorf("job %s/%s still has an active Volcano Pod", ref.Namespace, ref.Name)
-			}
+		if !workloadPodStopped(pod) && podBelongsToWorkload(pod, ref) {
+			return fmt.Errorf("job %s/%s still has an active Pod", ref.Namespace, ref.Name)
 		}
 	}
 	return nil
+}
+
+func podBelongsToWorkload(pod *v1.Pod, ref Reference) bool {
+	if ref.Kind == imageBuildJobKind {
+		owner := imageBuildPodOwner(pod)
+		return owner != nil && owner.Name == ref.Name
+	}
+	owner := metav1.GetControllerOfNoCopy(pod)
+	return owner != nil && volcanoPodOwner(pod.Namespace, owner) == ref
 }
 
 func volcanoPodOwner(namespace string, owner *metav1.OwnerReference) Reference {
@@ -210,7 +233,7 @@ func (service *Service) recheckWorkloadsAtMidnight(ctx context.Context, queue wo
 	due := nextMidnight(time.Now())
 	for waitForReclaim(ctx, nil, &due) {
 		checkCtx, cancel := context.WithTimeout(ctx, midnightCheckTimeout)
-		err := enqueueStoredVolcanoJobs(checkCtx, queue)
+		err := enqueueStoredWorkloads(checkCtx, queue)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {

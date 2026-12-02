@@ -47,9 +47,9 @@ type ReclaimCandidatesResponse struct {
 }
 
 type QueueReclaimRequest struct {
-	Filter     reclaim.Filter `json:"filter" binding:"required"`
-	DatasetIDs []uint         `json:"datasetIds" binding:"required"`
-	Confirm    bool           `json:"confirm"`
+	Filter     reclaim.Filter      `json:"filter" binding:"required"`
+	Selections []reclaim.Selection `json:"selections" binding:"required,dive"`
+	Confirm    bool                `json:"confirm"`
 }
 
 // AdminReclaimCandidates list idle model and dataset reclaim candidates.
@@ -95,7 +95,7 @@ func (mgr *DatasetMgr) AdminReclaimCandidates(c *gin.Context) {
 // @Produce json
 // @Security Bearer
 // @Accept json
-// @Param request body QueueReclaimRequest true "Confirmed resource IDs and their filters"
+// @Param request body QueueReclaimRequest true "Confirmed resource IDs, paths, versions, and filters"
 // @Success 200 {object} resputil.Response[reclaim.Batch]
 // @Failure 400 {object} resputil.Response[any]
 // @Failure 403 {object} resputil.Response[any]
@@ -107,14 +107,14 @@ func (mgr *DatasetMgr) AdminQueueReclaim(c *gin.Context) {
 	request.Filter.Days = 30
 	if err := c.ShouldBindJSON(&request); err != nil {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err,
-			"Invalid reclaim request. Provide filter and a non-empty datasetIds array."))
+			"Invalid reclaim request. Provide the selected resources with their IDs, paths, and versions."))
 		return
 	}
 	if !request.Confirm {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Confirm permanent removal of the selected resources."))
 		return
 	}
-	batch, err := mgr.reclaim.Queue(c.Request.Context(), util.GetToken(c).UserID, request.Filter, request.DatasetIDs)
+	batch, err := mgr.reclaim.Queue(c.Request.Context(), util.GetToken(c).UserID, request.Filter, request.Selections)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -128,7 +128,7 @@ func (mgr *DatasetMgr) AdminQueueReclaim(c *gin.Context) {
 // @Produce json
 // @Security Bearer
 // @Param before query string false "Batch ID cursor for older batches"
-// @Success 200 {object} resputil.Response[[]reclaim.BatchHeader]
+// @Success 200 {object} resputil.Response[reclaim.BatchPage]
 // @Failure 400 {object} resputil.Response[any]
 // @Failure 403 {object} resputil.Response[any]
 // @Failure 500 {object} resputil.Response[any]

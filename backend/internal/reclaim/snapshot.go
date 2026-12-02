@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
+	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 )
 
@@ -27,7 +28,6 @@ const (
 	volcanoJobNameLabel = "volcano.sh/job-name"
 )
 
-// 只保护 Volcano 作业及其尚在使用存储的 Pod。
 var volcanoJobResource = batch.SchemeGroupVersion.WithResource("jobs")
 
 type volumeAddress struct {
@@ -45,6 +45,10 @@ func (projection claimProjection) project(raw string) (string, bool) {
 	if err != nil {
 		relative = ""
 	}
+	return projection.projectRelative(relative)
+}
+
+func (projection claimProjection) projectRelative(relative string) (string, bool) {
 	absolute := path.Join(projection.claimRoot, relative)
 	if absolute == "." {
 		absolute = ""
@@ -139,6 +143,9 @@ func (service *Service) scan(ctx context.Context) (*snapshot, error) {
 	if err := result.scanVolcanoPods(ctx, service.kube, managed); err != nil {
 		return nil, err
 	}
+	if err := result.scanImageBuilds(ctx, service.kube, config.GetConfig().Namespaces.Job, managed); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -159,6 +166,11 @@ func (result *snapshot) addFor(
 		projection, exists := managed[claimKey(namespace, claim)]
 		if !exists {
 			return "", false
+		}
+		if ref.Kind == imageBuildJobKind {
+			// Build contexts can include paths outside the managed repository tree.
+			relative, _ := util.NormalizeResourcePath(subPath)
+			return projection.projectRelative(relative)
 		}
 		return projection.project(subPath)
 	}) {
@@ -205,7 +217,7 @@ func (result *snapshot) scanVolcanoPods(ctx context.Context, client kubernetes.I
 	}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		if volcanoPodStopped(pod) {
+		if workloadPodStopped(pod) {
 			continue
 		}
 		for j := range pod.OwnerReferences {
@@ -219,7 +231,7 @@ func (result *snapshot) scanVolcanoPods(ctx context.Context, client kubernetes.I
 	return nil
 }
 
-func volcanoPodStopped(pod *v1.Pod) bool {
+func workloadPodStopped(pod *v1.Pod) bool {
 	return pod.DeletionTimestamp == nil && (pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed)
 }
 

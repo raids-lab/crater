@@ -11,11 +11,12 @@ export interface ReclaimFilter {
 
 export interface ReclaimCandidate {
   datasetId: number
-  detailDatasetId?: number | null
+  detailDatasetId: number | null
   name: string
   userInfo?: IUserInfo
   category: 'model' | 'dataset'
   path: string
+  version: string
   sizeBytes: number
   createdAt: string
   idleSince: string
@@ -28,7 +29,12 @@ export interface ReclaimBatchHeader {
   id: string
   userId: number
   createdAt: string
-  operator?: IUserInfo | null
+  operator: IUserInfo | null
+}
+
+export interface ReclaimBatchPage {
+  items: ReclaimBatchHeader[]
+  nextCursor?: string
 }
 
 export interface ReclaimBatch extends ReclaimBatchHeader {
@@ -37,13 +43,13 @@ export interface ReclaimBatch extends ReclaimBatchHeader {
     id: number
     detailDatasetId?: number
     name: string
-    sizeBytes?: number
+    sizeBytes: number
     ownerId?: number
-    owner?: IUserInfo | null
+    owner: IUserInfo | null
     path: string
     state: 'Queued' | 'Deleting' | 'Deleted' | 'Skipped' | 'CleanupFailed'
     reason?: string
-    attempts?: number
+    attempts: number
     nextAttemptAt?: string
   }[]
 }
@@ -63,18 +69,21 @@ export const getReclaimCandidates = (filter: ReclaimFilter) => {
 }
 
 export const getReclaimBatches = (before: string) =>
-  apiV1Get<IResponse<ReclaimBatchHeader[]>>(`${base}/batches`, { searchParams: { before } })
+  apiV1Get<IResponse<ReclaimBatchPage>>(`${base}/batches`, { searchParams: { before } })
 
 export const getReclaimBatch = (batchID: string) =>
   apiV1Get<IResponse<ReclaimBatch>>(`${base}/batches/${batchID}`)
 
-export const queueReclaim = (filter: ReclaimFilter, datasetIds: number[]) =>
+export const queueReclaim = (
+  filter: ReclaimFilter,
+  selections: Pick<ReclaimCandidate, 'datasetId' | 'path' | 'version'>[]
+) =>
   apiV1Post<IResponse<ReclaimBatch>>(`${base}/batches`, {
     filter: {
       ...filter,
       createdBefore: filter.createdBefore ? `${filter.createdBefore}T00:00:00Z` : null,
     },
-    datasetIds,
+    selections,
     confirm: true,
   })
 

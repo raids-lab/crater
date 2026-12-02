@@ -17,7 +17,6 @@ import { useAtomValue } from 'jotai'
 import { ArrowLeft, ChevronDownIcon, ChevronUpIcon, CircleHelpIcon, InfoIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 import {
   AlertDialog,
@@ -33,6 +32,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -58,7 +66,6 @@ import UserLabel from '@/components/label/user-label'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableShell } from '@/components/query-table/shell'
 
-import { type IUser, apiAdminUserList } from '@/services/api/admin/user'
 import {
   type ReclaimBatch,
   type ReclaimBatchHeader,
@@ -70,8 +77,8 @@ import {
   queueReclaim,
   retryReclaim,
 } from '@/services/api/data-reclaim'
-import { type IDataset, apiAdminGetDataset } from '@/services/api/dataset'
-import { getApiErrorData } from '@/services/client'
+import { getApiErrorData, handleApiErrorByCode } from '@/services/client'
+import { ERROR_NO_ELIGIBLE_RECLAIM_RESOURCES } from '@/services/error_code'
 
 import usePaginationWithStorage from '@/hooks/use-pagination-with-storage'
 
@@ -88,24 +95,14 @@ const defaultFilter: ReclaimFilter = { days: 30, category: '', createdBefore: ''
 const emptyCandidates: ReclaimCandidate[] = []
 const candidateKey = ['admin', 'data-reclaim', 'candidates']
 const historyKey = ['admin', 'data-reclaim', 'history']
-const historyPageSize = 5
 const adminDatasetKey = ['admin', 'datasets']
-const selectActiveDatasetsById = ({ data }: { data: IDataset[] | null }) =>
-  new Map(data?.map((dataset) => [dataset.id, dataset]))
-const selectOperatorsById = ({ data }: { data: IUser[] | null }) =>
-  new Map(
-    data?.map(({ id, name, attributes }) => [
-      id,
-      { username: name, nickname: attributes?.nickname ?? '' },
-    ])
-  )
 
 function ReclaimResourceName({
   name,
   detailDatasetId,
 }: {
   name: string
-  detailDatasetId?: number
+  detailDatasetId?: number | null
 }) {
   if (!detailDatasetId) {
     return (
@@ -138,6 +135,7 @@ function IdleDataPage() {
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = usePaginationWithStorage('admin-idle-data')
   const [tab, setTab] = useState('candidates')
+  const [skippedItems, setSkippedItems] = useState<ReclaimCandidate[]>([])
   const [confirmation, setConfirmation] = useState<{
     phase: 'review' | 'confirm'
     items: ReclaimCandidate[]
@@ -151,15 +149,24 @@ function IdleDataPage() {
     mutationFn: (items: ReclaimCandidate[]) =>
       queueReclaim(
         filter,
-        items.map((item) => item.datasetId)
+        items.map(({ datasetId, path, version }) => ({ datasetId, path, version }))
       ),
-    onError: () => queryClient.invalidateQueries({ queryKey: candidateKey }),
-    onSuccess: async (result) => {
+    onMutate: () => setSkippedItems([]),
+    onError: (error, requested) => {
+      handleApiErrorByCode(error, {
+        [ERROR_NO_ELIGIBLE_RECLAIM_RESOURCES]: () => {
+          setConfirmation(undefined)
+          setSelection({})
+          setSkippedItems(requested)
+        },
+      })
+      return queryClient.invalidateQueries({ queryKey: candidateKey })
+    },
+    onSuccess: async (result, requested) => {
       setConfirmation(undefined)
       setSelection({})
-      if (result.data.skippedCount) {
-        toast.info(t('idleData.skippedOnSubmit', { count: result.data.skippedCount }))
-      }
+      const queuedIDs = new Set(result.data.items.map((item) => item.id))
+      setSkippedItems(requested.filter((item) => !queuedIDs.has(item.datasetId)))
       setTab('history')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: candidateKey }),
@@ -169,13 +176,6 @@ function IdleDataPage() {
     },
   })
   const items = candidates.data?.items ?? emptyCandidates
-  // Older backends omit the details ID even for entries that still exist.
-  const activeDatasets = useQuery({
-    queryKey: adminDatasetKey,
-    queryFn: apiAdminGetDataset,
-    select: selectActiveDatasetsById,
-    enabled: tab === 'candidates' && items.some((item) => item.detailDatasetId === undefined),
-  }).data
   const candidateError = getApiErrorData(candidates.error)
   const batchLimit = candidates.data?.batchLimit ?? 0
   const begin = (resources: ReclaimCandidate[]) => {
@@ -215,16 +215,11 @@ function IdleDataPage() {
         <DataTableColumnHeader column={column} title={t('adminDatasetTable.column.name')} />
       ),
       cell: ({ row }) => {
-        const { name, datasetIds, detailDatasetId } = row.original
-        const id =
-          detailDatasetId === undefined
-            ? datasetIds.find((datasetId) => activeDatasets?.has(datasetId))
-            : (detailDatasetId ?? undefined)
-        const entryDeleted = detailDatasetId === null || (activeDatasets !== undefined && !id)
+        const { name, detailDatasetId } = row.original
         return (
           <div className="flex items-center gap-2">
-            <ReclaimResourceName name={name} detailDatasetId={id} />
-            {entryDeleted && (
+            <ReclaimResourceName name={name} detailDatasetId={detailDatasetId} />
+            {detailDatasetId === null && (
               <SimpleTooltip
                 tooltip={t('idleData.entryDeleted')}
                 ariaLabel={t('idleData.entryDeleted')}
@@ -534,6 +529,36 @@ function IdleDataPage() {
           </AlertDialogContent>
         </AlertDialog>
       )}
+      {skippedItems.length > 0 && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSkippedItems([])
+          }}
+        >
+          <DialogContent showCloseButton={false}>
+            <DialogHeader>
+              <DialogTitle>
+                {t('idleData.skippedOnSubmit', { count: skippedItems.length })}
+              </DialogTitle>
+              <DialogDescription>{t('idleData.confirmSkippedAgain')}</DialogDescription>
+            </DialogHeader>
+            <ul className="max-h-[50vh] space-y-2 overflow-y-auto text-sm">
+              {skippedItems.map((item) => (
+                <li key={item.datasetId} className="break-words">
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-muted-foreground text-xs">{item.path}</p>
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button>{t('common.close')}</Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </section>
   )
 }
@@ -610,12 +635,10 @@ function ReclaimHistoryDetails({
             <dt className="text-muted-foreground">{t('idleData.datasetId')}</dt>
             <dd className="mt-0.5 tabular-nums">{item.id}</dd>
           </div>
-          {item.attempts !== undefined && (
-            <div>
-              <dt className="text-muted-foreground">{t('idleData.attempts')}</dt>
-              <dd className="mt-0.5 tabular-nums">{item.attempts}</dd>
-            </div>
-          )}
+          <div>
+            <dt className="text-muted-foreground">{t('idleData.attempts')}</dt>
+            <dd className="mt-0.5 tabular-nums">{item.attempts}</dd>
+          </div>
           {item.reason && item.nextAttemptAt && (
             <div className="col-span-2">
               <dt className="text-muted-foreground">{t('idleData.nextAttemptAt')}</dt>
@@ -638,16 +661,8 @@ function ReclaimHistory() {
     queryKey: [...historyKey, before],
     queryFn: async () => (await getReclaimBatches(before)).data,
   })
-  const page = batches.data?.slice(0, historyPageSize) ?? []
-  const nextCursor =
-    batches.data && batches.data.length > historyPageSize ? page.at(-1)?.id : undefined
-  // Older batch summaries only include the operator ID.
-  const { data: operatorsById } = useQuery({
-    queryKey: ['admin', 'userlist'],
-    queryFn: apiAdminUserList,
-    select: selectOperatorsById,
-    enabled: page.some((entry) => entry.operator === undefined && entry.userId > 0),
-  })
+  const page = batches.data?.items ?? []
+  const nextCursor = batches.data?.nextCursor
 
   return (
     <div className="space-y-4">
@@ -655,10 +670,7 @@ function ReclaimHistory() {
       {batches.isPending && <p role="status">{t('idleData.loading')}</p>}
       {batches.isSuccess && !page.length && <p>{t('idleData.noHistory')}</p>}
       {page.map((entry) => (
-        <ReclaimHistoryBatch
-          key={entry.id}
-          entry={{ ...entry, operator: entry.operator ?? operatorsById?.get(entry.userId) }}
-        />
+        <ReclaimHistoryBatch key={entry.id} entry={entry} />
       ))}
       {(pages.length > 1 || nextCursor) && (
         <div className="flex justify-end gap-2">
@@ -697,20 +709,7 @@ function ReclaimHistoryBatch({ entry }: { entry: ReclaimBatchHeader }) {
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: batchKey }),
   })
   const batchData = batch.data
-  // Older detail responses can only be supplemented while the dataset entry still exists.
-  const { data: legacyDatasets } = useQuery({
-    queryKey: adminDatasetKey,
-    queryFn: apiAdminGetDataset,
-    select: selectActiveDatasetsById,
-    staleTime: 30_000,
-    enabled:
-      open &&
-      !!batchData?.items.some(
-        (item) =>
-          item.state !== 'Deleted' && (item.owner === undefined || item.sizeBytes === undefined)
-      ),
-  })
-  const operator = entry.operator ?? batchData?.operator
+  const operator = entry.operator
   const operationTime = new Date(entry.createdAt).toLocaleString(i18n.language)
 
   return (
@@ -780,55 +779,48 @@ function ReclaimHistoryBatch({ entry }: { entry: ReclaimBatchHeader }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {batchData.items.map((item) => {
-                  const legacyDataset = legacyDatasets?.get(item.id)
-                  const owner = item.owner ?? legacyDataset?.userInfo
-                  const sizeBytes = item.sizeBytes ?? legacyDataset?.sizeBytes
-                  return (
-                    <TableRow key={item.id}>
-                      <TableCell className="px-4 py-3 align-top">
-                        <ReclaimResourceName
-                          name={item.name || `#${item.id}`}
-                          detailDatasetId={item.detailDatasetId}
-                        />
-                      </TableCell>
-                      <TableCell className="px-4 py-3 align-top tabular-nums">
-                        {sizeBytes && sizeBytes > 0 ? formatBytes(sizeBytes) : '—'}
-                      </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
-                        {owner?.username ? (
-                          <UserLabel info={owner} />
-                        ) : (
-                          <span className="text-muted-foreground tabular-nums">
-                            {item.ownerId ? '#' + item.ownerId : '—'}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
-                        <Badge
-                          variant={item.state === 'CleanupFailed' ? 'destructive' : 'secondary'}
+                {batchData.items.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="px-4 py-3 align-top">
+                      <ReclaimResourceName
+                        name={item.name || `#${item.id}`}
+                        detailDatasetId={item.detailDatasetId}
+                      />
+                    </TableCell>
+                    <TableCell className="px-4 py-3 align-top tabular-nums">
+                      {item.sizeBytes > 0 ? formatBytes(item.sizeBytes) : '—'}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 align-top">
+                      {item.owner?.username ? (
+                        <UserLabel info={item.owner} />
+                      ) : (
+                        <span className="text-muted-foreground tabular-nums">
+                          {item.ownerId ? '#' + item.ownerId : '—'}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 align-top">
+                      <Badge variant={item.state === 'CleanupFailed' ? 'destructive' : 'secondary'}>
+                        {t(`idleData.state.${item.state}`)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-lg px-4 py-3 align-top whitespace-normal">
+                      <ReclaimHistoryDetails item={item} batchID={batchData.id} />
+                    </TableCell>
+                    <TableCell className="px-4 py-3 align-top">
+                      {item.state === 'CleanupFailed' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={retry.isPending}
+                          onClick={() => retry.mutate(item.id)}
                         >
-                          {t(`idleData.state.${item.state}`)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="max-w-lg px-4 py-3 align-top whitespace-normal">
-                        <ReclaimHistoryDetails item={item} batchID={batchData.id} />
-                      </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
-                        {item.state === 'CleanupFailed' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={retry.isPending}
-                            onClick={() => retry.mutate(item.id)}
-                          >
-                            {t('idleData.retry')}
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                          {t('idleData.retry')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           )}

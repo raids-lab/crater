@@ -34,6 +34,7 @@ func (service *Service) Start(ctx context.Context) error {
 		if !ready {
 			runErr = service.initializeIdleBaseline(ctx)
 			if runErr == nil {
+				service.refreshTemporaryUses(ctx, nil)
 				ready = true
 				go service.watchLifecycle(ctx)
 			}
@@ -113,22 +114,25 @@ func (service *Service) processBatch(ctx context.Context, client *storagequota.C
 		return err
 	}
 
+	service.refreshBatchTemporaryUses(ctx, rows)
 	observed, scanErr := service.batchSnapshot(ctx)
 	for i := range rows {
 		row := &rows[i]
-		attempt, err := prepareItem(ctx, row.ID, batchID, observed, scanErr)
+		retryAt, err := prepareItem(ctx, row.ID, batchID, observed, scanErr)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if attempt == 0 {
+		if retryAt.IsZero() {
 			continue
 		}
 		if err := client.Reclaim(ctx, row.ID, batchID); err != nil && ctx.Err() == nil {
-			klog.Warningf("Idle data reclaim batch %s item %d: %v", batchID, row.ID, err)
-			if saveErr := rememberRequestFailure(ctx, row.ID, batchID, attempt, storagequota.ReclaimFailureReason(err)); saveErr != nil &&
+			if !errors.Is(err, storagequota.ErrReclaimBusy) {
+				klog.Warningf("Idle data reclaim batch %s item %d: %v", batchID, row.ID, err)
+			}
+			if saveErr := rememberRequestFailure(ctx, row.ID, batchID, retryAt, err); saveErr != nil &&
 				!errors.Is(saveErr, gorm.ErrRecordNotFound) {
 				klog.Warningf("Could not record reclaim failure for batch %s item %d: %v", batchID, row.ID, saveErr)
 			}
@@ -137,9 +141,9 @@ func (service *Service) processBatch(ctx context.Context, client *storagequota.C
 	return scanErr
 }
 
-// A positive result identifies the storage request attempt reserved by this transaction.
-func prepareItem(ctx context.Context, id uint, batchID string, observed *snapshot, scanErr error) (int, error) {
-	var attempt int
+// A nonzero result identifies the storage request attempt reserved by this transaction.
+func prepareItem(ctx context.Context, id uint, batchID string, observed *snapshot, scanErr error) (time.Time, error) {
+	var retryAt time.Time
 	err := withItem(ctx, id, batchID, []model.DataReclaimState{model.DataReclaimQueued, model.DataReclaimDeleting},
 		func(tx *gorm.DB, row *model.Dataset, related []model.Dataset) error {
 			op := row.ReclaimInfo.Data().Operation
@@ -183,33 +187,55 @@ func prepareItem(ctx context.Context, id uint, batchID string, observed *snapsho
 			op.Attempts++
 			op.NextAttemptAt = now.Add(time.Minute)
 			op.Reason = ""
-			attempt = op.Attempts
+			retryAt = op.NextAttemptAt
 			return saveOperation(tx, row)
 		},
 	)
-	return attempt, err
+	return retryAt, err
 }
 
-func rememberRequestFailure(ctx context.Context, id uint, batchID string, attempt int, reason string) error {
+func rememberRequestFailure(ctx context.Context, id uint, batchID string, retryAt time.Time, failure error) error {
 	return withItem(ctx, id, batchID, []model.DataReclaimState{model.DataReclaimDeleting},
 		func(tx *gorm.DB, row *model.Dataset, _ []model.Dataset) error {
 			op := row.ReclaimInfo.Data().Operation
-			// Keep a more specific removal error already reported by storage-server.
-			if op.Attempts != attempt || op.Reason != "" {
+			if !recordRequestFailure(op, retryAt, failure, time.Now().UTC()) {
 				return nil
 			}
-			op.Reason = reason
 			return saveOperation(tx, row)
 		},
 	)
+}
+
+func recordRequestFailure(op *model.DataReclaimOperation, retryAt time.Time, failure error, now time.Time) bool {
+	// Keep a more specific removal error already recorded by storage-server.
+	if !op.NextAttemptAt.Equal(retryAt) || op.Reason != "" {
+		return false
+	}
+	if errors.Is(failure, storagequota.ErrReclaimBusy) {
+		op.Attempts--
+		op.NextAttemptAt = now.Add(reclaimRetryDelay)
+		op.Reason = "Waiting for the storage cleanup lock."
+	} else {
+		op.Reason = storagequota.ReclaimFailureReason(failure)
+	}
+	return true
 }
 
 func hasActiveDownloads(tx *gorm.DB, relative string) (bool, error) {
 	var count int64
-	err := matchingDownloads(tx, []string{relative}).Where("deleted_at IS NULL AND status IN ?",
-		[]model.ModelDownloadStatus{model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading, model.ModelDownloadStatusPaused}).
-		Count(&count).Error
+	err := matchingActiveDownloads(tx, []string{relative}).Count(&count).Error
 	return count != 0, err
+}
+
+func hasActiveRead(rows []model.Dataset) bool {
+	for i := range rows {
+		for _, use := range rows[i].ReclaimInfo.Data().Uses {
+			if use.ReadOnly {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func beginDeletion(tx *gorm.DB, item *model.Dataset, related []model.Dataset, observed *snapshot, now time.Time) error {
@@ -227,13 +253,17 @@ func beginDeletion(tx *gorm.DB, item *model.Dataset, related []model.Dataset, ob
 		recordObservedMounts(item, op.Path, observed, now)
 		return skip("resource is in use")
 	}
+	if hasActiveRead(related) {
+		op.NextAttemptAt = now.Add(reclaimRetryDelay)
+		op.Reason = "Waiting for file reads to finish."
+		return saveOperation(tx, item)
+	}
 	data, err := catalogForRows(tx, related)
 	if err != nil {
 		return err
 	}
-	candidate, exists := data.candidates[op.Path]
-	if !exists || candidate.DatasetID != item.ID || data.blocked.overlaps(op.Path) ||
-		candidate.IdleSince.IsZero() || candidate.IdleSince.After(now.AddDate(0, 0, -op.IdleDays)) {
+	candidate := data.candidates[op.Path]
+	if !candidate.matchesOperation(item.ID, op, now) || data.blocked.overlaps(op.Path) {
 		return skip("resource changed or is in use")
 	}
 	active, err := hasActiveDownloads(tx, op.Path)
@@ -256,6 +286,12 @@ func beginDeletion(tx *gorm.DB, item *model.Dataset, related []model.Dataset, ob
 	return nil
 }
 
+func (candidate *Candidate) matchesOperation(id uint, op *model.DataReclaimOperation, now time.Time) bool {
+	return candidate != nil && candidate.DatasetID == id &&
+		(op.ResourceVersion == "" || candidate.Version == op.ResourceVersion) &&
+		!candidate.IdleSince.IsZero() && !candidate.IdleSince.After(now.AddDate(0, 0, -op.IdleDays))
+}
+
 func recordObservedMounts(item *model.Dataset, relative string, observed *snapshot, now time.Time) {
 	info := item.ReclaimInfo.Data()
 	for ref, paths := range observed.mounts {
@@ -267,7 +303,7 @@ func recordObservedMounts(item *model.Dataset, relative string, observed *snapsh
 	if len(info.Uses) == 0 {
 		item.ReclaimIdleSince = &now
 	}
-	setReclaimInfo(item, info)
+	setReclaimInfo(item, &info)
 }
 
 func (service *Service) Retry(ctx context.Context, batchID string, id uint) error {

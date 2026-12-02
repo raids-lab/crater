@@ -123,19 +123,22 @@ func (tree *candidateTree) collect(occupied *pathIndex, result *[]Candidate) {
 	}
 }
 
+func (filter Filter) matchesCandidate(candidate *Candidate, idleCutoff time.Time) bool {
+	if candidate.IdleSince.IsZero() || candidate.IdleSince.After(idleCutoff) ||
+		filter.Category != "" && candidate.Category != filter.Category ||
+		filter.CreatedBefore != nil && !candidate.CreatedAt.Before(filter.CreatedBefore.AddDate(0, 0, 1)) {
+		return false
+	}
+	return candidate.operation == nil || candidate.operation.State != model.DataReclaimQueued
+}
+
 func (data *catalog) matchingCandidates(filter Filter, now time.Time) []Candidate {
 	cutoff := now.AddDate(0, 0, -filter.Days)
 	var tree candidateTree
 	for _, candidate := range data.candidates {
-		if candidate.IdleSince.IsZero() || candidate.IdleSince.After(cutoff) ||
-			filter.Category != "" && candidate.Category != filter.Category ||
-			filter.CreatedBefore != nil && !candidate.CreatedAt.Before(filter.CreatedBefore.AddDate(0, 0, 1)) {
-			continue
+		if filter.matchesCandidate(candidate, cutoff) {
+			tree.add(candidate)
 		}
-		if op := candidate.operation; op != nil && op.State == model.DataReclaimQueued {
-			continue
-		}
-		tree.add(candidate)
 	}
 	result := make([]Candidate, 0)
 	tree.collect(&data.blocked, &result)
@@ -147,6 +150,7 @@ func (service *Service) Candidates(ctx context.Context, filter Filter) ([]Candid
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
+	service.refreshTemporaryUses(ctx, nil)
 	tx := query.GetDB().WithContext(ctx)
 	data, err := loadCatalog(tx)
 	if err != nil {
@@ -209,8 +213,8 @@ func reconcileBaselineDataset(row *model.Dataset, scanned *snapshot, now time.Ti
 	changed := info.NeedsBaseline
 	uses := info.Uses[:0]
 	for _, use := range info.Uses {
-		// 扫描范围调整后，清除本存储旧的非 Volcano 占用；保留请求级保护和其他存储的登记。
-		if use.StorageKey == storageKey() && use.Kind != "" && use.Kind != volcanoJobKind {
+		// 清除旧版登记的其他工作负载占用，保留请求和其他存储的登记。
+		if use.StorageKey == storageKey() && use.Kind != "" && !trackedWorkloadKind(use.Kind) {
 			changed = true
 			continue
 		}
@@ -236,7 +240,7 @@ func reconcileBaselineDataset(row *model.Dataset, scanned *snapshot, now time.Ti
 	} else {
 		row.ReclaimIdleSince = nil
 	}
-	setReclaimInfo(row, info)
+	setReclaimInfo(row, &info)
 	return true
 }
 
@@ -249,6 +253,6 @@ func clearEmptyDatasetBaseline(row *model.Dataset) bool {
 	info.Uses = nil
 	info.NeedsBaseline = false
 	row.ReclaimIdleSince = nil
-	setReclaimInfo(row, info)
+	setReclaimInfo(row, &info)
 	return true
 }

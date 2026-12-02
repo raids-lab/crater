@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/pkg/storagequota"
 )
 
 func TestIdleWorkerWaitsForNotification(t *testing.T) {
@@ -66,5 +69,20 @@ func TestNextMidnightUsesBeijingTime(t *testing.T) {
 		if got := nextMidnight(now).UTC().Format(time.RFC3339); got != test.want {
 			t.Fatalf("next midnight for %s = %s, want %s", test.now, got, test.want)
 		}
+	}
+}
+
+func TestLockContentionDefersWithoutConsumingAttempt(t *testing.T) {
+	now := time.Now().UTC()
+	retryAt := now.Add(time.Minute)
+	op := &model.DataReclaimOperation{State: model.DataReclaimDeleting, Attempts: 2, NextAttemptAt: retryAt}
+	if !recordRequestFailure(op, retryAt, storagequota.ErrReclaimBusy, now) {
+		t.Fatal("busy response was not recorded")
+	}
+	if op.Attempts != 1 || op.State != model.DataReclaimDeleting || !op.NextAttemptAt.Equal(now.Add(reclaimRetryDelay)) {
+		t.Fatalf("unexpected operation after lock contention: %+v", op)
+	}
+	if recordRequestFailure(op, retryAt, storagequota.ErrReclaimBusy, now) {
+		t.Fatal("a stale response changed the new attempt")
 	}
 }

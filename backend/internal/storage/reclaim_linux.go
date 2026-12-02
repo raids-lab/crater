@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"syscall"
@@ -17,6 +18,9 @@ func lockReclaimStorage(root *os.Root) (func(), error) {
 	}
 	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		file.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errReclaimStorageBusy
+		}
 		return nil, err
 	}
 	return func() { file.Close() }, nil

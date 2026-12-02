@@ -13,7 +13,6 @@ import type { useDatasetMountCandidates } from '@/hooks/use-dataset-mount-candid
 type DatasetMountSelectProps = ReturnType<typeof useDatasetMountCandidates> & {
   current: string
   disabled: boolean
-  pageSize?: number
   onSelect: (dataset: IDataset) => void
   onMultiSelect: (datasets: IDataset[], parentPath: string) => void
 }
@@ -21,7 +20,6 @@ type DatasetMountSelectProps = ReturnType<typeof useDatasetMountCandidates> & {
 export function DatasetMountSelect({
   current,
   disabled,
-  pageSize,
   onSelect,
   onMultiSelect,
   scope,
@@ -73,7 +71,6 @@ export function DatasetMountSelect({
       current={current}
       disabled={disabled}
       useDialog
-      pageSize={pageSize}
       disabledValues={disabledValues}
       renderLabel={(item) => <DatasetItem item={item} />}
       handleSelect={(value) => {

@@ -225,16 +225,13 @@ func datasetReclaimMigration() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202611241335",
 		Migrate: func(tx *gorm.DB) error {
-			if err := verifyLegacyReclaimIsQuiescent(tx); err != nil {
-				return err
-			}
 			for _, field := range []string{"ReclaimIdleSince", "ReclaimInfo"} {
 				if err := addColumnIfMissing(tx, "datasets", &model.Dataset{}, field); err != nil {
 					return err
 				}
 			}
-			if err := tx.Exec(`UPDATE datasets SET reclaim_idle_since = CURRENT_TIMESTAMP,
-				reclaim_info = jsonb_set(reclaim_info, '{needsBaseline}', 'true'::jsonb)
+			// 存量资源的空闲起点由首次占用扫描确定。
+			if err := tx.Exec(`UPDATE datasets SET reclaim_info = '{"needsBaseline": true}'::jsonb
 				WHERE type IN ('model', 'dataset') AND reclaim_info = '{}'::jsonb`).Error; err != nil {
 				return err
 			}
@@ -267,28 +264,6 @@ func datasetReclaimMigration() *gormigrate.Migration {
 			return nil
 		},
 	}
-}
-
-// Old deployments keep their historical metadata. Resolve active legacy work
-// before switching the guard and the worker to the new schema.
-func verifyLegacyReclaimIsQuiescent(tx *gorm.DB) error {
-	for _, check := range []struct{ table, column, filter string }{
-		{"data_reclaim_items", "", "state IN ('Queued','Deleting','CleanupFailed')"},
-		{"data_reclaim_uses", "", "released_at IS NULL AND (kind = '' OR NOT observed)"},
-		{"model_downloads", "reclaim_info", "reclaim_info->'operation'->>'state' IN ('Queued','Deleting','CleanupFailed')"},
-	} {
-		if !tx.Migrator().HasTable(check.table) || check.column != "" && !tx.Migrator().HasColumn(check.table, check.column) {
-			continue
-		}
-		var count int64
-		if err := tx.Table(check.table).Where(check.filter).Count(&count).Error; err != nil {
-			return err
-		}
-		if count > 0 {
-			return fmt.Errorf("resolve existing idle reclaim operations or unconfirmed submissions in %s before upgrading", check.table)
-		}
-	}
-	return nil
 }
 
 //nolint:gocyclo // The migration registry initializes the existing schema and seed data.

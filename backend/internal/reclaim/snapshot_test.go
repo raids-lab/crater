@@ -6,13 +6,16 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	kubetesting "k8s.io/client-go/testing"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/pkg/config"
@@ -115,6 +118,92 @@ func TestSnapshotProtectsTerminatingVolcanoPodAfterJobDeletion(t *testing.T) {
 	}
 }
 
+func TestSnapshotProtectsOnlyDockerfileBuildMounts(t *testing.T) {
+	const namespace = "jobs"
+	podSpec := func(source string) v1.PodSpec {
+		return v1.PodSpec{
+			Volumes: []v1.Volume{{
+				Name: "data", VolumeSource: v1.VolumeSource{PersistentVolumeClaim: &v1.PersistentVolumeClaimVolumeSource{ClaimName: "main"}},
+			}},
+			Containers: []v1.Container{{
+				Name: "buildkit", VolumeMounts: []v1.VolumeMount{{Name: "data", MountPath: "/workspace/data", SubPath: source}},
+			}},
+		}
+	}
+	newJob := func(name string, source model.BuildSource) *batchv1.Job {
+		return &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name, Namespace: namespace, UID: types.UID(name), Labels: map[string]string{"app": "image-create"},
+				Annotations: map[string]string{imageBuildSourceAnnotation: string(source)},
+			},
+			Spec: batchv1.JobSpec{Template: v1.PodTemplateSpec{Spec: podSpec("shared/Models/Qwen/" + name)}},
+		}
+	}
+	running := newJob("pending-dockerfile", model.Dockerfile)
+	running.Spec.Template.Spec.Containers[0].VolumeMounts = append(running.Spec.Template.Spec.Containers[0].VolumeMounts,
+		v1.VolumeMount{Name: "data", MountPath: "/workspace/experiment", SubPath: "users/name/epoch:01"})
+	finished := newJob("completed-dockerfile", model.Dockerfile)
+	finished.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: v1.ConditionTrue}}
+	unrelated := newJob("unrelated", model.Dockerfile)
+	unrelated.Labels = nil
+	envd := newJob("envd", model.EnvdRaw)
+	otherNamespace := newJob("other-namespace", model.Dockerfile)
+	otherNamespace.Namespace = "another"
+	newPod := func(name, job string, uid types.UID) *v1.Pod {
+		owner := true
+		return &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name, Namespace: namespace, Labels: map[string]string{nativeJobNameLabel: job},
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: "batch/v1", Kind: "Job", Name: job, UID: uid, Controller: &owner,
+				}},
+			},
+			Spec:   podSpec("shared/Models/Qwen/" + name),
+			Status: v1.PodStatus{Phase: v1.PodRunning},
+		}
+	}
+	legacy := newPod("legacy-terminating", finished.Name, finished.UID)
+	deleting := metav1.Now()
+	legacy.DeletionTimestamp = &deleting
+	marked := newPod("marked-after-job-deletion", "gone", "gone")
+	marked.Labels[ImageBuildPodLabel] = "true"
+	stopped := newPod("already-stopped", finished.Name, finished.UID)
+	stopped.Status.Phase = v1.PodSucceeded
+	previous := newPod("same-name-different-owner", finished.Name, "another-job-uid")
+
+	client := kubefake.NewSimpleClientset(running, finished, unrelated, envd, otherNamespace, legacy, marked, stopped, previous)
+	result := &snapshot{}
+	if err := result.scanImageBuilds(t.Context(), client, namespace, map[string]claimProjection{
+		"jobs/main": {storageRoot: "ceph/crater", claimRoot: "ceph/crater"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	roots := result.paths.roots("")
+	slices.Sort(roots)
+	want := []string{"shared/Models/Qwen/legacy-terminating", "shared/Models/Qwen/marked-after-job-deletion",
+		"shared/Models/Qwen/pending-dockerfile", "users/name/epoch:01"}
+	if !slices.Equal(roots, want) {
+		t.Fatalf("protected paths = %v, want %v", roots, want)
+	}
+	if got := client.Actions(); len(got) != 3 || got[0].GetNamespace() != namespace ||
+		got[0].(kubetesting.ListAction).GetListRestrictions().Labels.String() != imageBuildJobSelector {
+		t.Fatalf("build scan used unexpected queries: %+v", got)
+	}
+	service := NewService(client, nil)
+	ref := Reference{Kind: imageBuildJobKind, Namespace: namespace, Name: finished.Name}
+	if err := service.verifyWorkloadPodsStopped(t.Context(), ref); err == nil {
+		t.Fatal("a completed Job released protection while a build Pod was terminating")
+	}
+	for _, pod := range []*v1.Pod{legacy, previous} {
+		if err := client.CoreV1().Pods(namespace).Delete(t.Context(), pod.Name, metav1.DeleteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.verifyWorkloadPodsStopped(t.Context(), ref); err != nil {
+		t.Fatalf("stopped build remained protected: %v", err)
+	}
+}
+
 func TestUnrecognizedVolcanoTemplateKeepsStorageProtected(t *testing.T) {
 	for _, spec := range []map[string]any{
 		{},
@@ -138,7 +227,7 @@ func TestUnrecognizedVolcanoTemplateKeepsStorageProtected(t *testing.T) {
 	}
 }
 
-func TestNonVolcanoWorkloadDoesNotRegisterOccupancy(t *testing.T) {
+func TestUntrackedWorkloadDoesNotRegisterOccupancy(t *testing.T) {
 	configureSnapshotTest(t)
 	for _, kind := range []string{"Pod", "Job", "Deployment", "ModelServing", "AIJob", "RecommendDLJob"} {
 		reservation, err := BeginUse(context.Background(), Reference{Kind: kind, Namespace: "jobs", Name: "ignored"}, "../invalid")
@@ -166,7 +255,7 @@ func TestBaselineClearsExcludedUsesAndPreservesVolcanoAndRequests(t *testing.T) 
 			scanned.indexFor(ref).add("shared/Models/Qwen")
 		}
 		row := &model.Dataset{URL: "shared/Models/Qwen/model"}
-		setReclaimInfo(row, info)
+		setReclaimInfo(row, &info)
 		if !reconcileBaselineDataset(row, scanned, now) {
 			t.Fatal("excluded old uses were not removed")
 		}
@@ -212,7 +301,7 @@ func TestBaselineClearsEmptyDatasetOccupancyOnce(t *testing.T) {
 		row.DeletedAt.Time = now.Add(-time.Hour)
 		row.DeletedAt.Valid = true
 		deletedAt := row.DeletedAt
-		setReclaimInfo(&row, model.DataReclaimInfo{NeedsBaseline: true, Uses: []model.DataReclaimReference{
+		setReclaimInfo(&row, &model.DataReclaimInfo{NeedsBaseline: true, Uses: []model.DataReclaimReference{
 			snapshotUse(ref, now.Add(-time.Hour)),
 		}})
 		if !reconcileBaselineDataset(&row, scanned, now) {

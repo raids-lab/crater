@@ -63,6 +63,13 @@ func DownloadPath(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	public, err := StoragePath(PublicPath(""))
+	if err != nil {
+		return "", err
+	}
+	if public != "" && (relative == public || strings.HasPrefix(relative, public+"/")) {
+		return relative, nil
+	}
 	if relative == "public" {
 		return StoragePath(PublicPath(""))
 	}
@@ -85,17 +92,19 @@ type Reference struct {
 	Kind      string
 	Namespace string
 	Name      string
+	ReadOnly  bool
 }
 
 type Reservation struct {
-	key  string
-	id   string
-	rows []uint
+	key       string
+	id        string
+	rows      []uint
+	temporary bool
 }
 
 func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservation, error) {
 	key := storageKey()
-	if key == "" || (ref.Kind != "" && ref.Kind != volcanoJobKind) {
+	if key == "" || (ref.Kind != "" && !trackedWorkloadKind(ref.Kind)) {
 		return Reservation{}, nil
 	}
 	var mounts pathIndex
@@ -114,8 +123,12 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 	}
 	registration := model.DataReclaimReference{
 		ID: uuid.NewString(), StorageKey: key, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name,
+		ReadOnly: ref.ReadOnly,
 	}
-	reservation := Reservation{key: key, id: registration.ID}
+	reservation := Reservation{key: key, id: registration.ID, temporary: ref.Kind == ""}
+	if reservation.temporary {
+		registration.RequestOwner = currentRequestOwner()
+	}
 	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := lockDatasets(tx, paths)
 		if err != nil {
@@ -135,7 +148,7 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 				row.ReclaimIdleSince = nil
 			}
 			info.Uses = append(info.Uses, registration)
-			setReclaimInfo(row, info)
+			setReclaimInfo(row, &info)
 			reservation.rows = append(reservation.rows, row.ID)
 		}
 		return saveDatasetReclaim(tx, rows)
@@ -148,8 +161,10 @@ func checkOperationBeforeUse(tx *gorm.DB, op *model.DataReclaimOperation, use *m
 	case model.DataReclaimDeleting, model.DataReclaimFailed:
 		return bizerr.Conflict.ResourceStatusError.New("Resource cleanup is in progress or awaiting retry. Try again after cleanup completes.")
 	case model.DataReclaimQueued:
-		op.State = model.DataReclaimSkipped
-		op.Reason = "resource used again after confirmation"
+		if !use.ReadOnly {
+			op.State = model.DataReclaimSkipped
+			op.Reason = "resource used again after confirmation"
+		}
 	}
 	if use.Kind != "" && op.StorageKey == use.StorageKey && op.ReclaimedAt != nil {
 		return checkReclaimedPath(tx, op, paths)
@@ -219,9 +234,26 @@ func (reservation Reservation) finish(confirm bool) {
 	if len(reservation.rows) == 0 {
 		return
 	}
+	if err := reservation.update(confirm); err != nil {
+		klog.Warningf("Could not update data reclaim registration %s: %v", reservation.id, err)
+		if reservation.temporary && !confirm {
+			reservation.retryRelease()
+		}
+	}
+}
+
+func (reservation Reservation) retryRelease() {
+	time.AfterFunc(reclaimRetryDelay, func() {
+		if err := reservation.update(false); err != nil {
+			reservation.retryRelease()
+		}
+	})
+}
+
+func (reservation Reservation) update(confirm bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), reservationUpdateTimeout)
 	defer cancel()
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []model.Dataset
 		if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id IN ?", reservation.rows).Order("id").Find(&rows).Error; err != nil {
@@ -231,9 +263,6 @@ func (reservation Reservation) finish(confirm bool) {
 			return !confirm && use.ID == reservation.id, confirm && use.ID == reservation.id
 		})
 	})
-	if err != nil {
-		klog.Warningf("Could not update data reclaim registration %s: %v", reservation.id, err)
-	}
 }
 
 func updateUses(tx *gorm.DB, rows []model.Dataset, key string, decide func(model.DataReclaimReference) (release, confirm bool)) error {
@@ -268,17 +297,21 @@ func updateUses(tx *gorm.DB, rows []model.Dataset, key string, decide func(model
 			row.ReclaimIdleSince = &now
 			info.IdleStorageKey = key
 		}
-		setReclaimInfo(row, info)
+		setReclaimInfo(row, &info)
 		changed = append(changed, *row)
 	}
 	return saveDatasetReclaim(tx, changed)
 }
 
-// 只有 Volcano Job 挂载参与空闲计时，文件请求等临时保护只阻止并发回收。
+func trackedWorkloadKind(kind string) bool {
+	return kind == volcanoJobKind || kind == imageBuildJobKind
+}
+
+// 作业和镜像构建的挂载参与空闲计时，文件请求等临时保护只阻止并发回收。
 func workloadUseCount(uses []model.DataReclaimReference) int {
 	count := 0
 	for _, use := range uses {
-		if use.Kind == volcanoJobKind {
+		if trackedWorkloadKind(use.Kind) {
 			count++
 		}
 	}
@@ -286,14 +319,7 @@ func workloadUseCount(uses []model.DataReclaimReference) int {
 }
 
 func BeginDownloadUse(ctx context.Context, raw string) (Reservation, error) {
-	if storageKey() == "" {
-		return Reservation{}, nil
-	}
-	relative, err := DownloadPath(raw)
-	if err != nil {
-		return Reservation{}, err
-	}
-	return BeginUse(ctx, Reference{}, relative)
+	return BeginUse(ctx, Reference{}, raw)
 }
 
 // BeginVolcanoJob 在提交前登记最终挂载路径，作业结束后由生命周期监听解除占用。
@@ -301,14 +327,16 @@ func BeginVolcanoJob(ctx context.Context, job *batch.Job) (Reservation, error) {
 	if storageKey() == "" {
 		return Reservation{}, nil
 	}
-	cfg := settings.Load().Storage.PVC
 	var paths []string
 	for i := range job.Spec.Tasks {
-		paths = append(paths, podPaths(&job.Spec.Tasks[i].Template.Spec, func(claim string) bool {
-			return claim == cfg.ReadWriteMany || (cfg.ReadOnlyMany != nil && claim == *cfg.ReadOnlyMany)
-		})...)
+		paths = append(paths, podPaths(&job.Spec.Tasks[i].Template.Spec, configuredSharedClaim)...)
 	}
 	return BeginUse(ctx, Reference{Kind: volcanoJobKind, Namespace: job.Namespace, Name: job.Name}, paths...)
+}
+
+func configuredSharedClaim(claim string) bool {
+	cfg := settings.Load().Storage.PVC
+	return claim == cfg.ReadWriteMany || (cfg.ReadOnlyMany != nil && claim == *cfg.ReadOnlyMany)
 }
 
 func podPaths(spec *v1.PodSpec, managedClaim func(string) bool) []string {

@@ -30,6 +30,9 @@ const (
 	maxResponseBodyBytes  = 1 << 20
 )
 
+// ErrReclaimBusy means the storage service could not acquire the cleanup lock.
+var ErrReclaimBusy = errors.New("storage cleanup executor is busy")
+
 type Capabilities struct {
 	UsageReadable bool     `json:"usage_readable"`
 	QuotaReadable bool     `json:"quota_readable"`
@@ -116,8 +119,13 @@ func (c *Client) Reclaim(ctx context.Context, id uint, batchID string) error {
 	reclaimClient := *c
 	reclaimClient.httpClient = &http.Client{Timeout: 10 * time.Minute}
 	var result struct{}
-	return reclaimClient.do(ctx, http.MethodPost, fmt.Sprintf("/internal/storage/reclaim/items/%d", id),
+	err := reclaimClient.do(ctx, http.MethodPost, fmt.Sprintf("/internal/storage/reclaim/items/%d", id),
 		url.Values{"batchId": {batchID}}, nil, &result)
+	var responseErr *responseError
+	if errors.As(err, &responseErr) && responseErr.code == http.StatusLocked {
+		return ErrReclaimBusy
+	}
+	return err
 }
 
 // ReclaimFailureReason returns an operator-facing message without response bodies or request URLs.

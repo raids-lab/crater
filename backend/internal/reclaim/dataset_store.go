@@ -83,6 +83,11 @@ func matchingDownloads(tx *gorm.DB, paths []string) *gorm.DB {
 	return matchingPaths(tx.Unscoped().Model(&model.ModelDownload{}), "path", paths)
 }
 
+func matchingActiveDownloads(tx *gorm.DB, paths []string) *gorm.DB {
+	return matchingDownloads(tx, paths).Where("deleted_at IS NULL AND status IN ?",
+		[]model.ModelDownloadStatus{model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading, model.ModelDownloadStatusPaused})
+}
+
 // All callers save only dataset rows acquired in ascending ID order in this transaction.
 func saveDatasetReclaim(tx *gorm.DB, rows []model.Dataset) error {
 	if len(rows) == 0 {
@@ -125,6 +130,6 @@ func saveDatasetReclaim(tx *gorm.DB, rows []model.Dataset) error {
 	return nil
 }
 
-func setReclaimInfo(row *model.Dataset, info model.DataReclaimInfo) {
-	row.ReclaimInfo = datatypes.NewJSONType(info)
+func setReclaimInfo(row *model.Dataset, info *model.DataReclaimInfo) {
+	row.ReclaimInfo = datatypes.NewJSONType(*info)
 }

@@ -21,6 +21,8 @@ import (
 
 const storageReclaimTimeout = 20 * time.Minute
 
+var errReclaimStorageBusy = errors.New("storage cleanup executor is busy")
+
 func reserveStorageUse(c *gin.Context, paths ...string) func() {
 	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, paths...)
 	if err != nil {
@@ -46,6 +48,10 @@ func reclaimItem(c *gin.Context) {
 	}
 	defer root.Close()
 	unlock, err := lockReclaimStorage(root)
+	if errors.Is(err, errReclaimStorageBusy) {
+		c.JSON(http.StatusLocked, gin.H{"error": errReclaimStorageBusy.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "storage cleanup executor is unavailable or busy"})
 		return

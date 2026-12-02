@@ -79,12 +79,13 @@ const (
 	DataReclaimFailed   DataReclaimState = "CleanupFailed"
 )
 
-// DataReclaimInfo 是 datasets.reclaim_info 列的 JSON 结构，记录目录占用和最近一次回收操作。
+// DataReclaimInfo 是 datasets.reclaim_info 列的 JSON 结构，记录目录占用及当前和历史回收操作。
 type DataReclaimInfo struct {
 	NeedsBaseline  bool                   `json:"needsBaseline,omitempty"`
 	Uses           []DataReclaimReference `json:"uses,omitempty"`
 	IdleStorageKey string                 `json:"idleStorageKey,omitempty"`
 	Operation      *DataReclaimOperation  `json:"operation,omitempty"`
+	History        []DataReclaimOperation `json:"history,omitempty"`
 }
 
 // DataReclaimOperation 记录回收批次、目标目录、当前状态和重试信息。
@@ -94,6 +95,7 @@ type DataReclaimOperation struct {
 	UserID            uint             `json:"userId"`
 	Path              string           `json:"path"`
 	RevisionTime      time.Time        `json:"revisionTime"`
+	ResourceVersion   string           `json:"resourceVersion,omitempty"`
 	IdleDays          int              `json:"idleDays"`
 	SizeBytes         int64            `json:"sizeBytes,omitempty"`
 	State             DataReclaimState `json:"state"`
@@ -108,13 +110,23 @@ type DataReclaimOperation struct {
 // DataReclaimReference 在操作开始前登记对目录的占用。
 // Confirmed 表示 Kubernetes 已确认创建该工作负载，或后端已观测到它。
 type DataReclaimReference struct {
-	ID         string    `json:"id"`
-	StorageKey string    `json:"storageKey"`
-	Kind       string    `json:"kind,omitempty"`
-	Namespace  string    `json:"namespace,omitempty"`
-	Name       string    `json:"name,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	Confirmed  bool      `json:"confirmed,omitempty"`
+	ID           string                   `json:"id"`
+	StorageKey   string                   `json:"storageKey"`
+	Kind         string                   `json:"kind,omitempty"`
+	Namespace    string                   `json:"namespace,omitempty"`
+	Name         string                   `json:"name,omitempty"`
+	CreatedAt    time.Time                `json:"createdAt"`
+	Confirmed    bool                     `json:"confirmed,omitempty"`
+	ReadOnly     bool                     `json:"readOnly,omitempty"`
+	RequestOwner *DataReclaimRequestOwner `json:"requestOwner,omitempty"`
+}
+
+// DataReclaimRequestOwner 记录请求所在 Pod 和容器，用于核实进程退出后残留的占用。
+type DataReclaimRequestOwner struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	PodUID    string `json:"podUid"`
+	Container string `json:"container"`
 }
 
 // ReclaimPathSQL 将旧记录中的路径统一为以斜杠分隔的相对路径。

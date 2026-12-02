@@ -2,11 +2,13 @@ package reclaim
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -15,7 +17,8 @@ import (
 
 const (
 	operation            = "reclaim_info->'operation'"
-	reclaimBatchPageSize = 25
+	batchEntry           = "batch_entries.entry"
+	reclaimBatchPageSize = 5
 )
 
 type BatchHeader struct {
@@ -23,6 +26,11 @@ type BatchHeader struct {
 	UserID    uint            `json:"userId"`
 	CreatedAt time.Time       `json:"createdAt"`
 	Operator  *model.UserInfo `gorm:"-" json:"operator"`
+}
+
+type BatchPage struct {
+	Items      []BatchHeader `json:"items"`
+	NextCursor string        `json:"nextCursor,omitempty"`
 }
 
 type Batch struct {
@@ -79,15 +87,28 @@ func saveOperation(tx *gorm.DB, dataset *model.Dataset) error {
 	return saveDatasetReclaim(tx, []model.Dataset{*dataset})
 }
 
-func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, confirmedIDs []uint) (*Batch, error) {
+type Selection struct {
+	DatasetID uint   `json:"datasetId" binding:"required"`
+	Path      string `json:"path" binding:"required"`
+	Version   string `json:"version" binding:"required"`
+}
+
+func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, selections []Selection) (*Batch, error) {
 	if !Enabled() {
 		return nil, bizerr.Conflict.ResourceStatusError.New("Idle data reclaim is disabled.")
 	}
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
-	if len(confirmedIDs) == 0 || len(confirmedIDs) > MaxBatchSize {
+	if len(selections) == 0 || len(selections) > MaxBatchSize {
 		return nil, bizerr.BadRequest.ParameterError.New("Select between 1 and 5000 confirmed resources.")
+	}
+	confirmed := make(map[uint]Selection, len(selections))
+	for _, selection := range selections {
+		if _, duplicate := confirmed[selection.DatasetID]; duplicate {
+			return nil, bizerr.BadRequest.ParameterError.New("Select each resource only once.")
+		}
+		confirmed[selection.DatasetID] = selection
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -96,43 +117,69 @@ func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, c
 	now := time.Now().UTC()
 	batch := Batch{BatchHeader: BatchHeader{ID: id.String(), UserID: userID, CreatedAt: now}}
 	err = query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		data, err := loadCatalog(tx)
-		if err != nil {
-			return err
-		}
-		candidates := data.matchingCandidates(filter, now)
-		eligible := make(map[uint]*Candidate, len(candidates))
-		for i := range candidates {
-			eligible[candidates[i].DatasetID] = &candidates[i]
-		}
-		var rows, changed []model.Dataset
-		if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id IN ?", confirmedIDs).Order("id").Find(&rows).Error; err != nil {
-			return err
-		}
-		for i := range rows {
-			row := &rows[i]
-			if queueDataset(row, eligible[row.ID], &batch.BatchHeader, filter.Days) {
-				changed = append(changed, *row)
-				batch.Items = append(batch.Items, batchItem(row))
-			}
-		}
-		seen := make(map[uint]struct{})
-		for _, id := range confirmedIDs {
-			seen[id] = struct{}{}
-		}
-		batch.SkippedCount = len(seen) - len(batch.Items)
-		return saveDatasetReclaim(tx, changed)
+		return queueConfirmedDatasets(tx, &batch, filter, confirmed)
 	})
 	if err != nil {
 		return nil, err
 	}
 	if len(batch.Items) == 0 {
-		return nil, bizerr.Conflict.ResourceStatusError.New(
+		return nil, bizerr.Conflict.NoEligibleReclaimResources.New(
 			"The selected resources are no longer eligible. Refresh the candidates and try again.")
 	}
+	batch.SkippedCount = len(confirmed) - len(batch.Items)
 	service.signalWorker()
 	return &batch, nil
+}
+
+func confirmedDatasetPaths(tx *gorm.DB, confirmed map[uint]Selection) ([]string, error) {
+	ids := slices.Collect(maps.Keys(confirmed))
+	var selected []model.Dataset
+	if err := tx.Unscoped().Select("id", "name", "type", "url").Where("id IN ?", ids).Find(&selected).Error; err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(selected))
+	for i := range selected {
+		row := &selected[i]
+		if relative, ok := datasetRepositoryPath(row); ok && relative == confirmed[row.ID].Path {
+			paths = append(paths, relative)
+		}
+	}
+	return paths, nil
+}
+
+func queueConfirmedDatasets(tx *gorm.DB, batch *Batch, filter Filter, confirmed map[uint]Selection) error {
+	paths, err := confirmedDatasetPaths(tx, confirmed)
+	if err != nil || len(paths) == 0 {
+		return err
+	}
+	rows, err := lockDatasets(tx, paths)
+	if err != nil {
+		return err
+	}
+	data, err := catalogForRows(tx, rows)
+	if err != nil {
+		return err
+	}
+	if err := data.addOverlappingDownloads(tx, paths); err != nil {
+		return err
+	}
+
+	cutoff := batch.CreatedAt.AddDate(0, 0, -filter.Days)
+	var changed []model.Dataset
+	for i := range rows {
+		row := &rows[i]
+		selection := confirmed[row.ID]
+		candidate := data.candidates[selection.Path]
+		if candidate == nil || candidate.DatasetID != row.ID || candidate.Version != selection.Version ||
+			!filter.matchesCandidate(candidate, cutoff) || data.blocked.overlaps(selection.Path) {
+			continue
+		}
+		if queueDataset(row, candidate, &batch.BatchHeader, filter.Days) {
+			changed = append(changed, *row)
+			batch.Items = append(batch.Items, batchItem(row))
+		}
+	}
+	return saveDatasetReclaim(tx, changed)
 }
 
 func queueDataset(row *model.Dataset, candidate *Candidate, batch *BatchHeader, idleDays int) bool {
@@ -153,62 +200,81 @@ func queueDataset(row *model.Dataset, candidate *Candidate, batch *BatchHeader, 
 	}
 	op := &model.DataReclaimOperation{
 		BatchID: batch.ID, StorageKey: storageKey(), UserID: batch.UserID, Path: candidate.Path,
-		RevisionTime: candidate.revision, IdleDays: idleDays, SizeBytes: candidate.SizeBytes,
+		RevisionTime: candidate.revision, ResourceVersion: candidate.Version, IdleDays: idleDays, SizeBytes: candidate.SizeBytes,
 		State: model.DataReclaimQueued, CreatedAt: batch.CreatedAt, NextAttemptAt: batch.CreatedAt,
 	}
-	if previous != nil && previous.StorageKey == op.StorageKey && previous.Path == op.Path {
-		op.ReclaimedAt = previous.ReclaimedAt
+	if previous != nil {
+		info.History = append(info.History, *previous)
+		if previous.StorageKey == op.StorageKey && previous.Path == op.Path {
+			op.ReclaimedAt = previous.ReclaimedAt
+		}
 	}
 	info.Operation = op
-	setReclaimInfo(row, info)
+	setReclaimInfo(row, &info)
 	return true
 }
 
-func latestReclaimOperations(tx *gorm.DB, key string) *gorm.DB {
-	path := operation + "->>'path'"
-	batchID := operation + "->>'batchId'"
-	latest := reclaimOperations(tx, key).Select("DISTINCT ON (" + path + ") id").
-		Order(path).Order(batchID + " DESC").Order("id DESC")
-	return reclaimOperations(tx, key).Where("id IN (?)", latest)
+func recordedReclaimOperations(db *gorm.DB, key, batchID string) *gorm.DB {
+	match := map[string]string{"storageKey": key}
+	if batchID != "" {
+		match["batchId"] = batchID
+	}
+	current := datatypes.NewJSONType(map[string]any{"operation": match})
+	history := datatypes.NewJSONType(map[string]any{"history": []map[string]string{match}})
+	// Use JSONB containment to narrow the rows before reading individual batch entries.
+	records := db.Unscoped().Model(&model.Dataset{}).
+		Where("(reclaim_info @> CAST(? AS jsonb) OR reclaim_info @> CAST(? AS jsonb))", current, history).
+		Joins("CROSS JOIN LATERAL jsonb_array_elements("+
+			"COALESCE(reclaim_info->'history', '[]'::jsonb) || jsonb_build_array("+operation+")) AS batch_entries(entry)").
+		Where(batchEntry+"->>'storageKey' = ?", key)
+	if batchID != "" {
+		records = records.Where(batchEntry+"->>'batchId' = ?", batchID)
+	}
+	return records
 }
 
-func Batches(ctx context.Context, before string) ([]BatchHeader, error) {
-	batches := make([]BatchHeader, 0)
+func Batches(ctx context.Context, before string) (BatchPage, error) {
+	page := BatchPage{Items: make([]BatchHeader, 0)}
 	if storageKey() == "" {
-		return batches, nil
+		return page, nil
 	}
 	db := query.GetDB().WithContext(ctx)
-	records := latestReclaimOperations(db, storageKey())
-	batchID := operation + "->>'batchId'"
+	records := recordedReclaimOperations(db, storageKey(), "")
+	batchID := batchEntry + "->>'batchId'"
 	if before != "" {
 		records = records.Where(batchID+" < ?", before)
 	}
-	err := records.Select("DISTINCT " + batchID + " AS id, CAST(" + operation + "->>'userId' AS bigint) AS user_id, " +
-		"CAST(" + operation + "->>'createdAt' AS timestamptz) AS created_at").
-		Order("id DESC").Limit(reclaimBatchPageSize).Scan(&batches).Error
-	if err != nil || len(batches) == 0 {
-		return batches, err
+	err := records.Select("DISTINCT " + batchID + " AS id, CAST(" + batchEntry + "->>'userId' AS bigint) AS user_id, " +
+		"CAST(" + batchEntry + "->>'createdAt' AS timestamptz) AS created_at").
+		Order("id DESC").Limit(reclaimBatchPageSize + 1).Scan(&page.Items).Error
+	if err != nil || len(page.Items) == 0 {
+		return page, err
 	}
-	userIDs := make([]uint, 0, len(batches))
-	for _, batch := range batches {
+	if len(page.Items) > reclaimBatchPageSize {
+		page.Items = page.Items[:reclaimBatchPageSize]
+		page.NextCursor = page.Items[reclaimBatchPageSize-1].ID
+	}
+	userIDs := make([]uint, 0, len(page.Items))
+	for _, batch := range page.Items {
 		userIDs = append(userIDs, batch.UserID)
 	}
 	users, err := reclaimUsers(db, userIDs)
 	if err != nil {
-		return nil, err
+		return BatchPage{}, err
 	}
-	for i := range batches {
-		batches[i].Operator = users[batches[i].UserID]
+	for i := range page.Items {
+		page.Items[i].Operator = users[page.Items[i].UserID]
 	}
-	return batches, nil
+	return page, nil
 }
 
 func BatchByID(ctx context.Context, id string) (*Batch, error) {
 	db := query.GetDB().WithContext(ctx)
 	var datasets []model.Dataset
-	err := latestReclaimOperations(db, storageKey()).
-		Where(operation+"->>'batchId' = ?", id).
-		Select("id", "name", "size_bytes", "user_id", "deleted_at", "reclaim_info").Order("id").Find(&datasets).Error
+	// Project the requested batch entry into the operation field read by batchItem.
+	err := recordedReclaimOperations(db, storageKey(), id).
+		Select("id", "name", "size_bytes", "user_id", "deleted_at", "jsonb_build_object('operation', "+batchEntry+") AS reclaim_info").
+		Order("id").Find(&datasets).Error
 	if err != nil {
 		return nil, err
 	}

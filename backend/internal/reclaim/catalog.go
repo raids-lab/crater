@@ -2,6 +2,7 @@ package reclaim
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
@@ -26,6 +27,7 @@ type Candidate struct {
 	UserInfo            model.UserInfo         `json:"userInfo"`
 	Category            model.DownloadCategory `json:"category"`
 	Path                string                 `json:"path"`
+	Version             string                 `json:"version"`
 	SizeBytes           int64                  `json:"sizeBytes"`
 	CreatedAt           time.Time              `json:"createdAt"`
 	IdleSince           time.Time              `json:"idleSince"`
@@ -97,6 +99,20 @@ func catalogForRows(tx *gorm.DB, rows []model.Dataset) (*catalog, error) {
 		}
 	}
 	return output, nil
+}
+
+// Overlapping active downloads can exist before they have a Dataset row.
+func (data *catalog) addOverlappingDownloads(tx *gorm.DB, paths []string) error {
+	var downloads []string
+	if err := matchingActiveDownloads(tx, paths).Distinct().Pluck("path", &downloads).Error; err != nil {
+		return err
+	}
+	for _, raw := range downloads {
+		if relative, err := DownloadPath(raw); err == nil {
+			data.blocked.add(relative)
+		}
+	}
+	return nil
 }
 
 func groupDatasetPaths(rows []model.Dataset, blocked *pathIndex) (groups map[string][]*model.Dataset, lookupPaths []string) {
@@ -196,6 +212,7 @@ func (candidate *Candidate) addDataset(row *model.Dataset, download *model.Model
 		candidate.CreatedAt = row.CreatedAt
 		candidate.IdleSince = idle
 		candidate.revision = row.UpdatedAt
+		candidate.Version = resourceVersion(row, download)
 		candidate.operation = op
 		candidate.UserInfo = model.UserInfo{Username: row.User.Name, Nickname: row.User.Nickname}
 	} else if idle.After(candidate.IdleSince) {
@@ -206,6 +223,11 @@ func (candidate *Candidate) addDataset(row *model.Dataset, download *model.Model
 		candidate.DetailDatasetID = &id
 	}
 	candidate.DatasetIDs = append(candidate.DatasetIDs, row.ID)
+}
+
+// Ready 记录可能先于 Dataset 更新，版本必须涵盖两者。
+func resourceVersion(row *model.Dataset, download *model.ModelDownload) string {
+	return fmt.Sprintf("%d:%d:%d", row.UpdatedAt.UnixNano(), download.ID, download.UpdatedAt.UnixNano())
 }
 
 func datasetRepositoryPath(row *model.Dataset) (string, bool) {

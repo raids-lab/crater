@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/pkg/config"
 
 	v1 "k8s.io/api/core/v1"
 )
@@ -38,6 +39,20 @@ func TestManagedDownloadPathsNormalizeLegacySeparators(t *testing.T) {
 			Name: row.Name, Path: raw, Category: model.DownloadCategoryDataset,
 		}); ok {
 			t.Fatalf("unrelated or unsafe repository path was accepted: %q", raw)
+		}
+	}
+}
+
+func TestDownloadPathDoesNotRepeatNestedPublicPrefix(t *testing.T) {
+	prior := settings.Load()
+	t.Cleanup(func() { Configure(prior) })
+	var cfg config.Config
+	cfg.Storage.Prefix.Public = "public/resources"
+	Configure(&cfg)
+	const target = "public/resources/Models/Qwen/model"
+	for _, input := range []string{"public/Models/Qwen/model", target} {
+		if got, err := DownloadPath(input); err != nil || got != target {
+			t.Fatalf("DownloadPath(%q) = %q, %v; want %q", input, got, err, target)
 		}
 	}
 }
