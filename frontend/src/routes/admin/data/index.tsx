@@ -17,11 +17,11 @@
 // Modified code
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMutation } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { useNavigate } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { EllipsisVerticalIcon as DotsHorizontalIcon } from 'lucide-react'
-import { InfoIcon, Trash2Icon } from 'lucide-react'
+import { HardDrive, InfoIcon, Trash2Icon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -80,6 +80,14 @@ const getRoles = (t: (key: string) => string) => [
 ]
 
 const getToolbarConfig = (t: (key: string) => string): DataTableToolbarConfig => ({
+  actions: (
+    <Button asChild variant="outline">
+      <Link to="/admin/data/idle">
+        <HardDrive />
+        {t('idleData.title')}
+      </Link>
+    </Button>
+  ),
   globalSearch: {
     enabled: true,
     placeholder: t('adminDatasetTable.toolbar.filter.placeholder'),

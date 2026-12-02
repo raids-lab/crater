@@ -6,6 +6,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/dynamic"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/handler"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	aisystemv1alpha1 "github.com/raids-lab/crater/pkg/apis/aijob/v1alpha1"
 	recommenddljob "github.com/raids-lab/crater/pkg/apis/recommenddljob/v1"
@@ -76,6 +78,17 @@ func (ms *ManagerSetup) SetupCustomCRDAddon(
 	registerConfig *handler.RegisterConfig,
 	stopCh context.Context,
 ) error {
+	reclaim.Configure(ms.backendConfig)
+	dynamicClient, err := dynamic.NewForConfig(ms.kubeConfig)
+	if err != nil {
+		return fmt.Errorf("create data reclaim client: %w", err)
+	}
+	registerConfig.DataReclaim = reclaim.NewService(registerConfig.KubeClient, dynamicClient)
+	if reclaim.Enabled() {
+		if err := mgr.Add(registerConfig.DataReclaim); err != nil {
+			return fmt.Errorf("register data reclaim worker: %w", err)
+		}
+	}
 	// Setup AIJob
 	if err := ms.setupEMIASJob(mgr, registerConfig, stopCh); err != nil {
 		return err

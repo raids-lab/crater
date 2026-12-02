@@ -29,6 +29,7 @@ const rows = Array.from({ length: 201 }, (_, i) => ({
   id: i + 1,
   name: i === 0 || i === 200 ? 'shared-name' : 'data-' + i,
   type: i === 200 ? 'model' : 'dataset',
+  url: i === 1 ? 'public/Models' : 'public/Models/org/resource-' + i,
   extra: { tag: [] },
   userInfo: { nickname: 'Owner', username: 'owner-' + i },
 }))
@@ -63,8 +64,11 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
   let response = new Error('HTTP 503')
   let observer
   let unsubscribe
-  const { DatasetMountSelect } = load('components/form/dataset-mount-select.tsx', {
-    'react/jsx-runtime': jsx,
+  const { useDatasetMountCandidates } = load('hooks/use-dataset-mount-candidates.ts', {
+    react: { useMemo: (compute) => compute() },
+    '@/utils/resource-path-policy': {
+      isBlockedResourcePath: (path, blockedPaths) => blockedPaths.includes(path),
+    },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
     '@tanstack/react-query': {
       useQuery: (options) => {
@@ -91,6 +95,10 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
         return { data: response }
       },
     },
+  })
+  const { DatasetMountSelect } = load('components/form/dataset-mount-select.tsx', {
+    'react/jsx-runtime': jsx,
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
     '@/components/ui/button': { Button: 'button' },
     '@/components/form/combobox': { default: 'mock-combobox' },
     '@/components/form/dataset-item': { default: 'mock-dataset-item' },
@@ -100,8 +108,15 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
     client.clear()
   })
   const selections = []
+  const batches = []
   const render = () =>
-    DatasetMountSelect({ current: '', disabled: false, onSelect: (item) => selections.push(item) })
+    DatasetMountSelect({
+      ...useDatasetMountCandidates(['public/Models']),
+      current: '',
+      disabled: false,
+      onSelect: (item) => selections.push(item),
+      onMultiSelect: (items, path) => batches.push({ items, path }),
+    })
   assert.match(renderToStaticMarkup(render()), /common.loading/)
   await setImmediate()
   const failure = render()
@@ -115,6 +130,15 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
   assert.notEqual(selector.items[0].selectedLabel, selector.items.at(-1).selectedLabel)
   selector.handleSelect('201')
   assert.deepEqual(selections, [rows.at(-1)])
+  assert.deepEqual(selector.disabledValues, ['2'])
+  selector.handleSelect('2')
+  selector.handleMultiSelect(['1', '2'], '/mnt/data')
+  selector.handleMultiSelect(['1', 'unknown'], '/mnt/data')
+  assert.deepEqual(selections, [rows.at(-1)])
+  assert.deepEqual(batches, [])
+  selector.handleMultiSelect(['1', '201'], '/mnt/data')
+  const expectedBatch = { items: [rows[0], rows.at(-1)], path: '/mnt/data' }
+  assert.deepEqual(batches, [expectedBatch])
 
   response = new Error('access changed')
   await observer.refetch()
@@ -123,7 +147,9 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
 
   scope = 'account-b'
   selector.handleSelect('1')
+  selector.handleMultiSelect(['1', '201'], '/mnt/data')
   assert.deepEqual(selections, [rows.at(-1)])
+  assert.deepEqual(batches, [expectedBatch])
   response = []
   assert.match(renderToStaticMarkup(render()), /common.loading/)
   await setImmediate()
@@ -132,18 +158,35 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
 
 test('account changes invalidate selected data mounts but preserve initial template and file inputs', () => {
   let scope
-  const previousScope = { current: undefined }
+  const refs = []
+  let refIndex = 0
+  const createElement = (type, props) => ({ type, props })
+  const elements = (element) => {
+    if (Array.isArray(element)) return element.flatMap(elements)
+    return element?.props ? [element, ...elements(element.props.children)] : []
+  }
   const { VolumeMountsCard } = load('components/form/data-mount-form-field.tsx', {
     react: {
       useEffect: (effect) => effect(),
-      useRef: () => previousScope,
-      useState: () => [true, () => {}],
+      useRef: (initialValue) => (refs[refIndex++] ??= { current: initialValue }),
+      useState: (initialValue) => [initialValue, () => {}],
     },
-    'react/jsx-runtime': { jsx: () => null, jsxs: () => null },
+    'react/jsx-runtime': { jsx: createElement, jsxs: createElement },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
-    'react-hook-form': { useFieldArray: () => ({ fields: [] }) },
+    'react-hook-form': {
+      useFieldArray: () => ({
+        fields: volumeMounts.map((_, index) => ({ id: String(index) })),
+        insert: (index, mounts) => volumeMounts.splice(index, 0, ...mounts),
+      }),
+    },
+    '@/components/ui/form': { FormField: 'mock-field' },
+    '@/components/form/dataset-mount-select': { DatasetMountSelect: 'mock-selector' },
+    '@/lib/utils': { cn: () => '' },
     jotai: { useAtomValue: () => ({ name: 'fixture' }) },
-    '@/hooks/use-account-list-scope': { useAccountListScope: () => ({ scope }) },
+    '@/hooks/use-resource-path-policy': { useResourcePathPolicy: () => ({ blockedPaths: [] }) },
+    '@/hooks/use-dataset-mount-candidates': {
+      useDatasetMountCandidates: () => ({ scope, candidates: { data: [] } }),
+    },
     '@/utils/form': { VolumeMountType: { FileType: 1, DataType: 2 } },
   })
   const fileMount = { type: 1, subPath: 'home', mountPath: '/home/fixture' }
@@ -158,7 +201,10 @@ test('account changes invalidate selected data mounts but preserve initial templ
       volumeMounts[Number(path.split('.')[1])] = value
     },
   }
-  const render = () => VolumeMountsCard({ form })
+  const render = () => {
+    refIndex = 0
+    return VolumeMountsCard({ form })
+  }
   render()
   scope = 'account-a'
   render()
@@ -177,4 +223,23 @@ test('account changes invalidate selected data mounts but preserve initial templ
   scope = 'account-c'
   render()
   assert.deepEqual(changes, ['volumeMounts.1', 'volumeMounts.1'])
+
+  const sourceField = elements(render()).find(
+    (element) => element.type === 'mock-field' && element.props.name === 'volumeMounts.1.subPath'
+  )
+  const selector = elements(sourceField.props.render({ field: { value: '' } })).find(
+    (element) => element.type === 'mock-selector'
+  )
+  selector.props.onMultiSelect(
+    [
+      { id: 10, name: 'org-a/same-name' },
+      { id: 20, name: 'org-b/same-name' },
+    ],
+    '/workspace/models/'
+  )
+  assert.deepEqual(volumeMounts, [
+    fileMount,
+    { type: 2, datasetID: 10, subPath: '10', mountPath: '/workspace/models/same-name-10' },
+    { type: 2, datasetID: 20, subPath: '20', mountPath: '/workspace/models/same-name-20' },
+  ])
 })
