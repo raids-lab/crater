@@ -394,7 +394,7 @@ func (r *VcJobReconciler) generateCreateJobModel(ctx context.Context, job *batch
 	}
 	started, ended := observedVCJobTimestamps(job)
 	started = resolveJobRunningTimestamp(started, time.Time{}, terminatedContainerStates(pods))
-	attributes := keepVCJobProfilePods(key, job, job, pods)
+	attributes := observedVCJobSnapshot(key, job, job, pods)
 
 	return &model.Job{
 		Name:                    job.Annotations[vcjob.AnnotationKeyTaskName],
@@ -468,11 +468,7 @@ func (r *VcJobReconciler) buildUpdateJobModel(
 	}
 
 	saved := oldRecord.Attributes.Data()
-	base := saved
-	if base == nil {
-		base = job
-	}
-	attributes := keepVCJobProfilePods(client.ObjectKeyFromObject(job), base, job, pods)
+	attributes := observedVCJobSnapshot(client.ObjectKeyFromObject(job), saved, job, pods)
 	if attributes != saved {
 		record.Attributes = datatypes.NewJSONType(attributes)
 	}

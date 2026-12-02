@@ -38,6 +38,7 @@ import { jobClientColumn } from '@/components/job/job-client-column'
 import JobResourceSummary from '@/components/job/job-resource-summary'
 import ListedNewJobButton from '@/components/job/new-job-button'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
+import { QueueShortcut } from '@/components/job/queue/navigation'
 import { getHeader, getRemoteJobToolbarConfig } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import SimpleTooltip from '@/components/label/simple-tooltip'
@@ -345,6 +346,7 @@ function InteractiveJobs({
       ]}
     >
       <div className="flex flex-row gap-3">
+        <QueueShortcut />
         <AgentActionButton
           context={{
             action: 'choose-job-type',

@@ -70,6 +70,7 @@ export interface IJobInfo {
   jobType: JobType
   clientInfo?: JobClientInfo | null
   queue: string
+  accountName: string
   status: JobPhase
   podGroupPhase?: PodGroupPhase
   createdAt: string
@@ -151,6 +152,15 @@ export const apiJobAllFacets = (params: RemoteTableParams, signal?: AbortSignal)
     searchParams: buildFacetSearchParams(toJobProtocol(params)),
     signal,
   })
+
+interface ActiveJobCounts {
+  running: number
+  waiting: number
+  activeUsers: number
+}
+
+export const apiJobActiveCounts = (signal?: AbortSignal) =>
+  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', { signal })
 
 export enum JobPhase {
   Prequeue = 'Prequeue',

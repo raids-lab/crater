@@ -11,6 +11,7 @@ import (
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/cronjob"
+	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/monitor"
 	"github.com/raids-lab/crater/pkg/packer"
@@ -58,6 +59,7 @@ type RegisterConfig struct {
 	AgentConfigService       *service.AgentConfigService
 	AgentConversationService *service.AgentConversationService
 	QueueQuotaService        *service.QueueQuotaService
+	QueueWarnings            *extender.QueueWarnings
 	BillingService           *service.BillingService
 	StatisticsService        *service.StatisticsService
 	GpuAnalysisService       *service.GpuAnalysisService

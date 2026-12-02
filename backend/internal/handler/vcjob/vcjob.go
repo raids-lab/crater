@@ -32,6 +32,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/jobevents"
 	"github.com/raids-lab/crater/pkg/monitor"
@@ -54,6 +55,7 @@ type VolcanojobMgr struct {
 	serviceManager crclient.ServiceManagerInterface
 	configService  *service.ConfigService
 	queueQuotaSvc  *service.QueueQuotaService
+	queueWarnings  *extender.QueueWarnings
 	billingService *service.BillingService
 	userBanService *service.UserBanService
 }
@@ -69,6 +71,7 @@ func NewVolcanojobMgr(conf *handler.RegisterConfig) handler.Manager {
 		serviceManager: conf.ServiceManager,
 		configService:  conf.ConfigService,
 		queueQuotaSvc:  conf.QueueQuotaService,
+		queueWarnings:  conf.QueueWarnings,
 		billingService: conf.BillingService,
 		userBanService: conf.UserBanService,
 	}
@@ -81,8 +84,10 @@ func (mgr *VolcanojobMgr) RegisterPublic(_ *gin.RouterGroup) {}
 func (mgr *VolcanojobMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("", mgr.GetSelfJobs)
 	g.GET("facets", mgr.GetSelfJobFacets)
+	g.GET("queue", mgr.GetAccountQueue)
 	g.GET("all", mgr.GetAllJobsInDays)
 	g.GET("all/facets", mgr.GetAllJobFacets)
+	g.GET("all/active-counts", mgr.GetActiveJobCounts)
 	g.GET("user/:username", mgr.GetUserJobsInDays)
 	g.GET("user/:username/facets", mgr.GetUserJobFacets)
 	g.GET("billing", mgr.GetSelfJobBilling)
@@ -126,6 +131,7 @@ func (mgr *VolcanojobMgr) RegisterProtected(g *gin.RouterGroup) {
 func (mgr *VolcanojobMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("", mgr.GetAllJobsInDays)
 	g.GET("facets", mgr.GetAllJobFacets)
+	g.GET("queue", mgr.GetAdminQueue)
 	g.GET("user/:username", mgr.GetUserJobsInDays)
 	g.GET("user/:username/facets", mgr.GetUserJobFacets)
 	g.GET("billing", mgr.GetAllJobBillingInDays)
@@ -537,6 +543,7 @@ type (
 		ClientInfo              *util.ClientInfo `json:"clientInfo"`
 		WaitingToleranceSeconds *int64           `json:"waitingToleranceSeconds,omitempty"`
 		Queue                   string           `json:"queue"`
+		AccountName             string           `json:"accountName"`
 		Status                  string           `json:"status"`
 		PodGroupPhase           string           `json:"podGroupPhase,omitempty"`
 		CreationTimestamp       metav1.Time      `json:"createdAt"`
@@ -587,12 +594,13 @@ func (mgr *VolcanojobMgr) GetSelfJobs(c *gin.Context) {
 // GetAllJobsInDays godoc
 //
 //	@Summary		Get all of the jobs
-//	@Description	返回指定天数内的所有作业，默认为14天
+//	@Description	List jobs submitted within the requested time range.
 //	@Tags			VolcanoJob
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			days	query		int						false	"Number of days to look back, default is 14"	default(14)
+//	@Param			days	query	int	false	"Number of days to look back, -1 for all"	default(7)
+//	@Param			include_running	query	bool	false	"Include jobs still running from before the time range"
 //	@Param			page		query	int	false	"Page number"
 //	@Param			page_size	query	int	false	"Page size, 1-200"
 //	@Param			sort		query	string	false	"Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last"
@@ -659,6 +667,8 @@ func (mgr *VolcanojobMgr) GetSelfJobFacets(c *gin.Context) {
 //	@Produce	json
 //	@Security	Bearer
 //	@Param		days	query	int	false	"Number of days to look back, -1 for all"
+//	@Param		include_running	query	bool	false	"Include jobs still running from before the time range"
+//	@Param		summary	query	string	false	"Return submitter counts across all statuses in place of running-only owner and GPU counts" Enums(submissions)
 //	@Param		search	query	string	false	"Search jobs"
 //	@Param		job_type	query	[]string	false	"Job types" collectionFormat(multi)
 //	@Param		status	query	[]string	false	"Job statuses" collectionFormat(multi)
@@ -670,6 +680,23 @@ func (mgr *VolcanojobMgr) GetSelfJobFacets(c *gin.Context) {
 //nolint:lll // Swag requires full parameter enum annotations on one line.
 func (mgr *VolcanojobMgr) GetAllJobFacets(c *gin.Context) {
 	mgr.listJobFacets(c, allJobsDefaultDays, jobListScope{}, true)
+}
+
+// GetActiveJobCounts godoc
+//
+//	@Summary	Count current running jobs, waiting jobs, and distinct submitters of running jobs
+//	@Tags		VolcanoJob
+//	@Produce	json
+//	@Security	Bearer
+//	@Success	200	{object}	resputil.Response[ActiveJobCounts]
+//	@Router		/v1/vcjobs/all/active-counts [get]
+func (mgr *VolcanojobMgr) GetActiveJobCounts(c *gin.Context) {
+	counts, err := countActiveJobs(c)
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "count active jobs failed"))
+		return
+	}
+	resputil.Success(c, counts)
 }
 
 // GetUserJobFacets godoc
@@ -886,6 +913,7 @@ func convertJobResp(jobs []*model.Job) []JobResp {
 			ClientInfo:              util.DecodeClientInfo(job.ClientInfo),
 			WaitingToleranceSeconds: job.WaitingToleranceSeconds,
 			Queue:                   job.Account.Nickname, // 向后兼容，保持展示账号昵称
+			AccountName:             job.Account.Name,
 			Status:                  string(job.Status),
 			PodGroupPhase:           string(job.PodGroupPhase),
 			CreationTimestamp:       metav1.NewTime(job.CreationTimestamp),
