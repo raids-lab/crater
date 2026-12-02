@@ -12,6 +12,8 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 )
@@ -24,12 +26,21 @@ func (b *imagePacker) CreateFromDockerfile(c context.Context, data *BuildKitReq)
 	}
 
 	buildkitContainer := b.generateBuildKitContainer(data, volumeMounts, buildContext)
-	var configMap *corev1.ConfigMap
-	if configMap, err = b.createDockerfileConfigMap(c, data); err != nil {
+	job := dockerfileJob(data, buildkitContainer, volumes)
+	reservation, err := reclaim.BeginImageBuildJob(c, job)
+	if err != nil {
 		return err
 	}
-	var job *batchv1.Job
-	if job, err = b.createJob(c, data, buildkitContainer, volumes); err != nil {
+	configMap, err := b.createDockerfileConfigMap(c, data)
+	if err != nil {
+		reservation.Release()
+		return err
+	}
+	reservation.BindSubmission(job)
+	err = b.client.Create(c, job)
+	reservation.CompleteSubmission(err)
+	fmt.Printf("job: %+v\n", job)
+	if err != nil {
 		return err
 	}
 
@@ -231,12 +242,7 @@ func (b *imagePacker) updateOwnerReference(c context.Context, configMap *corev1.
 	return err
 }
 
-func (b *imagePacker) createJob(
-	c context.Context,
-	data *BuildKitReq,
-	buildkitContainer []corev1.Container,
-	volumes []corev1.Volume,
-) (*batchv1.Job, error) {
+func dockerfileJob(data *BuildKitReq, buildkitContainer []corev1.Container, volumes []corev1.Volume) *batchv1.Job {
 	tagsString, _ := json.Marshal(data.Tags)
 	archString, _ := json.Marshal(data.Archs)
 	fmt.Printf("archString: %s\n", archString)
@@ -312,7 +318,8 @@ func (b *imagePacker) createJob(
 		Spec:       jobSpec,
 	}
 
-	err := b.client.Create(c, job)
-	fmt.Printf("job: %+v\n", job)
-	return job, err
+	if data.BuildSource == model.Dockerfile {
+		job.Spec.Template.Labels = map[string]string{reclaim.ImageBuildPodLabel: "true"}
+	}
+	return job
 }

@@ -9,6 +9,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/storage"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/storagequota"
@@ -83,6 +84,7 @@ func main() {
 		_ = config.GetConfig()
 	}
 	if mode == storageModeFull {
+		reclaim.Configure(config.GetConfig())
 		query.SetDefault(query.GetDB())
 	}
 

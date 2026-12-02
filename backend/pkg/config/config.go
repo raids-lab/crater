@@ -162,6 +162,13 @@ type Config struct {
 			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
 		} `json:"largeFileUpload,omitempty"`
 
+		Reclaim struct {
+			Enabled          bool   `json:"enabled,omitempty"`
+			StorageKey       string `json:"storageKey,omitempty"`
+			StorageServerURL string `json:"storageServerURL,omitempty"`
+		} `json:"reclaim,omitempty"`
+		// BlockedPublicPaths adds exact logical roots excluded from user resource selection.
+		BlockedPublicPaths []string `json:"blockedPublicPaths,omitempty"`
 		// Quota configures how CephFS directory quotas are read and written.
 		Quota struct {
 			// Enabled explicitly enables CephFS usage and quota management.

@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         app: webdav-crater
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/storage-server/configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: default
       nodeSelector: {{ .Values.nodeSelector | toYaml | nindent 8 }}
@@ -26,6 +28,8 @@ spec:
         - name: webdav
           image: {{ .Values.images.storage.repository }}:{{ .Values.images.storage.tag }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+{{ include "crater.reclaimOwnerEnv" "webdav" | indent 12 }}
           resources:
             limits:
               memory: 10Gi

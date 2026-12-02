@@ -221,6 +221,20 @@ definitions:
     x-enum-varnames:
     - CronJobTypeCleanerFunc
     - CronJobTypePatrolFunc
+  github_com_raids-lab_crater_dao_model.DataReclaimState:
+    enum:
+    - Queued
+    - Deleting
+    - Deleted
+    - Skipped
+    - CleanupFailed
+    type: string
+    x-enum-varnames:
+    - DataReclaimQueued
+    - DataReclaimDeleting
+    - DataReclaimDeleted
+    - DataReclaimSkipped
+    - DataReclaimFailed
   github_com_raids-lab_crater_dao_model.DataType:
     enum:
     - dataset
@@ -231,6 +245,14 @@ definitions:
     - DataTypeDataset
     - DataTypeModel
     - DataTypeShareFile
+  github_com_raids-lab_crater_dao_model.DownloadCategory:
+    enum:
+    - model
+    - dataset
+    type: string
+    x-enum-varnames:
+    - DownloadCategoryModel
+    - DownloadCategoryDataset
   github_com_raids-lab_crater_dao_model.FileUploadEvent:
     properties:
       confirmedBytes:
@@ -801,6 +823,123 @@ definitions:
         description: '分配用量 (Key: ResourceName)'
         type: object
     type: object
+  github_com_raids-lab_crater_internal_reclaim.Batch:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchItem'
+        type: array
+      operator:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      skippedCount:
+        type: integer
+      userId:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchHeader:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      operator:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      userId:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchItem:
+    properties:
+      attempts:
+        type: integer
+      detailDatasetId:
+        type: integer
+      id:
+        type: integer
+      name:
+        type: string
+      nextAttemptAt:
+        type: string
+      owner:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      ownerId:
+        type: integer
+      path:
+        type: string
+      reason:
+        type: string
+      sizeBytes:
+        type: integer
+      state:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DataReclaimState'
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchHeader'
+        type: array
+      nextCursor:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Candidate:
+    properties:
+      associatedUserCount:
+        type: integer
+      associatedUsers:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+        type: array
+      category:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory'
+      createdAt:
+        type: string
+      datasetId:
+        type: integer
+      datasetIds:
+        items:
+          type: integer
+        type: array
+      detailDatasetId:
+        type: integer
+      idleSince:
+        type: string
+      name:
+        type: string
+      path:
+        type: string
+      sizeBytes:
+        type: integer
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      version:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Filter:
+    properties:
+      category:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory'
+      createdBefore:
+        type: string
+      days:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Selection:
+    properties:
+      datasetId:
+        type: integer
+      path:
+        type: string
+      version:
+        type: string
+    required:
+    - datasetId
+    - path
+    - version
+    type: object
   github_com_raids-lab_crater_internal_resputil.FacetItem:
     properties:
       count:
@@ -1149,6 +1288,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Batch'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchPage'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_FacetResponse:
     properties:
       code:
@@ -1326,6 +1485,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_util_PublicPathPolicy:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_util.PublicPathPolicy'
       msg:
         type: string
     type: object
@@ -1586,6 +1755,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.QueueQuotaResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ReclaimCandidatesResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ReclaimCandidatesResponse'
       msg:
         type: string
     type: object
@@ -2062,6 +2241,13 @@ definitions:
         type: integer
       maxPendingPerUser:
         type: integer
+    type: object
+  github_com_raids-lab_crater_internal_util.PublicPathPolicy:
+    properties:
+      blockedPaths:
+        items:
+          type: string
+        type: array
     type: object
   github_com_raids-lab_crater_internal_util.VolumeMount:
     properties:
@@ -3103,6 +3289,31 @@ definitions:
       quotas:
         items:
           $ref: '#/definitions/internal_handler.QueueQuotaConfigItemResp'
+        type: array
+    type: object
+  internal_handler.QueueReclaimRequest:
+    properties:
+      confirm:
+        type: boolean
+      filter:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Filter'
+      selections:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Selection'
+        type: array
+    required:
+    - filter
+    - selections
+    type: object
+  internal_handler.ReclaimCandidatesResponse:
+    properties:
+      batchLimit:
+        type: integer
+      enabled:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Candidate'
         type: array
     type: object
   internal_handler.ResourceLimitCheckReq:
@@ -5975,6 +6186,199 @@ paths:
       security:
       - Bearer: []
       summary: 管理员取消数据集共享用户
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches:
+    get:
+      parameters:
+      - description: Batch ID cursor for older batches
+        in: query
+        name: before
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List reclaim batch summaries
+      tags:
+      - Dataset
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Confirmed resource IDs, paths, versions, and filters
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.QueueReclaimRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Queue a confirmed reclaim batch
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches/{id}:
+    get:
+      parameters:
+      - description: Batch ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get reclaim batch details
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches/{id}/items/{itemId}/retry:
+    post:
+      parameters:
+      - description: Batch ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Resource record ID
+        in: path
+        name: itemId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-bool'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Retry a failed reclaim item
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/candidates:
+    get:
+      parameters:
+      - default: 30
+        description: Minimum idle days, or zero for all eligible durations
+        in: query
+        name: days
+        type: integer
+      - description: Resource type
+        enum:
+        - model
+        - dataset
+        in: query
+        name: category
+        type: string
+      - description: Creation date cutoff (YYYY-MM-DD)
+        in: query
+        name: createdBefore
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ReclaimCandidatesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List idle model and dataset reclaim candidates
       tags:
       - Dataset
   /v1/admin/dataset/share/queue:
@@ -9703,6 +10107,20 @@ paths:
       security:
       - Bearer: []
       summary: 获取可访问数据资源分页
+      tags:
+      - Dataset
+  /v1/dataset/path-policy:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_util_PublicPathPolicy'
+      security:
+      - Bearer: []
+      summary: Get resource path selection policy
       tags:
       - Dataset
   /v1/dataset/share/queue:
