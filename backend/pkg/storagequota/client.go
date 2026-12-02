@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,6 +29,9 @@ const (
 	ProviderDisabled      = "disabled"
 	maxResponseBodyBytes  = 1 << 20
 )
+
+// ErrReclaimBusy means the storage service could not acquire the cleanup lock.
+var ErrReclaimBusy = errors.New("storage cleanup executor is busy")
 
 type Capabilities struct {
 	UsageReadable bool     `json:"usage_readable"`
@@ -111,6 +115,35 @@ func (c *Client) GetCapabilities(ctx context.Context) (Capabilities, error) {
 	return result, err
 }
 
+func (c *Client) Reclaim(ctx context.Context, id uint, batchID string) error {
+	reclaimClient := *c
+	reclaimClient.httpClient = &http.Client{Timeout: 10 * time.Minute}
+	var result struct{}
+	err := reclaimClient.do(ctx, http.MethodPost, fmt.Sprintf("/internal/storage/reclaim/items/%d", id),
+		url.Values{"batchId": {batchID}}, nil, &result)
+	var responseErr *responseError
+	if errors.As(err, &responseErr) && responseErr.code == http.StatusLocked {
+		return ErrReclaimBusy
+	}
+	return err
+}
+
+// ReclaimFailureReason returns an operator-facing message without response bodies or request URLs.
+func ReclaimFailureReason(err error) string {
+	var responseErr *responseError
+	var requestErr *url.Error
+	switch {
+	case errors.As(err, &responseErr):
+		return fmt.Sprintf("Storage service returned HTTP %d.", responseErr.code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "The storage service cleanup request timed out."
+	case errors.As(err, &requestErr):
+		return "Could not connect to the storage service."
+	default:
+		return "Storage service cleanup request failed. See backend logs for details."
+	}
+}
+
 func (c *Client) GetUsage(ctx context.Context, relativePath string) (Usage, error) {
 	var result Usage
 	err := c.do(ctx, http.MethodGet, "/internal/storage/usage", url.Values{"path": {relativePath}}, nil, &result)
@@ -130,6 +163,16 @@ func (c *Client) SetQuota(ctx context.Context, relativePath string, maxBytes int
 		MaxBytes: maxBytes,
 	}, &result)
 	return result, err
+}
+
+type responseError struct {
+	code    int
+	status  string
+	message string
+}
+
+func (e *responseError) Error() string {
+	return fmt.Sprintf("storage quota server returned %s: %s", e.status, e.message)
 }
 
 func (c *Client) do(
@@ -186,7 +229,7 @@ func (c *Client) do(
 		if errorBody.Error == "" {
 			errorBody.Error = strings.TrimSpace(string(payload))
 		}
-		return fmt.Errorf("storage quota server returned %s: %s", resp.Status, errorBody.Error)
+		return &responseError{code: resp.StatusCode, status: resp.Status, message: errorBody.Error}
 	}
 	if result == nil {
 		return nil

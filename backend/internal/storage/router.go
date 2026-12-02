@@ -4,6 +4,7 @@ import "github.com/gin-gonic/gin"
 
 func RegisterRoutes(r *gin.Engine) {
 	RegisterQuotaRoutes(r)
+	r.POST("/internal/storage/reclaim/items/:id", requireInternalStorageToken(), reclaimItem)
 
 	methods := []string{
 		"PUT",

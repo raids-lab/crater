@@ -16,6 +16,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
@@ -162,7 +163,14 @@ func ActivateJob(
 	serviceManager crclient.ServiceManagerInterface,
 	job *batch.Job,
 ) error {
-	if err := cli.Create(ctx, job); err != nil {
+	use, err := reclaim.BeginVolcanoJob(ctx, job)
+	if err != nil {
+		return err
+	}
+	use.BindSubmission(job)
+	err = cli.Create(ctx, job)
+	use.CompleteSubmission(err)
+	if err != nil {
 		return err
 	}
 

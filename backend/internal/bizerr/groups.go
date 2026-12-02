@@ -95,6 +95,8 @@ type conflictGroup struct {
 	DependencyConflict BizCode `code:"40904"`
 	// JobAdmissionFailed: 没有符合调度条件的节点组合能够满足作业的资源申请
 	JobAdmissionFailed BizCode `code:"40905"`
+	// NoEligibleReclaimResources: 提交的资源均已不符合回收条件。
+	NoEligibleReclaimResources BizCode `code:"40906"`
 }
 
 // payloadTooLargeGroup 413xx - 数据过大
