@@ -70,6 +70,11 @@ func createDirectoryWithDeps(c *gin.Context, deps createDirectoryHandlerDeps) {
 		return
 	}
 
+	release := reserveStorageUse(c, realPath)
+	if release == nil {
+		return
+	}
+	defer release()
 	parent, targetName, err := deps.openTarget(deps.storageRoot, realRoot, realPath)
 	if err != nil {
 		if errors.Is(err, errUploadParentInvalid) {
