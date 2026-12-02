@@ -8,9 +8,6 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gen/field"
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/fields"
-	"k8s.io/klog/v2"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
@@ -19,7 +16,6 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
-	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/extender"
 )
 
@@ -85,11 +81,9 @@ func (mgr *VolcanojobMgr) serveQueue(c *gin.Context, scope jobListScope) {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list queued jobs failed"))
 		return
 	}
-	err = mgr.addQueueReasons(c, rows)
-	if err != nil {
-		klog.Warningf("Unable to read queue admission events: %v", err)
-	}
-	resputil.Success(c, QueueSnapshot{Jobs: rows, ReasonsAvailable: err == nil, ObservedAt: time.Now()})
+	observedAt := time.Now()
+	reasonsAvailable := mgr.addQueueReasons(rows, observedAt)
+	resputil.Success(c, QueueSnapshot{Jobs: rows, ReasonsAvailable: reasonsAvailable, ObservedAt: observedAt})
 }
 
 func findQueueJobs(ctx context.Context, scope jobListScope) ([]QueueJob, error) {
@@ -109,50 +103,51 @@ func findQueueJobs(ctx context.Context, scope jobListScope) ([]QueueJob, error) 
 	return rows, err
 }
 
-func (mgr *VolcanojobMgr) addQueueReasons(ctx context.Context, jobs []QueueJob) error {
-	waiting := make(map[string]*QueueJob)
-	for i := range jobs {
-		j := &jobs[i]
-		if j.Phase != string(scheduling.PodGroupInqueue) && j.JobUID != "" {
-			waiting[j.JobUID] = j
-		}
-	}
-	if len(waiting) == 0 {
-		return nil
-	}
-	selector := fields.Set{
-		"involvedObject.kind": "Job", "involvedObject.apiVersion": batch.SchemeGroupVersion.String(),
-		"type": v1.EventTypeWarning, "source": "crater-volcano-extender",
-	}
-	events, err := mgr.kubeClient.CoreV1().Events(config.GetConfig().Namespaces.Job).
-		List(ctx, metav1.ListOptions{FieldSelector: selector.AsSelector().String()})
-	if err != nil {
-		return err
-	}
-	latest := make(map[string]time.Time)
+func (mgr *VolcanojobMgr) addQueueReasons(jobs []QueueJob, observedAt time.Time) bool {
 	// The extender refreshes an active hold every five minutes. Ignore old
 	// warnings after two refresh periods instead of attributing a past hold.
-	cutoff := time.Now().Add(-10 * time.Minute)
-	for i := range events.Items {
-		event := &events.Items[i]
-		uid := string(event.InvolvedObject.UID)
-		row := waiting[uid]
-		if row == nil || row.JobName != event.InvolvedObject.Name {
+	cutoff := observedAt.Add(-10 * time.Minute)
+	for i := range jobs {
+		row := &jobs[i]
+		if row.Phase == string(scheduling.PodGroupInqueue) || row.JobUID == "" {
+			continue
+		}
+		events, err := mgr.queueWarnings.ByJobUID(row.JobUID)
+		if err != nil {
+			return false
+		}
+		row.Reason = latestQueueReason(events, row.JobName, cutoff)
+	}
+	return true
+}
+
+func latestQueueReason(events []*v1.Event, jobName string, cutoff time.Time) string {
+	var latest *v1.Event
+	var latestTime time.Time
+	for _, event := range events {
+		if event.InvolvedObject.Name != jobName {
 			continue
 		}
 		at := queueWarningTime(event)
-		if at.Before(cutoff) || !at.After(latest[uid]) {
+		if at.Before(cutoff) || at.Before(latestTime) {
 			continue
 		}
-		latest[uid] = at
-		switch event.Reason {
-		case extender.ReasonQueueQuotaExceeded, extender.ReasonBlockedByTimedOutJob, extender.ReasonExceedsQueueCapability:
-			row.Reason = event.Reason
-		default:
-			row.Reason = ""
+		// Core Event timestamps can tie, so keep the API list's name order.
+		if latest != nil && at.Equal(latestTime) && event.Name >= latest.Name {
+			continue
 		}
+		latest = event
+		latestTime = at
 	}
-	return nil
+	if latest == nil {
+		return ""
+	}
+	switch latest.Reason {
+	case extender.ReasonQueueQuotaExceeded, extender.ReasonBlockedByTimedOutJob, extender.ReasonExceedsQueueCapability:
+		return latest.Reason
+	default:
+		return ""
+	}
 }
 
 func queueWarningTime(event *v1.Event) time.Time {

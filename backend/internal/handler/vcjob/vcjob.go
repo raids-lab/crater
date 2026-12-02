@@ -32,6 +32,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/jobevents"
 	"github.com/raids-lab/crater/pkg/monitor"
@@ -54,6 +55,7 @@ type VolcanojobMgr struct {
 	serviceManager crclient.ServiceManagerInterface
 	configService  *service.ConfigService
 	queueQuotaSvc  *service.QueueQuotaService
+	queueWarnings  *extender.QueueWarnings
 	billingService *service.BillingService
 	userBanService *service.UserBanService
 }
@@ -69,6 +71,7 @@ func NewVolcanojobMgr(conf *handler.RegisterConfig) handler.Manager {
 		serviceManager: conf.ServiceManager,
 		configService:  conf.ConfigService,
 		queueQuotaSvc:  conf.QueueQuotaService,
+		queueWarnings:  conf.QueueWarnings,
 		billingService: conf.BillingService,
 		userBanService: conf.UserBanService,
 	}
