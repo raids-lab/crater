@@ -73,13 +73,28 @@ func runUserLs(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	users, err := client.ListAdminUsers(options.Base)
+	if options.Base {
+		users, err := client.ListBaseUsers()
+		if err != nil {
+			return cliErrFromAPI(err)
+		}
+		users = filterAdminUsers(users, options.Search, "", "")
+		sortAdminUsers(users)
+		return writeListPage("users", paginateList(users, options.ListOptions), options.AllPages, printUserTable)
+	}
+	request := &options.ListOptions
+	// The displayed nickname comes from attributes. Older users may have a
+	// different value in the nickname column searched by the server.
+	if options.Search != "" {
+		request = nil
+	}
+	page, err := client.ListAdminUsers(request, adminUserRoles[options.Role], adminUserStatuses[options.Status])
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	users = filterAdminUsers(users, options.Search, options.Role, options.Status)
-	sortAdminUsers(users)
-	page := paginateList(users, options.ListOptions)
+	if options.Search != "" {
+		page = paginateList(filterAdminUsers(page.Items, options.Search, "", ""), options.ListOptions)
+	}
 	return writeListPage("users", page, options.AllPages, printUserTable)
 }
 

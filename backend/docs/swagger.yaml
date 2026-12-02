@@ -1,6 +1,8 @@
 definitions:
   datatypes.JSONType-array_string:
     type: object
+  datatypes.JSONType-github_com_raids-lab_crater_dao_model_ExtraContent:
+    type: object
   datatypes.JSONType-github_com_raids-lab_crater_dao_model_QueueQuota:
     type: object
   datatypes.JSONType-github_com_raids-lab_crater_dao_model_UserAttribute:
@@ -168,6 +170,39 @@ definitions:
     - CronJobConfigStatusSuspended
     - CronJobConfigStatusIdle
     - CronJobConfigStatusRunning
+  github_com_raids-lab_crater_dao_model.CronJobRecord:
+    properties:
+      createdAt:
+        type: string
+      deletedAt:
+        $ref: '#/definitions/gorm.DeletedAt'
+      executeTime:
+        type: string
+      id:
+        type: integer
+      jobData:
+        items:
+          type: integer
+        type: array
+      message:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecordStatus'
+      updatedAt:
+        type: string
+    type: object
+  github_com_raids-lab_crater_dao_model.CronJobRecordStatus:
+    enum:
+    - unknown
+    - success
+    - failed
+    type: string
+    x-enum-varnames:
+    - CronJobRecordStatusUnknown
+    - CronJobRecordStatusSuccess
+    - CronJobRecordStatusFailed
   github_com_raids-lab_crater_dao_model.CronJobType:
     enum:
     - cleaner_function
@@ -176,6 +211,20 @@ definitions:
     x-enum-varnames:
     - CronJobTypeCleanerFunc
     - CronJobTypePatrolFunc
+  github_com_raids-lab_crater_dao_model.DataReclaimState:
+    enum:
+    - Queued
+    - Deleting
+    - Deleted
+    - Skipped
+    - CleanupFailed
+    type: string
+    x-enum-varnames:
+    - DataReclaimQueued
+    - DataReclaimDeleting
+    - DataReclaimDeleted
+    - DataReclaimSkipped
+    - DataReclaimFailed
   github_com_raids-lab_crater_dao_model.DataType:
     enum:
     - dataset
@@ -186,6 +235,14 @@ definitions:
     - DataTypeDataset
     - DataTypeModel
     - DataTypeShareFile
+  github_com_raids-lab_crater_dao_model.DownloadCategory:
+    enum:
+    - model
+    - dataset
+    type: string
+    x-enum-varnames:
+    - DownloadCategoryModel
+    - DownloadCategoryDataset
   github_com_raids-lab_crater_dao_model.GpuAnalysis:
     properties:
       command:
@@ -229,6 +286,36 @@ definitions:
       userName:
         type: string
     type: object
+  github_com_raids-lab_crater_dao_model.ImageShareType:
+    enum:
+    - Private
+    - Public
+    - UserShare
+    - AccountShare
+    type: string
+    x-enum-varnames:
+    - Private
+    - Public
+    - UserShare
+    - AccountShare
+  github_com_raids-lab_crater_dao_model.ImageSourceType:
+    enum:
+    - 0
+    - 1
+    - 2
+    format: int32
+    type: integer
+    x-enum-comments:
+      ImageCreateType: 镜像制造
+      ImageUploadType: 镜像上传
+    x-enum-descriptions:
+    - ""
+    - 镜像制造
+    - 镜像上传
+    x-enum-varnames:
+    - _
+    - ImageCreateType
+    - ImageUploadType
   github_com_raids-lab_crater_dao_model.JobType:
     enum:
     - all
@@ -253,6 +340,15 @@ definitions:
     - JobTypeOpenMPI
     - JobTypeCustom
     - JobTypeTensorboard
+  github_com_raids-lab_crater_dao_model.QueueQuota:
+    properties:
+      capability:
+        $ref: '#/definitions/v1.ResourceList'
+      deserved:
+        $ref: '#/definitions/v1.ResourceList'
+      guaranteed:
+        $ref: '#/definitions/v1.ResourceList'
+    type: object
   github_com_raids-lab_crater_dao_model.ReviewStatus:
     enum:
     - 0
@@ -436,14 +532,6 @@ definitions:
         description: Unique panel identifier.
         type: string
     type: object
-  github_com_raids-lab_crater_internal_payload.Order:
-    enum:
-    - asc
-    - desc
-    type: string
-    x-enum-varnames:
-    - Asc
-    - Desc
   github_com_raids-lab_crater_internal_payload.ResourceDetail:
     properties:
       coverage:
@@ -655,6 +743,123 @@ definitions:
         description: '分配用量 (Key: ResourceName)'
         type: object
     type: object
+  github_com_raids-lab_crater_internal_reclaim.Batch:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchItem'
+        type: array
+      operator:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      skippedCount:
+        type: integer
+      userId:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchHeader:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      operator:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      userId:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchItem:
+    properties:
+      attempts:
+        type: integer
+      detailDatasetId:
+        type: integer
+      id:
+        type: integer
+      name:
+        type: string
+      nextAttemptAt:
+        type: string
+      owner:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      ownerId:
+        type: integer
+      path:
+        type: string
+      reason:
+        type: string
+      sizeBytes:
+        type: integer
+      state:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DataReclaimState'
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.BatchPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchHeader'
+        type: array
+      nextCursor:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Candidate:
+    properties:
+      associatedUserCount:
+        type: integer
+      associatedUsers:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+        type: array
+      category:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory'
+      createdAt:
+        type: string
+      datasetId:
+        type: integer
+      datasetIds:
+        items:
+          type: integer
+        type: array
+      detailDatasetId:
+        type: integer
+      idleSince:
+        type: string
+      name:
+        type: string
+      path:
+        type: string
+      sizeBytes:
+        type: integer
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+      version:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Filter:
+    properties:
+      category:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory'
+      createdBefore:
+        type: string
+      days:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_reclaim.Selection:
+    properties:
+      datasetId:
+        type: integer
+      path:
+        type: string
+      version:
+        type: string
+    required:
+    - datasetId
+    - path
+    - version
+    type: object
   github_com_raids-lab_crater_internal_resputil.FacetItem:
     properties:
       count:
@@ -671,12 +876,133 @@ definitions:
           type: array
         type: object
     type: object
-  github_com_raids-lab_crater_internal_resputil.List-internal_handler_operations_OperationLogResp:
+  github_com_raids-lab_crater_internal_resputil.Page-github_com_raids-lab_crater_dao_model_CronJobRecord:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecord'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ApprovalOrderResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.ApprovalOrderResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.DatasetResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.JobTemplateresp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ListAllResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.ListAllResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserProjectGetResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.UserProjectGetResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.UserResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_ImageInfo:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler_image.ImageInfo'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_KanikoInfo:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler_image.KanikoInfo'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_operations_OperationLogResp:
     properties:
       items:
         items:
           $ref: '#/definitions/internal_handler_operations.OperationLogResp'
         type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
       total:
         type: integer
     type: object
@@ -786,27 +1112,25 @@ definitions:
       msg:
         type: string
     type: object
-  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ModelDownloadResp:
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp:
     properties:
       code:
         description: 依然保持 int (ErrorCode) 类型
         type: integer
       data:
         items:
-          $ref: '#/definitions/internal_handler.ModelDownloadResp'
+          $ref: '#/definitions/internal_handler.UserOfDatasetResp'
         type: array
       msg:
         type: string
     type: object
-  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserResp:
+  github_com_raids-lab_crater_internal_resputil.Response-bool:
     properties:
       code:
         description: 依然保持 int (ErrorCode) 类型
         type: integer
       data:
-        items:
-          $ref: '#/definitions/internal_handler.UserResp'
-        type: array
+        type: boolean
       msg:
         type: string
     type: object
@@ -860,6 +1184,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Batch'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchPage'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_FacetResponse:
     properties:
       code:
@@ -870,13 +1214,103 @@ definitions:
       msg:
         type: string
     type: object
-  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_List-internal_handler_operations_OperationLogResp
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-github_com_raids-lab_crater_dao_model_CronJobRecord
   : properties:
       code:
         description: 依然保持 int (ErrorCode) 类型
         type: integer
       data:
-        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.List-internal_handler_operations_OperationLogResp'
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-github_com_raids-lab_crater_dao_model_CronJobRecord'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_ApprovalOrderResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ApprovalOrderResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_DatasetResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_JobTemplateresp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_ListAllResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ListAllResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_UserProjectGetResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserProjectGetResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_UserResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_ImageInfo
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_ImageInfo'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_KanikoInfo
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_KanikoInfo'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_operations_OperationLogResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_operations_OperationLogResp'
       msg:
         type: string
     type: object
@@ -900,6 +1334,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentSubjectPage:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentSubjectPage'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AgentToolOutput:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentToolOutput'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult:
     properties:
       code:
@@ -917,6 +1371,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.UserJobPermissions'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_util_PublicPathPolicy:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_util.PublicPathPolicy'
       msg:
         type: string
     type: object
@@ -977,6 +1441,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.ApprovalOrderResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApprovalOrderSummaryResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ApprovalOrderSummaryResp'
       msg:
         type: string
     type: object
@@ -1170,6 +1644,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ReclaimCandidatesResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ReclaimCandidatesResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_SchedulerExtenderConfigResp:
     properties:
       code:
@@ -1270,6 +1754,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_operations_legacyCronJobRecordsResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_operations.legacyCronJobRecordsResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_personalLLMConfigResp:
     properties:
       code:
@@ -1340,6 +1834,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-map_string_int64:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/map_string_int64'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-map_string_string:
     properties:
       code:
@@ -1396,6 +1900,36 @@ definitions:
       username:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentSubjectPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentSubjectSummary'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentSubjectSummary:
+    properties:
+      conversationCount:
+        type: integer
+      identityScope:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentIdentity'
+      messageCount:
+        type: integer
+      nickname:
+        type: string
+      updatedAt:
+        type: integer
+      userId:
+        type: integer
+      username:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentConversationSummary:
     properties:
       createdAt:
@@ -1409,6 +1943,62 @@ definitions:
       updatedAt:
         type: integer
     type: object
+  github_com_raids-lab_crater_internal_service.AgentFormContext:
+    properties:
+      capabilityId:
+        type: string
+      currentValues:
+        additionalProperties:
+          items:
+            type: integer
+          type: array
+        type: object
+      fields:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor'
+        type: array
+      instanceId:
+        type: string
+      options:
+        additionalProperties:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOptionSet'
+        type: object
+      schemaVersion:
+        type: integer
+      title:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor:
+    properties:
+      description:
+        type: string
+      label:
+        type: string
+      path:
+        type: string
+      valueType:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormOption:
+    properties:
+      label:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      value:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormOptionSet:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOption'
+        type: array
+      total:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_service.AgentIdentity:
     enum:
     - user
@@ -1417,6 +2007,49 @@ definitions:
     x-enum-varnames:
     - AgentIdentityUser
     - AgentIdentityAdmin
+  github_com_raids-lab_crater_internal_service.AgentPageContext:
+    properties:
+      action:
+        type: string
+      form:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormContext'
+      prompt:
+        type: string
+      resource:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentResourceContext'
+      route:
+        type: string
+      title:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentResourceContext:
+    properties:
+      jobName:
+        type: string
+      jobType:
+        type: string
+      kind:
+        type: string
+      status:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentToolOutput:
+    properties:
+      errorText:
+        type: string
+      message:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentUIMessage'
+      messageId:
+        type: string
+      output:
+        items:
+          type: integer
+        type: array
+      state:
+        type: string
+      toolCallId:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentUIMessage:
     properties:
       id:
@@ -1487,6 +2120,13 @@ definitions:
         type: boolean
       minutes:
         type: integer
+    type: object
+  github_com_raids-lab_crater_internal_util.PublicPathPolicy:
+    properties:
+      blockedPaths:
+        items:
+          type: string
+        type: array
     type: object
   github_com_raids-lab_crater_internal_util.VolumeMount:
     properties:
@@ -1833,6 +2473,17 @@ definitions:
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType'
     type: object
+  internal_handler.ApprovalOrderSummaryResp:
+    properties:
+      pendingDataset:
+        type: integer
+      pendingJobDelay:
+        type: integer
+      totalPending:
+        type: integer
+      updatedAt:
+        type: string
+    type: object
   internal_handler.ApprovalOrderreq:
     properties:
       approvalOrderExtensionHours:
@@ -1975,6 +2626,65 @@ definitions:
     - describe
     - name
     - url
+    type: object
+  internal_handler.DatasetResp:
+    properties:
+      createdAt:
+        type: string
+      describe:
+        type: string
+      displayName:
+        type: string
+      downloadCount:
+        type: integer
+      extra:
+        $ref: '#/definitions/datatypes.JSONType-github_com_raids-lab_crater_dao_model_ExtraContent'
+      id:
+        type: integer
+      library:
+        type: string
+      license:
+        type: string
+      likes:
+        type: integer
+      loginRequired:
+        type: boolean
+      modelType:
+        type: string
+      mountCount:
+        type: integer
+      name:
+        type: string
+      organization:
+        type: string
+      organizationUrl:
+        type: string
+      parameterCount:
+        type: integer
+      readme:
+        type: string
+      sizeBytes:
+        type: integer
+      source:
+        type: string
+      sourceCreatedAt:
+        type: string
+      sourceGated:
+        type: boolean
+      sourcePrivate:
+        type: boolean
+      sourceUpdatedAt:
+        type: string
+      task:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.DataType'
+      updatedAt:
+        type: string
+      url:
+        type: string
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
     type: object
   internal_handler.DeleteProjectResp:
     properties:
@@ -2120,6 +2830,23 @@ definitions:
     - name
     - template
     type: object
+  internal_handler.JobTemplateresp:
+    properties:
+      createdAt:
+        type: string
+      describe:
+        type: string
+      document:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      template:
+        type: string
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
   internal_handler.LLMConfigResp:
     properties:
       apiKey:
@@ -2148,6 +2875,21 @@ definitions:
         type: integer
     required:
     - rdmaId
+    type: object
+  internal_handler.ListAllResp:
+    properties:
+      expiredAt:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      nickname:
+        type: string
+      quota:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.QueueQuota'
+      space:
+        type: string
     type: object
   internal_handler.LoginReq:
     properties:
@@ -2197,6 +2939,10 @@ definitions:
         items:
           $ref: '#/definitions/internal_handler.ModelDownloadResp'
         type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
       summary:
         additionalProperties:
           format: int64
@@ -2393,6 +3139,31 @@ definitions:
       quotas:
         items:
           $ref: '#/definitions/internal_handler.QueueQuotaConfigItemResp'
+        type: array
+    type: object
+  internal_handler.QueueReclaimRequest:
+    properties:
+      confirm:
+        type: boolean
+      filter:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Filter'
+      selections:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Selection'
+        type: array
+    required:
+    - filter
+    - selections
+    type: object
+  internal_handler.ReclaimCandidatesResponse:
+    properties:
+      batchLimit:
+        type: integer
+      enabled:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Candidate'
         type: array
     type: object
   internal_handler.ResourceLimitCheckReq:
@@ -2800,6 +3571,32 @@ definitions:
         description: 导师
         type: string
     type: object
+  internal_handler.UserOfDatasetResp:
+    properties:
+      id:
+        type: integer
+      isowner:
+        type: boolean
+      name:
+        type: string
+      userInfo:
+        $ref: '#/definitions/datatypes.JSONType-github_com_raids-lab_crater_dao_model_UserAttribute'
+    type: object
+  internal_handler.UserProjectGetResp:
+    properties:
+      accessmode:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      quota:
+        $ref: '#/definitions/datatypes.JSONType-github_com_raids-lab_crater_dao_model_QueueQuota'
+      role:
+        type: string
+      userInfo:
+        $ref: '#/definitions/datatypes.JSONType-github_com_raids-lab_crater_dao_model_UserAttribute'
+    type: object
   internal_handler.UserPutUserInProjectReq:
     properties:
       accessmode:
@@ -2899,14 +3696,26 @@ definitions:
     type: object
   internal_handler.agentChatReq:
     properties:
+      continuationToolCallId:
+        type: string
       conversationId:
         type: string
       message:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentUIMessage'
       mode:
         type: string
+      pageContext:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext'
       parentMessageId:
         type: string
+    type: object
+  internal_handler.cancelAgentRunReq:
+    properties:
+      triggerMessageId:
+        maxLength: 128
+        type: string
+    required:
+    - triggerMessageId
     type: object
   internal_handler.cancelSharedQueueReq:
     properties:
@@ -2962,6 +3771,33 @@ definitions:
         type: string
     required:
     - title
+    type: object
+  internal_handler.saveAgentToolOutputReq:
+    properties:
+      errorText:
+        maxLength: 2048
+        type: string
+      messageId:
+        maxLength: 128
+        type: string
+      output:
+        items:
+          type: integer
+        type: array
+      pageContext:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext'
+      state:
+        enum:
+        - output-available
+        - output-error
+        type: string
+      toolCallId:
+        maxLength: 128
+        type: string
+    required:
+    - messageId
+    - state
+    - toolCallId
     type: object
   internal_handler.updatePersonalLLMConfigReq:
     properties:
@@ -3215,6 +4051,68 @@ definitions:
       status:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus'
     type: object
+  internal_handler_image.ImageInfo:
+    properties:
+      ID:
+        type: integer
+      archs:
+        items:
+          type: string
+        type: array
+      createdAt:
+        type: string
+      description:
+        type: string
+      imageBuildID:
+        type: integer
+      imageBuildSource:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ImageSourceType'
+      imageLink:
+        type: string
+      imageShareStatus:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ImageShareType'
+      imagepackName:
+        type: string
+      isPublic:
+        type: boolean
+      tags:
+        items:
+          type: string
+        type: array
+      taskType:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.JobType'
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
+  internal_handler_image.KanikoInfo:
+    properties:
+      ID:
+        type: integer
+      archs:
+        items:
+          type: string
+        type: array
+      buildSource:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildSource'
+      createdAt:
+        type: string
+      description:
+        type: string
+      imageLink:
+        type: string
+      imagepackName:
+        type: string
+      size:
+        type: integer
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus'
+      tags:
+        items:
+          type: string
+        type: array
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
   internal_handler_image.UpdateImageArchRequest:
     properties:
       archs:
@@ -3281,6 +4179,26 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  internal_handler_operations.legacyCronJobRecordsRequest:
+    properties:
+      endTime:
+        type: string
+      name:
+        items:
+          type: string
+        type: array
+      startTime:
+        type: string
+      status:
+        type: string
+    type: object
+  internal_handler_operations.legacyCronJobRecordsResponse:
+    properties:
+      records:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecord'
+        type: array
     type: object
   internal_handler_spjob.CreateRecommendDLJobReq:
     properties:
@@ -3680,6 +4598,11 @@ definitions:
         type: string
       workingDir:
         type: string
+    type: object
+  map_string_int64:
+    additionalProperties:
+      format: int64
+      type: integer
     type: object
   map_string_string:
     additionalProperties:
@@ -4172,24 +5095,93 @@ paths:
       summary: Get all accounts for user
       tags:
       - Project
+  /v1/accounts/{aid}/billing/members:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Account ID
+        in: path
+        name: aid
+        required: true
+        type: integer
+      - collectionFormat: multi
+        description: Filter to these user IDs
+        in: query
+        items:
+          type: integer
+        name: user_id
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List account billing members
+      tags:
+      - Project
   /v1/accounts/{aid}/users:
     get:
       consumes:
       - application/json
-      description: Get list of users in account (requires user to be in account)
+      description: |-
+        Get list of users in account (requires user to be in account)
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
       parameters:
       - description: aid
         in: path
         name: aid
         required: true
         type: integer
+      - description: Page number (1-based)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (1-200)
+        in: query
+        name: page_size
+        type: integer
+      - description: Search by username
+        in: query
+        name: search
+        type: string
+      - description: Sort by name, role or accessmode; prefix - for descending
+        in: query
+        name: sort
+        type: string
+      - collectionFormat: multi
+        description: 'Member roles: 2 (user), 3 (admin)'
+        in: query
+        items:
+          type: string
+        name: role
+        type: array
+      - collectionFormat: multi
+        description: 'Access modes: 1 (none), 2 (read), 3 (write), 4 (append)'
+        in: query
+        items:
+          type: string
+        name: accessmode
+        type: array
       produces:
       - application/json
       responses:
         "200":
           description: User account entries
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_UserProjectGetResp'
         "400":
           description: Request parameter error
           schema:
@@ -4447,6 +5439,40 @@ paths:
       summary: 获取指定账户
       tags:
       - Project
+  /v1/admin/accounts:
+    get:
+      description: |-
+        按统一分页协议获取账户列表，搜索、排序和分页在数据库中执行
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search account name or nickname
+        in: query
+        name: search
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_ListAllResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取账户分页
+      tags:
+      - Project
   /v1/admin/accounts/{aid}:
     get:
       consumes:
@@ -4477,6 +5503,133 @@ paths:
       summary: 获取指定账户
       tags:
       - Project
+  /v1/admin/accounts/{aid}/billing/members:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Account ID
+        in: path
+        name: aid
+        required: true
+        type: integer
+      - collectionFormat: multi
+        description: Filter to these user IDs
+        in: query
+        items:
+          type: integer
+        name: user_id
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List account billing members
+      tags:
+      - Project
+  /v1/admin/accounts/userIn/{aid}:
+    get:
+      consumes:
+      - application/json
+      description: |-
+        SQL query with join
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: aid
+        in: path
+        name: aid
+        required: true
+        type: integer
+      - description: Page number (1-based)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (1-200)
+        in: query
+        name: page_size
+        type: integer
+      - description: Search by username
+        in: query
+        name: search
+        type: string
+      - description: Sort by name, role or accessmode; prefix - for descending
+        in: query
+        name: sort
+        type: string
+      - collectionFormat: multi
+        description: 'Member roles: 2 (user), 3 (admin)'
+        in: query
+        items:
+          type: string
+        name: role
+        type: array
+      - collectionFormat: multi
+        description: 'Access modes: 1 (none), 2 (read), 3 (write), 4 (append)'
+        in: query
+        items:
+          type: string
+        name: accessmode
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: User account entries
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_UserProjectGetResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get users in account
+      tags:
+      - Project
+  /v1/admin/accounts/userOutOf/{aid}:
+    get:
+      consumes:
+      - application/json
+      description: SQL query with subquery
+      parameters:
+      - description: aid
+        in: path
+        name: aid
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: User account entries
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get users not in account
+      tags:
+      - Project
   /v1/admin/agent/conversations:
     get:
       parameters:
@@ -4502,6 +5655,11 @@ paths:
         in: query
         name: identityScope
         type: string
+      - description: User ID
+        in: query
+        minimum: 1
+        name: userId
+        type: integer
       produces:
       - application/json
       responses:
@@ -4534,29 +5692,83 @@ paths:
       summary: Get Agent conversation messages as an administrator
       tags:
       - Agent Admin
-  /v1/admin/approvalorder:
+  /v1/admin/agent/subjects:
     get:
-      consumes:
-      - application/json
-      description: 展示所有审批订单
+      parameters:
+      - description: Page number
+        in: query
+        minimum: 1
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        maximum: 100
+        minimum: 1
+        name: pageSize
+        type: integer
+      - description: Username, nickname, or user ID
+        in: query
+        name: search
+        type: string
+      - description: Agent identity scope
+        enum:
+        - user
+        - admin
+        in: query
+        name: identityScope
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: 服务器错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentSubjectPage'
       security:
       - Bearer: []
-      summary: 展示所有审批订单
+      summary: List users with Agent conversation history
+      tags:
+      - Agent Admin
+  /v1/admin/approvalorder:
+    get:
+      description: |-
+        按统一分页协议获取所有审批工单
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search order names
+        in: query
+        name: search
+        type: string
+      - description: Filter by order type; repeatable
+        in: query
+        name: type
+        type: string
+      - description: Filter by order status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_ApprovalOrderResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取审批工单分页
       tags:
       - approvalorder
   /v1/admin/approvalorder/{id}:
@@ -4701,29 +5913,65 @@ paths:
       summary: 检查待审批作业工单有效性
       tags:
       - approvalorder
-  /v1/admin/dataset/alldataset:
+  /v1/admin/approvalorder/summary:
     get:
-      consumes:
-      - application/json
-      description: 获取所有数据集
+      description: 返回与列表分页无关的审批工单统计数据
       produces:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ApprovalOrderSummaryResp'
+      security:
+      - Bearer: []
+      summary: 获取审批工单聚合统计
+      tags:
+      - approvalorder
+  /v1/admin/dataset/alldataset:
+    get:
+      description: |-
+        按类型、搜索和排序条件过滤后分页返回数据资源
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search name or description
+        in: query
+        name: search
+        type: string
+      - description: Filter by type; repeatable
+        in: query
+        name: type
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_DatasetResp'
         "400":
-          description: Request parameter error
+          description: Bad Request
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 获取所有数据集
+      summary: 管理员分页获取所有数据资源
       tags:
       - Dataset
   /v1/admin/dataset/cancelshare/queue:
@@ -4788,6 +6036,199 @@ paths:
       security:
       - Bearer: []
       summary: 管理员取消数据集共享用户
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches:
+    get:
+      parameters:
+      - description: Batch ID cursor for older batches
+        in: query
+        name: before
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List reclaim batch summaries
+      tags:
+      - Dataset
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Confirmed resource IDs, paths, versions, and filters
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.QueueReclaimRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Queue a confirmed reclaim batch
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches/{id}:
+    get:
+      parameters:
+      - description: Batch ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get reclaim batch details
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/batches/{id}/items/{itemId}/retry:
+    post:
+      parameters:
+      - description: Batch ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Resource record ID
+        in: path
+        name: itemId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-bool'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Retry a failed reclaim item
+      tags:
+      - Dataset
+  /v1/admin/dataset/reclaim/candidates:
+    get:
+      parameters:
+      - default: 30
+        description: Minimum idle days, or zero for all eligible durations
+        in: query
+        name: days
+        type: integer
+      - description: Resource type
+        enum:
+        - model
+        - dataset
+        in: query
+        name: category
+        type: string
+      - description: Creation date cutoff (YYYY-MM-DD)
+        in: query
+        name: createdBefore
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ReclaimCandidatesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List idle model and dataset reclaim candidates
       tags:
       - Dataset
   /v1/admin/dataset/share/queue:
@@ -5136,28 +6577,76 @@ paths:
       - ImagePack
   /v1/admin/images/image:
     get:
-      consumes:
-      - application/json
-      description: 所有的镜像数据
+      description: Supplying page or page_size returns a page; omitting both preserves
+        the complete legacy imageList wrapper.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search image, description, or creator
+        in: query
+        name: search
+        type: string
+      - description: Filter by visibility; repeatable
+        in: query
+        name: imageShareStatus
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_ImageInfo'
       security:
       - Bearer: []
-      summary: 管理员获取所有镜像数据
+      summary: 分页获取全部镜像
       tags:
       - ImagePack
   /v1/admin/images/kaniko:
     get:
-      consumes:
-      - application/json
-      description: 管理员获取所有镜像制作信息
+      description: Supplying page or page_size returns a page; omitting both preserves
+        the complete legacy kanikoList wrapper.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search image, description, or creator
+        in: query
+        name: search
+        type: string
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_KanikoInfo'
       security:
       - Bearer: []
-      summary: 管理员获取相关镜像的功能
+      summary: 分页获取全部镜像制作记录
       tags:
       - ImagePack
     post:
@@ -5230,21 +6719,55 @@ paths:
       summary: 管理员更新镜像的任务类型
       tags:
       - ImagePack
-  /v1/admin/models/downloads:
+  /v1/admin/model-download/models/downloads:
     get:
-      consumes:
-      - application/json
-      description: 管理员查看所有用户的模型下载任务
+      description: |-
+        Without page_size, an omitted or nonpositive page preserves the complete legacy array.
+        Legacy page/pageSize requests keep items, total and summary; canonical page_size adds page metadata.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Legacy page size, defaults to 20 and caps at 100
+        in: query
+        name: pageSize
+        type: integer
+      - description: Search download name
+        in: query
+        name: search
+        type: string
+      - description: Filter by model or dataset
+        in: query
+        name: category
+        type: string
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
+      - default: true
+        description: Set false with page_size to omit status totals
+        in: query
+        name: include_summary
+        type: boolean
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ModelDownloadResp'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ModelDownloadListResp'
       security:
       - Bearer: []
-      summary: 管理员获取所有模型下载任务
+      summary: 分页获取模型下载任务
       tags:
       - ModelDownload
   /v1/admin/models/downloads/{id}:
@@ -5354,41 +6877,49 @@ paths:
       tags:
       - OperationLog
     get:
-      consumes:
-      - application/json
-      description: 获取操作日志列表，支持分页和筛选
+      description: |-
+        按统一分页协议获取操作日志，筛选和排序在数据库中执行
+        Legacy limit requests keep the existing items/total response. Supplying page_size returns the shared page metadata.
       parameters:
-      - description: 页码
+      - description: Page number
         in: query
         name: page
         type: integer
-      - description: 每页数量
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Legacy page size; conflicts with a different page_size
         in: query
         name: limit
         type: integer
-      - description: 操作类型
-        in: query
-        name: operation_type
-        type: string
-      - description: 操作人
-        in: query
-        name: operator
-        type: string
-      - description: 操作对象
-        in: query
-        name: target
-        type: string
-      - description: 模糊搜索关键词
+      - description: Search operator, type, target, or message
         in: query
         name: search
         type: string
-      - description: 开始时间，格式例如：2024-01-02T15:04:05Z
+      - description: Filter by operation type
+        in: query
+        name: operation_type
+        type: string
+      - description: Filter by operator
+        in: query
+        name: operator
+        type: string
+      - description: Filter by target
+        in: query
+        name: target
+        type: string
+      - description: Start time, RFC3339
         in: query
         name: start_time
         type: string
-      - description: 结束时间，格式例如：2024-01-02T15:04:05Z
+      - description: End time, RFC3339
         in: query
         name: end_time
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
         type: string
       produces:
       - application/json
@@ -5396,75 +6927,87 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_List-internal_handler_operations_OperationLogResp'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_operations_OperationLogResp'
       security:
       - Bearer: []
-      summary: 获取操作日志列表
+      summary: 获取操作日志分页
       tags:
       - OperationLog
-  /v1/admin/projects:
+  /v1/admin/operations/cronjob/record/list:
     get:
-      consumes:
-      - application/json
-      description: Get summary info of all accounts, supports filtering, pagination
-        and sorting
+      description: 按统一分页协议获取执行记录，搜索、筛选、排序和分页在数据库中执行
       parameters:
-      - description: 部分匹配账户名称
+      - description: Page number
         in: query
-        name: nameLike
-        type: string
-      - description: 排序方式（升序、降序）
-        enum:
-        - asc
-        - desc
-        in: query
-        name: order
-        type: string
-        x-enum-varnames:
-        - Asc
-        - Desc
-      - description: 排序字段
-        in: query
-        name: orderCol
-        type: string
-      - description: 第几页（从0开始）
-        in: query
-        name: pageIndex
-        required: true
+        name: page
         type: integer
-      - description: 每页大小
+      - description: Page size, 1-200
         in: query
-        name: pageSize
-        required: true
+        name: page_size
         type: integer
+      - description: Search job name or message
+        in: query
+        name: search
+        type: string
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Restrict to job names; repeatable
+        in: query
+        name: scope_name
+        type: string
+      - description: Start time, RFC3339
+        in: query
+        name: start_time
+        type: string
+      - description: End time, RFC3339
+        in: query
+        name: end_time
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 账户列表
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-github_com_raids-lab_crater_dao_model_CronJobRecord'
+      security:
+      - Bearer: []
+      summary: 获取定时任务执行记录分页
+      tags:
+      - Operations
+    post:
+      consumes:
+      - application/json
+      deprecated: true
+      parameters:
+      - description: Record filters
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_operations.legacyCronJobRecordsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_operations_legacyCronJobRecordsResponse'
         "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: 其他错误
+          description: Bad Request
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Get all accounts
+      summary: 获取旧版定时任务执行记录
       tags:
-      - Project
+      - Operations
   /v1/admin/projects/{aid}:
     delete:
       consumes:
@@ -5677,36 +7220,6 @@ paths:
       tags:
       - Project
   /v1/admin/projects/userIn/{aid}:
-    get:
-      consumes:
-      - application/json
-      description: SQL query with join
-      parameters:
-      - description: aid
-        in: path
-        name: aid
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: User account entries
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Get users in account
-      tags:
-      - Project
     put:
       consumes:
       - application/json
@@ -5741,37 +7254,6 @@ paths:
       security:
       - Bearer: []
       summary: Batch update user-account relationship
-      tags:
-      - Project
-  /v1/admin/projects/userOutOf/{aid}:
-    get:
-      consumes:
-      - application/json
-      description: SQL query with subquery
-      parameters:
-      - description: aid
-        in: path
-        name: aid
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: User account entries
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Get users not in account
       tags:
       - Project
   /v1/admin/queue-quotas:
@@ -6629,27 +8111,48 @@ paths:
       - SystemConfig
   /v1/admin/users:
     get:
-      consumes:
-      - application/json
-      description: 列出用户信息（包含私人配额）
+      description: |-
+        按统一分页协议获取用户列表，搜索、筛选、排序和分页在数据库中执行
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search username or nickname
+        in: query
+        name: search
+        type: string
+      - description: Filter by role; repeatable
+        in: query
+        name: role
+        type: integer
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: integer
+      - description: Filter by current ban status; repeatable
+        in: query
+        name: banned
+        type: boolean
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功获取用户信息
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserResp'
-        "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: 其他错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_UserResp'
       security:
       - Bearer: []
-      summary: 列出用户信息
+      summary: 管理员获取用户分页
       tags:
       - User
   /v1/admin/users/{name}:
@@ -7004,6 +8507,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: Continuation requests require continuationToolCallId and use saved
+        history scoped to the active account.
       parameters:
       - description: Agent identity scope
         enum:
@@ -7113,6 +8618,39 @@ paths:
       summary: Rename an Agent conversation
       tags:
       - Agent
+  /v1/agent/conversations/{id}/cancel:
+    post:
+      parameters:
+      - description: Agent identity scope
+        enum:
+        - user
+        - admin
+        in: header
+        name: X-Crater-Agent-Identity
+        type: string
+      - description: Conversation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Turn to cancel
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.cancelAgentRunReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-bool'
+      security:
+      - Bearer: []
+      summary: Cancel the active Agent response
+      tags:
+      - Agent
   /v1/agent/conversations/{id}/messages:
     get:
       parameters:
@@ -7138,6 +8676,41 @@ paths:
       security:
       - Bearer: []
       summary: Get Agent conversation messages
+      tags:
+      - Agent
+  /v1/agent/conversations/{id}/tool-output:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Agent identity scope
+        enum:
+        - user
+        - admin
+        in: header
+        name: X-Crater-Agent-Identity
+        type: string
+      - description: Conversation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Resolved tool result
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.saveAgentToolOutputReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AgentToolOutput'
+      security:
+      - Bearer: []
+      summary: Save an Agent tool result
       tags:
       - Agent
   /v1/agent/llm-config:
@@ -7516,27 +9089,44 @@ paths:
       - ImagePack
   /v1/approvalorder:
     get:
-      consumes:
-      - application/json
-      description: 获取当前用户创建的所有审批工单
+      description: |-
+        按统一分页协议获取当前用户创建的审批工单
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search order names
+        in: query
+        name: search
+        type: string
+      - description: Filter by order type; repeatable
+        in: query
+        name: type
+        type: string
+      - description: Filter by order status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功返回工单列表
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: 服务器错误
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_ApprovalOrderResp'
       security:
       - Bearer: []
-      summary: 获取我的审批工单
+      summary: 获取我的审批工单分页
       tags:
       - approvalorder
     post:
@@ -7921,6 +9511,36 @@ paths:
       summary: 检查用户资源使用是否超限
       tags:
       - Context
+  /v1/dataset/{datasetId}/queues:
+    get:
+      consumes:
+      - application/json
+      description: 数据集的共享队列
+      parameters:
+      - in: path
+        name: datasetId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功返回值描述
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 数据集的共享队列
+      tags:
+      - Dataset
   /v1/dataset/{datasetId}/queuesIn:
     get:
       consumes:
@@ -7981,6 +9601,36 @@ paths:
       summary: 没有该数据集权限的队列列表
       tags:
       - Dataset
+  /v1/dataset/{datasetId}/users:
+    get:
+      consumes:
+      - application/json
+      description: 获取该数据集共享用户
+      parameters:
+      - in: path
+        name: datasetId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Shared users
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 获取该数据集共享用户
+      tags:
+      - Dataset
   /v1/dataset/{datasetId}/usersIn:
     get:
       consumes:
@@ -7995,9 +9645,9 @@ paths:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: Shared users
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp'
         "400":
           description: Request parameter error
           schema:
@@ -8199,27 +9849,66 @@ paths:
       - Dataset
   /v1/dataset/mydataset:
     get:
-      consumes:
-      - application/json
-      description: 获取数据集
+      description: |-
+        按权限、类型、搜索和排序条件过滤后分页返回数据资源
+        Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search name or description
+        in: query
+        name: search
+        type: string
+      - description: 'Owner scope: all, mine, or others'
+        in: query
+        name: owner
+        type: string
+      - description: Sort by createdAt, updatedAt, or mountCount
+        in: query
+        name: sort
+        type: string
+      - description: 'Resource type: dataset, model, or sharefile'
+        in: query
+        name: type
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_DatasetResp'
         "400":
-          description: Request parameter error
+          description: Bad Request
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 获取数据集
+      summary: 获取可访问数据资源分页
+      tags:
+      - Dataset
+  /v1/dataset/path-policy:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_util_PublicPathPolicy'
+      security:
+      - Bearer: []
+      summary: Get resource path selection policy
       tags:
       - Dataset
   /v1/dataset/share/queue:
@@ -8596,15 +10285,39 @@ paths:
       - ImagePack
   /v1/images/image:
     get:
-      consumes:
-      - application/json
-      description: 返回该用户所有的镜像数据
+      description: Supplying page or page_size returns a page; omitting both preserves
+        the complete legacy imageList wrapper.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search image, description, or creator
+        in: query
+        name: search
+        type: string
+      - description: Filter by visibility; repeatable
+        in: query
+        name: imageShareStatus
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_ImageInfo'
       security:
       - Bearer: []
-      summary: 用户获取所有镜像数据
+      summary: 分页获取当前用户可见镜像
       tags:
       - ImagePack
     post:
@@ -8648,15 +10361,39 @@ paths:
       - ImagePack
   /v1/images/kaniko:
     get:
-      consumes:
-      - application/json
-      description: 返回该用户所有的镜像构建数据
+      description: Supplying page or page_size returns a page; omitting both preserves
+        the complete legacy kanikoList wrapper.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search image, description, or creator
+        in: query
+        name: search
+        type: string
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_image_KanikoInfo'
       security:
       - Bearer: []
-      summary: 用户获取镜像构建信息
+      summary: 分页获取当前用户的镜像制作记录
       tags:
       - ImagePack
     post:
@@ -8929,14 +10666,38 @@ paths:
     get:
       consumes:
       - application/json
-      description: 展示所有作业模板
+      description: |-
+        List job templates with server-side pagination, search, owner filtering, and sorting
+        Supplying page or page_size returns a page with an empty items array when no templates match.
+        Omitting both returns the complete legacy list, or null when empty.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Search template names
+        in: query
+        name: search
+        type: string
+      - description: 'Owner scope: all, mine, or others'
+        in: query
+        name: owner
+        type: string
+      - description: Sort by createdAt or -createdAt
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: Job template page
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_JobTemplateresp'
         "400":
           description: Request parameter error
           schema:
@@ -8947,7 +10708,7 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 展示所有作业模板
+      summary: List job templates
       tags:
       - jobtemplate
   /v1/jobtemplate/update:
@@ -8982,6 +10743,76 @@ paths:
       summary: 更新作业模板
       tags:
       - jobtemplate
+  /v1/model-download/models/downloads:
+    get:
+      description: |-
+        Without page_size, an omitted or nonpositive page preserves the complete legacy array.
+        Legacy page/pageSize requests keep items, total and summary; canonical page_size adds page metadata.
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Legacy page size, defaults to 20 and caps at 100
+        in: query
+        name: pageSize
+        type: integer
+      - description: Search download name
+        in: query
+        name: search
+        type: string
+      - description: Filter by model or dataset
+        in: query
+        name: category
+        type: string
+      - description: Filter by status; repeatable
+        in: query
+        name: status
+        type: string
+      - description: Sort fields
+        in: query
+        name: sort
+        type: string
+      - default: true
+        description: Set false with page_size to omit status totals
+        in: query
+        name: include_summary
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ModelDownloadListResp'
+      security:
+      - Bearer: []
+      summary: 分页获取模型下载任务
+      tags:
+      - ModelDownload
+  /v1/model-download/models/downloads/summary:
+    get:
+      parameters:
+      - description: Filter by model or dataset
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_int64'
+      security:
+      - Bearer: []
+      summary: 获取模型下载任务状态汇总
+      tags:
+      - ModelDownload
   /v1/models/download:
     post:
       consumes:
@@ -9005,44 +10836,6 @@ paths:
       security:
       - Bearer: []
       summary: 创建或复用模型/数据集下载任务
-      tags:
-      - ModelDownload
-  /v1/models/downloads:
-    get:
-      consumes:
-      - application/json
-      description: 下载记录对全平台用户可见。带 page 参数时返回分页结构(含状态汇总),否则返回全量数组(兼容旧客户端)
-      parameters:
-      - description: '过滤类别: model 或 dataset'
-        in: query
-        name: category
-        type: string
-      - description: 页码(从1开始);不传则返回全量数组
-        in: query
-        name: page
-        type: integer
-      - description: 每页数量,默认20,最大100
-        in: query
-        name: pageSize
-        type: integer
-      - description: '过滤状态: Pending/Downloading/Paused/Ready/Failed'
-        in: query
-        name: status
-        type: string
-      - description: 按名称模糊搜索
-        in: query
-        name: search
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ModelDownloadListResp'
-      security:
-      - Bearer: []
-      summary: 获取模型下载任务列表
       tags:
       - ModelDownload
   /v1/models/downloads/{id}:

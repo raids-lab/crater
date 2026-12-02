@@ -28,26 +28,30 @@ import { ComboboxItem } from './combobox'
 export default function DatasetItem({ item }: { item: ComboboxItem<IDataset> }) {
   const { t } = useTranslation()
 
-  const dataType = item.detail?.type
+  const dataset = item.detail
+  if (!dataset) return null
   return (
     <TooltipProvider delayDuration={100}>
       <Tooltip>
         <TooltipTrigger asChild>
           <div className="flex w-full flex-col items-start gap-1">
             <div className="flex w-full flex-row items-center gap-1.5">
-              <p>{item.detail?.name}</p>
+              <p>{dataset.name}</p>
+              <span className="text-muted-foreground text-xs">
+                #{dataset.id} · {dataset.userInfo.username}
+              </span>
             </div>
-            {item.detail?.describe && (
+            {dataset.describe && (
               <p className="text-muted-foreground text-xs" data-description>
-                {item.detail?.describe}
+                {dataset.describe}
               </p>
             )}
             <div className="mt-1 flex flex-wrap gap-1">
               <TipBadge
                 className="text-highlight-slate bg-highlight-slate/15"
-                title={dataType === 'model' ? t('datasetItem.model') : t('datasetItem.dataset')}
+                title={t(`dataView.sourceType.${dataset.type}`)}
               />
-              {item.detail?.extra.tag?.map((tag) => (
+              {dataset.extra.tag?.map((tag) => (
                 <TipBadge
                   key={tag}
                   title={tag}
@@ -58,9 +62,9 @@ export default function DatasetItem({ item }: { item: ComboboxItem<IDataset> }) 
           </div>
         </TooltipTrigger>
         <TooltipContent className="flex flex-row gap-0.5">
-          <p>{item.detail?.userInfo.nickname}</p>
+          <p>{dataset.userInfo.nickname}</p>
           {t('datasetItem.createdOn')}
-          <TimeDistance date={item.detail?.createdAt} className="text-xs" />
+          <TimeDistance date={dataset.createdAt} className="text-xs" />
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

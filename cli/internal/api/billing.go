@@ -47,10 +47,7 @@ func (c *Client) ListJobBilling(options JobBillingListOptions) ([]JobBilling, er
 		request.SetQueryParam("days", strconv.Itoa(options.Days))
 	}
 	resp, err := request.Get(path)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	if result.Data == nil {

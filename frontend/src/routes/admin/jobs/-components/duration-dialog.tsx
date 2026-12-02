@@ -68,6 +68,7 @@ interface DurationDialogProps {
   jobs: JobLockTarget[]
   open: boolean
   setOpen: (open: boolean) => void
+  checkTarget?: () => void
   onSuccess?: () => void
   submitLock?: (duration: JobLockDuration) => Promise<void>
   setExtend?: boolean
@@ -79,6 +80,7 @@ export function DurationDialog({
   jobs,
   open,
   setOpen,
+  checkTarget,
   onSuccess,
   submitLock,
   setExtend,
@@ -158,6 +160,7 @@ export function DurationDialog({
   // Use React Query for lock mutation
   const lockMutation = useMutation({
     mutationFn: async (values: FormValues) => {
+      checkTarget?.()
       const { isPermanent, days, hours } = values
       const duration: JobLockDuration = {
         isPermanent,
@@ -182,6 +185,7 @@ export function DurationDialog({
   // Use React Query for unlock mutation
   const unlockMutation = useMutation({
     mutationFn: async () => {
+      checkTarget?.()
       const promises = jobs.map((job) => apiJobUnlock(job.jobName))
       return Promise.all(promises)
     },

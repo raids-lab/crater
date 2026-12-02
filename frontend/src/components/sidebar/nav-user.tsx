@@ -53,6 +53,7 @@ import {
 import { UserAvatar } from '@/components/user/user-avatar'
 
 import { Role } from '@/services/api/auth'
+import { getAuthErrorMessage } from '@/services/auth-errors'
 
 import useIsAdmin from '@/hooks/use-admin'
 import { useAuth } from '@/hooks/use-auth'
@@ -187,9 +188,13 @@ export function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="focus:bg-destructive focus:text-destructive-foreground"
-              onClick={() => {
-                logout()
-                navigate({ to: '/auth', search: { redirect: '/', token: '' } })
+              onClick={async () => {
+                try {
+                  await logout()
+                  navigate({ to: '/auth', search: { redirect: '/', token: '' } })
+                } catch (error) {
+                  toast.error(getAuthErrorMessage(error))
+                }
               }}
             >
               <LogOut className="dark:text-destructive-foreground" />

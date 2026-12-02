@@ -19,7 +19,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { ColumnDef } from '@tanstack/react-table'
 import { t } from 'i18next'
 import { CalendarIcon, LockIcon, Trash2Icon } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -57,6 +57,7 @@ import {
 } from '@/services/api/vcjob'
 
 import useJobTableState from '@/hooks/use-job-table-state'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 
 import { isBillingVisibleForAdmin } from '@/utils/billing-visibility'
 import { logger } from '@/utils/loglevel'
@@ -95,9 +96,6 @@ export const getHeader = (key: string): string => {
 const AdminJobOverview = () => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [selectedJobs, setSelectedJobs] = useState<IJobInfo[]>([])
-  const [isLockDialogOpen, setIsLockDialogOpen] = useState(false)
-  const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const { data: billingStatus } = useQuery({
     queryKey: ['admin', 'system-config', 'billing-status'],
     queryFn: () => apiAdminGetBillingStatus().then((res) => res.data),
@@ -118,6 +116,14 @@ const AdminJobOverview = () => {
     queryFn: async ({ signal }) => (await apiAdminGetJobList(tableState.params, signal)).data,
     placeholderData: keepPreviousData,
   })
+  const [selectedJobs, setSelectedJobs, checkLockTargets] = useRemoteRowAction(
+    JSON.stringify(tableState.params),
+    vcjobQuery,
+    (items, jobs: IJobInfo[]) => {
+      const names = new Set(items.map((row) => row.jobName))
+      return jobs.length > 0 && jobs.every((job) => names.has(job.jobName))
+    }
+  )
   const facetsQuery = useQuery({
     queryKey: buildFacetQueryKey('admin-jobs', tableState.params),
     queryFn: async ({ signal }) => (await apiAdminGetJobFacets(tableState.params, signal)).data,
@@ -347,7 +353,6 @@ const AdminJobOverview = () => {
             handleSubmit: (rows) => {
               const jobInfos = rows.map((row) => row.original)
               setSelectedJobs(jobInfos)
-              setIsLockDialogOpen(true)
             },
             isDanger: false,
           },
@@ -378,22 +383,15 @@ const AdminJobOverview = () => {
         </Select>
       </RemoteDataTable>
 
-      {/* Duration Dialog for locking/unlocking jobs (batch operation) */}
-      <DurationDialog
-        jobs={selectedJobs}
-        open={isLockDialogOpen}
-        setOpen={setIsLockDialogOpen}
-        onSuccess={refetchTaskList}
-      />
-
-      {/* Duration Dialog for extending locked jobs (batch operation) */}
-      <DurationDialog
-        jobs={selectedJobs}
-        open={isExtendDialogOpen}
-        setOpen={setIsExtendDialogOpen}
-        onSuccess={refetchTaskList}
-        setExtend={true}
-      />
+      {selectedJobs && (
+        <DurationDialog
+          jobs={selectedJobs}
+          open
+          setOpen={(open) => !open && setSelectedJobs(null)}
+          onSuccess={refetchTaskList}
+          checkTarget={checkLockTargets}
+        />
+      )}
     </>
   )
 }

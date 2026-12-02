@@ -138,7 +138,7 @@ func (mgr *VolcanojobMgr) execTarget(c *gin.Context, kind vcjobservice.SessionKi
 
 func (mgr *VolcanojobMgr) liveSessionJob(c *gin.Context, kind vcjobservice.SessionKind) (job *model.Job, live *batch.Job, err error) {
 	token := util.GetToken(c)
-	job, err = getJob(c, c.Param("name"), &token)
+	job, err = getJob(c.Request.Context(), c.Param("name"), &token)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		if kind == vcjobservice.AdminExecSession {
 			return nil, nil, bizerr.NotFound.DataBaseNotFound.New("job not found")

@@ -11,6 +11,8 @@ const (
 	OpTypeDeleteJob           = "DeleteJob"
 	OpTypeAdminJobExec        = "AdminJobExec"
 	OpTypeSetStorageQuota     = "SetStorageQuota"
+	OpTypeUpdateLLMConfig     = "UpdateLLMConfig"
+	OpTypeResetLLMConfig      = "ResetLLMConfig"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

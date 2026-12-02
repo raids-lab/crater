@@ -33,6 +33,7 @@ import { AdminUserRow } from './types'
 
 interface UserBanDialogProps {
   open: boolean
+  checkTarget: () => void
   onOpenChange: (open: boolean) => void
   user: AdminUserRow | null
   mode: UserBanDialogMode
@@ -74,7 +75,7 @@ const restrictionFields: Array<{
   },
 ]
 
-export function UserBanDialog({ open, onOpenChange, user, mode }: UserBanDialogProps) {
+export function UserBanDialog({ open, onOpenChange, user, mode, checkTarget }: UserBanDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [reason, setReason] = useState('')
@@ -109,6 +110,7 @@ export function UserBanDialog({ open, onOpenChange, user, mode }: UserBanDialogP
 
   const mutation = useMutation({
     mutationFn: () => {
+      checkTarget()
       if (!user) throw new Error('No user selected')
       return apiAdminUpdateUserBanStatus(user.name, {
         banned: !isUnban,
@@ -123,6 +125,7 @@ export function UserBanDialog({ open, onOpenChange, user, mode }: UserBanDialogP
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] }),
+        queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'users', user?.name, 'ban'] }),
         queryClient.invalidateQueries({ queryKey: ['users', user?.name, 'ban'] }),
         queryClient.invalidateQueries({ queryKey: ['current-user', 'ban'] }),

@@ -23,15 +23,16 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
-
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/governance/modeldataset"
+	"github.com/raids-lab/crater/internal/pagination"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
@@ -83,6 +84,7 @@ func (mgr *ModelDownloadMgr) RegisterPublic(_ *gin.RouterGroup) {}
 func (mgr *ModelDownloadMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.POST("/models/download", mgr.CreateDownload)
 	g.GET("/models/downloads", mgr.ListDownloads)
+	g.GET("/models/downloads/summary", mgr.ListDownloadsSummary)
 	g.GET("/models/downloads/:id", mgr.GetDownload)
 	g.GET("/models/downloads/:id/logs", mgr.GetDownloadLogs)
 	g.POST("/models/downloads/:id/retry", mgr.RetryDownload)
@@ -92,7 +94,7 @@ func (mgr *ModelDownloadMgr) RegisterProtected(g *gin.RouterGroup) {
 }
 
 func (mgr *ModelDownloadMgr) RegisterAdmin(g *gin.RouterGroup) {
-	g.GET("/models/downloads", mgr.ListAllDownloads)
+	g.GET("/models/downloads", mgr.ListDownloads)
 	g.DELETE("/models/downloads/:id", mgr.AdminDeleteDownload)
 }
 
@@ -157,18 +159,12 @@ const (
 	ModelDownloadRelationSubmitted = "submitted"
 )
 
-type ListDownloadsReq struct {
-	Page     int    `form:"page"`
-	PageSize int    `form:"pageSize,default=20"`
-	Category string `form:"category"`
-	Status   string `form:"status"`
-	Search   string `form:"search"`
-}
-
 type ModelDownloadListResp struct {
-	Total   int64               `json:"total"`
-	Items   []ModelDownloadResp `json:"items"`
-	Summary map[string]int64    `json:"summary"`
+	Page     int                 `json:"page,omitempty"`
+	PageSize int                 `json:"page_size,omitempty"`
+	Total    int64               `json:"total"`
+	Items    []ModelDownloadResp `json:"items"`
+	Summary  *map[string]int64   `json:"summary,omitempty"`
 }
 
 func bindDownloadAction(c *gin.Context) (DownloadActionReq, error) {
@@ -213,7 +209,7 @@ func (mgr *ModelDownloadMgr) canViewDownloadLogs(
 }
 
 func (mgr *ModelDownloadMgr) applyDownloadUserContext(
-	c *gin.Context, downloads []*model.ModelDownload, responses []ModelDownloadResp, token util.JWTMessage,
+	c *gin.Context, conn *query.Query, downloads []*model.ModelDownload, responses []ModelDownloadResp, token util.JWTMessage,
 ) error {
 	if len(downloads) != len(responses) {
 		return bizerr.Internal.DatabaseError.New("download responses do not match download records")
@@ -241,8 +237,8 @@ func (mgr *ModelDownloadMgr) applyDownloadUserContext(
 		return nil
 	}
 
-	q := query.UserModelDownload
-	associations, err := q.WithContext(c).
+	q := conn.UserModelDownload
+	associations, err := q.WithContext(c.Request.Context()).
 		Preload(q.User).
 		Where(q.ModelDownloadID.In(ids...)).
 		Order(q.CreatedAt.Asc()).
@@ -598,6 +594,12 @@ func (mgr *ModelDownloadMgr) CreateDownload(c *gin.Context) {
 	// 根据category自动确定下载路径: public/Models/ 或 public/Datasets/
 	basePath := modelDownloadBasePath(category)
 	downloadPath := modelDownloadStoragePath(basePath, safeName)
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), downloadPath)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 
 	// 在事务中获取或创建下载任务
 	download, isNewDownload, err := mgr.getOrCreateDownload(
@@ -707,103 +709,11 @@ func reusedDownloadMessage(
 	)
 }
 
-// ListDownloads godoc
-//
-//	@Summary		获取模型下载任务列表
-//	@Description	下载记录对全平台用户可见。带 page 参数时返回分页结构(含状态汇总),否则返回全量数组(兼容旧客户端)
-//	@Tags			ModelDownload
-//	@Accept			json
-//	@Produce		json
-//	@Security		Bearer
-//	@Param			category	query		string	false	"过滤类别: model 或 dataset"
-//	@Param			page		query		int		false	"页码(从1开始);不传则返回全量数组"
-//	@Param			pageSize	query		int		false	"每页数量,默认20,最大100"
-//	@Param			status		query		string	false	"过滤状态: Pending/Downloading/Paused/Ready/Failed"
-//	@Param			search		query		string	false	"按名称模糊搜索"
-//	@Success		200	{object}	resputil.Response[ModelDownloadListResp]
-//	@Router			/v1/models/downloads [GET]
-//
-//nolint:gocyclo // Pagination, compatibility mode, filters, and permission enrichment share one endpoint contract.
-func (mgr *ModelDownloadMgr) ListDownloads(c *gin.Context) {
-	token := util.GetToken(c)
-
-	var req ListDownloadsReq
-	if err := c.ShouldBindQuery(&req); err != nil {
-		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid request parameter"))
-		return
-	}
-
-	q := query.ModelDownload
-	builder := q.WithContext(c).Preload(q.Creator)
-	if req.Category == CategoryModel || req.Category == CategoryDataset {
-		builder = builder.Where(q.Category.Eq(req.Category))
-	}
-
-	// 兼容模式(无 page 参数, 旧版 CLI/前端): 返回全量数组
-	if req.Page <= 0 {
-		downloads, err := builder.Order(q.CreatedAt.Desc()).Find()
-		if err != nil {
-			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list downloads failed"))
-			return
-		}
-		resp := make([]ModelDownloadResp, len(downloads))
-		for i, d := range downloads {
-			resp[i] = convertDownloadToResp(d, token)
-		}
-		if err := mgr.applyDownloadUserContext(c, downloads, resp, token); err != nil {
-			resputil.HandleError(c, err)
-			return
-		}
-		resputil.Success(c, resp)
-		return
-	}
-
-	if req.Status != "" {
-		builder = builder.Where(q.Status.Eq(req.Status))
-	}
-	if req.Search != "" {
-		builder = builder.Where(q.Name.Like("%" + req.Search + "%"))
-	}
-
-	const maxPageSize = 100
-	if req.PageSize <= 0 {
-		req.PageSize = 20
-	}
-	if req.PageSize > maxPageSize {
-		req.PageSize = maxPageSize
-	}
-
-	// 按更新时间倒序:刚重试/正在下载的任务排在最前
-	downloads, total, err := builder.Order(q.UpdatedAt.Desc()).FindByPage((req.Page-1)*req.PageSize, req.PageSize)
-	if err != nil {
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list downloads failed"))
-		return
-	}
-
-	// 状态汇总只按 category 过滤,反映整体情况而不受搜索/状态筛选影响
-	summary, err := mgr.downloadStatusSummary(c, req.Category)
-	if err != nil {
-		klog.Warningf("count download status summary failed: %v", err)
-		summary = map[string]int64{}
-	}
-
-	items := make([]ModelDownloadResp, len(downloads))
-	for i, d := range downloads {
-		items[i] = convertDownloadToResp(d, token)
-	}
-	if err := mgr.applyDownloadUserContext(c, downloads, items, token); err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-
-	resputil.Success(c, ModelDownloadListResp{Total: total, Items: items, Summary: summary})
-}
-
 // downloadStatusSummary returns record counts grouped by status, optionally
 // scoped to a category.
-func (mgr *ModelDownloadMgr) downloadStatusSummary(c *gin.Context, category string) (map[string]int64, error) {
-	q := query.ModelDownload
-	builder := q.WithContext(c)
+func downloadStatusSummary(ctx context.Context, conn *query.Query, category string) (map[string]int64, error) {
+	q := conn.ModelDownload
+	builder := q.WithContext(ctx)
 	if category == CategoryModel || category == CategoryDataset {
 		builder = builder.Where(q.Category.Eq(category))
 	}
@@ -857,7 +767,7 @@ func (mgr *ModelDownloadMgr) GetDownload(c *gin.Context) {
 
 	resp := convertDownloadToResp(download, token)
 	responses := []ModelDownloadResp{resp}
-	if err := mgr.applyDownloadUserContext(c, []*model.ModelDownload{download}, responses, token); err != nil {
+	if err := mgr.applyDownloadUserContext(c, query.Q, []*model.ModelDownload{download}, responses, token); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
@@ -949,6 +859,12 @@ func (mgr *ModelDownloadMgr) RetryDownload(c *gin.Context) {
 	if !mgr.requireDownloadCapability(c, existingDownload.Category) {
 		return
 	}
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), existingDownload.Path)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 
 	download, err := mgr.prepareRetryDownload(c, req.ID, token, action.Revision)
 
@@ -1266,6 +1182,12 @@ func (mgr *ModelDownloadMgr) ResumeDownload(c *gin.Context) {
 		return
 	}
 
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), download.Path)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	download, err = mgr.prepareResumeDownload(c, query.Use(query.GetDB()), download.ID, token)
 	if err != nil {
 		resputil.HandleError(c, err)
@@ -1385,41 +1307,6 @@ func (mgr *ModelDownloadMgr) requirePreviousDownloadStopped(ctx context.Context,
 		}
 	}
 	return nil
-}
-
-// ListAllDownloads godoc
-//
-//	@Summary		管理员获取所有模型下载任务
-//	@Description	管理员查看所有用户的模型下载任务
-//	@Tags			ModelDownload
-//	@Accept			json
-//	@Produce		json
-//	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[[]ModelDownloadResp]
-//	@Router			/v1/admin/models/downloads [GET]
-func (mgr *ModelDownloadMgr) ListAllDownloads(c *gin.Context) {
-	token := util.GetToken(c)
-	q := query.ModelDownload
-
-	downloads, err := q.WithContext(c).
-		Preload(q.Creator).
-		Order(q.CreatedAt.Desc()).
-		Find()
-	if err != nil {
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list downloads failed"))
-		return
-	}
-
-	resp := make([]ModelDownloadResp, len(downloads))
-	for i, d := range downloads {
-		resp[i] = convertDownloadToResp(d, token)
-	}
-	if err := mgr.applyDownloadUserContext(c, downloads, resp, token); err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-
-	resputil.Success(c, resp)
 }
 
 // AdminDeleteDownload godoc
@@ -2430,4 +2317,252 @@ func (mgr *ModelDownloadMgr) GetDownloadLogs(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, download.Logs)
+}
+
+type modelDownloadPageQuery struct {
+	Page           int    `form:"page,default=1"`
+	PageSize       int    `form:"page_size,default=10" binding:"min=1,max=200"`
+	Search         string `form:"search"`
+	Sort           string `form:"sort"`
+	Category       string `form:"category"`
+	IncludeSummary bool   `form:"-"`
+}
+
+var modelDownloadSortFields = map[string]string{
+	"id":        "model_downloads.id",
+	"name":      "model_downloads.name",
+	"category":  "model_downloads.category",
+	"status":    "model_downloads.status",
+	"sizeBytes": "model_downloads.size_bytes",
+	"createdAt": "model_downloads.created_at",
+	"updatedAt": "model_downloads.updated_at",
+}
+
+var modelDownloadStatuses = map[string]struct{}{
+	string(model.ModelDownloadStatusPending):     {},
+	string(model.ModelDownloadStatusDownloading): {},
+	string(model.ModelDownloadStatusPaused):      {},
+	string(model.ModelDownloadStatusReady):       {},
+	string(model.ModelDownloadStatusFailed):      {},
+}
+
+func bindLegacyDownloadPage(c *gin.Context, request *modelDownloadPageQuery) error {
+	const legacyMaxPageSize = 100
+	var legacy struct {
+		Page     int `form:"page"`
+		PageSize int `form:"pageSize"`
+	}
+	if err := c.ShouldBindQuery(&legacy); err != nil {
+		return bizerr.BadRequest.ParameterError.Wrap(err, "invalid pageSize")
+	}
+	request.PageSize = legacy.PageSize
+	if request.PageSize <= 0 {
+		request.PageSize = 20
+	}
+	if request.PageSize > legacyMaxPageSize {
+		request.PageSize = legacyMaxPageSize
+	}
+	request.Page = legacy.Page
+	if request.Category != CategoryModel && request.Category != CategoryDataset {
+		request.Category = ""
+	}
+	return nil
+}
+
+func bindModelDownloadPageQuery(c *gin.Context) (modelDownloadPageQuery, []string, error) {
+	const (
+		maxPageSize = 200
+		legacySort  = "-createdAt"
+	)
+	request := modelDownloadPageQuery{IncludeSummary: true}
+	if err := c.ShouldBindQuery(&request); err != nil {
+		return modelDownloadPageQuery{}, nil, bizerr.BadRequest.ParameterError.Wrap(
+			err,
+			"invalid model download list query",
+		)
+	}
+	values := c.Request.URL.Query()
+	var err error
+	if !values.Has("page_size") {
+		if err := bindLegacyDownloadPage(c, &request); err != nil {
+			return modelDownloadPageQuery{}, nil, err
+		}
+		if request.Page <= 0 {
+			request.Page = 0
+			request.Search = ""
+			request.Sort = legacySort
+			return request, nil, nil
+		}
+	} else {
+		request.PageSize, err = pagination.PageSizeAlias(values, request.PageSize, "pageSize", maxPageSize)
+		if err != nil {
+			return modelDownloadPageQuery{}, nil, err
+		}
+		if values.Has("include_summary") {
+			request.IncludeSummary, err = strconv.ParseBool(values.Get("include_summary"))
+			if err != nil {
+				return modelDownloadPageQuery{}, nil, bizerr.BadRequest.ParameterError.Wrap(err, "invalid include_summary")
+			}
+		}
+	}
+	request.Search, err = pagination.NormalizePageQuery(request.Search, request.Page, request.PageSize)
+	if err != nil {
+		return modelDownloadPageQuery{}, nil, err
+	}
+	switch request.Category {
+	case "", CategoryModel, CategoryDataset:
+	default:
+		return modelDownloadPageQuery{}, nil, bizerr.BadRequest.ParameterError.New(
+			fmt.Sprintf("unsupported model download category %q", request.Category),
+		)
+	}
+	request.Sort, err = pagination.DefaultAndValidateSort(request.Sort, "-updatedAt", modelDownloadSortFields)
+	if err != nil {
+		return modelDownloadPageQuery{}, nil, err
+	}
+
+	statuses := c.QueryArray("status")
+	if err := pagination.ValidateAllowedValues(statuses, modelDownloadStatuses, "model download status"); err != nil {
+		return modelDownloadPageQuery{}, nil, err
+	}
+	return request, statuses, nil
+}
+
+// ListDownloads returns model download records using the shared page protocol.
+//
+//	@Summary	分页获取模型下载任务
+//	@Description	Without page_size, an omitted or nonpositive page preserves the complete legacy array.
+//	@Description	Legacy page/pageSize requests keep items, total and summary; canonical page_size adds page metadata.
+//	@Tags		ModelDownload
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		page		query	int		false	"Page number"
+//	@Param		page_size	query	int		false	"Page size, 1-200"
+//	@Param		pageSize	query	int		false	"Legacy page size, defaults to 20 and caps at 100"
+//	@Param		search		query	string	false	"Search download name"
+//	@Param		category	query	string	false	"Filter by model or dataset"
+//	@Param		status		query	string	false	"Filter by status; repeatable"
+//	@Param		sort		query	string	false	"Sort fields"
+//	@Param		include_summary	query	bool	false	"Set false with page_size to omit status totals"	default(true)
+//	@Success	200			{object}	resputil.Response[ModelDownloadListResp]
+//	@Router		/v1/model-download/models/downloads [get]
+//	@Router		/v1/admin/model-download/models/downloads [get]
+func (mgr *ModelDownloadMgr) ListDownloads(c *gin.Context) {
+	request, statuses, err := bindModelDownloadPageQuery(c)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	ctx := c.Request.Context()
+	db := query.ModelDownload.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Initialized: true})
+	response := ModelDownloadListResp{Page: request.Page, PageSize: request.PageSize}
+	err = pagination.WithListSnapshot(db, request.Page > 0, func(tx *gorm.DB) error {
+		var readErr error
+		response.Items, response.Total, readErr = mgr.readDownloadList(c, query.Use(tx), request, statuses)
+		if readErr != nil || request.Page == 0 || !request.IncludeSummary {
+			return readErr
+		}
+		// Isolate the optional aggregate with a savepoint. PostgreSQL aborts
+		// the transaction on SQL errors, even after the page was read successfully.
+		var summary map[string]int64
+		summaryErr := tx.Transaction(func(nested *gorm.DB) error {
+			var err error
+			summary, err = downloadStatusSummary(ctx, query.Use(nested), request.Category)
+			return err
+		})
+		if summaryErr != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			klog.Warningf("count download status summary failed: %v", summaryErr)
+			summary = map[string]int64{}
+		}
+		response.Summary = &summary
+		return nil
+	})
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	if request.Page == 0 {
+		resputil.Success(c, response.Items)
+		return
+	}
+	canonicalPage := c.Request.URL.Query().Has("page_size")
+	if !canonicalPage {
+		response.Page, response.PageSize = 0, 0
+	}
+	resputil.Success(c, response)
+}
+
+// readDownloadList reads records, creator preloads and requester associations on the supplied connection.
+func (mgr *ModelDownloadMgr) readDownloadList(
+	c *gin.Context, conn *query.Query, request modelDownloadPageQuery, statuses []string,
+) ([]ModelDownloadResp, int64, error) {
+	q := conn.ModelDownload
+	db := q.WithContext(c.Request.Context()).Preload(q.Creator)
+	if request.Category != "" {
+		db = db.Where(q.Category.Eq(request.Category))
+	}
+	if len(statuses) > 0 {
+		db = db.Where(q.Status.In(statuses...))
+	}
+	if request.Search != "" {
+		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(request.Search)))
+	}
+	if c.Request.URL.Query().Has("page_size") && request.Sort == "-updatedAt" {
+		// An unset timestamp is serialized as Go's zero time. Sort both forms
+		// together before paging so the ID tie-breaker matches the CLI list.
+		db.ReplaceDB(db.UnderlyingDB().Clauses(clause.OrderBy{Expression: clause.Expr{
+			SQL:  "COALESCE(?, ?) DESC, ? DESC",
+			Vars: []any{q.UpdatedAt.RawExpr(), time.Time{}, q.ID.RawExpr()},
+		}}))
+	} else {
+		db = db.Order(pagination.SortFields(request.Sort, modelDownloadSortFields, "model_downloads.id DESC")...)
+	}
+	var downloads []*model.ModelDownload
+	var total int64
+	var err error
+	if request.Page == 0 {
+		downloads, err = db.Find()
+	} else {
+		downloads, total, err = db.FindByPage((request.Page-1)*request.PageSize, request.PageSize)
+	}
+	if err != nil {
+		return nil, 0, bizerr.Internal.DatabaseError.Wrap(err, "list model downloads failed")
+	}
+	token := util.GetToken(c)
+	items := make([]ModelDownloadResp, len(downloads))
+	for i, download := range downloads {
+		items[i] = convertDownloadToResp(download, token)
+	}
+	if err := mgr.applyDownloadUserContext(c, conn, downloads, items, token); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// ListDownloadsSummary returns status totals independently from list filters.
+//
+//	@Summary	获取模型下载任务状态汇总
+//	@Tags		ModelDownload
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		category	query		string	false	"Filter by model or dataset"
+//	@Success	200			{object}	resputil.Response[map[string]int64]
+//	@Router		/v1/model-download/models/downloads/summary [get]
+func (mgr *ModelDownloadMgr) ListDownloadsSummary(c *gin.Context) {
+	category := c.Query("category")
+	if category != "" && category != CategoryModel && category != CategoryDataset {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New(
+			fmt.Sprintf("unsupported model download category %q", category),
+		))
+		return
+	}
+	summary, err := downloadStatusSummary(c.Request.Context(), query.Q, category)
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "count download status summary failed"))
+		return
+	}
+	resputil.Success(c, summary)
 }
