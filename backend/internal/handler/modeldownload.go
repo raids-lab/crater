@@ -32,6 +32,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/governance/modeldataset"
 	"github.com/raids-lab/crater/internal/pagination"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
@@ -593,6 +594,12 @@ func (mgr *ModelDownloadMgr) CreateDownload(c *gin.Context) {
 	// 根据category自动确定下载路径: public/Models/ 或 public/Datasets/
 	basePath := modelDownloadBasePath(category)
 	downloadPath := modelDownloadStoragePath(basePath, safeName)
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), downloadPath)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 
 	// 在事务中获取或创建下载任务
 	download, isNewDownload, err := mgr.getOrCreateDownload(
@@ -852,6 +859,12 @@ func (mgr *ModelDownloadMgr) RetryDownload(c *gin.Context) {
 	if !mgr.requireDownloadCapability(c, existingDownload.Category) {
 		return
 	}
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), existingDownload.Path)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 
 	download, err := mgr.prepareRetryDownload(c, req.ID, token, action.Revision)
 
@@ -1169,6 +1182,12 @@ func (mgr *ModelDownloadMgr) ResumeDownload(c *gin.Context) {
 		return
 	}
 
+	use, err := reclaim.BeginDownloadUse(c.Request.Context(), download.Path)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	download, err = mgr.prepareResumeDownload(c, query.Use(query.GetDB()), download.ID, token)
 	if err != nil {
 		resputil.HandleError(c, err)
