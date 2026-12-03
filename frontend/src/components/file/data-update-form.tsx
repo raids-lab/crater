@@ -16,7 +16,7 @@
 // i18n-processed-v1.1.0
 // Modified code
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type MutationKey, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -57,11 +57,20 @@ import { showErrorToast } from '@/utils/toast'
 interface UpdateFormProps {
   type?: 'dataset' | 'model' | 'sharefile'
   datasetId: number
+  mutationKey: MutationKey
+  isSaving: boolean
   loadValues: () => Promise<DataFormSchema | undefined>
   onSuccess?: () => void // 添加回调函数
 }
 
-export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: UpdateFormProps) {
+export function DatasetUpdateForm({
+  type,
+  datasetId,
+  mutationKey,
+  isSaving,
+  loadValues,
+  onSuccess,
+}: UpdateFormProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [dialogState, setDialogState] = useState<'closed' | 'loading' | 'ready'>('closed')
@@ -98,6 +107,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
       closeDialog()
       return
     }
+    if (isSaving) return
 
     const attempt = ++loadAttempt.current
     setDialogState('loading')
@@ -118,7 +128,8 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
     }
   }
 
-  const { mutate: updateDataset, isPending } = useMutation({
+  const { mutate: updateDataset } = useMutation({
+    mutationKey,
     mutationFn: (values: DataFormSchema) =>
       apiDatasetUpdate({
         datasetId,
@@ -143,7 +154,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
   })
 
   const onSubmit = async (values: DataFormSchema) => {
-    if (dialogState !== 'ready') return
+    if (dialogState !== 'ready' || isSaving) return
     try {
       await updateDataset(values)
     } catch {
@@ -159,7 +170,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
           className="h-8 w-8"
           size="icon"
           title={t('dataset.form.editTitle')}
-          disabled={isPending}
+          disabled={isSaving}
         >
           <Pencil size={16} strokeWidth={2} />
         </Button>
@@ -303,8 +314,8 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
               <Button type="button" variant="outline" onClick={closeDialog}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending
+              <Button type="submit" disabled={isSaving}>
+                {isSaving
                   ? t('common.updating')
                   : t('dataset.form.updateButton', { type: typestring })}
               </Button>

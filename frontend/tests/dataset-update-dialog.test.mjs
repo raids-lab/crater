@@ -1,17 +1,30 @@
+import { MutationObserver, QueryClient, useIsMutating } from '@tanstack/react-query'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsx from 'react/jsx-runtime'
 import ts from 'typescript'
 import { z } from 'zod'
 
-const source = readFileSync(
-  new URL('../src/components/file/data-update-form.tsx', import.meta.url),
-  'utf8'
-)
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-})
+function compileComponent(name) {
+  const source = readFileSync(
+    new URL(`../src/components/file/${name}.tsx`, import.meta.url),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  })
+  return (imports) => {
+    const exports = {}
+    new Function('exports', 'require', outputText)(exports, (name) => imports[name] ?? {})
+    return exports
+  }
+}
+
+const loadForm = compileComponent('data-update-form')
+const loadDetail = compileComponent('data-detail')
 
 function findElement(node, match) {
   if (!node?.props) return
@@ -22,11 +35,12 @@ function findElement(node, match) {
   }
 }
 
-function mountEditor(loadValues) {
+function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
   const hooks = []
   const resets = []
   const errors = []
   const writes = []
+  let mutationKey
   let hookIndex = 0
   const imports = {
     'react/jsx-runtime': jsx,
@@ -51,18 +65,20 @@ function mountEditor(loadValues) {
     '@hookform/resolvers/zod': { zodResolver: () => () => {} },
     '@tanstack/react-query': {
       useQueryClient: () => ({}),
-      useMutation: () => ({ mutate: (values) => writes.push(values), isPending: false }),
+      useMutation: (options) => {
+        mutationKey = options.mutationKey
+        return { mutate: (values) => writes.push(values), isPending: false }
+      },
     },
     '@/components/file/data-create-form': { dataFormSchema: z.object({}) },
     sonner: { toast: { error: (error) => errors.push(error) } },
     '@/utils/toast': { showErrorToast: (error) => errors.push(error) },
   }
-  const exports = {}
-  new Function('exports', 'require', outputText)(exports, (name) => imports[name] ?? {})
+  const { DatasetUpdateForm } = loadForm(imports)
   return {
     render: () => {
       hookIndex = 0
-      return exports.DatasetUpdateForm({ datasetId: 7, loadValues })
+      return DatasetUpdateForm({ ...getProps(), loadValues })
     },
     unmount: () => {
       for (const hook of hooks) hook.cleanup?.()
@@ -70,7 +86,90 @@ function mountEditor(loadValues) {
     resets,
     errors,
     writes,
+    mutationKey: () => mutationKey,
   }
+}
+
+function detailEditorProps(client, datasetId) {
+  const { SharedResourceTable } = loadDetail({
+    react: React,
+    'react/jsx-runtime': jsx,
+    '@tanstack/react-query': {
+      useIsMutating: (filters) => useIsMutating(filters, client),
+      useQueryClient: () => client,
+      useQuery: () => ({}),
+      useMutation: () => ({}),
+    },
+    '@tanstack/react-router': { useRouter: () => ({}), useMatch: () => String(datasetId) },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    jotai: { useAtomValue: () => undefined },
+    '@/hooks/use-admin': { default: () => true },
+    '@/services/query/data': { queryAdminDataByID: () => ({}) },
+    '@/services/query/dataset-files': { datasetFilesLocation: () => ({ pathname: '' }) },
+  })
+  let props
+  function DetailPage() {
+    const page = SharedResourceTable({ resourceType: 'dataset', data: { id: datasetId } })
+    props = findElement(
+      page.props.header,
+      (node) => typeof node.props.loadValues === 'function'
+    ).props
+    return null
+  }
+  renderToStaticMarkup(jsx.jsx(DetailPage, {}))
+  return props
+}
+
+for (const saveFails of [false, true]) {
+  test(`reopening waits only for the same dataset's save to ${saveFails ? 'fail' : 'succeed'}`, async (t) => {
+    const client = new QueryClient()
+    t.after(() => client.clear())
+    const pending = Promise.withResolvers()
+    let description = 'Original description'
+    const getProps = () => detailEditorProps(client, 7)
+    const read = t.mock.fn(async () => ({ datasetName: 'Images', describe: description }))
+    const first = mountEditor(read, getProps)
+    first.render()
+    const observer = new MutationObserver(client, {
+      mutationKey: first.mutationKey(),
+      mutationFn: async () => {
+        await pending.promise
+        description = 'Saved description'
+      },
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    const saving = observer.mutate()
+    unsubscribe()
+    first.unmount()
+
+    const same = mountEditor(read, getProps)
+    const other = mountEditor(read, () => detailEditorProps(client, 8))
+    const disabled = (editor) =>
+      findElement(editor.render(), (node) => node.props.title === 'dataset.form.editTitle').props
+        .disabled
+    assert.equal(disabled(same), true)
+    assert.equal(disabled(other), false)
+    await same.render().props.onOpenChange(true)
+    assert.equal(read.mock.callCount(), 0)
+    assert.deepEqual(same.resets, [])
+    await other.render().props.onOpenChange(true)
+    assert.equal(other.resets.length, 1)
+
+    if (saveFails) {
+      pending.reject(new Error('Save failed'))
+      await assert.rejects(saving, /Save failed/)
+    } else {
+      pending.resolve()
+      await saving
+    }
+    assert.equal(disabled(same), false)
+    await same.render().props.onOpenChange(true)
+    const [values] = same.resets
+    assert.equal(values.describe, saveFails ? 'Original description' : 'Saved description')
+    const form = findElement(same.render(), (node) => node.type === 'form')
+    await form.props.onSubmit({ ...values, datasetName: 'Renamed images' })
+    assert.deepEqual(same.writes, [{ datasetName: 'Renamed images', describe: values.describe }])
+  })
 }
 
 test('edit claims the dialog while loading and a cancelled read cannot reopen it', async () => {

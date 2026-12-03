@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 // i18n-processed-v1.1.0
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMatch, useRouter } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
@@ -157,6 +157,9 @@ export function SharedResourceTable({
   const user = useAtomValue(atomUserInfo)
   const isAdminMode = useIsAdmin()
   const queryClient = useQueryClient()
+  // A save can still be pending when navigation mounts a new editor for the same dataset.
+  const updateMutationKey = ['data', 'update', datasetId] as const
+  const isSaving = useIsMutating({ mutationKey: updateMutationKey, exact: true }) > 0
   const detailOptions = isAdminMode
     ? queryAdminDataByID(datasetId, 'caller')
     : queryDataByID(datasetId, 'caller')
@@ -589,6 +592,8 @@ export function SharedResourceTable({
                 key={datasetId}
                 type={resourceType}
                 datasetId={datasetId}
+                mutationKey={updateMutationKey}
+                isSaving={isSaving}
                 loadValues={loadEditValues}
                 onSuccess={() => {
                   void invalidateDatasetDetails(queryClient, datasetId)
