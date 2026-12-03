@@ -212,6 +212,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
                       </FormLabel>
                       <FormControl>
                         <FileSelectDialog
+                          resourcePath
                           value={(field.value ?? form.getValues('url')).split('/').pop()}
                           handleSubmit={(item) => field.onChange(item.id)}
                           title={t('dataset.fileSelect.title')}

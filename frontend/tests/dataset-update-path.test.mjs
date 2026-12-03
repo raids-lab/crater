@@ -78,6 +78,7 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
   }
 
   await dialog.props.onOpenChange(true)
+  assert.equal(picker().resourcePath, true)
   assert.equal(picker().value, 'demo')
   await submit()
   assert.equal('url' in writes[0], false)
@@ -86,6 +87,7 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
   // Identical text can refer to another directory when resolved in the editor's own space.
   picker().handleSubmit({ id: detail.url })
   await submit()
+  assert.equal('url' in writes[1], false)
   assert.equal(writes[1].selectedUrl, detail.url)
 
   await dialog.props.onOpenChange(false)

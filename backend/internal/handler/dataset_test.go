@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -233,6 +234,8 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 		{"selected public", userPath, `,"selectedUrl":"public/new"`, filepath.Join(prefix.Public, "new"), false},
 		{"selection with stale legacy detail", accountPath, `,"url":"user/alice/demo","selectedUrl":"public/new"`, filepath.Join(prefix.Public, "new"), false},
 		{"invalid selection", userPath, `,"selectedUrl":"unrecognized"`, userPath, true},
+		{"selecting a public collection root is blocked", userPath, `,"selectedUrl":"public/Models"`, userPath, true},
+		{"metadata on a legacy collection root", path.Join(prefix.Public, "Models"), "", path.Join(prefix.Public, "Models"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := model.Dataset{Name: "original", URL: tc.stored, Describe: "original", UserID: 1}
@@ -292,4 +295,20 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 		requireListField(t, "description", saved.Describe, row.Describe)
 		requireListField(t, "storage path", saved.URL, row.URL)
 	})
+}
+
+func TestDatasetUpdateReclaimPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, current, selected string
+		want                    []string
+	}{
+		{"metadata only", "public/Models/registered", "", []string{"public/Models/registered"}},
+		{"explicit move", "accounts/team/current", "public/Datasets/selected", []string{"accounts/team/current", "public/Datasets/selected"}},
+		{"missing legacy path", " ", "", nil},
+		{"move from invalid legacy path", "invalid:path", "public/Datasets/selected", []string{"public/Datasets/selected"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireListSlice(t, datasetUpdateReclaimPaths(tc.current, tc.selected), tc.want)
+		})
+	}
 }

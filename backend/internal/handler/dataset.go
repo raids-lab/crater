@@ -22,6 +22,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/governance/modeldataset"
 	"github.com/raids-lab/crater/internal/pagination"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/resputil"
 	datasetservice "github.com/raids-lab/crater/internal/service/dataset"
 	"github.com/raids-lab/crater/internal/util"
@@ -37,12 +38,14 @@ func init() {
 }
 
 type DatasetMgr struct {
-	name string
+	name    string
+	reclaim *reclaim.Service
 }
 
-func NewDatasetMgr(_ *RegisterConfig) Manager {
+func NewDatasetMgr(conf *RegisterConfig) Manager {
 	return &DatasetMgr{
-		name: "dataset",
+		name:    "dataset",
+		reclaim: conf.DataReclaim,
 	}
 }
 
@@ -53,6 +56,7 @@ func (mgr *DatasetMgr) RegisterPublic(g *gin.RouterGroup) {
 }
 
 func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.GET("/path-policy", mgr.GetPathPolicy)
 	g.GET("/mydataset", mgr.GetDatasets)
 	g.GET("/:datasetId/usersNotIn", mgr.ListUsersOutOfDataset)
 	g.GET("/:datasetId/usersIn", mgr.ListUserOfDataset)
@@ -71,6 +75,11 @@ func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
 }
 
 func (mgr *DatasetMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET("/reclaim/candidates", mgr.AdminReclaimCandidates)
+	g.GET("/reclaim/batches", mgr.AdminReclaimBatches)
+	g.POST("/reclaim/batches", mgr.AdminQueueReclaim)
+	g.GET("/reclaim/batches/:id", mgr.AdminReclaimBatch)
+	g.POST("/reclaim/batches/:id/items/:itemId/retry", mgr.AdminRetryReclaim)
 	g.GET("/alldataset", mgr.GetAllDataset)
 	g.POST("/share/user", mgr.AdminShareDatasetWithUser)
 	g.POST("/share/queue", mgr.AdminShareDatasetWithQueue)
@@ -316,8 +325,18 @@ func (mgr *DatasetMgr) CreateDataset(c *gin.Context) {
 		resputil.Error(c, urlerr.Error(), resputil.NotSpecified)
 		return
 	}
+	if err := util.ValidateResourcePath(realURL); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, realURL)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	db := query.Use(query.GetDB())
-	err := db.Transaction(func(tx *query.Query) error {
+	err = db.Transaction(func(tx *query.Query) error {
 		d := tx.Dataset
 		ud := tx.UserDataset
 		var dataset model.Dataset
@@ -364,6 +383,12 @@ func (mgr *DatasetMgr) CreateDataset(c *gin.Context) {
 
 // 正则去除前缀/后的url,重定向到实际位置，如在user后加上user.space的路径
 func redirectDatasetURL(c *gin.Context, url string, token util.JWTMessage) (string, error) {
+	var normalizeErr error
+	url, normalizeErr = util.NormalizeResourcePath(url)
+	if normalizeErr != nil {
+		return "", normalizeErr
+	}
+
 	if strings.HasPrefix(url, "public") {
 		subPath := filepath.Clean(config.GetConfig().Storage.Prefix.Public + strings.TrimPrefix(url, "public"))
 		return subPath, nil
@@ -468,6 +493,11 @@ func (mgr *DatasetMgr) shareWithUser(c *gin.Context, userReq SharedUserReq) erro
 	if len(userReq.UserIDs) == 0 {
 		return fmt.Errorf("need to choose users to share")
 	}
+	use, err := reserveSharingChange(c, userReq.DatasetID)
+	if err != nil {
+		return err
+	}
+	defer use.Release()
 	for _, uid := range userReq.UserIDs {
 		_, err := u.WithContext(c).Where(u.ID.Eq(uid)).First()
 		if err != nil {
@@ -649,6 +679,11 @@ func (mgr *DatasetMgr) shareWithQueue(c *gin.Context, queueReq SharedQueueReq) e
 	if len(queueReq.QueueIDs) == 0 {
 		return fmt.Errorf("need to choose queues to share")
 	}
+	use, err := reserveSharingChange(c, queueReq.DatasetID)
+	if err != nil {
+		return err
+	}
+	defer use.Release()
 	for _, QueueID := range queueReq.QueueIDs {
 		_, err := q.WithContext(c).Where(q.ID.Eq(QueueID)).First()
 		if err != nil {
@@ -850,7 +885,23 @@ func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, token util.JWTMe
 		!fs.ValidPath(selected) || strings.Contains(selected, `\`) {
 		return "", bizerr.BadRequest.ParameterError.New("invalid selected dataset path")
 	}
-	return redirectDatasetURL(c, selected, token)
+	storagePath, err := redirectDatasetURL(c, selected, token)
+	if err != nil {
+		return "", err
+	}
+	return storagePath, util.ValidateResourcePath(storagePath)
+}
+
+func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
+	var paths []string
+	// Old registrations can lack a usable path. An empty path reserves the entire storage volume.
+	if currentPath, err := reclaim.StoragePath(strings.TrimSpace(currentURL)); err == nil && currentPath != "" {
+		paths = append(paths, currentPath)
+	}
+	if selectedURL != "" {
+		paths = append(paths, selectedURL)
+	}
+	return paths
 }
 
 // swagger
@@ -865,6 +916,7 @@ func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, token util.JWTMe
 //	@Param			req	body		UpdateDatasetreq			true	"参数描述"
 //	@Success		200	{object}	resputil.Response[string]	"成功返回值描述"
 //	@Failure		400	{object}	resputil.Response[any]		"Request parameter error"
+//	@Failure		409	{object}	resputil.Response[any]	"Dataset registration conflicts with storage reclaim or a concurrent update"
 //	@Failure		500	{object}	resputil.Response[any]		"Other errors"
 //	@Router			/v1/dataset/update [post]
 func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
@@ -889,6 +941,13 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	paths := datasetUpdateReclaimPaths(dataset.URL, url)
+	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, paths...)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	defer use.Release()
 	tempExtra := dataset.Extra.Data()
 	tempExtra.Tags = make([]string, 0, len(req.Tags))
 	for _, tag := range req.Tags {
@@ -907,8 +966,17 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	if url != "" {
 		changes["url"] = url
 	}
-	if _, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Updates(changes); err != nil {
+	update := d.WithContext(c).Where(d.ID.Eq(req.DatasetID))
+	if reclaim.Protecting() {
+		update = update.Where(d.URL.Eq(dataset.URL))
+	}
+	result, err := update.Updates(changes)
+	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to update dataset"))
+		return
+	}
+	if result.RowsAffected == 0 {
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("Dataset registration changed. Reload it and try again."))
 		return
 	}
 	resputil.Success(c, "Successfully update dataset describe")

@@ -36,113 +36,65 @@ type VolumeMount struct {
 	MountPath string     `json:"mountPath"`
 }
 
-// resolveVolumeMount resolves the subpath and volume type based on the mount configuration
-func ResolveVolumeMount(c context.Context, token JWTMessage, vm VolumeMount, source JobSource) (
-	mount v1.VolumeMount, err error,
-) {
-	// Get PVC names from config
-	pvc := config.GetConfig().Storage.PVC
-	rwxPVCName, roxPVCName := pvc.ReadWriteMany, pvc.ReadWriteMany
-	if pvc.ReadOnlyMany != nil {
-		roxPVCName = *pvc.ReadOnlyMany
+// ResolveVolumeMount resolves the subpath and PVC for a resource mount.
+func ResolveVolumeMount(c context.Context, token JWTMessage, vm VolumeMount, source JobSource) (v1.VolumeMount, error) {
+	cfg := config.GetConfig()
+	if vm.Type == FileType {
+		normalized, err := normalizeFileMountPath(vm.SubPath)
+		if err != nil {
+			return v1.VolumeMount{}, err
+		}
+		vm.SubPath = normalized
 	}
 
-	// Handle dataset type volumes - always read-only
-	if vm.Type == DataType {
-		// Get dataset path from database
+	mount := v1.VolumeMount{
+		Name:      cfg.Storage.PVC.ReadWriteMany,
+		MountPath: vm.MountPath,
+	}
+	switch {
+	case vm.Type == DataType:
 		datasetPath, editable, err := GetSubPathByDatasetVolume(c, token.UserID, vm.DatasetID)
 		if err != nil {
 			return v1.VolumeMount{}, err
 		}
-		// If editable is true, use RWX PVC
-		if editable {
-			return v1.VolumeMount{
-				Name:      rwxPVCName,
-				SubPath:   datasetPath,
-				MountPath: vm.MountPath,
-				ReadOnly:  false,
-			}, nil
+		if err := ValidateResourcePath(datasetPath); err != nil {
+			return v1.VolumeMount{}, err
 		}
-		// If editable is false, use ROX PVC
-		return v1.VolumeMount{
-			Name:      roxPVCName,
-			SubPath:   datasetPath,
-			MountPath: vm.MountPath,
-			ReadOnly:  true,
-		}, nil
-	}
-
-	// Handle file type volumes based on path prefix
-	switch {
+		mount.SubPath, mount.ReadOnly = datasetPath, !editable
 	case strings.HasPrefix(vm.SubPath, "public"):
-		// Public space paths - permission based on PublicAccessMode
-		subPath := filepath.Clean(config.GetConfig().Storage.Prefix.Public + strings.TrimPrefix(vm.SubPath, "public"))
-		if IsReadOnly(token.PublicAccessMode) || source == ImageCreate {
-			// Read-only access
-			return v1.VolumeMount{
-				Name:      roxPVCName,
-				SubPath:   subPath,
-				MountPath: vm.MountPath,
-				ReadOnly:  true,
-			}, nil
-		}
-		return v1.VolumeMount{
-			Name:      rwxPVCName,
-			SubPath:   subPath,
-			MountPath: vm.MountPath,
-			ReadOnly:  false,
-		}, nil
+		mount.SubPath = filepath.Clean(cfg.Storage.Prefix.Public + strings.TrimPrefix(vm.SubPath, "public"))
+		mount.ReadOnly = IsReadOnly(token.PublicAccessMode) || source == ImageCreate
 	case strings.HasPrefix(vm.SubPath, "account"):
-		// Account space paths - permission based on AccountAccessMode
 		a := query.Account
 		account, err := a.WithContext(c).Where(a.ID.Eq(token.AccountID)).First()
 		if err != nil {
 			return v1.VolumeMount{}, err
 		}
-		subPath := filepath.Clean(config.GetConfig().Storage.Prefix.Account + "/" + account.Space + strings.TrimPrefix(vm.SubPath, "account"))
-		if IsReadOnly(token.AccountAccessMode) || source == ImageCreate {
-			// Read-only access
-			return v1.VolumeMount{
-				Name:      roxPVCName,
-				SubPath:   subPath,
-				MountPath: vm.MountPath,
-				ReadOnly:  true,
-			}, nil
-		}
-		// Read-write access
-		return v1.VolumeMount{
-			Name:      rwxPVCName,
-			SubPath:   subPath,
-			MountPath: vm.MountPath,
-			ReadOnly:  false,
-		}, nil
+		mount.SubPath = filepath.Clean(cfg.Storage.Prefix.Account + "/" + account.Space + strings.TrimPrefix(vm.SubPath, "account"))
+		mount.ReadOnly = IsReadOnly(token.AccountAccessMode) || source == ImageCreate
 	case strings.HasPrefix(vm.SubPath, "user"):
-		// User space paths - always read-write
 		u := query.User
 		user, err := u.WithContext(c).Where(u.ID.Eq(token.UserID)).First()
 		if err != nil {
 			return v1.VolumeMount{}, err
 		}
-		subPath := filepath.Clean(config.GetConfig().Storage.Prefix.User + "/" + user.Space + strings.TrimPrefix(vm.SubPath, "user"))
-		// User's own space always gets read-write access
-		if source == ImageCreate {
-			// For image creation jobs, use ROX PVC to avoid accidental modifications
-			return v1.VolumeMount{
-				Name:      roxPVCName,
-				SubPath:   subPath,
-				MountPath: vm.MountPath,
-				ReadOnly:  true,
-			}, nil
-		}
-		return v1.VolumeMount{
-			Name:      rwxPVCName,
-			SubPath:   subPath,
-			MountPath: vm.MountPath,
-			ReadOnly:  false,
-		}, nil
+		mount.SubPath = filepath.Clean(cfg.Storage.Prefix.User + "/" + user.Space + strings.TrimPrefix(vm.SubPath, "user"))
+		mount.ReadOnly = source == ImageCreate
 	default:
 		return v1.VolumeMount{}, fmt.Errorf("invalid mount path format: %s", vm.SubPath)
 	}
+	if mount.ReadOnly && cfg.Storage.PVC.ReadOnlyMany != nil {
+		mount.Name = *cfg.Storage.PVC.ReadOnlyMany
+	}
+	return mount, nil
+}
+
+func normalizeFileMountPath(raw string) (string, error) {
+	normalized, err := NormalizeResourcePath(raw)
+	if err != nil {
+		return "", err
+	}
+	return normalized, ValidateResourcePath(normalized)
 }
 
 // isReadOnly determines the appropriate PVC and read-only flag based on the access mode

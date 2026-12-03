@@ -41,6 +41,8 @@ func newDataset(db *gorm.DB, opts ...gen.DOOption) dataset {
 	_dataset.MountCount = field.NewInt(tableName, "mount_count")
 	_dataset.SizeBytes = field.NewInt64(tableName, "size_bytes")
 	_dataset.ModelDatasetSourceID = field.NewUint(tableName, "model_dataset_source_id")
+	_dataset.ReclaimIdleSince = field.NewTime(tableName, "reclaim_idle_since")
+	_dataset.ReclaimInfo = field.NewField(tableName, "reclaim_info")
 	_dataset.UserDatasets = datasetHasManyUserDatasets{
 		db: db.Session(&gorm.Session{}),
 
@@ -97,6 +99,8 @@ type dataset struct {
 	MountCount           field.Int   // mount count
 	SizeBytes            field.Int64 // 资源文件总大小(字节)
 	ModelDatasetSourceID field.Uint  // 模型或数据集外部来源ID
+	ReclaimIdleSince     field.Time  // 目录连续空闲起点
+	ReclaimInfo          field.Field
 	UserDatasets         datasetHasManyUserDatasets
 
 	AccountDatasets datasetHasManyAccountDatasets
@@ -133,6 +137,8 @@ func (d *dataset) updateTableName(table string) *dataset {
 	d.MountCount = field.NewInt(table, "mount_count")
 	d.SizeBytes = field.NewInt64(table, "size_bytes")
 	d.ModelDatasetSourceID = field.NewUint(table, "model_dataset_source_id")
+	d.ReclaimIdleSince = field.NewTime(table, "reclaim_idle_since")
+	d.ReclaimInfo = field.NewField(table, "reclaim_info")
 
 	d.fillFieldMap()
 
@@ -157,7 +163,7 @@ func (d *dataset) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (d *dataset) fillFieldMap() {
-	d.fieldMap = make(map[string]field.Expr, 17)
+	d.fieldMap = make(map[string]field.Expr, 19)
 	d.fieldMap["id"] = d.ID
 	d.fieldMap["created_at"] = d.CreatedAt
 	d.fieldMap["updated_at"] = d.UpdatedAt
@@ -171,6 +177,8 @@ func (d *dataset) fillFieldMap() {
 	d.fieldMap["mount_count"] = d.MountCount
 	d.fieldMap["size_bytes"] = d.SizeBytes
 	d.fieldMap["model_dataset_source_id"] = d.ModelDatasetSourceID
+	d.fieldMap["reclaim_idle_since"] = d.ReclaimIdleSince
+	d.fieldMap["reclaim_info"] = d.ReclaimInfo
 
 }
 

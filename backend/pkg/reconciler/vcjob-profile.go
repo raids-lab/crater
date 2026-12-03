@@ -41,19 +41,27 @@ func (r *VcJobReconciler) listVCJobPods(ctx context.Context, key client.ObjectKe
 	return pods.Items, nil
 }
 
-func keepVCJobProfilePods(key client.ObjectKey, saved, live *batch.Job, pods []v1.Pod) *batch.Job {
+func observedVCJobSnapshot(key client.ObjectKey, saved, live *batch.Job, pods []v1.Pod) *batch.Job {
+	if saved == nil {
+		saved = live
+	}
 	observed, stopped := observeProfilePods(saved, live, pods)
 	if saved == nil && observed == "" {
 		return nil
 	}
 	deletion := observedProfileDeletion(saved, live)
-	if saved != nil && saved.Annotations[observedProfilePods] == observed &&
+	// Kubernetes events refer to the UID assigned when the Job is created.
+	uidChanged := live != nil && live.UID != "" && live.UID != saved.UID
+	if saved != nil && !uidChanged && saved.Annotations[observedProfilePods] == observed &&
 		saved.Annotations[observedProfilePodStop] == stopped && saved.Annotations[observedProfileJobStop] == deletion {
 		return saved
 	}
 	snapshot := saved.DeepCopy()
 	if snapshot == nil {
 		snapshot = &batch.Job{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+	}
+	if uidChanged {
+		snapshot.UID = live.UID
 	}
 	if snapshot.Annotations == nil {
 		snapshot.Annotations = make(map[string]string)

@@ -88,7 +88,10 @@ func main() {
 	}
 
 	// Setup manager dependencies
-	configInit.SetupManagerDependencies(registerConfig, mgr)
+	err = configInit.SetupManagerDependencies(registerConfig, mgr)
+	if err != nil {
+		klog.Fatalf("Failed to set up manager dependencies: %s", err)
+	}
 
 	// Setup custom CRD addons
 	err = managerSetup.SetupCustomCRDAddon(mgr, registerConfig, ctx)

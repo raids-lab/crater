@@ -126,6 +126,14 @@ You do not need to install every backend. You must, however, provide storage for
 
 Larger clusters commonly use a mixed design: local caches avoid consuming shared storage, while data that needs cross-node access or recovery remains on shared storage.
 
+## Reclaiming Idle Models and Datasets
+
+In Data & Images → Idle Data Management, administrators can filter platform-downloaded models and datasets by idle duration, review linked users, and confirm cleanup. Before deleting the directory, the backend rechecks Volcano Job mounts, active downloads, and managed file operations. Successful cleanup removes the resource associations and invalidates historical download records.
+
+Helm deployments enable idle data reclamation by default and use `crater-idle-data-reclaim` as `backendConfig.storage.reclaim.storageKey`. Before using reclamation, confirm that the frontend, backend, and full-mode `storage-server` are upgraded and migration `202611241335` has completed. The backend and storage server must use the same `storageKey` and shared root, and Crater must manage access to that root. Set `backendConfig.storage.reclaim.enabled` to `false` to pause new requests. Keep `storageKey` set to protect directories pending cleanup.
+
+Crater blocks registration and mounting of `public`, `public/Models`, and `public/Datasets` as collection roots. Use `backendConfig.storage.blockedPublicPaths` to add exact public collection paths. Specific subdirectories remain available.
+
 ## Deployment and Operational Checks
 
 Before deploying Crater or updating stateful components, verify at least the following:
