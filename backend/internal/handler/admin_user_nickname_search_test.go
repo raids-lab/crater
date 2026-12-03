@@ -79,6 +79,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		{Name: "NameXY\\end"},
 		{Name: "literal-display"},
 		{Name: "wildcard-decoy"},
+		{Name: "lowercase-display", Nickname: "élodie casefold"},
 	}
 	nextID := uint(1)
 	for i := range users {
@@ -109,6 +110,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		15: `{"nickname":""}`, 17: `{"nickname":null}`,
 		18: fmt.Sprintf(`{"nickname":%q}`, longName),
 		21: `{"nickname":"中文 O'Reilly%_\\end"}`, 22: `{"nickname":"中文 O'ReillyXY\\end"}`,
+		23: `{"nickname":"élodie casefold"}`,
 	} {
 		requireListSuccess(t, db.Exec("UPDATE users SET attributes = ? WHERE id = ?", attributes, id).Error)
 	}
@@ -158,6 +160,14 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 
 	t.Run("username case folding", func(t *testing.T) {
 		readNicknameSearchPage(t, userList(strings.ToUpper(username), "&page=1"), 1, 10, 1, []uint{1})
+	})
+	t.Run("nickname case folding", func(t *testing.T) {
+		readNicknameSearchPage(t, userList("ÉLODIE CASEFOLD", "&page=1"), 1, 10, 1, []uint{23})
+	})
+	t.Run("invalid UTF-8 search", func(t *testing.T) {
+		searchQueries = nil
+		requireAuthResponse(t, userList(string([]byte{0xff}), "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
+		requireListField(t, "search SELECT count", len(searchQueries), 0)
 	})
 
 	t.Run("profile PUT", func(t *testing.T) {
@@ -228,8 +238,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		unfiltered := userList("   ", "")
 		requireAuthResponse(t, unfiltered, http.StatusOK, resputil.OK)
 		requireListSuccess(t, json.Unmarshal(unfiltered.Body.Bytes(), &array))
-		requireListField(t, "legacy default first ID", array.Data[0].ID, uint(22))
-		readNicknameSearchPage(t, userList("", "&page_size=1"), 1, 1, 20, []uint{5})
+		requireListField(t, "legacy default first ID", array.Data[0].ID, uint(23))
+		readNicknameSearchPage(t, userList("", "&page_size=1"), 1, 1, 21, []uint{5})
 	})
 
 	t.Run("generated page SQL", func(t *testing.T) {
@@ -243,7 +253,9 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			sql := strings.NewReplacer("\"", "", "`", "").Replace(strings.ToLower(statement.sql))
 			sql = placeholders.ReplaceAllString(sql, "bind")
 			for _, fragment := range []string{
-				`(lower(users.name) like bind escape bind or lower(users.attributes ->> 'nickname') like lower(bind) escape bind)`,
+				`(lower(users.name) like bind escape bind ` +
+					`or lower(users.attributes ->> 'nickname') like lower(bind) escape bind ` +
+					`or lower(users.attributes ->> 'nickname') like bind escape bind)`,
 				" and users.role in ", " and users.status in ", " and (users.banned_timestamp is null or ",
 				" and users.deleted_at is null",
 			} {
@@ -251,9 +263,9 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 					t.Errorf("SQL missing %q", fragment)
 				}
 			}
-			const namePattern = `%o'reilly\%\_\\end%`
+			const goPattern = `%o'reilly\%\_\\end%`
 			const nicknamePattern = `%O'Reilly\%\_\\end%`
-			wantArgs := []any{namePattern, `\`, nicknamePattern, `\`}
+			wantArgs := []any{goPattern, `\`, nicknamePattern, `\`, goPattern, `\`}
 			if len(statement.args) < len(wantArgs) {
 				t.Fatalf("SQL should bind both search patterns and escape characters, got %#v", statement.args)
 			}

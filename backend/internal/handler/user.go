@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -213,6 +214,9 @@ func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
 	); err != nil {
 		return adminUserPageQuery{}, err
 	}
+	if !utf8.ValidString(request.Search) {
+		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must be valid UTF-8")
+	}
 	var err error
 	request.roles, err = parseAdminUserIntFilters(c, "role")
 	if err != nil {
@@ -291,12 +295,16 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		// Keep Go case folding for usernames and use the database locale for nicknames.
-		namePattern := util.ContainsPattern(request.Search)
+		// Preserve Go case folding and also match nicknames copied in their display case.
+		goPattern := util.ContainsPattern(request.Search)
 		nicknamePattern := util.LiteralContainsPattern(request.Search)
 		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE ? ESCAPE ? OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ?)",
-			u.Name.RawExpr(), namePattern, `\`, u.Attributes.RawExpr(), nicknamePattern, `\`,
+			"(LOWER(?) LIKE ? ESCAPE ? "+
+				"OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ? "+
+				"OR LOWER(? ->> 'nickname') LIKE ? ESCAPE ?)",
+			u.Name.RawExpr(), goPattern, `\`,
+			u.Attributes.RawExpr(), nicknamePattern, `\`,
+			u.Attributes.RawExpr(), goPattern, `\`,
 		))
 	}
 	if len(request.roles) > 0 {
