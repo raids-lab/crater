@@ -110,6 +110,11 @@ func moveFileWithDeps(c *gin.Context, deps moveFileHandlerDeps) {
 		return
 	}
 
+	release := reserveStorageUse(c, realSource, realDestination)
+	if release == nil {
+		return
+	}
+	defer release()
 	sourceParent, sourceName, err := deps.openTarget(deps.storageRoot, sourceRoot, realSource)
 	if err != nil {
 		handleMoveTargetOpenError(c, err, true, "source parent directory is unavailable")
@@ -231,6 +236,11 @@ func MoveDatasetOrModel(c *gin.Context) {
 	}
 	dest = dest + "/" + strconv.FormatUint(uint64(datasetReq.ID), 10)
 	dest = filepath.Join(dest, filepath.Base(dataset.URL))
+	release := reserveStorageUse(c, dataset.URL, dest)
+	if release == nil {
+		return
+	}
+	defer release()
 	err = moveFiles(c.Request.Context(), dataset.URL, dest, false)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
@@ -280,6 +290,11 @@ func RestoreDatasetOrModel(c *gin.Context) {
 		srcName := filepath.Base(soure)
 		dstPath = filepath.Join(dstPath, srcName)
 	}
+	release := reserveStorageUse(c, soure, dstPath)
+	if release == nil {
+		return
+	}
+	defer release()
 	err = moveFiles(c.Request.Context(), soure, dstPath, false)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)

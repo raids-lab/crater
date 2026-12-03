@@ -62,8 +62,9 @@ spec:
         - name: crater-backend-container
           image: {{ .Values.images.backend.repository }}:{{ .Values.images.backend.tag }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
-          {{- if .Values.agent.enabled }}
           env:
+{{ include "crater.reclaimOwnerEnv" "crater-backend-container" | indent 12 }}
+          {{- if .Values.agent.enabled }}
             - name: CRATER_AGENT_URL
               value: http://crater-agent:8000
             - name: CRATER_AGENT_INTERNAL_TOKEN
