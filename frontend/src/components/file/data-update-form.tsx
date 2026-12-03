@@ -119,6 +119,7 @@ export function DatasetUpdateForm({
       closeDialog()
       return
     }
+    // The trigger stays focusable so closing a pending save can return focus to it.
     if (isSaving) return
 
     const attempt = ++loadAttempt.current
@@ -179,10 +180,10 @@ export function DatasetUpdateForm({
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          className="h-8 w-8"
+          className="h-8 w-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           size="icon"
           title={t('dataset.form.editTitle')}
-          disabled={isSaving}
+          aria-disabled={isSaving}
         >
           <Pencil size={16} strokeWidth={2} />
         </Button>

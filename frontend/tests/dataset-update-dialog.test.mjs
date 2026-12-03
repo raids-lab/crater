@@ -177,11 +177,10 @@ for (const saveFails of [false, true]) {
 
     const same = mountEditor(read, getProps)
     const other = mountEditor(read, () => detailEditorProps(client, 8))
-    const disabled = (editor) =>
+    const editTrigger = (editor) =>
       findElement(editor.render(), (node) => node.props.title === 'dataset.form.editTitle').props
-        .disabled
-    assert.equal(disabled(same), true)
-    assert.equal(disabled(other), false)
+    assert.equal(editTrigger(same)['aria-disabled'], true)
+    assert.equal(editTrigger(other)['aria-disabled'], false)
     await same.render().props.onOpenChange(true)
     assert.equal(read.mock.callCount(), 0)
     assert.deepEqual(same.resets, [])
@@ -195,7 +194,7 @@ for (const saveFails of [false, true]) {
       pending.resolve()
       await saving
     }
-    assert.equal(disabled(same), false)
+    assert.equal(editTrigger(same)['aria-disabled'], false)
     await same.render().props.onOpenChange(true)
     const [values] = same.resets
     assert.equal(values.describe, saveFails ? 'Original description' : 'Saved description')
@@ -204,6 +203,24 @@ for (const saveFails of [false, true]) {
     assert.deepEqual(same.writes, [{ datasetName: 'Renamed images', describe: values.describe }])
   })
 }
+
+test('closing during a save leaves the edit trigger focusable without reopening the dialog', async (t) => {
+  let isSaving = false
+  const read = t.mock.fn(async () => ({ datasetName: 'Images' }))
+  const editor = mountEditor(read, () => ({ datasetId: 7, isSaving }))
+  await editor.render().props.onOpenChange(true)
+  isSaving = true
+  await editor.render().props.onOpenChange(false)
+
+  const closed = editor.render()
+  assert.equal(closed.props.open, false)
+  const trigger = findElement(closed, (node) => node.props.title === 'dataset.form.editTitle')
+  assert.equal(trigger.props['aria-disabled'], true)
+  assert.ok(!trigger.props.disabled && (trigger.props.tabIndex ?? 0) >= 0)
+  await closed.props.onOpenChange(true)
+  assert.equal(editor.render().props.open, false)
+  assert.equal(read.mock.callCount(), 1)
+})
 
 test('edit claims the dialog while loading and a cancelled read cannot reopen it', async () => {
   const read = Promise.withResolvers()
