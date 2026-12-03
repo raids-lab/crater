@@ -21,6 +21,7 @@ const original = {
 
 function observeDetails(t, read, retry = false) {
   const client = new QueryClient()
+  client.mount()
   const queryKey = [...datasetDetailKey(original.id), 'user']
   client.setQueryData(queryKey, { data: [original] })
   const observer = new QueryObserver(client, {
@@ -34,6 +35,7 @@ function observeDetails(t, read, retry = false) {
   const unsubscribe = observer.subscribe(() => {})
   t.after(() => {
     unsubscribe()
+    client.unmount()
     client.clear()
   })
   return observer
@@ -157,4 +159,41 @@ test('opening offline does not queue an edit for when the connection returns', a
   onlineManager.setOnline(false)
   const values = await loadDatasetEditValues(() => assert.fail('unexpected detail read'), 'dataset')
   assert.equal(values, undefined)
+})
+
+test('losing the connection while opening releases the editor before the detail query resumes', async (t) => {
+  const wasOnline = onlineManager.isOnline()
+  t.after(() => onlineManager.setOnline(wasOnline))
+  onlineManager.setOnline(true)
+
+  let attempts = 0
+  const detail = observeDetails(
+    t,
+    () => {
+      if (++attempts === 1) {
+        onlineManager.setOnline(false)
+        throw new TypeError('network disconnected')
+      }
+      return [{ ...original, describe: 'Recovered description' }]
+    },
+    shouldRetryDatasetDetail
+  )
+
+  let refresh
+  const opening = loadDatasetEditValues((options) => {
+    refresh = detail.refetch(options)
+    return refresh
+  }, 'dataset')
+
+  assert.equal(await Promise.race([opening, setImmediate('still waiting')]), undefined)
+  assert.equal(attempts, 1)
+
+  onlineManager.setOnline(true)
+  assert.equal((await refresh).data[0].describe, 'Recovered description')
+  assert.equal(await opening, undefined)
+  assert.equal(attempts, 2)
+  assert.equal(
+    (await loadDatasetEditValues(detail.refetch, 'dataset')).describe,
+    'Recovered description'
+  )
 })

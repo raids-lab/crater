@@ -9,9 +9,22 @@ export async function loadDatasetEditValues(
   type: IDataset['type']
 ): Promise<DataFormSchema | undefined> {
   if (!onlineManager.isOnline()) return
-  // The update endpoint writes the whole form, including fields the user did not touch.
-  const { data } = await refetch({ throwOnError: true })
-  const dataset = data?.[0]
+
+  let unsubscribe: (() => void) | undefined
+  const disconnected = new Promise<undefined>((resolve) => {
+    unsubscribe = onlineManager.subscribe((online) => {
+      if (!online) resolve(undefined)
+    })
+  })
+  let result: { data?: IDataset[] } | undefined
+  try {
+    // End this attempt if the connection drops. The shared detail query can resume on reconnect.
+    // The update endpoint writes the whole form, including fields the user did not touch.
+    result = await Promise.race([disconnected, refetch({ throwOnError: true })])
+  } finally {
+    unsubscribe?.()
+  }
+  const dataset = result?.data?.[0]
   if (!dataset) return
 
   return {
