@@ -15,8 +15,8 @@
 package handler
 
 import (
+	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -437,14 +437,13 @@ func TestDatasetDetailReadErrors(t *testing.T) {
 	}
 
 	t.Run("database failure", func(t *testing.T) {
-		const cause = "isolated dataset detail lookup failure"
 		err := db.Callback().Query().Before("gorm:query").Register("test:dataset-detail-failure", func(tx *gorm.DB) {
-			_ = tx.AddError(errors.New(cause))
+			_ = tx.AddError(driver.ErrBadConn)
 		})
 		requireListSuccess(t, err)
 		recorder := read(1)
 		requireAuthResponse(t, recorder, http.StatusInternalServerError, bizerr.Internal.DatabaseError)
-		if strings.Contains(recorder.Body.String(), cause) {
+		if strings.Contains(recorder.Body.String(), driver.ErrBadConn.Error()) {
 			t.Fatal("failure response exposed the database cause")
 		}
 	})
