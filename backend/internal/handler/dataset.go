@@ -894,8 +894,8 @@ func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, token util.JWTMe
 
 func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
 	var paths []string
-	// Old registrations can lack a usable path. An empty path reserves the entire storage volume.
-	if currentPath, err := reclaim.StoragePath(strings.TrimSpace(currentURL)); err == nil && currentPath != "" {
+	// Skip unusable legacy paths without trimming spaces that can identify a real directory.
+	if currentPath, err := reclaim.StoragePath(currentURL); err == nil && strings.TrimSpace(currentPath) != "" {
 		// An unchanged legacy collection root already blocks reclaim through its registration.
 		if selectedURL == "" && util.IsBuiltInPublicCollectionRoot(currentPath) {
 			return nil

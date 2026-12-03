@@ -299,6 +299,8 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 
 func TestDatasetUpdateReclaimPaths(t *testing.T) {
 	public := config.GetConfig().Storage.Prefix.Public
+	repository := path.Join(public, "Models", "org", "repo")
+	const destination = "users/editor/new"
 	for _, tc := range []struct {
 		name, current, selected string
 		want                    []string
@@ -309,7 +311,10 @@ func TestDatasetUpdateReclaimPaths(t *testing.T) {
 		{"metadata in a model subdirectory", path.Join(public, "Models", "registered"), "", []string{path.Join(public, "Models", "registered")}},
 		{"move away from a legacy collection", path.Join(public, "Models"), "users/editor/new", []string{path.Join(public, "Models"), "users/editor/new"}},
 		{"explicit move", "accounts/team/current", "public/Datasets/selected", []string{"accounts/team/current", "public/Datasets/selected"}},
+		{"move from repository with trailing space", repository + " ", destination, []string{repository + " ", destination}},
+		{"move from repository without trailing space", repository, destination, []string{repository, destination}},
 		{"missing legacy path", " ", "", nil},
+		{"move from whitespace-only legacy path", " \t ", destination, []string{destination}},
 		{"move from invalid legacy path", "invalid:path", "public/Datasets/selected", []string{"public/Datasets/selected"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

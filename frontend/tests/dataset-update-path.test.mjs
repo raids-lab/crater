@@ -46,12 +46,29 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
   })
   const writes = []
   let form
+  let hookIndex
+  const hooks = []
   const { DatasetUpdateForm } = loadComponent('data-update-form.tsx', {
     'react/jsx-runtime': jsx,
     zod: { z },
-    react: { useEffect() {}, useState: (value) => [value, () => {}] },
+    react: {
+      useEffect() {},
+      useRef(value) {
+        return (hooks[hookIndex++] ??= { current: value })
+      },
+      useState(value) {
+        const index = hookIndex++
+        if (!(index in hooks)) hooks[index] = value
+        return [
+          hooks[index],
+          (next) => {
+            hooks[index] = next
+          },
+        ]
+      },
+    },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
-    'react-hook-form': { useForm: (options) => (form = createFormControl(options)) },
+    'react-hook-form': { useForm: (options) => (form ??= createFormControl(options)) },
     '@hookform/resolvers/zod': { zodResolver },
     '@tanstack/react-query': {
       useQueryClient: () => ({}),
@@ -62,14 +79,17 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
       apiDatasetUpdate: (request) => writes.push(JSON.parse(JSON.stringify(request))),
     },
   })
-  const dialog = DatasetUpdateForm({
-    initialData: detail,
-    datasetId: detail.datasetId,
-    loadValues: async () => detail,
-  })
-  const submit = findElement(dialog, (node) => node.type === 'form').props.onSubmit
-  const field = findElement(dialog, (node) => ['url', 'selectedUrl'].includes(node.props.name))
+  const render = () => {
+    hookIndex = 0
+    return DatasetUpdateForm({
+      initialData: detail,
+      datasetId: detail.datasetId,
+      loadValues: async () => detail,
+    })
+  }
+  const submit = () => findElement(render(), (node) => node.type === 'form').props.onSubmit()
   const picker = () => {
+    const field = findElement(render(), (node) => ['url', 'selectedUrl'].includes(node.props.name))
     const name = field.props.name
     const ui = field.props.render({
       field: { value: form.getValues(name), onChange: (value) => form.setValue(name, value) },
@@ -77,7 +97,7 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
     return findElement(ui, (node) => typeof node.props.handleSubmit === 'function').props
   }
 
-  await dialog.props.onOpenChange(true)
+  await render().props.onOpenChange(true)
   assert.equal(picker().resourcePath, true)
   assert.equal(picker().value, 'demo')
   await submit()
@@ -90,8 +110,8 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
   assert.equal('url' in writes[1], false)
   assert.equal(writes[1].selectedUrl, detail.url)
 
-  await dialog.props.onOpenChange(false)
-  await dialog.props.onOpenChange(true)
+  await render().props.onOpenChange(false)
+  await render().props.onOpenChange(true)
   await submit()
   assert.equal('selectedUrl' in writes[2], false)
 })
