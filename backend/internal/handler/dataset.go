@@ -896,6 +896,10 @@ func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
 	var paths []string
 	// Old registrations can lack a usable path. An empty path reserves the entire storage volume.
 	if currentPath, err := reclaim.StoragePath(strings.TrimSpace(currentURL)); err == nil && currentPath != "" {
+		// An unchanged legacy collection root already blocks reclaim through its registration.
+		if selectedURL == "" && util.IsBuiltInPublicCollectionRoot(currentPath) {
+			return nil
+		}
 		paths = append(paths, currentPath)
 	}
 	if selectedURL != "" {

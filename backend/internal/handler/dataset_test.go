@@ -298,11 +298,16 @@ func TestUpdateDatasetStoragePath(t *testing.T) {
 }
 
 func TestDatasetUpdateReclaimPaths(t *testing.T) {
+	public := config.GetConfig().Storage.Prefix.Public
 	for _, tc := range []struct {
 		name, current, selected string
 		want                    []string
 	}{
-		{"metadata only", "public/Models/registered", "", []string{"public/Models/registered"}},
+		{"metadata on a legacy public root", public, "", nil},
+		{"metadata on a legacy model collection", path.Join(public, "Models"), "", nil},
+		{"metadata on a legacy dataset collection", path.Join(public, "Datasets"), "", nil},
+		{"metadata in a model subdirectory", path.Join(public, "Models", "registered"), "", []string{path.Join(public, "Models", "registered")}},
+		{"move away from a legacy collection", path.Join(public, "Models"), "users/editor/new", []string{path.Join(public, "Models"), "users/editor/new"}},
 		{"explicit move", "accounts/team/current", "public/Datasets/selected", []string{"accounts/team/current", "public/Datasets/selected"}},
 		{"missing legacy path", " ", "", nil},
 		{"move from invalid legacy path", "invalid:path", "public/Datasets/selected", []string{"public/Datasets/selected"}},
