@@ -95,3 +95,36 @@ test('reopening a detail after its inactive pre-save read finishes fetches the s
   await setImmediate()
   assert.equal(reopened.getCurrentResult().data, 'Updated')
 })
+
+test('saving while an observed detail loads for the first time refreshes it without cancelling its loader', async (t) => {
+  const client = new QueryClient()
+  t.after(() => client.clear())
+  const id = 7
+  const responses = []
+  const options = {
+    queryKey: [...datasetDetailKey(id), 'admin'],
+    staleTime: Infinity,
+    queryFn: () => {
+      const response = Promise.withResolvers()
+      responses.push(response)
+      return response.promise
+    },
+  }
+  const loader = client.ensureQueryData(options)
+  const opened = new QueryObserver(client, options)
+  t.after(opened.subscribe(() => {}))
+  assert.equal(opened.getCurrentResult().data, undefined)
+  assert.equal(responses.length, 1)
+
+  const firstSave = invalidateDatasetDetails(client, id)
+  const lastSave = invalidateDatasetDetails(client, id)
+  assert.equal(responses.length, 1)
+  responses[0].resolve('Original')
+  assert.equal(await loader, 'Original')
+  await setImmediate()
+
+  assert.equal(responses.length, 2)
+  responses[1].resolve('Last edit')
+  await Promise.all([firstSave, lastSave])
+  assert.equal(opened.getCurrentResult().data, 'Last edit')
+})

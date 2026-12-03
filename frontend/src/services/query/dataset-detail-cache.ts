@@ -12,21 +12,25 @@ export function shouldRetryDatasetDetail(failureCount: number, error: unknown) {
 
 export function invalidateDatasetDetails(queryClient: QueryClient, id: number) {
   const queryKey = datasetDetailKey(id)
-  const inFlight = queryClient.getQueryCache().findAll({
-    queryKey,
-    type: 'inactive',
-    fetchStatus: 'fetching',
-  })
-
-  // A pre-save read can finish after navigation and mark its old result fresh again.
-  // Let its loader finish, then refresh that view if it has since been opened.
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey }),
-    ...inFlight.map((query) =>
+  // Invalidation leaves inactive reads and active initial loads running.
+  // Let their loaders finish, then invalidate again so their old results do not stay fresh.
+  const invalidateAfterRead = queryClient
+    .getQueryCache()
+    .findAll({
+      queryKey,
+      fetchStatus: 'fetching',
+      predicate: (query) => !query.isActive() || query.state.data === undefined,
+    })
+    .map((query) =>
       query.promise?.then(
-        () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true }),
+        () =>
+          queryClient.invalidateQueries(
+            { queryKey: query.queryKey, exact: true },
+            { cancelRefetch: false }
+          ),
         () => undefined
       )
-    ),
-  ])
+    )
+
+  return Promise.all([queryClient.invalidateQueries({ queryKey }), ...invalidateAfterRead])
 }
