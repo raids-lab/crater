@@ -203,7 +203,7 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="selectedUrl"
+                  name="url"
                   render={({ field }) => (
                     <FormItem className="sm:col-span-2">
                       <FormLabel>
@@ -213,8 +213,12 @@ export function DatasetUpdateForm({ type, initialData, onSuccess }: UpdateFormPr
                       <FormControl>
                         <FileSelectDialog
                           resourcePath
-                          value={(field.value ?? form.getValues('url')).split('/').pop()}
-                          handleSubmit={(item) => field.onChange(item.id)}
+                          value={field.value.split('/').pop()}
+                          handleSubmit={(item) => {
+                            field.onChange(item.id)
+                            // Only a picker confirmation sets this field; the next form reset clears it.
+                            form.setValue('selectedUrl', item.id)
+                          }}
                           title={t('dataset.fileSelect.title')}
                         />
                       </FormControl>

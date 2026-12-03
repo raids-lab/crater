@@ -2,7 +2,9 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createFormControl } from 'react-hook-form'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { Controller, createFormControl } from 'react-hook-form'
 import * as jsx from 'react/jsx-runtime'
 import ts from 'typescript'
 import { z } from 'zod'
@@ -26,7 +28,7 @@ function findElement(node, match) {
   }
 }
 
-test('only a confirmed picker choice is submitted, and reopening clears the previous choice', async () => {
+test('only a path confirmed in the current edit is submitted, including after a delayed reset', async (t) => {
   const detail = {
     datasetId: 7,
     datasetName: 'Images',
@@ -88,30 +90,69 @@ test('only a confirmed picker choice is submitted, and reopening clears the prev
     })
   }
   const submit = () => findElement(render(), (node) => node.type === 'form').props.onSubmit()
-  const picker = () => {
+  // The controller renders no DOM. Mount it in a fragment so its watch subscriptions
+  // and registration persist across a detail read that finishes after the dialog opens.
+  const ownerDocument = Object.assign(new EventTarget(), {
+    defaultView: { HTMLIFrameElement: class {} },
+  })
+  globalThis.window = ownerDocument.defaultView
+  const root = createRoot(Object.assign(new EventTarget(), { nodeType: 11, ownerDocument }))
+  t.after(() => {
+    root.unmount()
+    delete globalThis.window
+  })
+  let picker
+  const mountPicker = () => {
     const field = findElement(render(), (node) => ['url', 'selectedUrl'].includes(node.props.name))
-    const name = field.props.name
-    const ui = field.props.render({
-      field: { value: form.getValues(name), onChange: (value) => form.setValue(name, value) },
+    flushSync(() => {
+      root.render(
+        jsx.jsx(Controller, {
+          ...field.props,
+          render: (state) => {
+            const ui = field.props.render(state)
+            picker = findElement(ui, (node) => typeof node.props.handleSubmit === 'function').props
+            return null
+          },
+        })
+      )
     })
-    return findElement(ui, (node) => typeof node.props.handleSubmit === 'function').props
   }
+  const open = async () => {
+    const opening = render().props.onOpenChange(true)
+    mountPicker()
+    await opening
+    mountPicker()
+  }
+  const close = async () => {
+    await render().props.onOpenChange(false)
+    flushSync(() => root.render(null))
+  }
+  const choose = (id) => flushSync(() => picker.handleSubmit({ id }))
 
-  await render().props.onOpenChange(true)
-  assert.equal(picker().resourcePath, true)
-  assert.equal(picker().value, 'demo')
+  await open()
+  assert.equal(picker.resourcePath, true)
+  assert.equal(picker.value, 'demo')
   await submit()
   assert.equal('url' in writes[0], false)
   assert.equal('selectedUrl' in writes[0], false)
 
   // Identical text can refer to another directory when resolved in the editor's own space.
-  picker().handleSubmit({ id: detail.url })
+  choose(detail.url)
   await submit()
   assert.equal('url' in writes[1], false)
   assert.equal(writes[1].selectedUrl, detail.url)
 
-  await render().props.onOpenChange(false)
-  await render().props.onOpenChange(true)
+  await close()
+  detail.url = 'public/moved-elsewhere'
+  await open()
   await submit()
   assert.equal('selectedUrl' in writes[2], false)
+  assert.equal(picker.value, 'moved-elsewhere')
+
+  choose('account/cancelled')
+  await close()
+  await open()
+  await submit()
+  assert.equal('selectedUrl' in writes[3], false)
+  assert.equal(picker.value, 'moved-elsewhere')
 })
