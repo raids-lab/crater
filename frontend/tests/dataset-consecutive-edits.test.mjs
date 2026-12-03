@@ -1,13 +1,17 @@
-import { QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
+import { MutationObserver, QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
 import { HTTPError } from 'ky'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createFormControl } from 'react-hook-form'
 
-import { loadDatasetEditValues } from '../src/components/file/dataset-edit-values.ts'
+import {
+  followDatasetDetailRead,
+  loadDatasetEditValues,
+} from '../src/components/file/dataset-edit-values.ts'
 import {
   datasetDetailKey,
+  invalidateDatasetDetails,
   shouldRetryDatasetDetail,
 } from '../src/services/query/dataset-detail-cache.ts'
 
@@ -19,8 +23,7 @@ const original = {
   extra: { tag: [], editable: true, weburl: '' },
 }
 
-function observeDetails(t, read, retry = false) {
-  const client = new QueryClient()
+function observeDetails(t, read, retry = false, client = new QueryClient()) {
   client.mount()
   const queryKey = [...datasetDetailKey(original.id), 'user']
   client.setQueryData(queryKey, { data: [original] })
@@ -101,6 +104,104 @@ function detailHTTPError(status) {
   const request = new Request('https://crater.example/api/v1/dataset/detail/7')
   return new HTTPError(new Response(null, { status }), request, {})
 }
+
+function completeSaveAfterNavigation(client) {
+  const response = Promise.withResolvers()
+  const mutation = new MutationObserver(client, {
+    mutationFn: () => response.promise,
+    onSuccess: () => {
+      void invalidateDatasetDetails(client, original.id)
+    },
+  })
+  const unsubscribe = mutation.subscribe(() => {})
+  const saving = mutation.mutate()
+  unsubscribe()
+  return async () => {
+    response.resolve()
+    await saving
+  }
+}
+
+function openEditor(detail) {
+  return loadDatasetEditValues(
+    (options) =>
+      followDatasetDetailRead(detail.refetch(options), () => detail.getCurrentQuery().promise),
+    'dataset'
+  )
+}
+
+for (const replacementFails of [false, true]) {
+  const name = replacementFails
+    ? 'the editor reports a genuine failure after its loading requests were replaced'
+    : 'the editor waits for the latest detail after successive saves replace its loading requests'
+  test(name, async (t) => {
+    const client = new QueryClient()
+    const saves = [completeSaveAfterNavigation(client), completeSaveAfterNavigation(client)]
+    const reads = []
+    const detail = observeDetails(
+      t,
+      () => {
+        const response = Promise.withResolvers()
+        reads.push(response)
+        return response.promise
+      },
+      false,
+      client
+    )
+    t.after(() => reads.forEach((read) => read.resolve([original])))
+
+    const opening = openEditor(detail)
+    const settled = opening.then(
+      () => 'resolved',
+      () => 'rejected'
+    )
+    assert.equal(reads.length, 1)
+
+    for (const [index, save] of saves.entries()) {
+      await save()
+      assert.equal(await Promise.race([settled, setImmediate('pending')]), 'pending')
+      assert.equal(reads.length, index + 2)
+    }
+
+    const latest = reads.at(-1)
+    if (replacementFails) {
+      const failure = detailHTTPError(500)
+      latest.reject(failure)
+      await assert.rejects(opening, failure)
+    } else {
+      latest.resolve([{ ...original, describe: 'Latest saved description' }])
+      assert.equal((await opening).describe, 'Latest saved description')
+    }
+  })
+}
+
+test('the editor releases a cancelled read without retrying when no replacement exists', async (t) => {
+  const client = new QueryClient()
+  const response = Promise.withResolvers()
+  t.after(() => response.resolve([original]))
+  let attempts = 0
+  const detail = observeDetails(
+    t,
+    () => {
+      attempts++
+      return response.promise
+    },
+    false,
+    client
+  )
+  const opening = openEditor(detail)
+  const settled = opening.then(
+    (values) => ({ values }),
+    (error) => ({ error })
+  )
+
+  await client.cancelQueries({ queryKey: detail.getCurrentQuery().queryKey })
+
+  assert.deepEqual(await Promise.race([settled, setImmediate('pending')]), {
+    values: undefined,
+  })
+  assert.equal(attempts, 1)
+})
 
 for (const status of [400, 403, 404]) {
   test(`opening the editor does not retry a detail request rejected with HTTP ${status}`, async (t) => {

@@ -105,7 +105,7 @@ import { TimeDistance } from '../custom/time-distance'
 import DetailTitle from '../layout/detail-title'
 import { DataTableColumnHeader } from '../query-table/column-header'
 import { DatasetUpdateForm } from './data-update-form'
-import { loadDatasetEditValues } from './dataset-edit-values'
+import { followDatasetDetailRead, loadDatasetEditValues } from './dataset-edit-values'
 import { FileSizeComponent } from './file-size'
 
 interface SharedResourceTableProps extends DetailPageCoreProps {
@@ -156,22 +156,32 @@ export function SharedResourceTable({
   const matchId = useMatch({ strict: false, select: (match) => match.id })
   const user = useAtomValue(atomUserInfo)
   const isAdminMode = useIsAdmin()
+  const queryClient = useQueryClient()
+  const detailOptions = isAdminMode
+    ? queryAdminDataByID(datasetId, 'caller')
+    : queryDataByID(datasetId, 'caller')
   const detail = useQuery({
-    ...(isAdminMode ? queryAdminDataByID(datasetId, 'caller') : queryDataByID(datasetId, 'caller')),
+    ...detailOptions,
     enabled: loadedDataset !== undefined,
     retry: shouldRetryDatasetDetail,
   })
   const data = detail.data?.[0]
   const editReadErrors = useRef(new WeakSet<Error>())
-  const loadEditValues = () =>
-    loadDatasetEditValues(
+  const loadEditValues = () => {
+    const query = queryClient
+      .getQueryCache()
+      .find<IResponse<IDataset[]>>({ queryKey: detailOptions.queryKey, exact: true })
+    return loadDatasetEditValues(
       (options) =>
-        detail.refetch(options).catch((error: unknown) => {
-          if (error instanceof Error) editReadErrors.current.add(error)
-          throw error
-        }),
+        followDatasetDetailRead(detail.refetch(options), () => query?.promise).catch(
+          (error: unknown) => {
+            if (error instanceof Error) editReadErrors.current.add(error)
+            throw error
+          }
+        ),
       resourceType
     )
+  }
   useEffect(() => {
     // The editor owns the errors from its latest-data request, even after it closes.
     if (detail.error && !editReadErrors.current.has(detail.error)) showErrorToast(detail.error)
@@ -208,7 +218,6 @@ export function SharedResourceTable({
     select: (res) => res.data,
     enabled: activeTab === 'accountshare',
   })
-  const queryClient = useQueryClient()
   const baseStoragePath = data?.url?.replace(/\/+$/, '') ?? ''
   const [directory, setDirectory] = useState<DatasetDirectory>()
   const { pathname, queryKey } = datasetFilesLocation(
