@@ -74,6 +74,7 @@ export function DatasetUpdateForm({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [dialogState, setDialogState] = useState<'closed' | 'loading' | 'ready'>('closed')
+  const dialogContentRef = useRef<HTMLDivElement>(null)
   const loadAttempt = useRef(0)
   useEffect(() => {
     return () => {
@@ -96,6 +97,17 @@ export function DatasetUpdateForm({
     resolver: zodResolver(dataFormSchema),
     defaultValues: { url: '' },
   })
+  const { setFocus } = form
+  useEffect(() => {
+    const dialog = dialogContentRef.current
+    if (dialogState !== 'ready' || !dialog) return
+
+    // Removing the focused loading button leaves focus on the body or the Radix dialog.
+    const { activeElement, body } = dialog.ownerDocument
+    if (activeElement === dialog || activeElement === body) {
+      setFocus('datasetName', { shouldSelect: true })
+    }
+  }, [dialogState, setFocus])
 
   const closeDialog = () => {
     loadAttempt.current += 1
@@ -176,7 +188,7 @@ export function DatasetUpdateForm({
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="sm:max-w-[600px]">
+      <DialogContent ref={dialogContentRef} className="sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle>{t('dataset.updateDialog.title', { type: typestring })}</DialogTitle>
         </DialogHeader>

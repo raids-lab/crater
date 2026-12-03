@@ -40,6 +40,12 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
   const resets = []
   const errors = []
   const writes = []
+  const focusCalls = []
+  const form = {
+    reset: (values) => resets.push(values),
+    handleSubmit: (submit) => submit,
+    setFocus: (...args) => focusCalls.push(args),
+  }
   let mutationKey
   let hookIndex = 0
   const imports = {
@@ -51,16 +57,18 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
         return [state.value, (value) => (state.value = value)]
       },
       useRef: (initial) => (hooks[hookIndex++] ??= { current: initial }),
-      useEffect: (effect) => {
-        hooks[hookIndex++] ??= { cleanup: effect() }
+      useEffect: (effect, deps) => {
+        const index = hookIndex++
+        const previous = hooks[index]
+        if (!previous || deps.some((dep, i) => !Object.is(dep, previous.deps[i]))) {
+          previous?.cleanup?.()
+          hooks[index] = { deps, cleanup: effect() }
+        }
       },
     },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
     'react-hook-form': {
-      useForm: () => ({
-        reset: (values) => resets.push(values),
-        handleSubmit: (submit) => submit,
-      }),
+      useForm: () => form,
     },
     '@hookform/resolvers/zod': { zodResolver: () => () => {} },
     '@tanstack/react-query': {
@@ -71,6 +79,7 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
       },
     },
     '@/components/file/data-create-form': { dataFormSchema: z.object({}) },
+    '@/components/ui/dialog': { DialogContent: 'dialog-content' },
     sonner: { toast: { error: (error) => errors.push(error) } },
     '@/utils/toast': { showErrorToast: (error) => errors.push(error) },
   }
@@ -86,8 +95,32 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
     resets,
     errors,
     writes,
+    focusCalls,
     mutationKey: () => mutationKey,
   }
+}
+
+for (const focusTarget of ['dialog', 'body', 'close button']) {
+  test(`when loading ends, the editor respects focus on the ${focusTarget}`, async () => {
+    const read = Promise.withResolvers()
+    const editor = mountEditor(() => read.promise)
+    const opening = editor.render().props.onOpenChange(true)
+    const loading = editor.render()
+    const ownerDocument = { body: {} }
+    const dialog = { ownerDocument }
+    const content = findElement(loading, (node) => node.type === 'dialog-content')
+    if (content.props.ref) content.props.ref.current = dialog
+
+    // Removing the focused loading button can leave focus on the body or the dialog.
+    const targets = { body: ownerDocument.body, dialog, 'close button': {} }
+    ownerDocument.activeElement = targets[focusTarget]
+    read.resolve({ datasetName: 'Images' })
+    await opening
+    assert.deepEqual(editor.focusCalls, [])
+    editor.render()
+    const expected = focusTarget === 'close button' ? [] : [['datasetName', { shouldSelect: true }]]
+    assert.deepEqual(editor.focusCalls, expected)
+  })
 }
 
 function detailEditorProps(client, datasetId) {
