@@ -58,7 +58,7 @@ Use Crater terms consistently:
 
 For `website/` Helm deployment/install/upgrade commands involving `oci://ghcr.io/raids-lab/crater`, never hardcode chart versions.
 
-- Put `<CraterChartVersionNotice />` near deployment commands that require a chart version.
+- Put `<CraterChartVersionNotice />` near deployment commands that require a chart version. The notice and badge display the Chart version from `Chart.yaml`. Keep the text concise and synchronize all translations.
 - Use `<chart-version>` inside bash/yaml examples.
 - Do not write literal examples such as `--version 1.2.3`.
 - Chart configuration detail pages should use `<ChartBadge />`.

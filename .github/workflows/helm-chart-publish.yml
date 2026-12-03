@@ -16,13 +16,8 @@ name: Publish Helm Chart
 
 on:
   push:
-    branches: [main]
-    # GitHub does not evaluate path filters for tag pushes.
     tags:
       - "v*.*.*"
-    paths:
-      - "charts/**"
-  workflow_dispatch: # Allow manual trigger
 
 env:
   REGISTRY: ghcr.io
@@ -42,13 +37,20 @@ jobs:
 
       - name: Validate release tag
         id: release-version
-        if: github.ref_type == 'tag'
         run: bash hack/set-build-version.sh
+
+      - name: Validate Chart release version
+        env:
+          RELEASE_VERSION: ${{ steps.release-version.outputs.app_version }}
+        run: bash charts/hack/check-chart-version.sh --release-version "$RELEASE_VERSION"
 
       - name: Install Helm
         uses: azure/setup-helm@v4
         with:
           version: "v3.14.0"
+
+      - name: Check Helm Chart
+        run: make -C charts pre-commit-check
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -67,26 +69,10 @@ jobs:
           # Package the chart
           helm package crater/
 
-          # Get the chart and application versions from Chart.yaml
-          CHART_METADATA=$(helm show chart crater/)
-          CHART_VERSION=$(awk '$1 == "version:" { print $2 }' <<<"$CHART_METADATA")
-          CHART_APP_VERSION=$(awk '$1 == "appVersion:" { print $2 }' <<<"$CHART_METADATA")
-          echo "Chart version: $CHART_VERSION"
-          echo "Chart appVersion: $CHART_APP_VERSION"
-
-          if [[ -n "$RELEASE_VERSION" && "$CHART_VERSION" != "$RELEASE_VERSION" ]]; then
-            echo "Release tag version $RELEASE_VERSION does not match Chart version $CHART_VERSION" >&2
-            exit 1
-          fi
-          if [[ -n "$RELEASE_VERSION" && "$CHART_APP_VERSION" != "$RELEASE_VERSION" ]]; then
-            echo "Release tag version $RELEASE_VERSION does not match Chart appVersion $CHART_APP_VERSION" >&2
-            exit 1
-          fi
-
           # Push to GHCR OCI registry
-          helm push crater-${CHART_VERSION}.tgz oci://${{ env.REGISTRY }}/${{ env.REPOSITORY }}
+          helm push "crater-${RELEASE_VERSION}.tgz" "oci://${REGISTRY}/${REPOSITORY}"
 
-          echo "Successfully published Helm chart crater:${CHART_VERSION} to ${{ env.REGISTRY }}/${{ env.REPOSITORY }}"
+          echo "Successfully published Helm chart crater:${RELEASE_VERSION} to ${REGISTRY}/${REPOSITORY}"
 
   cleanup-old-versions:
     runs-on: ubuntu-latest

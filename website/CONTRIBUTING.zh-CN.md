@@ -58,7 +58,7 @@ Crater 术语必须保持一致：
 
 `website/` 中涉及 `oci://ghcr.io/raids-lab/crater` 的 Helm 部署 / 安装 / 升级命令时，严禁硬编码 Chart 版本。
 
-- 在需要 Chart 版本的部署命令附近放 `<CraterChartVersionNotice />`。
+- 在需要 Chart 版本的部署命令附近放 `<CraterChartVersionNotice />`。提示和徽章展示 `Chart.yaml` 中的 Chart 版本，文案保持简洁并同步所有翻译。
 - bash/yaml 示例中使用 `<chart-version>`。
 - 不要写 `--version 1.2.3` 这类字面版本示例。
 - Chart 配置详情页使用 `<ChartBadge />`。
