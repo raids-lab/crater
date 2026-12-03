@@ -120,13 +120,13 @@ for (const status of [400, 403, 404]) {
   })
 }
 
-test('opening the editor retries a temporary detail service failure and reads the latest value', async (t) => {
+test('opening the editor retries a temporary database failure and reads the latest value', async (t) => {
   let attempts = 0
   const detail = observeDetails(
     t,
     () => {
       attempts++
-      if (attempts === 1) throw detailHTTPError(503)
+      if (attempts === 1) throw detailHTTPError(500)
       return [{ ...original, describe: 'Recovered description' }]
     },
     shouldRetryDatasetDetail

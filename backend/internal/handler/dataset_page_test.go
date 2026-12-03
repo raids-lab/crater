@@ -16,6 +16,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -397,6 +398,56 @@ func TestDatasetOriginalRoutesUseSharedPage(t *testing.T) {
 			t.Fatalf("dataset page changed: code=%d ids=%v", result.Code, ids)
 		}
 	}
+}
+
+func TestDatasetDetailReadErrors(t *testing.T) {
+	router := newDatasetPageTestRouter(t, nil)
+	db := query.Dataset.WithContext(t.Context()).UnderlyingDB()
+	read := func(id uint) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		path := fmt.Sprintf("/v1/dataset/detail/%d", id)
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		return recorder
+	}
+	requireListSuccess(t, db.Delete(&model.Dataset{}, 3).Error)
+
+	t.Run("visible dataset", func(t *testing.T) {
+		recorder := read(1)
+		requireAuthResponse(t, recorder, http.StatusOK, resputil.OK)
+		var response resputil.Response[[]DatasetResp]
+		requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+		if len(response.Data) != 1 || response.Data[0].ID != 1 {
+			t.Fatalf("unexpected dataset detail: %+v", response.Data)
+		}
+	})
+
+	missing := read(99)
+	for _, tc := range []struct {
+		name     string
+		response *httptest.ResponseRecorder
+	}{
+		{"missing dataset", missing},
+		{"invisible dataset", read(2)},
+		{"soft-deleted dataset", read(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireAuthResponse(t, tc.response, http.StatusNotFound, bizerr.NotFound.DataBaseNotFound)
+			requireListField(t, "not-found response", tc.response.Body.String(), missing.Body.String())
+		})
+	}
+
+	t.Run("database failure", func(t *testing.T) {
+		const cause = "isolated dataset detail lookup failure"
+		err := db.Callback().Query().Before("gorm:query").Register("test:dataset-detail-failure", func(tx *gorm.DB) {
+			_ = tx.AddError(errors.New(cause))
+		})
+		requireListSuccess(t, err)
+		recorder := read(1)
+		requireAuthResponse(t, recorder, http.StatusInternalServerError, bizerr.Internal.DatabaseError)
+		if strings.Contains(recorder.Body.String(), cause) {
+			t.Fatal("failure response exposed the database cause")
+		}
+	})
 }
 
 func TestDatasetListReadErrors(t *testing.T) {
