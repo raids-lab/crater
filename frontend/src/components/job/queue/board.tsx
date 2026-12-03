@@ -1,184 +1,19 @@
-import { type UseQueryResult, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { ArrowDown, ArrowUpNarrowWide, CircleAlert, Clock3, Columns2 } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { ArrowUpNarrowWide, CircleAlert, Clock3, Columns2 } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
-import type { QueueJob, QueueSnapshot } from '@/services/api/job-queue'
 import { queryJobQueue } from '@/services/query/job-queue'
 
 import { atomUserContext, atomUserInfo } from '@/utils/store'
 
-import { JobTable, QueueObservedAt, StageLane, useQueueClock } from './rows'
-
-const quotaReason = 'QueueQuotaExceeded'
-
-function CheckFilter({
-  checked,
-  onChange,
-  children,
-}: {
-  checked: boolean
-  onChange: (value: boolean) => void
-  children: ReactNode
-}) {
-  return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
-      {children}
-    </label>
-  )
-}
-
-function accountTotals(jobs: QueueJob[]) {
-  const grouped = new Map<
-    number,
-    { id: number; name: string; pending: number; admitted: number; quota: number; oldest: string }
-  >()
-  for (const job of jobs) {
-    const row = grouped.get(job.accountId) ?? {
-      id: job.accountId,
-      name: job.account,
-      pending: 0,
-      admitted: 0,
-      quota: 0,
-      oldest: job.createdAt,
-    }
-    if (job.phase === 'Inqueue') row.admitted++
-    else row.pending++
-    if (job.reason === quotaReason) row.quota++
-    // The API returns jobs oldest first, including across accounts.
-    grouped.set(row.id, row)
-  }
-  return Array.from(grouped.values())
-}
-
-function AdminQueue({
-  jobs,
-  reasonsAvailable,
-  query,
-}: {
-  jobs: QueueJob[]
-  reasonsAvailable: boolean
-  query: UseQueryResult<QueueSnapshot>
-}) {
-  const { t } = useTranslation()
-  const time = useQueueClock()
-  const [account, setAccount] = useState<number>()
-  const [quotaOnly, setQuotaOnly] = useState(false)
-  const groups = useMemo(() => accountTotals(jobs), [jobs])
-  const group = groups.find((g) => g.id === account)
-  const rows = jobs.filter(
-    (j) => (!group || j.accountId === group.id) && (!quotaOnly || j.reason === quotaReason)
-  )
-  const tableKey = `admin_job_queue_${group?.id ?? 'all'}_${quotaOnly ? 'quota' : 'all'}`
-  return (
-    <div className="space-y-6">
-      <section>
-        <h2 className="mb-2 text-base font-semibold">{t('queueBoard.accountSummary')}</h2>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('queueBoard.account')}</TableHead>
-              {['pending', 'admitted', 'quotaShort'].map((k) => (
-                <TableHead key={k} className="text-right">
-                  {t('queueBoard.' + k)}
-                </TableHead>
-              ))}
-              <TableHead className="text-right" aria-sort="descending">
-                {t('queueBoard.longest')} <ArrowDown className="inline size-3" />
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groups.map((g) => (
-              <TableRow key={g.id} data-state={group?.id === g.id ? 'selected' : undefined}>
-                <TableCell>
-                  <button
-                    type="button"
-                    className="text-primary font-medium hover:underline"
-                    aria-pressed={group?.id === g.id}
-                    onClick={() => setAccount(g.id)}
-                  >
-                    {g.name || g.id}
-                  </button>
-                </TableCell>
-                {[
-                  g.pending,
-                  g.admitted,
-                  reasonsAvailable ? g.quota : '—',
-                  time.elapsed(g.oldest),
-                ].map((v, i) => (
-                  <TableCell key={i} className="text-right tabular-nums">
-                    {v}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-            {!groups.length && (
-              <TableRow>
-                <TableCell colSpan={5} className="text-muted-foreground h-20 text-center">
-                  {t('queueBoard.emptyAccounts')}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </section>
-      <section>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            {t('queueBoard.details')}
-            <Badge variant="secondary">{rows.length}</Badge>
-          </h2>
-          <div className="flex flex-wrap items-center gap-4">
-            <Select
-              value={group ? String(group.id) : 'all'}
-              onValueChange={(value) => setAccount(value === 'all' ? undefined : Number(value))}
-            >
-              <SelectTrigger size="sm" aria-label={t('queueBoard.account')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('queueBoard.allAccounts')}</SelectItem>
-                {groups.map((g) => (
-                  <SelectItem key={g.id} value={String(g.id)}>
-                    {g.name || g.id}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <CheckFilter checked={quotaOnly} onChange={setQuotaOnly}>
-              {t('queueBoard.quotaOnly')}
-            </CheckFilter>
-          </div>
-        </div>
-        <JobTable key={tableKey} storageKey={tableKey} rows={rows} query={query} admin />
-      </section>
-    </div>
-  )
-}
+import { AdminQueue, CheckFilter } from './admin-queue'
+import { JobTable, QueueObservedAt, StageLane } from './rows'
 
 export function QueueBoard({
   admin = false,
@@ -230,35 +65,32 @@ export function QueueBoard({
           <AdminQueue jobs={rows} reasonsAvailable={data.reasonsAvailable} query={query} />
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                aria-label={t('queueBoard.display')}
+                value={mode}
+                onValueChange={(v) => {
+                  if (v) setMode(v)
+                }}
+              >
+                <ToggleGroupItem value="stage" className="gap-1.5 px-3">
+                  <Columns2 />
+                  {t('queueBoard.byStage')}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="time" className="gap-1.5 px-3">
+                  <Clock3 />
+                  {t('queueBoard.byTime')}
+                </ToggleGroupItem>
+              </ToggleGroup>
               <CheckFilter checked={mine} onChange={(v) => onMineChange?.(v)}>
                 {t('queueBoard.onlyMine')}
               </CheckFilter>
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                  <ArrowUpNarrowWide className="size-4" />
-                  {t('queueBoard.oldest')}
-                </span>
-                <ToggleGroup
-                  type="single"
-                  variant="outline"
-                  size="sm"
-                  aria-label={t('queueBoard.display')}
-                  value={mode}
-                  onValueChange={(v) => {
-                    if (v) setMode(v)
-                  }}
-                >
-                  <ToggleGroupItem value="stage" className="gap-1.5 px-2.5">
-                    <Columns2 />
-                    {t('queueBoard.byStage')}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="time" className="gap-1.5 px-2.5">
-                    <Clock3 />
-                    {t('queueBoard.byTime')}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
+              <span className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs">
+                <ArrowUpNarrowWide className="size-4" />
+                {t('queueBoard.oldest')}
+              </span>
             </div>
             {mode === 'time' ? (
               <JobTable

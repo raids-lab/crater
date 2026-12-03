@@ -1607,6 +1607,7 @@
   "overviewDashboard.running": "실행 중인 작업",
   "overviewDashboard.runningHint": "현재 실행 중인 모든 클러스터 작업입니다.",
   "overviewDashboard.schedulableCards": "계정 할당 가능",
+  "overviewDashboard.submissions": "작업 제출",
   "overviewDashboard.submittedJobs": "제출 작업 수",
   "overviewDashboard.totalCards": "클러스터 전체",
   "overviewDashboard.unallocated": "미할당 {{count}}개",

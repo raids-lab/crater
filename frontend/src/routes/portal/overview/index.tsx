@@ -22,6 +22,7 @@ import { ClockIcon, FlaskConicalIcon, GpuIcon, UsersRoundIcon } from 'lucide-rea
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
@@ -33,22 +34,21 @@ import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { BillingSummaryCards } from '@/components/custom/billing-summary-cards'
 import { TimeDistance } from '@/components/custom/time-distance'
 import ListedNewJobButton from '@/components/job/new-job-button'
-import { getHeader } from '@/components/job/overview/admin-jobs'
-import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
 import {
   AcceleratorPanel,
-  AccountQueuePanel,
-  JobActivityPanel,
-  UserSubmissionsPanel,
   getAcceleratorAllocations,
-} from '@/components/job/overview/overview-panels'
+} from '@/components/job/overview/accelerator-panel'
+import { AccountQueuePanel } from '@/components/job/overview/account-queue-panel'
+import { getHeader } from '@/components/job/overview/admin-jobs'
+import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
+import { JobActivityPanel, UserSubmissionsPanel } from '@/components/job/overview/overview-panels'
+import { type OverviewStat, OverviewStats } from '@/components/job/overview/overview-stats'
 import { QueueBoard } from '@/components/job/queue/board'
 import { JobPageTabs } from '@/components/job/queue/navigation'
 import { getJobOverviewPhases, getRemoteJobToolbarConfig } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import UserLabel from '@/components/label/user-label'
 import PageTitle from '@/components/layout/page-title'
-import { SectionCards } from '@/components/metrics/section-cards'
 import { useAccountNameLookup } from '@/components/node/getaccountnickname'
 import { getNodeColumns, nodesToolbarConfig } from '@/components/node/node-list'
 import { DataTable } from '@/components/query-table'
@@ -398,6 +398,56 @@ function Overview() {
     void navigate({ search: { tab: 'jobs', submitted: days > 0 || undefined } })
   }
 
+  const overviewStats: OverviewStat[] = [
+    ...(volcano
+      ? [
+          {
+            key: 'running',
+            label: t('overviewDashboard.running'),
+            hint: t('overviewDashboard.runningHint'),
+            icon: FlaskConicalIcon,
+            value: activeJobCounts?.running ?? '—',
+          },
+          {
+            key: 'waiting',
+            label: t('jobs.statuses.waiting.label'),
+            hint: t('overviewDashboard.waitingHint'),
+            icon: ClockIcon,
+            ...(activeJobCounts
+              ? {
+                  value: activeJobCounts.waiting,
+                  onOpen: () => openClusterJobs(waitingPhases, -1),
+                  openLabel: t('queueBoard.currentWaiting'),
+                }
+              : { value: '—' }),
+          },
+          {
+            key: 'activeUsers',
+            label: t('overviewDashboard.activeUsers'),
+            hint: t('overviewDashboard.currentActiveUsersHint'),
+            icon: UsersRoundIcon,
+            value: activeJobCounts?.activeUsers ?? '—',
+          },
+        ]
+      : []),
+    {
+      key: 'allocation',
+      label: t('overviewDashboard.allocation'),
+      hint: t('overviewDashboard.allocationHint'),
+      icon: GpuIcon,
+      value: allocation === undefined ? '—' : `${allocation}%`,
+      detail: allocation !== undefined && (
+        <div className="flex items-center gap-2">
+          <Progress aria-hidden value={allocation} className="bg-muted h-1.5 flex-1" />
+          <span className="shrink-0 tabular-nums">
+            {acceleratorSummary.used.toLocaleString(i18n.language)} /{' '}
+            {acceleratorSummary.schedulable.toLocaleString(i18n.language)}
+          </span>
+        </div>
+      ),
+    },
+  ]
+
   return (
     <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
       <UserBanAlert />
@@ -425,71 +475,35 @@ function Overview() {
         ]}
       />
       <TabsContent value="overview" className="grid min-w-0 gap-4">
-        <SectionCards
-          items={[
-            ...(volcano
-              ? [
-                  {
-                    title: t('overviewDashboard.running'),
-                    value: activeJobCounts?.running ?? '—',
-                    className: 'text-highlight-blue',
-                    description: t('overviewDashboard.runningHint'),
-                    icon: FlaskConicalIcon,
-                  },
-                  {
-                    title: t('jobs.statuses.waiting.label'),
-                    value: activeJobCounts ? (
-                      <button
-                        type="button"
-                        className="hover:underline"
-                        aria-label={t('queueBoard.currentWaiting')}
-                        onClick={() => openClusterJobs(waitingPhases, -1)}
-                      >
-                        {activeJobCounts.waiting}
-                      </button>
-                    ) : (
-                      '—'
-                    ),
-                    className: 'text-highlight-purple',
-                    description: t('overviewDashboard.waitingHint'),
-                    icon: ClockIcon,
-                  },
-                  {
-                    title: t('overviewDashboard.activeUsers'),
-                    value: activeJobCounts?.activeUsers ?? '—',
-                    className: 'text-highlight-emerald',
-                    description: t('overviewDashboard.currentActiveUsersHint'),
-                    icon: UsersRoundIcon,
-                  },
-                ]
-              : []),
-            {
-              title: t('overviewDashboard.allocation'),
-              value: allocation === undefined ? '—' : `${allocation}%`,
-              className: 'text-highlight-orange',
-              description: t('overviewDashboard.allocationHint'),
-              icon: GpuIcon,
-            },
-          ]}
-        />
+        <OverviewStats items={overviewStats} />
         <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
-          <JobActivityPanel
-            rows={jobStatus}
-            days={overviewDays}
-            onDaysChange={setOverviewDays}
-            onOpen={(phase) => openClusterJobs([phase])}
-            {...jobPanelState}
-          />
-          <UserSubmissionsPanel rows={userSubmissions} days={overviewDays} {...jobPanelState} />
           <AcceleratorPanel
             rows={accelerators}
             summary={acceleratorSummary}
             loading={nodeQuery.isPending || resourcesQuery.isPending}
             error={nodeQuery.isError || resourcesQuery.isError || hasAccountScheduling === false}
             onOpen={() => setTab('nodes')}
+            className={volcano ? undefined : '@4xl/main:col-span-2'}
           />
           {volcano && <AccountQueuePanel onOpen={() => setTab('queue')} />}
         </div>
+        <section aria-labelledby="overview-submissions" className="grid min-w-0 gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="overview-submissions" className="text-base font-semibold">
+              {t('overviewDashboard.submissions')}
+            </h2>
+            <JobDateRangeSelect days={overviewDays} onChange={setOverviewDays} size="sm" />
+          </div>
+          <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
+            <JobActivityPanel
+              rows={jobStatus}
+              days={overviewDays}
+              onOpen={(phase) => openClusterJobs([phase])}
+              {...jobPanelState}
+            />
+            <UserSubmissionsPanel rows={userSubmissions} days={overviewDays} {...jobPanelState} />
+          </div>
+        </section>
       </TabsContent>
       <TabsContent value="jobs">
         <RemoteDataTable

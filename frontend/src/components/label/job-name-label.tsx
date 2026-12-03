@@ -25,7 +25,7 @@ import useIsAdmin from '@/hooks/use-admin'
 import { cn } from '@/lib/utils'
 
 import TipBadge from '../badge/tip-badge'
-import SimpleTooltip from './simple-tooltip'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip'
 
 interface JobNameCellProps {
   jobInfo: Pick<IJobInfo, 'jobName' | 'name'> &
@@ -69,31 +69,35 @@ export const JobNameCell = ({ jobInfo, linkable = true, nameClassName }: JobName
     jobInfo.status !== undefined && getJobStateType(jobInfo.status) === JobStatus.NotStarted
 
   return (
-    <SimpleTooltip
-      tooltip={
-        <div className="flex flex-row items-center justify-between gap-1.5">
-          <p className="text-xs">查看 {jobInfo.jobName} 详情</p>
-          {jobInfo.locked && (
-            <TipBadge
-              title={
-                jobInfo.permanentLocked
-                  ? '长期锁定中'
-                  : `锁定至 ${formatLockDate(jobInfo.lockedTimestamp)}`
-              }
-              className="text-primary bg-primary-foreground z-10"
-            />
-          )}
-        </div>
-      }
-    >
-      <Link
-        {...(isAdminView ? adminJobLinkOptions : portalJobLinkOptions)}
-        preload="intent"
-        params={{ name: jobInfo.jobName }}
-        search={{ tab: showEvents ? 'event' : undefined }}
-      >
-        {name}
-      </Link>
-    </SimpleTooltip>
+    <TooltipProvider delayDuration={50}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Link
+            {...(isAdminView ? adminJobLinkOptions : portalJobLinkOptions)}
+            preload="intent"
+            params={{ name: jobInfo.jobName }}
+            search={{ tab: showEvents ? 'event' : undefined }}
+            className="inline-flex max-w-full min-w-0 align-middle"
+          >
+            {name}
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className="flex flex-row items-center justify-between gap-1.5">
+            <p className="text-xs">查看 {jobInfo.jobName} 详情</p>
+            {jobInfo.locked && (
+              <TipBadge
+                title={
+                  jobInfo.permanentLocked
+                    ? '长期锁定中'
+                    : `锁定至 ${formatLockDate(jobInfo.lockedTimestamp)}`
+                }
+                className="text-primary bg-primary-foreground z-10"
+              />
+            )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }

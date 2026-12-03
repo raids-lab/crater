@@ -13,7 +13,7 @@ export function QueueShortcut() {
   const jobUrl = useAtomValue(globalJobUrl)
   if (jobUrl !== 'vcjobs') return null
   return (
-    <Button asChild variant="outline">
+    <Button asChild variant="secondary">
       <Link to="/portal/overview" search={{ tab: 'queue', mine: true }}>
         <ListOrdered />
         {t('queueBoard.viewQueue')}

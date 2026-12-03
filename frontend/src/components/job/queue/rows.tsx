@@ -14,7 +14,6 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 
 import JobPhaseLabel, { getJobPhaseLabel } from '@/components/badge/job-phase-badge'
 import JobTypeLabel, { jobTypes } from '@/components/badge/job-type-badge'
-import ResourceBadges from '@/components/badge/resource-badges'
 import { JobNameCell } from '@/components/label/job-name-label'
 import UserLabel from '@/components/label/user-label'
 import { DataTable } from '@/components/query-table'
@@ -30,38 +29,6 @@ import { cn } from '@/lib/utils'
 export const QueueObservedAt = createContext<number>(0)
 
 const stageColumns: ColumnDef<QueueJob>[] = []
-
-function JobIdentity({
-  job,
-  admin = false,
-  mine = false,
-}: {
-  job: QueueJob
-  admin?: boolean
-  mine?: boolean
-}) {
-  const knownType = jobTypes.some(({ value }) => value === job.jobType)
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 font-medium">
-          <JobNameCell
-            jobInfo={{ name: job.name || job.jobName, jobName: job.jobName }}
-            linkable={admin || mine}
-            nameClassName="max-w-full"
-          />
-        </div>
-        {job.jobType &&
-          (knownType ? (
-            <JobTypeLabel jobType={job.jobType} />
-          ) : (
-            <Badge variant="secondary">{job.jobType}</Badge>
-          ))}
-      </div>
-      <ResourceBadges resources={job.resources} className="flex-row" />
-    </div>
-  )
-}
 
 export function useQueueClock() {
   const { i18n, t } = useTranslation()
@@ -110,6 +77,118 @@ export function useQueueClock() {
   }
 }
 
+/** Why a job has not been admitted yet; admitted jobs have no reason. */
+export function QueueReason({ job, className }: { job: QueueJob; className?: string }) {
+  const { t } = useTranslation()
+  if (job.phase === 'Inqueue') return null
+  return (
+    <span
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1 text-xs',
+        job.reason ? 'text-highlight-orange' : 'text-muted-foreground',
+        className
+      )}
+    >
+      {job.reason && <CircleAlert className="size-3.5 shrink-0" />}
+      {t('queueBoard.' + (job.reason || (job.phase === 'Init' ? 'created' : 'checking')))}
+    </span>
+  )
+}
+
+function resourceOrder(key: string) {
+  return key === 'cpu' ? 1 : key === 'memory' ? 2 : 0
+}
+
+/** Requested resources as one line, accelerators first and emphasized. */
+export function QueueResources({
+  resources = {},
+  className,
+}: {
+  resources?: Record<string, string>
+  className?: string
+}) {
+  const entries = Object.entries(resources).sort(
+    ([a], [b]) => resourceOrder(a) - resourceOrder(b) || a.localeCompare(b)
+  )
+  if (!entries.length) return null
+  return (
+    <span
+      className={cn(
+        'text-muted-foreground inline-flex min-w-0 flex-wrap items-baseline gap-x-2 font-mono text-xs',
+        className
+      )}
+    >
+      {entries.map(([key, value]) => {
+        const order = resourceOrder(key)
+        return (
+          <span key={key} className={cn(order === 0 && 'text-foreground font-medium')}>
+            {order === 1
+              ? `${value}c`
+              : order === 2
+                ? value
+                : `${key.split('/').pop()?.toUpperCase()}×${value}`}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+function JobTitle({ job, linkable }: { job: QueueJob; linkable: boolean }) {
+  const knownType = jobTypes.some(({ value }) => value === job.jobType)
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 font-medium">
+        <JobNameCell
+          jobInfo={{ name: job.name || job.jobName, jobName: job.jobName }}
+          linkable={linkable}
+          nameClassName="max-w-full"
+        />
+      </div>
+      {job.jobType &&
+        (knownType ? (
+          <JobTypeLabel jobType={job.jobType} />
+        ) : (
+          <Badge variant="secondary">{job.jobType}</Badge>
+        ))}
+    </div>
+  )
+}
+
+function Owner({ job, mine }: { job: QueueJob; mine: boolean }) {
+  const { t } = useTranslation()
+  if (!mine) return <UserLabel info={job.userInfo} className="text-xs" />
+  return (
+    <Badge variant="secondary" className="h-5 gap-1 px-1.5 text-xs">
+      <UserRound className="size-3" />
+      {t('queueBoard.me')}
+    </Badge>
+  )
+}
+
+function StageRow({ job, mine }: { job: QueueJob; mine: boolean }) {
+  const { t } = useTranslation()
+  const time = useQueueClock()
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5">
+      <JobTitle job={job} linkable={mine} />
+      <span className="text-right text-sm font-medium tabular-nums">
+        <span className="sr-only">{t('queueBoard.wait')} </span>
+        {time.elapsed(job.createdAt)}
+      </span>
+      <QueueResources resources={job.resources} className="col-span-2 @md/lane:col-span-1" />
+      <span className="text-muted-foreground col-span-2 flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap @md/lane:col-span-1 @md/lane:justify-end">
+        <Owner job={job} mine={mine} />
+        <span aria-hidden>·</span>
+        <time dateTime={job.createdAt} className="tabular-nums">
+          {time.submitted(job.createdAt)}
+        </time>
+      </span>
+      <QueueReason job={job} className="col-span-2" />
+    </li>
+  )
+}
+
 export function StageLane({
   rows,
   query,
@@ -126,7 +205,7 @@ export function StageLane({
   const { t } = useTranslation()
   const time = useQueueClock()
   const headingId = useId()
-  const { icon } = getJobPhaseLabel(admitted ? JobDisplayPhase.Inqueue : JobPhase.Pending)
+  const { icon, color } = getJobPhaseLabel(admitted ? JobDisplayPhase.Inqueue : JobPhase.Pending)
   const [pagination, setPagination] = usePaginationWithStorage(storageKey)
   const table = useReactTable({
     data: rows,
@@ -149,58 +228,36 @@ export function StageLane({
     <Card
       role="region"
       aria-labelledby={headingId}
-      className="min-w-0 gap-0 overflow-hidden rounded-md py-0 shadow-xs"
+      className="@container/lane min-w-0 gap-0 overflow-hidden rounded-md py-0 shadow-xs"
     >
-      <CardHeader className="flex items-center justify-between px-4 py-3">
+      <CardHeader className="bg-muted/40 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
         <h2 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
-          <span className="text-muted-foreground [&_svg]:size-4" aria-hidden>
+          <span
+            className={cn(
+              'flex size-6 items-center justify-center rounded-md [&_svg]:size-3.5',
+              color
+            )}
+            aria-hidden
+          >
             {icon}
           </span>
           {t(admitted ? 'queueBoard.admitted' : 'queueBoard.pending')}
+          <span className="text-muted-foreground font-normal tabular-nums">{rows.length}</span>
         </h2>
-        <Badge variant="secondary" className="tabular-nums">
-          {rows.length}
-        </Badge>
+        {rows.length > 0 && (
+          <span className="text-muted-foreground text-xs">
+            {t('queueBoard.longest')}{' '}
+            <span className="text-foreground font-medium tabular-nums">
+              {time.elapsed(rows[0].createdAt)}
+            </span>
+          </span>
+        )}
       </CardHeader>
       <CardContent className="border-t px-4">
         {rows.length > 0 ? (
           <ul className="divide-y">
             {table.getRowModel().rows.map(({ id, original: job }) => (
-              <li key={id} className="space-y-1.5 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <JobIdentity job={job} mine={job.userInfo.username === username} />
-                  <div className="text-muted-foreground max-w-28 shrink-0 truncate">
-                    {job.userInfo.username === username ? (
-                      <Badge variant="secondary" className="gap-1">
-                        <UserRound className="size-3" />
-                        {t('queueBoard.me')}
-                      </Badge>
-                    ) : (
-                      <UserLabel info={job.userInfo} />
-                    )}
-                  </div>
-                </div>
-                {!admitted && (
-                  <div
-                    className={cn(
-                      'flex items-center gap-1 text-xs',
-                      job.reason ? 'text-highlight-orange' : 'text-muted-foreground'
-                    )}
-                  >
-                    {job.reason && <CircleAlert className="size-3.5" />}
-                    {t(
-                      'queueBoard.' +
-                        (job.reason || (job.phase === 'Init' ? 'created' : 'checking'))
-                    )}
-                  </div>
-                )}
-                <div className="text-muted-foreground flex flex-wrap justify-between gap-x-2 text-xs tabular-nums">
-                  <time dateTime={job.createdAt}>
-                    {t('queueBoard.submittedAt', { time: time.submitted(job.createdAt) })}
-                  </time>
-                  <span>{t('queueBoard.waited', { time: time.elapsed(job.createdAt) })}</span>
-                </div>
-              </li>
+              <StageRow key={id} job={job} mine={job.userInfo.username === username} />
             ))}
           </ul>
         ) : (
@@ -241,8 +298,9 @@ export function JobTable({
       id: 'job',
       header: t('queueBoard.job'),
       cell: ({ row: { original: job } }) => (
-        <div className="max-w-96 min-w-40 whitespace-normal">
-          <JobIdentity job={job} admin={admin} mine={job.userInfo.username === username} />
+        <div className="max-w-96 min-w-40 space-y-1 whitespace-normal">
+          <JobTitle job={job} linkable={!!admin || job.userInfo.username === username} />
+          <QueueResources resources={job.resources} />
         </div>
       ),
     },
@@ -259,17 +317,13 @@ export function JobTable({
       id: 'phase',
       header: t('jobs.headers.status'),
       cell: ({ row: { original: job } }) => (
-        <>
+        <div className="flex max-w-56 flex-col items-start gap-1 whitespace-normal">
           <JobPhaseLabel
             jobPhase={job.phase === 'Init' ? JobPhase.Init : JobPhase.Pending}
             podGroupPhase={job.phase === 'Inqueue' ? PodGroupPhase.Inqueue : undefined}
           />
-          {job.reason && (
-            <div className="text-highlight-orange mt-1 text-xs whitespace-normal">
-              {t('queueBoard.' + job.reason)}
-            </div>
-          )}
-        </>
+          {job.reason && <QueueReason job={job} />}
+        </div>
       ),
     },
     {
@@ -285,7 +339,9 @@ export function JobTable({
       id: 'wait',
       header: () => <div className="text-right">{t('queueBoard.wait')}</div>,
       cell: ({ row }) => (
-        <div className="pr-2 text-right tabular-nums">{time.elapsed(row.original.createdAt)}</div>
+        <div className="pr-2 text-right font-medium tabular-nums">
+          {time.elapsed(row.original.createdAt)}
+        </div>
       ),
     },
   ]

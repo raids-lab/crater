@@ -1610,6 +1610,7 @@
   "overviewDashboard.running": "実行中のジョブ",
   "overviewDashboard.runningHint": "現在実行中のすべてのクラスタジョブです。",
   "overviewDashboard.schedulableCards": "割当可能",
+  "overviewDashboard.submissions": "ジョブ提出",
   "overviewDashboard.submittedJobs": "提出ジョブ数",
   "overviewDashboard.totalCards": "クラスタの総数",
   "overviewDashboard.unallocated": "未割当 {{count}} 枚",
