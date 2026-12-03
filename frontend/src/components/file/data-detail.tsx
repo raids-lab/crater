@@ -45,7 +45,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -162,9 +162,19 @@ export function SharedResourceTable({
     retry: shouldRetryDatasetDetail,
   })
   const data = detail.data?.[0]
+  const editReadErrors = useRef(new WeakSet<Error>())
+  const loadEditValues = () =>
+    loadDatasetEditValues(
+      (options) =>
+        detail.refetch(options).catch((error: unknown) => {
+          if (error instanceof Error) editReadErrors.current.add(error)
+          throw error
+        }),
+      resourceType
+    )
   useEffect(() => {
-    // Show background refresh errors only after the query has finished retrying.
-    if (detail.error) showErrorToast(detail.error)
+    // The editor owns the errors from its latest-data request, even after it closes.
+    if (detail.error && !editReadErrors.current.has(detail.error)) showErrorToast(detail.error)
   }, [detail.error])
   useEffect(() => {
     // The breadcrumb uses the route loader's name. A description edit only needs the query.
@@ -570,7 +580,7 @@ export function SharedResourceTable({
                 key={datasetId}
                 type={resourceType}
                 datasetId={datasetId}
-                loadValues={() => loadDatasetEditValues(detail.refetch, resourceType)}
+                loadValues={loadEditValues}
                 onSuccess={() => {
                   void invalidateDatasetDetails(queryClient, datasetId)
                 }}

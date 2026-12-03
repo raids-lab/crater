@@ -18,7 +18,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -64,8 +64,13 @@ interface UpdateFormProps {
 export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: UpdateFormProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [isOpen, setIsOpen] = useState(false)
-  const [isOpening, setIsOpening] = useState(false)
+  const [dialogState, setDialogState] = useState<'closed' | 'loading' | 'ready'>('closed')
+  const loadAttempt = useRef(0)
+  useEffect(() => {
+    return () => {
+      loadAttempt.current += 1
+    }
+  }, [])
   const typestring = (() => {
     switch (type) {
       case 'dataset':
@@ -80,7 +85,38 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
   })()
   const form = useForm<DataFormSchema>({
     resolver: zodResolver(dataFormSchema),
+    defaultValues: { url: '' },
   })
+
+  const closeDialog = () => {
+    loadAttempt.current += 1
+    setDialogState('closed')
+  }
+
+  const handleOpenChange = async (open: boolean) => {
+    if (!open) {
+      closeDialog()
+      return
+    }
+
+    const attempt = ++loadAttempt.current
+    setDialogState('loading')
+    try {
+      const values = await loadValues()
+      if (attempt !== loadAttempt.current) return
+      if (!values) {
+        closeDialog()
+        toast.error(t('dataset.toast.detailUnavailable'))
+        return
+      }
+      form.reset(values)
+      setDialogState('ready')
+    } catch (error) {
+      if (attempt !== loadAttempt.current) return
+      closeDialog()
+      showErrorToast(error)
+    }
+  }
 
   const { mutate: updateDataset, isPending } = useMutation({
     mutationFn: (values: DataFormSchema) =>
@@ -98,7 +134,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
     onSuccess: (_, variables) => {
       void invalidateDatasetLists(queryClient, type ?? 'dataset')
       toast.success(t('dataset.toast.success', { name: variables.datasetName }))
-      setIsOpen(false)
+      closeDialog()
       onSuccess?.()
     },
     onError: () => {
@@ -107,6 +143,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
   })
 
   const onSubmit = async (values: DataFormSchema) => {
+    if (dialogState !== 'ready') return
     try {
       await updateDataset(values)
     } catch {
@@ -115,43 +152,16 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={async (open) => {
-        if (!open) {
-          setIsOpen(false)
-          return
-        }
-        setIsOpening(true)
-        try {
-          const values = await loadValues()
-          if (!values) {
-            toast.error(t('dataset.toast.detailUnavailable'))
-            return
-          }
-          form.reset(values)
-          setIsOpen(true)
-        } catch (error) {
-          showErrorToast(error)
-        } finally {
-          setIsOpening(false)
-        }
-      }}
-    >
+    <Dialog open={dialogState !== 'closed'} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button
           variant="outline"
           className="h-8 w-8"
           size="icon"
           title={t('dataset.form.editTitle')}
-          disabled={isOpening || isPending}
-          aria-busy={isOpening}
+          disabled={isPending}
         >
-          {isOpening ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <Pencil size={16} strokeWidth={2} />
-          )}
+          <Pencil size={16} strokeWidth={2} />
         </Button>
       </DialogTrigger>
 
@@ -160,8 +170,26 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
           <DialogTitle>{t('dataset.updateDialog.title', { type: typestring })}</DialogTitle>
         </DialogHeader>
 
+        {dialogState === 'loading' && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-sm" role="status">
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              {t('common.loading')}
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" onClick={closeDialog}>
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <form
+            hidden={dialogState !== 'ready'}
+            onSubmit={form.handleSubmit(onSubmit)}
+            className="space-y-4"
+          >
             <FormField
               control={form.control}
               name="datasetName"
@@ -272,7 +300,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
             />
 
             <div className="flex justify-end gap-4">
-              <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+              <Button type="button" variant="outline" onClick={closeDialog}>
                 {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={isPending}>
