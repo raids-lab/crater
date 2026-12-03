@@ -291,11 +291,12 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		// Apply the same database case rules to both operands.
-		pattern := util.LiteralContainsPattern(request.Search)
+		// Keep Go case folding for usernames and use the database locale for nicknames.
+		namePattern := util.ContainsPattern(request.Search)
+		nicknamePattern := util.LiteralContainsPattern(request.Search)
 		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE LOWER(?) ESCAPE ? OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ?)",
-			u.Name.RawExpr(), pattern, `\`, u.Attributes.RawExpr(), pattern, `\`,
+			"(LOWER(?) LIKE ? ESCAPE ? OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ?)",
+			u.Name.RawExpr(), namePattern, `\`, u.Attributes.RawExpr(), nicknamePattern, `\`,
 		))
 	}
 	if len(request.roles) > 0 {

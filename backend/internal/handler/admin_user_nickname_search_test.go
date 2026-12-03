@@ -156,6 +156,10 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		}
 	}))
 
+	t.Run("username case folding", func(t *testing.T) {
+		readNicknameSearchPage(t, userList(strings.ToUpper(username), "&page=1"), 1, 10, 1, []uint{1})
+	})
+
 	t.Run("profile PUT", func(t *testing.T) {
 		before := readNicknameSearchPage(t, userList(username, "&page_size=1"), 1, 1, 1, []uint{1})
 		requireListField(t, "initial nickname", before[0].Attributes.Data().Nickname, oldName)
@@ -239,7 +243,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			sql := strings.NewReplacer("\"", "", "`", "").Replace(strings.ToLower(statement.sql))
 			sql = placeholders.ReplaceAllString(sql, "bind")
 			for _, fragment := range []string{
-				`(lower(users.name) like lower(bind) escape bind or lower(users.attributes ->> 'nickname') like lower(bind) escape bind)`,
+				`(lower(users.name) like bind escape bind or lower(users.attributes ->> 'nickname') like lower(bind) escape bind)`,
 				" and users.role in ", " and users.status in ", " and (users.banned_timestamp is null or ",
 				" and users.deleted_at is null",
 			} {
@@ -247,8 +251,9 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 					t.Errorf("SQL missing %q", fragment)
 				}
 			}
-			const pattern = `%O'Reilly\%\_\\end%`
-			wantArgs := []any{pattern, `\`, pattern, `\`}
+			const namePattern = `%o'reilly\%\_\\end%`
+			const nicknamePattern = `%O'Reilly\%\_\\end%`
+			wantArgs := []any{namePattern, `\`, nicknamePattern, `\`}
 			if len(statement.args) < len(wantArgs) {
 				t.Fatalf("SQL should bind both search patterns and escape characters, got %#v", statement.args)
 			}
