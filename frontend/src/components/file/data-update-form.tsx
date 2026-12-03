@@ -217,6 +217,7 @@ export function DatasetUpdateForm({ type, datasetId, loadValues, onSuccess }: Up
                       </FormLabel>
                       <FormControl>
                         <FileSelectDialog
+                          resourcePath
                           value={field.value.split('/').pop()}
                           handleSubmit={(item) => {
                             field.onChange(item.id)
