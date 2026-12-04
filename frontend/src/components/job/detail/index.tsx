@@ -99,7 +99,7 @@ import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
 import { hasNvidiaGPU } from '@/utils/resource'
-import { atomAgentPageResourceContext } from '@/utils/store'
+import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 import { getDaysDifference } from '@/utils/time'
 
@@ -113,6 +113,7 @@ import { SSHPortDialog } from './s-s-h-port-dialog'
 export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { jobName: string }) {
   useFixedLayout()
   const isAdmin = useIsAdmin()
+  const jobUrl = useAtomValue(globalJobUrl)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const router = useRouter()
@@ -132,6 +133,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
     queryKey: ['job', 'detail', jobName, 'billing'],
     queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
     refetchInterval: REFETCH_INTERVAL,
+    enabled: jobUrl === 'vcjobs',
   })
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
@@ -419,15 +421,19 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           icon: MonitorIcon,
           value: <JobClientLabel clientInfo={data.clientInfo} withVersion />,
         },
-        {
-          title: '累计消耗',
-          icon: CoinsIcon,
-          value: (
-            <span className="font-mono text-sm">
-              {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
-            </span>
-          ),
-        },
+        ...(jobUrl === 'vcjobs'
+          ? [
+              {
+                title: '累计消耗',
+                icon: CoinsIcon,
+                value: (
+                  <span className="font-mono text-sm">
+                    {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
+                  </span>
+                ),
+              },
+            ]
+          : []),
         {
           title: '创建于',
           icon: CalendarIcon,
