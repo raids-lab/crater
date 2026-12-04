@@ -196,6 +196,9 @@ export function JobActivityPanel({
           role="group"
           layers={['arcs', 'arcLinkLabels', 'arcLabels', 'legends', JobKeyboardLayer]}
           margin={{ top: 20, right: 80, bottom: 30, left: 80 }}
+          arcLinkLabelsDiagonalLength={8}
+          arcLinkLabelsStraightLength={8}
+          arcLinkLabelsTextOffset={4}
           colors={({ id }) =>
             jobPhases.find((item) => item.value === id)?.color ??
             extraPhaseColors[String(id)] ??
