@@ -38,7 +38,7 @@ Crater's CI process is divided into five main categories based on different buil
 
 - **Documentation Website** handles documentation building, quality checks, and automated deployment. The PR check stage verifies successful documentation builds and checks image format standards; the deployment stage automatically builds Next.js websites and deploys them to GitHub Pages; meanwhile, it ensures documentation quality and multi-language synchronization through automatic correction and translation mechanisms.
 
-- **Helm Chart** is responsible for Chart validation and publishing. The PR check stage validates Chart syntax, templates, and version number updates; the publish stage packages Charts and pushes them to the GHCR OCI repository, providing users with standardized deployment solutions.
+- **Helm Chart** is responsible for Chart validation and publishing. The PR check stage validates Chart syntax, templates, and version format/consistency; the publish stage runs only for formal tags, packaging Charts and pushing them to the GHCR OCI repository, providing users with standardized deployment solutions.
 
 ---
 
@@ -440,7 +440,7 @@ It should be noted that the current automatic translation process is still not v
 
 ### PR Check
 
-PR check is triggered when creating a Pull Request, listening to changes in `website/src/**`, `website/content/**`, `website/package.json`, and `website/pnpm-lock.yaml`. The check process includes two steps: build verification and image format check.
+PR check runs for Pull Requests that change `.github/workflows/docs-build.yml`, `charts/crater/Chart.yaml`, `website/src/**`, `website/content/**`, `website/messages/**`, `website/package.json`, or `website/pnpm-lock.yaml`. The website reads the Chart version at build time, so Chart metadata changes also trigger a build. The check process includes two steps: build verification and image format check.
 
 Build verification uses Next.js to build the website, ensuring the documentation can be built normally:
 
@@ -453,7 +453,7 @@ Image format check ensures that newly added or modified images in the PR use Web
 
 ### Documentation Build & Deployment
 
-Documentation deployment is triggered when code is pushed to the main branch, listening to changes in `website/src/**`, `website/content/**`, and `website/package.json`. The deployment process includes two stages: build and deployment.
+Documentation deployment runs on pushes to `main` that change `.github/workflows/docs-deploy.yml`, `charts/crater/Chart.yaml`, `website/src/**`, `website/content/**`, `website/messages/**`, `website/public/**`, or `website/package.json`. Updating the Chart version rebuilds the website and refreshes its version notices and badges. The deployment process includes two stages: build and deployment.
 
 The build stage uses Next.js to build the website,  and creates a `.nojekyll` file to prevent GitHub Pages from using Jekyll processing:
 
@@ -516,78 +516,47 @@ Helm Chart is used to deploy the Crater platform to Kubernetes clusters, providi
 
 ### Overview
 
-Helm Chart's CI process adopts a two-stage design: the Chart validation stage executes during PRs, performing syntax validation, template validation, and version number checks; the Chart publishing stage executes when `charts/**` lands on `main` or when an exact `vX.Y.Z` tag is pushed, packaging Charts and pushing them to the GHCR OCI repository. Inputs are Chart source code (located in the `charts/crater/` directory), outputs are packaged Helm Charts (`.tgz` files), and artifacts are stored in GHCR's `ghcr.io/raids-lab/crater` OCI repository.
+Helm Chart's CI process adopts a two-stage design: the Chart validation stage executes during PRs, performing syntax validation, template validation, and version number checks; the Chart publishing stage executes only when an exact `vX.Y.Z` tag is pushed, packaging Charts and pushing them to the GHCR OCI repository. Inputs are Chart source code (located in the `charts/crater/` directory), outputs are packaged Helm Charts (`.tgz` files), and artifacts are stored in GHCR's `ghcr.io/raids-lab/crater` OCI repository.
 
-Chart validation ensures Chart correctness and completeness, including syntax checks, template rendering validation, and version number update checks. Chart publishing packages validated Charts and pushes them to GHCR. Users can install Charts via `helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>`.
+Chart validation ensures Chart correctness and completeness, including syntax checks, template rendering validation, and version format and consistency checks. Chart publishing packages validated Charts and pushes them to GHCR. Users can install Charts via `helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>`.
 
 ### Chart Validation
 
-Chart validation is triggered when creating Pull Requests, listening to changes in the `charts/**` directory. The validation process includes four steps: syntax validation, template validation, version number check, and packaging test.
-
-Syntax validation uses `helm lint` to check Chart syntax, dependencies, templates, etc.:
+Chart validation runs for Pull Requests that change `charts/**` or either `.github/workflows/helm-chart-*.yml` workflow. After installing Helm, CI uses the same entry point as local checks and the pre-commit hook:
 
 ```yaml
-- name: Validate Chart Syntax
-  run: |
-    cd charts
-    helm lint crater/
-    helm template crater crater/ --dry-run
+- name: Check Helm Chart
+  run: make -C charts pre-commit-check
 ```
 
-`helm lint` checks Chart syntax errors, dependencies, and best practices; `helm template --dry-run` verifies whether templates can render correctly, ensuring template syntax is correct and all required values are provided.
+This command checks the working tree through two Makefile targets:
 
-Version number check ensures that each PR updates the Chart version number by comparing version numbers between the current branch and the base branch:
+- `lint` validates that `version` and `appVersion` use the same three-part `X.Y.Z` SemVer, without leading zeros, prerelease suffixes, or build metadata, then runs `helm lint`.
+- `test` runs version-validator regression tests, renders templates with `helm template --dry-run`, and tests `helm package` in a temporary directory that is cleaned up afterward.
 
-```bash
-CURRENT_VERSION=$(helm show chart charts/crater/ | grep '^version:' | awk '{print $2}')
-BASE_VERSION=$(git show "origin/$BASE_BRANCH:charts/crater/Chart.yaml" | grep '^version:' | awk '{print $2}')
-
-if [ "$CURRENT_VERSION" = "$BASE_VERSION" ]; then
-  echo "⚠️  Chart version has not been updated"
-  exit 1
-fi
-```
-
-If the version number is not updated, the PR check fails, prompting users to update the version number and follow semantic versioning standards.
-
-Packaging test uses `helm package` to test whether Charts can be packaged normally. After packaging, packaged files are deleted, used only for verification:
-
-```yaml
-- name: Package Chart (Test)
-  run: |
-    cd charts
-    helm lint crater/
-    helm package crater/
-    rm -f crater-*.tgz
-```
+Development PRs keep the shared Chart version unchanged; configuration changes accumulate until the maintenance team prepares a formal release. Regression tests cover unchanged versions, working-tree metadata independent of the index, invalid versions, and release-version mismatches. Run `make -C charts lint` or `make -C charts test` to execute either group separately.
 
 ### Chart Publishing
 
-Chart publishing executes when code is pushed to the main branch, when an exact `vX.Y.Z` tag is pushed, or when manually triggered. Path filters on `main` listen to `charts/**`; tag pushes are not path-filtered, but the publish job requires `Chart.yaml` `version` and `appVersion` to equal the tag version. The publishing process includes two steps: packaging and pushing.
+Chart publishing runs on a `vX.Y.Z` tag push. The workflow validates the tag format with `hack/set-build-version.sh`, then checks the Chart fields against its version:
 
-The packaging stage uses `helm package` to package Charts into `.tgz` files and reads version numbers from `Chart.yaml`:
+```yaml
+- name: Validate Chart release version
+  env:
+    RELEASE_VERSION: ${{ steps.release-version.outputs.app_version }}
+  run: bash charts/hack/check-chart-version.sh --release-version "$RELEASE_VERSION"
+```
+
+After `make -C charts pre-commit-check` succeeds, the workflow logs in to GHCR and packages/pushes the Chart. The version is supplied by the validated tag:
 
 ```yaml
 - name: Package and Push Helm Chart
+  env:
+    RELEASE_VERSION: ${{ steps.release-version.outputs.app_version }}
   run: |
     cd charts
     helm package crater/
-    CHART_VERSION=$(helm show chart crater/ | grep '^version:' | awk '{print $2}')
-```
-
-The pushing stage uses `helm push` to push packaged Charts to the GHCR OCI repository:
-
-```yaml
-- name: Login to GHCR
-  uses: docker/login-action@v3
-  with:
-    registry: ${{ env.REGISTRY }}
-    username: ${{ github.repository_owner }}
-    password: ${{ secrets.GITHUB_TOKEN }}
-
-- name: Package and Push Helm Chart
-  run: |
-    helm push crater-${CHART_VERSION}.tgz oci://${{ env.REGISTRY }}/${{ env.REPOSITORY }}
+    helm push "crater-${RELEASE_VERSION}.tgz" "oci://${REGISTRY}/${REPOSITORY}"
 ```
 
 After Charts are pushed to the `ghcr.io/raids-lab/crater` OCI repository, users can install them with the following commands:
@@ -610,13 +579,13 @@ After publishing, old Chart versions are automatically cleaned up using `ghcr-cl
 
 ### Version Management
 
-Helm Chart uses Semantic Versioning to manage version numbers, with version numbers defined in the `version` field of `charts/crater/Chart.yaml`. Version number format is `MAJOR.MINOR.PATCH` (e.g., `0.1.1`), following these rules:
+Helm Chart uses Semantic Versioning to manage version numbers, with one shared version in the `version` and `appVersion` fields of `charts/crater/Chart.yaml`. Version number format is `MAJOR.MINOR.PATCH` (e.g., `0.1.1`), following these rules:
 
 - **MAJOR**: Incompatible API changes
 - **MINOR**: Backward-compatible feature additions
 - **PATCH**: Backward-compatible bug fixes
 
-The PR check stage enforces version number updates, ensuring each Chart change has a corresponding version number update. This helps users track Chart change history and select appropriate versions when upgrading.
+Daily values, template, and dependency changes accumulate until release preparation. The maintenance team coordinates version bumps; developers agree on the release version with the team before changing the version fields. After release content and verification are ready, update both version fields and the Chart README in the final release-preparation commit. Merge it into `main`, confirm the merged SHA, and immediately push the matching tag on that commit. Each release uses a new version. Administrators deploy the Chart with their environment-specific values and image tags.
 
 When Charts are published, version numbers are pushed to GHCR as tags. Users can install specific Chart versions through version numbers. The cleanup mechanism keeps at most 10 Chart versions, ensuring users can access historical versions while controlling storage space.
 

@@ -140,21 +140,32 @@ export const ApprovalOrderTypeBadge = ({ type }: { type: ApprovalOrderType }) =>
   return <PhaseBadge phase={type} getPhaseLabel={getApprovalOrderTypeLabel} />
 }
 
-export const ApprovalOrderStatusBadge = ({ status }: { status: string }) => {
+export const ApprovalOrderStatusBadge = ({
+  status,
+  withdrawn,
+}: {
+  status: string
+  withdrawn?: boolean
+}) => {
   const { t } = useTranslation()
-  if (status === ApprovalOrderStatus.Queued) {
-    return (
-      <PhaseBadge
-        phase={status}
-        getPhaseLabel={() => ({
-          label: t('fileActions.largeUpload.approvalQueued'),
-          description: t('fileActions.largeUpload.approvalQueueHint'),
-          color: 'text-highlight-blue bg-highlight-blue/10',
-        })}
-      />
-    )
-  }
-  return <PhaseBadge phase={status} getPhaseLabel={getApprovalOrderStatusLabel} />
+  return (
+    <PhaseBadge
+      phase={status}
+      getPhaseLabel={(phase) => {
+        const badge =
+          phase === ApprovalOrderStatus.Queued
+            ? {
+                label: t('fileActions.largeUpload.approvalQueued'),
+                description: t('fileActions.largeUpload.approvalQueueHint'),
+                color: 'text-highlight-blue bg-highlight-blue/10',
+              }
+            : getApprovalOrderStatusLabel(phase)
+        if (!withdrawn) return badge
+        const label = t('ApprovalOrderTable.history.withdrawn')
+        return { ...badge, label, description: label }
+      }}
+    />
+  )
 }
 
 export default ApprovalOrderStatusBadge

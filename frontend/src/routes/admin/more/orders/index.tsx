@@ -199,11 +199,7 @@ function RouteComponent() {
           }
         },
         label:
-          order.type === 'large-file-upload'
-            ? t('fileActions.largeUpload.approve')
-            : order.type === 'job'
-              ? '批准并锁定'
-              : '批准',
+          order.type === 'large-file-upload' ? t('fileActions.largeUpload.approve') : undefined,
         disabled: () => isApproving || isRejecting || isProcessingLock,
       },
       reject: {

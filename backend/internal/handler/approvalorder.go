@@ -195,6 +195,7 @@ type ApprovalOrderResp struct {
 	Name          string                     `json:"name"`
 	Type          model.ApprovalOrderType    `json:"type"`
 	Status        model.ApprovalOrderStatus  `json:"status"`
+	Withdrawn     bool                       `json:"withdrawn,omitempty"`
 	Content       model.ApprovalOrderContent `json:"content"`
 	UploadSession *FileUploadSessionResp     `json:"uploadSession,omitempty"`
 	ReviewNotes   string                     `json:"reviewNotes"`
@@ -760,10 +761,10 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 
 	// 4. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c.Request.Context()).
+	order, err := ao.WithContext(c.Request.Context()).Unscoped().
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID)).
+		Where(ao.ID.Eq(orderID.ID), field.Or(ao.DeletedAt.IsNull(), ao.Type.Eq(string(model.ApprovalOrderTypeJob)))).
 		First()
 	if err != nil {
 		klog.Errorf("admin failed to query approval order, orderID: %d, err: %v", orderID.ID, err)
@@ -791,6 +792,11 @@ func convertToApprovalOrderResp(order *model.ApprovalOrder) ApprovalOrderResp {
 			Nickname: order.Creator.Nickname,
 		},
 		ReviewerID: ptr.Deref(order.ReviewerID, 0),
+	}
+
+	if order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending {
+		resp.Status = model.ApprovalOrderStatusCancelled
+		resp.Withdrawn = true
 	}
 
 	if (order.Status == model.ApprovalOrderStatusApproved || order.Status == model.ApprovalOrderStatusRejected) &&

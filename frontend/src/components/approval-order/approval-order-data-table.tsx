@@ -19,6 +19,7 @@ import { AlertTriangle, ClockIcon } from 'lucide-react'
 import { ReactNode, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
 import {
@@ -46,6 +47,8 @@ import type { IPage } from '@/services/types'
 
 import type { RemoteTableState } from '@/hooks/use-remote-table-state'
 
+import { formatApprovalTimestamp, formatApprovedLockDuration } from '@/utils/approval-order-history'
+
 export interface ApprovalOrderDataTableProps {
   query: UseQueryResult<ApprovalOrder[]> | UseQueryResult<IPage<ApprovalOrder>>
   storageKey: string
@@ -55,6 +58,7 @@ export interface ApprovalOrderDataTableProps {
     description: string
   }
   showExtensionHours?: boolean
+  currentOrderId?: number
   onNameClick?: (order: ApprovalOrder) => void
   getHeader?: (key: string) => string
   renderActions?: (order: ApprovalOrder) => ReactNode
@@ -175,12 +179,14 @@ export function ApprovalOrderDataTable({
   remoteState,
   info,
   showExtensionHours = false,
+  currentOrderId,
   onNameClick,
   getHeader,
   renderActions,
   children,
 }: ApprovalOrderDataTableProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const showHistory = currentOrderId !== undefined
   // 在顶层获取节点信息，避免每行重复请求
   const { data: nodes } = useQuery(queryNodes())
 
@@ -188,6 +194,8 @@ export function ApprovalOrderDataTable({
     switch (key) {
       case 'name':
         return '名称'
+      case 'id':
+        return t('ApprovalOrderTable.column.id')
       case 'type':
         return '类型'
       case 'status':
@@ -200,6 +208,12 @@ export function ApprovalOrderDataTable({
         return '创建于'
       case 'actions':
         return '操作'
+      case 'requestedDuration':
+        return t('ApprovalOrderTable.history.requestedDuration')
+      case 'approvedDuration':
+        return t('ApprovalOrderTable.detail.approvedLockDuration')
+      case 'lockedUntil':
+        return t('ApprovalOrderTable.history.historicalLock')
       default:
         return key
     }
@@ -210,12 +224,16 @@ export function ApprovalOrderDataTable({
       enabled: true,
     },
     filterOptions: [
-      {
-        key: 'type',
-        title: (getHeader || defaultGetHeader)('type'),
-        option: approvalOrderTypes,
-        remoteFacets: Boolean(remoteState),
-      },
+      ...(showHistory
+        ? []
+        : [
+            {
+              key: 'type',
+              title: (getHeader || defaultGetHeader)('type'),
+              option: approvalOrderTypes,
+              remoteFacets: Boolean(remoteState),
+            },
+          ]),
       {
         key: 'status',
         title: (getHeader || defaultGetHeader)('status'),
@@ -231,23 +249,34 @@ export function ApprovalOrderDataTable({
 
   const columns: ColumnDef<ApprovalOrder>[] = [
     {
-      accessorKey: 'name',
+      accessorKey: showHistory ? 'id' : 'name',
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={(getHeader || defaultGetHeader)('name')} />
+        <DataTableColumnHeader
+          column={column}
+          title={(getHeader || defaultGetHeader)(showHistory ? 'id' : 'name')}
+        />
       ),
-      cell: ({ row }) => (
-        <JobInfoWrapper order={row.original}>
-          {({ pods }) => (
-            <JobNameWithWarning
-              order={row.original}
-              showExtensionHours={showExtensionHours}
-              onNameClick={onNameClick}
-              pods={pods}
-              nodes={nodes}
-            />
-          )}
-        </JobInfoWrapper>
-      ),
+      cell: ({ row }) =>
+        showHistory ? (
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="font-mono">#{row.original.id}</span>
+            {row.original.id === currentOrderId && (
+              <Badge variant="secondary">{t('ApprovalOrderTable.history.currentOrder')}</Badge>
+            )}
+          </div>
+        ) : (
+          <JobInfoWrapper order={row.original}>
+            {({ pods }) => (
+              <JobNameWithWarning
+                order={row.original}
+                showExtensionHours={showExtensionHours}
+                onNameClick={onNameClick}
+                pods={pods}
+                nodes={nodes}
+              />
+            )}
+          </JobInfoWrapper>
+        ),
     },
     {
       accessorKey: 'creator',
@@ -267,6 +296,7 @@ export function ApprovalOrderDataTable({
         />
       ),
       cell: ({ row }) => {
+        if (row.original.withdrawn) return '—'
         const { status, reviewer } = row.original
         const hasReviewer = reviewer && reviewer.username
 
@@ -295,7 +325,12 @@ export function ApprovalOrderDataTable({
         <DataTableColumnHeader column={column} title={(getHeader || defaultGetHeader)('status')} />
       ),
       cell: ({ row }) => {
-        return <ApprovalOrderStatusBadge status={row.getValue('status')} />
+        return (
+          <ApprovalOrderStatusBadge
+            status={row.original.status}
+            withdrawn={row.original.withdrawn}
+          />
+        )
       },
     },
     {
@@ -306,10 +341,52 @@ export function ApprovalOrderDataTable({
           title={(getHeader || defaultGetHeader)('createdAt')}
         />
       ),
-      cell: ({ row }) => <TimeDistance date={row.getValue('createdAt')} />,
+      cell: ({ row }) =>
+        showHistory ? (
+          (formatApprovalTimestamp(row.original.createdAt, i18n.language) ?? '—')
+        ) : (
+          <TimeDistance date={row.getValue('createdAt')} />
+        ),
       sortingFn: 'datetime',
     },
   ]
+
+  if (showHistory) {
+    const unrecorded = t('ApprovalOrderTable.history.unrecorded')
+    columns.push(
+      {
+        id: 'requestedDuration',
+        accessorFn: (order) => order.content?.approvalorderExtensionHours,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={defaultGetHeader('requestedDuration')} />
+        ),
+        cell: ({ getValue }) => {
+          const hours = getValue<number | undefined>()
+          return hours == null
+            ? unrecorded
+            : t('ApprovalOrderTable.detail.durationHours', { hours })
+        },
+      },
+      {
+        id: 'approvedDuration',
+        header: () => defaultGetHeader('approvedDuration'),
+        cell: ({ row }) =>
+          row.original.status === ApprovalOrderStatus.Approved
+            ? (formatApprovedLockDuration(t, row.original.content?.approvedLock) ?? unrecorded)
+            : '—',
+      },
+      {
+        id: 'lockedUntil',
+        header: () => defaultGetHeader('lockedUntil'),
+        cell: ({ row }) => {
+          if (row.original.status !== ApprovalOrderStatus.Approved) return '—'
+          const lock = row.original.content?.approvedLock
+          if (lock?.isPermanent) return t('ApprovalOrderTable.detail.approvedLockPermanent')
+          return formatApprovalTimestamp(lock?.lockedUntil, i18n.language) ?? unrecorded
+        },
+      }
+    )
+  }
 
   // 如果提供了 renderActions，添加操作列
   if (renderActions) {
@@ -345,7 +422,7 @@ export function ApprovalOrderDataTable({
       storageKey={storageKey}
       query={query as UseQueryResult<ApprovalOrder[], Error>}
       columns={columns}
-      initialColumnVisibility={{ reviewer: false }}
+      initialColumnVisibility={showHistory ? { reviewer: false, type: false } : { reviewer: false }}
     >
       {children}
     </DataTable>

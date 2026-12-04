@@ -16,7 +16,6 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
@@ -27,7 +26,6 @@ import (
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/indexer"
 	"github.com/raids-lab/crater/pkg/packer"
-	"github.com/raids-lab/crater/pkg/prequeuewatcher"
 	"github.com/raids-lab/crater/pkg/reconciler"
 	"github.com/raids-lab/crater/pkg/util"
 )
@@ -217,11 +215,17 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 		return fmt.Errorf("unable to set up vcjob controller: %w", err)
 	}
 
+	queueWarnings := extender.NewQueueWarnings(registerConfig.KubeClient, ms.backendConfig.Namespaces.Job)
+	if err := mgr.Add(queueWarnings); err != nil {
+		return fmt.Errorf("unable to add queue warnings informer: %w", err)
+	}
+	registerConfig.QueueWarnings = queueWarnings
+
 	// No port means the endpoint stays off: answering volcano requires a matching configmap change.
 	if ms.backendConfig.SchedulerExtenderPort != "" {
 		extenderServer := extender.New(
 			mgr.GetClient(),
-			mgr.GetEventRecorderFor("crater-volcano-extender"),
+			mgr.GetEventRecorderFor(extender.EventSource),
 			registerConfig.QueueQuotaService,
 			registerConfig.ConfigService,
 			ms.backendConfig.SchedulerExtenderPort,
@@ -229,17 +233,6 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 		if err := mgr.Add(extenderServer); err != nil {
 			return fmt.Errorf("unable to add volcano extender endpoint: %w", err)
 		}
-	}
-
-	prequeueWatcher := prequeuewatcher.New(
-		query.Q,
-		registerConfig.ConfigService,
-		mgr.GetClient(),
-		registerConfig.KubeClient,
-		registerConfig.ServiceManager,
-	)
-	if err := mgr.Add(prequeueWatcher); err != nil {
-		return fmt.Errorf("unable to add prequeue watcher: %w", err)
 	}
 	return nil
 }

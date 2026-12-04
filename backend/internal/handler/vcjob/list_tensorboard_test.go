@@ -17,6 +17,7 @@ limitations under the License.
 package vcjob
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -135,6 +136,32 @@ func TestRegularJobListsAndFacetsExcludeTensorboard(t *testing.T) {
 		})
 	}
 	t.Run("facets", testRegularJobFacetsExcludeTensorboard)
+}
+
+func TestClusterJobsReturnDistinctAccountsWithTheSameNickname(t *testing.T) {
+	db := setupRegularJobListDB(t)
+	seedRegularJobList(t, db)
+	if err := db.Exec("UPDATE accounts SET nickname = 'Team'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE jobs SET user_id = 1 WHERE job_name = 'editor-b'").Error; err != nil {
+		t.Fatal(err)
+	}
+	jobs, _, err := findJobs(t.Context(), jobListScope{}, &jobListQuery{Page: 1, PageSize: 10}, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := make(map[string]string)
+	for _, row := range convertJobResp(jobs) {
+		if row.UserInfo.Username != "alice" || row.Queue != "Team" {
+			t.Fatalf("unexpected owner or display label for %s: %+v", row.JobName, row)
+		}
+		accounts[row.JobName] = row.AccountName
+	}
+	want := map[string]string{"training-a": "queue-a", "notebook-a": "queue-a", "editor-b": "queue-b"}
+	if !maps.Equal(accounts, want) {
+		t.Fatalf("account names = %v, want %v", accounts, want)
+	}
 }
 
 func testRegularJobFacetsExcludeTensorboard(t *testing.T) {
