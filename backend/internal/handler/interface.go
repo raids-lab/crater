@@ -6,10 +6,12 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/cronjob"
+	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/monitor"
 	"github.com/raids-lab/crater/pkg/packer"
@@ -25,6 +27,7 @@ type Manager interface {
 
 // RegisterConfig is a struct that holds the configuration for a Manager.
 type RegisterConfig struct {
+	DataReclaim *reclaim.Service
 	// Client is the controller-runtime client.
 	Client    client.Client
 	APIReader client.Reader
@@ -57,6 +60,7 @@ type RegisterConfig struct {
 	AgentConfigService       *service.AgentConfigService
 	AgentConversationService *service.AgentConversationService
 	QueueQuotaService        *service.QueueQuotaService
+	QueueWarnings            *extender.QueueWarnings
 	BillingService           *service.BillingService
 	StatisticsService        *service.StatisticsService
 	GpuAnalysisService       *service.GpuAnalysisService

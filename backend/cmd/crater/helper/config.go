@@ -94,7 +94,7 @@ func (ci *ConfigInitializer) InitializeRegisterConfig() (*handler.RegisterConfig
 }
 
 // SetupManagerDependencies 设置管理器依赖项
-func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) {
+func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) error {
 	registerConfig.Client = mgr.GetClient()
 	registerConfig.APIReader = mgr.GetAPIReader()
 
@@ -127,8 +127,11 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	registerConfig.ConfigService.SetCronJobManager(registerConfig.CronJobManager)
 	registerConfig.BillingService.SetCronJobManager(registerConfig.CronJobManager)
 
-	go registerConfig.CronJobManager.SyncCronJob()
+	if err := mgr.Add(registerConfig.CronJobManager); err != nil {
+		return fmt.Errorf("unable to add cron job scheduler: %w", err)
+	}
 
 	// 初始化 ServiceManager
 	registerConfig.ServiceManager = crclient.NewServiceManager(mgr.GetClient(), registerConfig.KubeClient)
+	return nil
 }

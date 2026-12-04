@@ -64,6 +64,7 @@ import { Route as AdminMonitorIdleRouteImport } from './routes/admin/monitor/idl
 import { Route as AdminMonitorGpuRouteImport } from './routes/admin/monitor/gpu'
 import { Route as AdminJobsNameRouteImport } from './routes/admin/jobs/$name'
 import { Route as AdminFilesSplatRouteImport } from './routes/admin/files/$'
+import { Route as AdminDataIdleRouteImport } from './routes/admin/data/idle'
 import { Route as AdminDataIdRouteImport } from './routes/admin/data/$id'
 import { Route as AdminAccountsIdRouteImport } from './routes/admin/accounts/$id'
 import { Route as PortalMoreOrdersRouteRouteImport } from './routes/portal/more/orders/route'
@@ -393,6 +394,11 @@ const AdminFilesSplatRoute = AdminFilesSplatRouteImport.update({
   path: '/files/$',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminDataIdleRoute = AdminDataIdleRouteImport.update({
+  id: '/idle',
+  path: '/idle',
+  getParentRoute: () => AdminDataRouteRoute,
+} as any)
 const AdminDataIdRoute = AdminDataIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -689,6 +695,7 @@ export interface FileRoutesByFullPath {
   '/portal/more/orders': typeof PortalMoreOrdersRouteRouteWithChildren
   '/admin/accounts/$id': typeof AdminAccountsIdRoute
   '/admin/data/$id': typeof AdminDataIdRoute
+  '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
@@ -773,6 +780,7 @@ export interface FileRoutesByTo {
   '/portal/jobs/new': typeof PortalJobsNewRouteRouteWithChildren
   '/admin/accounts/$id': typeof AdminAccountsIdRoute
   '/admin/data/$id': typeof AdminDataIdRoute
+  '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
@@ -881,6 +889,7 @@ export interface FileRoutesById {
   '/portal/more/orders': typeof PortalMoreOrdersRouteRouteWithChildren
   '/admin/accounts/$id': typeof AdminAccountsIdRoute
   '/admin/data/$id': typeof AdminDataIdRoute
+  '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
@@ -990,6 +999,7 @@ export interface FileRouteTypes {
     | '/portal/more/orders'
     | '/admin/accounts/$id'
     | '/admin/data/$id'
+    | '/admin/data/idle'
     | '/admin/files/$'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
@@ -1074,6 +1084,7 @@ export interface FileRouteTypes {
     | '/portal/jobs/new'
     | '/admin/accounts/$id'
     | '/admin/data/$id'
+    | '/admin/data/idle'
     | '/admin/files/$'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
@@ -1181,6 +1192,7 @@ export interface FileRouteTypes {
     | '/portal/more/orders'
     | '/admin/accounts/$id'
     | '/admin/data/$id'
+    | '/admin/data/idle'
     | '/admin/files/$'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
@@ -1652,6 +1664,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminFilesSplatRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/data/idle': {
+      id: '/admin/data/idle'
+      path: '/idle'
+      fullPath: '/admin/data/idle'
+      preLoaderRoute: typeof AdminDataIdleRouteImport
+      parentRoute: typeof AdminDataRouteRoute
+    }
     '/admin/data/$id': {
       id: '/admin/data/$id'
       path: '/$id'
@@ -2020,11 +2039,13 @@ const AdminAccountsRouteRouteWithChildren =
 
 interface AdminDataRouteRouteChildren {
   AdminDataIdRoute: typeof AdminDataIdRoute
+  AdminDataIdleRoute: typeof AdminDataIdleRoute
   AdminDataIndexRoute: typeof AdminDataIndexRoute
 }
 
 const AdminDataRouteRouteChildren: AdminDataRouteRouteChildren = {
   AdminDataIdRoute: AdminDataIdRoute,
+  AdminDataIdleRoute: AdminDataIdleRoute,
   AdminDataIndexRoute: AdminDataIndexRoute,
 }
 

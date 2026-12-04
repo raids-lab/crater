@@ -402,6 +402,15 @@ backendConfig:
   # -- Persistent volume claim and path prefix configurations (Required)
   # All PVC names and prefix paths must be specified
   storage:
+    # -- Additional exact public collection paths to block when registering or mounting resources. Subdirectories remain available.
+    blockedPublicPaths: []
+    reclaim:
+      # -- Allow administrator-confirmed idle data reclaim after the database migration and backend and storage-server upgrade.
+      enabled: true
+      # -- Stable identifier for the shared storage root. Keep it configured while pausing new reclaim requests.
+      storageKey: "crater-idle-data-reclaim"
+      # -- Empty uses http://webdav-service.<job namespace>.svc:7320.
+      storageServerURL: ""
     quota:
       # -- Enable CephFS usage and quota management. Keep disabled for NFS and other storage backends.
       enabled: false

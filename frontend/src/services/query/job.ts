@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 
+import { listJobApprovalOrders } from '@/services/api/approvalorder'
 import { apiJobGetDetail, apiJupyterTokenGet, apiWebIDETokenGet } from '@/services/api/vcjob'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
@@ -26,4 +27,15 @@ export const queryJobDetail = (jobName: string) =>
     queryFn: () => apiJobGetDetail(jobName),
     select: (res) => res.data,
     refetchInterval: REFETCH_INTERVAL,
+  })
+
+export const queryJobApprovalOrders = (
+  jobName: string | undefined,
+  { includeWithdrawn = false }: { includeWithdrawn?: boolean } = {}
+) =>
+  queryOptions({
+    queryKey: ['approvalorders', 'byName', jobName, { includeWithdrawn }],
+    queryFn: () => listJobApprovalOrders(jobName!, includeWithdrawn),
+    select: (res) => res.data,
+    enabled: !!jobName,
   })
