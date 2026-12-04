@@ -39,6 +39,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -49,6 +50,7 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/pkg/alert"
+	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/monitor"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -99,6 +101,7 @@ func (r *VcJobReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("vcjob-reconciler").
 		For(&batch.Job{}, builder.WithPredicates(predicate.Funcs{DeleteFunc: r.observeVCJobDeletion})).
 		Owns(&scheduling.PodGroup{}, builder.WithPredicates(podGroupPhaseChanged())).
+		Watches(&v1.Service{}, handler.EnqueueRequestsFromMapFunc(r.nodePortJobRequests)).
 		WithEventFilter(predicate.NewPredicateFuncs(shouldReconcileVCJob)).
 		WithOptions(controller.Options{}).
 		Complete(r)
@@ -150,7 +153,7 @@ func (r *VcJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	if err != nil && !k8serrors.IsNotFound(err) {
 		logger.Error(err, "unable to fetch VcJob")
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, err
 	}
 
 	if k8serrors.IsNotFound(err) {
@@ -177,11 +180,18 @@ func (r *VcJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			logger.Error(err, "unable to create job record")
 			return ctrl.Result{Requeue: true}, err
 		}
+		cleanupErr := r.cleanupTerminalJobNodePorts(ctx, &job, newRecord)
 		if utils.IsJobPhaseTerminal(newRecord.Status) && !r.enqueueJobProfile(job.Namespace, newRecord) {
+			if cleanupErr != nil {
+				return ctrl.Result{}, cleanupErr
+			}
 			return ctrl.Result{RequeueAfter: time.Minute}, nil
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, cleanupErr
 	}
+
+	// Port cleanup must not block status, notifications, or billing on API errors.
+	cleanupErr := r.cleanupTerminalJobNodePorts(ctx, &job, oldRecord)
 
 	// if job found: before updating, check previous status, and send email
 	if oldRecord.AlertEnabled {
@@ -258,9 +268,33 @@ func (r *VcJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		oldRecord.Attributes = updateRecord.Attributes
 	}
 	if utils.IsJobPhaseTerminal(updateRecord.Status) && !r.enqueueJobProfile(job.Namespace, oldRecord) {
+		if cleanupErr != nil {
+			return ctrl.Result{}, cleanupErr
+		}
 		return ctrl.Result{RequeueAfter: time.Minute}, nil
 	}
-	return ctrl.Result{}, nil
+	return ctrl.Result{}, cleanupErr
+}
+
+func (r *VcJobReconciler) cleanupTerminalJobNodePorts(ctx context.Context, job *batch.Job, record *model.Job) error {
+	if !utils.IsJobPhaseTerminal(job.Status.State.Phase) || record == nil || job.UID == "" ||
+		job.Namespace != config.GetConfig().Namespaces.Job || record.JobName != job.Name {
+		return nil
+	}
+	// Older records may not contain the user-id annotation. An exact stored UID
+	// is sufficient to establish identity; prequeue records have no UID yet.
+	if stored := record.Attributes.Data(); stored != nil && stored.UID != "" {
+		if stored.UID != job.UID {
+			return nil
+		}
+		return r.releaseJobNodePorts(ctx, job)
+	}
+	userID, err := strconv.ParseUint(job.Annotations[vcjobservice.AnnotationKeyUserID], 10, 64)
+	if err != nil || userID == 0 || userID != uint64(record.UserID) || job.Labels[crclient.LabelKeyTaskUser] == "" ||
+		job.Labels[crclient.LabelKeyTaskType] != string(record.JobType) {
+		return nil
+	}
+	return r.releaseJobNodePorts(ctx, job)
 }
 
 func isActiveJobStatus(status batch.JobPhase) bool {
