@@ -75,7 +75,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { listJobApprovalOrders } from '@/services/api/approvalorder'
 import { apiJobBillingDetail } from '@/services/api/billing'
 import { apiGetPodIngresses } from '@/services/api/tool'
 import {
@@ -92,6 +91,7 @@ import {
   getJobStateType,
   isSingleJob,
 } from '@/services/api/vcjob'
+import { queryJobApprovalOrders } from '@/services/query/job'
 
 import useIsAdmin from '@/hooks/use-admin'
 import useFixedLayout from '@/hooks/use-fixed-layout'
@@ -137,9 +137,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
   const { data: ordersData } = useQuery({
-    queryKey: ['approvalorders', 'byName', jobName],
-    queryFn: () => listJobApprovalOrders(jobName),
-    select: (res) => res.data,
+    ...queryJobApprovalOrders(jobName),
     enabled: !!data,
   })
 

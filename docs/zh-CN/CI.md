@@ -38,7 +38,7 @@ Crater 的 CI 流程根据构建目标的不同，划分为五个主要类别，
 
 - **文档网站** 处理文档的构建、质量检查和自动化部署。PR 检查阶段验证文档构建成功并检查图片格式规范；部署阶段自动构建 Next.js 网站并部署到 GitHub Pages；同时通过自动修正和自动翻译机制，确保文档质量和多语言同步。
 
-- **Helm Chart** 负责 Chart 的验证和发布。PR 检查阶段验证 Chart 语法、模板和版本号更新；发布阶段将 Chart 打包并推送到 GHCR OCI 仓库，为用户提供标准化的部署方案。
+- **Helm Chart** 负责 Chart 的验证和发布。PR 检查阶段验证 Chart 语法、模板及版本格式与一致性；发布阶段仅由正式 tag 触发，将 Chart 打包并推送到 GHCR OCI 仓库，为用户提供标准化的部署方案。
 
 ---
 
@@ -440,7 +440,7 @@ detect-changes:
 
 ### PR 检查
 
-PR 检查在创建 Pull Request 时触发，监听 `website/src/**`、`website/content/**`、`website/package.json` 和 `website/pnpm-lock.yaml` 的变更。检查流程包括构建验证和图片格式检查两个步骤。
+PR 检查在 Pull Request 改动 `.github/workflows/docs-build.yml`、`charts/crater/Chart.yaml`、`website/src/**`、`website/content/**`、`website/messages/**`、`website/package.json` 或 `website/pnpm-lock.yaml` 时运行。网站在构建时读取 Chart 版本，因此 Chart 元数据变更也会触发构建。检查流程包括构建验证和图片格式检查两个步骤。
 
 构建验证使用 Next.js 构建网站，确保文档可以正常构建：
 
@@ -453,7 +453,7 @@ PR 检查在创建 Pull Request 时触发，监听 `website/src/**`、`website/c
 
 ### 文档构建和部署
 
-文档部署在代码推送到 main 分支时触发，监听 `website/src/**`、`website/content/**` 和 `website/package.json` 的变更。部署流程包括构建和部署两个阶段。
+文档部署在推送到 `main` 的改动涉及 `.github/workflows/docs-deploy.yml`、`charts/crater/Chart.yaml`、`website/src/**`、`website/content/**`、`website/messages/**`、`website/public/**` 或 `website/package.json` 时运行。Chart 版本更新后，网站会重新构建并刷新版本提示和徽章。部署流程包括构建和部署两个阶段。
 
 构建阶段使用 Next.js 构建网站，并创建 `.nojekyll` 文件以防止 GitHub Pages 使用 Jekyll 处理：
 
@@ -516,78 +516,47 @@ Helm Chart 用于将 Crater 平台部署到 Kubernetes 集群，提供了一键�
 
 ### 概述
 
-Helm Chart 的 CI 流程采用两阶段设计：Chart 验证阶段在 PR 时执行，进行语法验证、模板验证和版本号检查；Chart 发布阶段在 `charts/**` 合入 `main` 或推送精确的 `vX.Y.Z` tag 时执行，打包 Chart 并推送到 GHCR OCI 仓库。输入为 Chart 源代码（位于 `charts/crater/` 目录），输出为打包后的 Helm Chart（`.tgz` 文件），产物保存在 GHCR 的 `ghcr.io/raids-lab/crater` OCI 仓库中。
+Helm Chart 的 CI 流程采用两阶段设计：Chart 验证阶段在 PR 时执行，进行语法验证、模板验证和版本号检查；Chart 发布阶段仅在推送精确的 `vX.Y.Z` tag 时执行，打包 Chart 并推送到 GHCR OCI 仓库。输入为 Chart 源代码（位于 `charts/crater/` 目录），输出为打包后的 Helm Chart（`.tgz` 文件），产物保存在 GHCR 的 `ghcr.io/raids-lab/crater` OCI 仓库中。
 
-Chart 验证确保 Chart 的正确性和完整性，包括语法检查、模板渲染验证和版本号更新检查。Chart 发布将验证通过的 Chart 打包并推送到 GHCR，用户可以通过 `helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>` 安装 Chart。
+Chart 验证确保 Chart 的正确性和完整性，包括语法检查、模板渲染验证和版本格式与一致性检查。Chart 发布将验证通过的 Chart 打包并推送到 GHCR，用户可以通过 `helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>` 安装 Chart。
 
 ### Chart 验证
 
-Chart 验证在创建 Pull Request 时触发，监听 `charts/**` 目录的变更。验证流程包括语法验证、模板验证、版本号检查和打包测试四个步骤。
-
-语法验证使用 `helm lint` 检查 Chart 的语法、依赖和模板等：
+Chart 验证在 Pull Request 改动 `charts/**` 或任一 `.github/workflows/helm-chart-*.yml` workflow 时运行。安装 Helm 后，CI 使用与本地检查、pre-commit hook 相同的入口：
 
 ```yaml
-- name: Validate Chart Syntax
-  run: |
-    cd charts
-    helm lint crater/
-    helm template crater crater/ --dry-run
+- name: Check Helm Chart
+  run: make -C charts pre-commit-check
 ```
 
-`helm lint` 检查 Chart 的语法错误、依赖关系和最佳实践；`helm template --dry-run` 验证模板能否正确渲染，确保模板语法正确且所有必需的值都已提供。
+该命令通过两个 Makefile 目标检查工作树：
 
-版本号检查确保每次 PR 都更新了 Chart 版本号，通过比较当前分支和基础分支的版本号来实现：
+- `lint` 检查 `version` 与 `appVersion` 使用相同的三段式 `X.Y.Z` 语义化版本，不含前导零、预发布后缀或构建元数据，再执行 `helm lint`。
+- `test` 执行版本校验器回归测试，通过 `helm template --dry-run` 渲染模板，并在临时目录中执行 `helm package` 打包测试，结束后清理临时产物。
 
-```bash
-CURRENT_VERSION=$(helm show chart charts/crater/ | grep '^version:' | awk '{print $2}')
-BASE_VERSION=$(git show "origin/$BASE_BRANCH:charts/crater/Chart.yaml" | grep '^version:' | awk '{print $2}')
-
-if [ "$CURRENT_VERSION" = "$BASE_VERSION" ]; then
-  echo "⚠️  Chart version has not been updated"
-  exit 1
-fi
-```
-
-如果版本号未更新，PR 检查会失败，提示用户更新版本号并遵循语义化版本规范。
-
-打包测试使用 `helm package` 测试 Chart 能否正常打包，打包完成后会删除打包文件，仅用于验证：
-
-```yaml
-- name: Package Chart (Test)
-  run: |
-    cd charts
-    helm lint crater/
-    helm package crater/
-    rm -f crater-*.tgz
-```
+开发 PR 保持共享 Chart 版本不变，配置改动累计到维护团队准备正式发布时统一处理。回归测试覆盖版本不变、工作树元数据独立于暂存区、非法版本和发布版本不匹配。需要单独执行时，使用 `make -C charts lint` 或 `make -C charts test`。
 
 ### Chart 发布
 
-Chart 发布在代码推送到 main 分支、推送精确的 `vX.Y.Z` tag 或手动触发时执行。`main` 上的 path 过滤监听 `charts/**`；tag 推送不受 path 过滤限制，但发布 job 会要求 `Chart.yaml` 的 `version` 与 `appVersion` 都等于该 tag 版本。发布流程包括打包和推送两个步骤。
+Chart 发布由 `vX.Y.Z` tag 推送触发。Workflow 通过 `hack/set-build-version.sh` 校验 tag 格式，再检查 Chart 字段与 tag 版本一致：
 
-打包阶段使用 `helm package` 将 Chart 打包成 `.tgz` 文件，并从 `Chart.yaml` 中读取版本号：
+```yaml
+- name: Validate Chart release version
+  env:
+    RELEASE_VERSION: ${{ steps.release-version.outputs.app_version }}
+  run: bash charts/hack/check-chart-version.sh --release-version "$RELEASE_VERSION"
+```
+
+`make -C charts pre-commit-check` 通过后，workflow 登录 GHCR 并打包、推送 Chart；版本取自已验证的 tag：
 
 ```yaml
 - name: Package and Push Helm Chart
+  env:
+    RELEASE_VERSION: ${{ steps.release-version.outputs.app_version }}
   run: |
     cd charts
     helm package crater/
-    CHART_VERSION=$(helm show chart crater/ | grep '^version:' | awk '{print $2}')
-```
-
-推送阶段使用 `helm push` 将打包的 Chart 推送到 GHCR OCI 仓库：
-
-```yaml
-- name: Login to GHCR
-  uses: docker/login-action@v3
-  with:
-    registry: ${{ env.REGISTRY }}
-    username: ${{ github.repository_owner }}
-    password: ${{ secrets.GITHUB_TOKEN }}
-
-- name: Package and Push Helm Chart
-  run: |
-    helm push crater-${CHART_VERSION}.tgz oci://${{ env.REGISTRY }}/${{ env.REPOSITORY }}
+    helm push "crater-${RELEASE_VERSION}.tgz" "oci://${REGISTRY}/${REPOSITORY}"
 ```
 
 Chart 推送到 `ghcr.io/raids-lab/crater` OCI 仓库后，用户可以通过以下命令安装：
@@ -610,13 +579,13 @@ helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>
 
 ### 版本管理
 
-Helm Chart 使用语义化版本（Semantic Versioning）管理版本号，版本号定义在 `charts/crater/Chart.yaml` 的 `version` 字段中。版本号格式为 `MAJOR.MINOR.PATCH`（如 `0.1.1`），遵循以下规则：
+Helm Chart 使用语义化版本（Semantic Versioning）管理版本号，`charts/crater/Chart.yaml` 的 `version` 与 `appVersion` 使用同一个共享发布版本。版本号格式为 `MAJOR.MINOR.PATCH`（如 `0.1.1`），遵循以下规则：
 
 - **MAJOR**：不兼容的 API 变更
 - **MINOR**：向后兼容的功能新增
 - **PATCH**：向后兼容的问题修复
 
-PR 检查阶段会强制要求更新版本号，确保每次 Chart 变更都有对应的版本号更新。这有助于用户追踪 Chart 的变更历史，并在升级时选择合适的版本。
+日常 values、模板和依赖变更累计到发布准备时统一处理。版本由维护团队统一提升，开发者须先与维护团队沟通并确认发布版本方案，再修改版本字段。发布内容与验证就绪后，在最后一个发布准备提交中统一提升两个版本字段并同步 Chart README；合入 `main`、确认合并后的 SHA 后，立即在该提交上推送匹配的 tag。每次发布使用新版本，管理员通过所在环境的 values 和镜像 tag 部署 Chart。
 
 Chart 发布时，版本号会作为标签推送到 GHCR，用户可以通过版本号安装特定版本的 Chart。清理机制会保留最多 10 个版本的 Chart，确保用户可以访问历史版本，同时控制存储空间。
 

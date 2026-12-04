@@ -224,6 +224,7 @@ interface JobLockMenuItemProps {
 }
 
 export const JobLockMenuItem = ({ jobInfo, onLock }: JobLockMenuItemProps) => {
+  const { t } = useTranslation()
   const { data: nodes } = useQuery(queryNodes())
 
   const areNodesReady = useMemo(() => {
@@ -239,7 +240,7 @@ export const JobLockMenuItem = ({ jobInfo, onLock }: JobLockMenuItemProps) => {
   const handleLockClick = (e: React.MouseEvent) => {
     if (!areNodesReady) {
       e.preventDefault()
-      toast.error('作业所在节点未在正常运行，暂不支持锁定作业')
+      toast.error(t('jobs.lock.nodeUnavailable'))
       return
     }
 
@@ -253,7 +254,7 @@ export const JobLockMenuItem = ({ jobInfo, onLock }: JobLockMenuItemProps) => {
     >
       <div className="flex w-full items-center gap-2">
         <ClockIcon className="text-highlight-blue size-4" />
-        申请锁定
+        {t('jobs.actions.dropdown.requestLock')}
       </div>
     </DropdownMenuItem>
   )
