@@ -9,6 +9,10 @@ Use this template when generating a Crater PR description. Replace every `<...>`
 
 - <Grouped summary of what changed, mentioning affected areas or files where useful>
 
+### Configuration compatibility
+
+<State whether the current formal version’s configuration files are supported, the Chart baseline, and the basis for this conclusion. If incompatible, explain the design goal, tradeoffs, and why compatibility was not retained; add the maintenance-team decision and required upgrade steps. For changes with no runtime/configuration impact, explain why compatibility is unaffected.>
+
 ### Testing
 
 AI:
@@ -23,7 +27,7 @@ Developer:
 
 ### Other (optional)
 
-<Special risks, migration notes, rollout notes, or compatibility notes.>
+<Other special risks, migration notes, or rollout notes.>
 
 ---
 
@@ -32,6 +36,10 @@ Developer:
 ### 修改
 
 - <按「做了什么」归类概述改动，必要时说明涉及区域或文件>
+
+### 配置兼容性
+
+<说明是否支持当前正式版本的配置文件、Chart 基线及判断依据。不兼容时解释设计目标、取舍和为什么选择不保留兼容，再补充维护团队确认结果和所需升级步骤。无运行时或配置影响时说明兼容性不受影响及原因。>
 
 ### 测试
 
@@ -47,12 +55,14 @@ AI：
 
 ### 其他（可选）
 
-<特殊风险、迁移说明、上线说明或兼容性说明。>
+<其他特殊风险、迁移说明或上线说明。>
 
 ---
 
 Resolve #<issue-number>
 ```
+
+Keep the Configuration compatibility section in every development PR, in both languages. Lead incompatibility explanations with the design decision and tradeoffs; implementation limitations and error locations do not explain why incompatibility was chosen. Identify pending team confirmation explicitly. Development PRs leave the shared Chart release version unchanged; values and other configuration changes accumulate for the maintenance team’s formal release.
 
 If there is no related issue, omit the final `Resolve` block. Keep simple changes short; do not expand the description just to fill every section.
 
@@ -70,6 +80,10 @@ Improve Crater CLI user docs, contribution docs, and review guidance, adding a c
 - **Review guide**: Add `cli/docs/REVIEW.md` to guide developers and AI reviewers when checking code, docs, tests, golden files, and Skills after a development stage
 - **Copilot review instruction**: Add `.github/instructions/cli.instructions.md` so changes under `cli/**` are reviewed according to `cli/docs/REVIEW.md`
 - **License and doc responsibilities**: Add Apache License 2.0 under `cli/`, and link the new review guide from `SPEC`, `COMMANDS`, and `ARCHITECTURE`
+
+### Configuration compatibility
+
+Compatibility with the current formal version’s configuration is unaffected: this PR changes documentation only, with no runtime configuration or deployment changes.
 
 ### Testing
 
@@ -90,6 +104,10 @@ Developer:
 - **Review 指南**：新增 `cli/docs/REVIEW.md`，用于指导开发者和 AI reviewer 在阶段性开发完成后检查代码、文档、测试、golden 文件和 Skills 的一致性
 - **Copilot 审查指令**：新增 `.github/instructions/cli.instructions.md`，让 `cli/**` 变更按 `cli/docs/REVIEW.md` 进行审查
 - **许可证与文档职责**：为 `cli/` 添加 Apache License 2.0，并在 `SPEC`、`COMMANDS`、`ARCHITECTURE` 中补充 `REVIEW.md` 的职责入口
+
+### 配置兼容性
+
+当前正式版本的配置兼容性不受影响：本 PR 仅修改文档，未修改运行时配置或部署行为。
 
 ### 测试
 

@@ -331,7 +331,8 @@ The PR description must be **bilingual Markdown** and cover:
 - **Core changes**: grouped by what changed, not merely by file.
 - **Test verification**: only checks actually performed, clearly separating automation/AI checks from developer manual checks.
 - **Screenshots**: frontend / UI changes should provide actual interface screenshots in the PR description or a PR comment; explain when there is no meaningful visible change or a screenshot cannot be captured. For other changes, actual-execution screenshots are recommended when they materially help review, for example CLI output. Verification screenshots must come from an actual browser or real execution: an Agent may operate the real environment and capture them, but AI-generated or simulated images are not acceptable evidence, and Agent-captured results belong under AI checks rather than developer manual checks. Missing or incomplete screenshots warrant a brief reminder in the review overview, not a code finding, inline comment, or a merge-blocking recommendation solely on that basis. Screenshots used only by the PR should be uploaded as PR attachments instead of committed to the repository; unrelated committed files remain a separate change-scope issue.
-- **Other notes**: optional special risks, migration notes, rollout notes, or compatibility notes.
+- **Configuration compatibility**: every development PR must state whether it supports the current formal version’s configuration files, identify the Chart baseline, and give the basis for that conclusion. If choosing incompatibility, explain the design goal, tradeoffs, and why retaining compatibility was not chosen, then summarize upgrade requirements and the maintenance-team decision. Follow the [image compatibility rules](#image-compatibility-with-released-charts). For changes with no runtime or configuration impact, state that compatibility is unaffected and why.
+- **Other notes**: other special risks, migration notes, or rollout notes when applicable.
 - **Related issues**: GitHub-recognizable references such as `Resolve #208`, one per line when applicable.
 
 Keep the description short when the change is simple. Agent-specific PR description workflow lives in `skills/crater-devel-shared/SKILL.md`; the template and examples live in `skills/crater-devel-shared/references/pr-description-template.md`.
@@ -344,23 +345,26 @@ After creating the PR, check workflow status. The PR may need multiple rounds of
 
 ## Publish Workflows
 
-Publishing is split into two tracks. Later workflow changes must keep this split. Do not reintroduce GitHub Release events such as `release.published` as triggers, and do not let one component's GitHub Release start other components. Do not move a published `vX.Y.Z` tag.
+Publishing follows two tracks: development images from `main` and versioned artifacts from release tags. Published tags identify fixed source commits.
 
-- **`main` updates** (with the path filters each workflow already uses): frontend, backend, and storage push development images to GHCR. Helm publishes the chart to GHCR OCI when `charts/**` changes. CLI does not publish.
-- **Exact `vX.Y.Z` tags**: the same image and chart workflows publish version-tagged artifacts. Helm also requires `charts/crater/Chart.yaml` `version` and `appVersion` to equal the tag version. CLI stages npm packages through trusted publishing; a maintainer approves them on npm before they become public.
-- **GitHub Release** is optional human-written notes. It must not trigger workflows and must not carry published binaries, images, or charts.
+- **`main` updates** (with each workflow's path filters): frontend, backend, and storage push development images to GHCR. Chart changes accumulate until release preparation.
+- **Exact `vX.Y.Z` tags**: image workflows publish version-tagged artifacts, and Helm publishes the chart to GHCR OCI. Both `version` and `appVersion` in `charts/crater/Chart.yaml` must equal the tag version. CLI stages npm packages through trusted publishing; a maintainer approves them on npm before they become public.
+- **GitHub Release** provides optional release notes. The push events above trigger artifact publishing; images and charts are distributed through GHCR and CLI packages through npm.
 
 ### Release Preparation And Verification
 
-- Increase the three-part release version (`major.minor.patch`) during formal release preparation to cover all changes since the previous formal release, including new frontend/backend API features or changes in API behavior. The maintainer chooses the version level following [charts/CONTRIBUTING.md](charts/CONTRIBUTING.md), and updates `Chart.yaml` `version` / `appVersion` together.
-- Merge release preparation, including the reviewed What's New text, into `main` before tagging. Record the exact reviewed commit SHA on `main`; a feature-branch SHA may change during squash merge. Recheck the release scope if `main` advances, and do not tag an unrelated local `HEAD`.
-- Before pushing the tag, verify the target version, What's New version, Chart `version` / `appVersion`, relevant CI results, and developer manual checks. Chart version decisions follow [charts/CONTRIBUTING.md](charts/CONTRIBUTING.md); application build versions and API compatibility counters remain separate.
-- Track tag creation, artifact builds, npm staging, npm approval, and public availability separately. Verify the expected image and Chart tags and the CLI's [npm approval and installation checks](cli/CONTRIBUTING.md#staged-npm-publication); a green staging workflow alone does not mean the CLI is published. Publishing artifacts does not deploy them to a cluster.
-- Rerunning a tag workflow still uses that tag's source commit, not a later fix on `main`. Inspect the failed job and actual publication state before retrying; do not move the tag to repair a release.
+- The maintenance team coordinates shared release version bumps. Developers must discuss and agree on the release version with the team before changing Chart `version` / `appVersion`.
+- The maintenance team chooses the three-part release version (`major.minor.patch`) from all changes since the previous formal release, following [charts/CONTRIBUTING.md](charts/CONTRIBUTING.md). Complete the release content and verification, then include the reviewed What's New text and translations, Chart `version` / `appVersion`, and Chart README update in the final release-preparation commit.
+- Merge that commit into `main`, confirm the merged SHA, and immediately create and push the matching `vX.Y.Z` tag on that commit. For squash merges, use the resulting main commit SHA.
+- Before pushing the tag, check the target version, What's New version, Chart fields, CI results, and developer manual checks. Application build versions and API compatibility counters follow their own rules below.
+- Follow the publishing workflows and verify the image and Chart artifacts. Complete the CLI's [npm approval and installation checks](cli/CONTRIBUTING.md#staged-npm-publication). Cluster administrators deploy the published artifacts through their environment's deployment process.
+- Retry a failed workflow on its original tag and commit. Release source fixes under a new version and tag.
 
 ### Release Notes
 
-Use the target commit's reviewed [What's New](frontend/CONTRIBUTING.md#whats-new) as the basis for GitHub Release notes: keep the same short introduction and user-facing highlights, rather than maintaining two independent summaries. Replace UI version placeholders with the actual release version, remove feedback invitations and other in-app-only wording, and adjust availability or tense only to match verified publication status. Add essential upgrade, breaking-change, or migration guidance when needed. Do not claim that staged packages are publicly available or that published artifacts have been deployed. The bilingual PR-description requirement does not by itself require bilingual Release notes; agree the publication language with the maintainer.
+Use the target commit's reviewed [What's New](frontend/CONTRIBUTING.md#whats-new) as the basis for GitHub Release notes. Adapt the introduction and highlights for cluster administrators, covering relevant deployment, configuration, compatibility, operations, and upgrade changes alongside user-visible improvements. Include the upgrade or migration steps needed for that release.
+
+Before drafting, read the most recent one or two formal GitHub Releases and follow their title, language order, section structure, and changelog-link format. Use the actual release version, adapt in-app wording for this audience, and link the full changelog from the previous release to the target tag. Follow the maintainer's preferences when adjusting the format or language.
 
 ## Application Build Versions
 
@@ -406,7 +410,17 @@ The CLI sends `User-Agent: crater-cli/<product-version>` and `X-Crater-API-Versi
 
 - **Front/back identity consistency**: Admin views call admin APIs only (URL / function name carries the `admin` prefix); regular users call user APIs. Both sides must correspond.
 - **Sync docs on feature launch**: New features or significant changes must update `website/` docs accordingly.
-- **Sync chart on config-structure change**: When a change touches configuration structure, update `charts/`, bump both `version` and `appVersion` in `charts/crater/Chart.yaml` to the exact same value, and synchronize `charts/crater/README.md`. Version bump level and GitHub tag reminders follow `charts/CONTRIBUTING.md`.
+- **Sync chart on config-structure change**: When a change touches configuration structure, update `charts/` and synchronize `charts/crater/README.md`. Development PRs keep the shared Chart version unchanged and accumulate configuration changes for the maintenance team’s formal release. Keep `version` and `appVersion` identical; increase them together during formal release preparation following `charts/CONTRIBUTING.md`.
+
+### Image Compatibility With Released Charts
+
+Images are updated more frequently than Helm Charts. By default, new images must start and preserve existing functionality with the current published formal Chart, its supported values (including user overrides), and the configuration and deployment manifests it renders. For example, when the current formal Chart is `1.4.5`, use that released Chart as the compatibility baseline.
+
+- Prefer sensible application defaults or opt-in behavior for new configuration. Existing functionality should continue to work when new fields are absent; a default added only to the development Chart does not reach deployments using the released Chart.
+- Verify affected startup paths and existing functionality with the released Chart configuration, including representative supported overrides. Also check the new feature's behavior when new configuration is absent. Record the baseline version, checks performed, and results.
+- Every development PR states whether the new images support the current formal version’s configuration files, the Chart baseline, and the evidence for the conclusion. For changes with no runtime or configuration impact, a brief explanation that compatibility is unaffected is sufficient.
+- Exceptions are allowed when explicit configuration is required or the team chooses a different compatibility boundary. Explain the design goal, alternatives and tradeoffs, and why the team chooses not to retain compatibility. For example, explicit administrator configuration may be preferable to an implicit default. Discuss and agree on that decision with the maintenance team. Supplement the design rationale with affected versions and functionality, required values changes / Chart upgrades / migration steps, and the team’s decision. Include upgrade guidance in the relevant administrator docs and release notes.
+- Development PRs keep the shared Chart `version` / `appVersion` unchanged. Merge values, template, and other configuration updates together with their documentation as development changes; the platform accumulates them without publishing a new Helm package for each change. The maintenance team coordinates the version bump and tag publication during formal release preparation. Development images continue to follow their existing publishing workflow.
 
 ## Maintaining Development Conventions
 
