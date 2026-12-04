@@ -30,6 +30,7 @@ import {
   GpuIcon,
   HistoryIcon,
   LayoutGridIcon,
+  MonitorIcon,
   RedoDotIcon,
   SaveIcon,
   SquareIcon,
@@ -53,6 +54,7 @@ import { TimeDistance } from '@/components/custom/time-distance'
 import CodeServerIcon from '@/components/icon/code-server-icon'
 import JupyterIcon from '@/components/icon/jupyter-icon'
 import PrefixLinkButton from '@/components/job/detail/job-link-button'
+import { JobClientLabel } from '@/components/job/job-client-column'
 import SimpleTooltip from '@/components/label/simple-tooltip'
 import UserLabel from '@/components/label/user-label'
 import DetailPage from '@/components/layout/detail-page'
@@ -97,7 +99,7 @@ import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
 import { hasNvidiaGPU } from '@/utils/resource'
-import { atomAgentPageResourceContext } from '@/utils/store'
+import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 import { getDaysDifference } from '@/utils/time'
 
@@ -111,6 +113,7 @@ import { SSHPortDialog } from './s-s-h-port-dialog'
 export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { jobName: string }) {
   useFixedLayout()
   const isAdmin = useIsAdmin()
+  const jobUrl = useAtomValue(globalJobUrl)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const router = useRouter()
@@ -412,6 +415,15 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           icon: ActivityIcon,
           value: <JobPhaseLabel jobPhase={data.status} podGroupPhase={data.podGroupPhase} />,
         },
+        ...(jobUrl === 'vcjobs'
+          ? [
+              {
+                title: t('jobs.clientType'),
+                icon: MonitorIcon,
+                value: <JobClientLabel clientInfo={data.clientInfo} withVersion />,
+              },
+            ]
+          : []),
         {
           title: '累计消耗',
           icon: CoinsIcon,

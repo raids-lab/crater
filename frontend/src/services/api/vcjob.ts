@@ -45,6 +45,15 @@ export enum JobType {
   OpenMPI = 'openmpi',
 }
 
+export type JobClientType = 'cli' | 'web' | 'unknown'
+
+export interface JobClientInfo {
+  type?: JobClientType
+  version?: string
+  os?: string
+  browser?: string
+}
+
 export const isInteracitveJob = (jobType: JobType) => {
   return jobType === JobType.Jupyter || jobType === JobType.WebIDE
 }
@@ -59,6 +68,7 @@ export interface IJobInfo {
   owner: string
   userInfo: IUserInfo
   jobType: JobType
+  clientInfo?: JobClientInfo | null
   queue: string
   accountName: string
   status: JobPhase
@@ -453,6 +463,7 @@ export interface IJupyterDetail {
   userInfo: IUserInfo
   jobName: string
   jobType: JobType
+  clientInfo?: JobClientInfo | null
   retry: string
   queue: string
   status: JobPhase
