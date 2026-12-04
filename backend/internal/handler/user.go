@@ -65,6 +65,7 @@ func (mgr *UserMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/:name/billing/accounts", mgr.GetUserBillingAccounts)
 	g.GET("/:name/ban", mgr.GetUserBanStatus)
 	g.PUT("/:name/ban", mgr.UpdateUserBanStatus)
+	g.Group("/:name").PUT("/approval", mgr.ApproveUser)
 }
 
 type AdminUpdateUserAttributesReq struct {

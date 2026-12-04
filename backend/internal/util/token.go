@@ -161,7 +161,10 @@ func ValidatePlatformUser(user *model.User) error {
 	case model.StatusActive:
 		return nil
 	case model.StatusPending:
-		return bizerr.Auth.AccountNotActivated.New("Account is not activated. Contact the platform administrator.")
+		if user.Role == model.RoleAdmin {
+			return nil
+		}
+		return bizerr.Forbidden.UserPendingApproval.New("Account created. Awaiting administrator approval.")
 	case model.StatusInactive:
 		return bizerr.Forbidden.AccountDisabled.New("Account is disabled. Contact the platform administrator.")
 	default:

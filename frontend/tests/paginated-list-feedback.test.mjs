@@ -277,7 +277,7 @@ test('deleting an admin user invalidates the paged list and the selectors in bot
       },
     },
     '@/services/api/auth': { Role: { Admin: 1, User: 2 } },
-    '@/services/api/account': { ProjectStatus: { Active: 1, Inactive: 0 } },
+    '@/services/api/account': load('services/api/account.ts'),
     '@/hooks/use-remote-table-state': { default: () => ({ params: {}, search: '' }) },
     '@/hooks/use-remote-row-action': load('hooks/use-remote-row-action.ts'),
     '@/components/query-table/remote-state': { buildRemoteQueryKey: () => [] },

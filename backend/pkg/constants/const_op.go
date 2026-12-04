@@ -13,6 +13,7 @@ const (
 	OpTypeSetStorageQuota     = "SetStorageQuota"
 	OpTypeUpdateLLMConfig     = "UpdateLLMConfig"
 	OpTypeResetLLMConfig      = "ResetLLMConfig"
+	OpTypeApproveUser         = "ApproveUser"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

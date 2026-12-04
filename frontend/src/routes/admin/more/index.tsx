@@ -44,6 +44,7 @@ import { LlmFormSchema, LlmSettings, createLlmSettingsSchema } from './-componen
 import { ModelDownloadLimitSettings } from './-components/model-download-limit-settings'
 import { PodBandwidthSettings } from './-components/pod-bandwidth-settings'
 import { SchedulerExtenderSettings } from './-components/scheduler-extender-settings'
+import { UserApprovalSettings } from './-components/user-approval-settings'
 
 export const Route = createFileRoute('/admin/more/')({
   component: RouteComponent,
@@ -372,8 +373,13 @@ function RouteComponent() {
         </CardContent>
       </Card>
 
-      <TabsContent value="general" forceMount className="mt-0 data-[state=inactive]:hidden">
+      <TabsContent
+        value="general"
+        forceMount
+        className="mt-0 space-y-4 data-[state=inactive]:hidden"
+      >
         <BasicSettings />
+        <UserApprovalSettings />
       </TabsContent>
 
       <TabsContent value="ai" forceMount className="mt-0 data-[state=inactive]:hidden">
