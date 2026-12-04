@@ -6720,6 +6720,12 @@ const docTemplate = `{
                         "description": "关联资源类型",
                         "name": "type",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "管理员查询作业历史时包含已撤回的工单",
+                        "name": "includeWithdrawn",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -17335,6 +17341,9 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType"
+                },
+                "withdrawn": {
+                    "type": "boolean"
                 }
             }
         },
