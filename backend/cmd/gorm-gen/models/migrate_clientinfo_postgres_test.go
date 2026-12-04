@@ -105,6 +105,86 @@ func TestJobClientInfoPersistencePostgres(t *testing.T) {
 	}
 }
 
+// TestAITaskClientInfoMigrationPostgres covers the Colocate AI task table,
+// which stores its source directly instead of in a Kubernetes annotation.
+func TestAITaskClientInfoMigrationPostgres(t *testing.T) {
+	db, schema := openClientInfoMigrationDB(t)
+	createClientInfoLegacyAITasks(t, db)
+
+	migration := aiTaskClientInfoMigration()
+	if err := migration.Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if err := migration.Migrate(db); err != nil {
+		t.Fatalf("idempotent migrate: %v", err)
+	}
+	assertClientInfoColumnForTable(t, db, schema, "ai_tasks", 1)
+
+	var clientInfo sql.NullString
+	if err := db.Raw(`SELECT client_info FROM ai_tasks WHERE task_name = ?`, "legacy-task").
+		Row().
+		Scan(&clientInfo); err != nil {
+		t.Fatalf("read migrated task: %v", err)
+	}
+	if clientInfo.Valid {
+		t.Fatalf("client_info = %q, want NULL", clientInfo.String)
+	}
+
+	if err := migration.Rollback(db); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if err := migration.Rollback(db); err != nil {
+		t.Fatalf("idempotent rollback: %v", err)
+	}
+	assertClientInfoColumnForTable(t, db, schema, "ai_tasks", 0)
+}
+
+func TestAITaskClientInfoPersistencePostgres(t *testing.T) {
+	db, _ := openClientInfoMigrationDB(t)
+	createClientInfoLegacyAITasks(t, db)
+	if err := aiTaskClientInfoMigration().Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	info := util.ClientInfo{Type: model.ClientTypeWeb, OS: "Android", Browser: "Chrome"}
+	encoded := util.EncodeClientInfo(info)
+	if encoded == nil {
+		t.Fatal("encode client info")
+	}
+	if err := db.Exec(
+		`INSERT INTO ai_tasks (task_name, client_info) VALUES (?, ?::jsonb)`,
+		"persist-task", string(encoded),
+	).Error; err != nil {
+		t.Fatalf("insert task: %v", err)
+	}
+
+	var raw []byte
+	if err := db.Raw(`SELECT client_info FROM ai_tasks WHERE task_name = ?`, "persist-task").
+		Row().
+		Scan(&raw); err != nil {
+		t.Fatalf("read client_info: %v", err)
+	}
+	got := util.DecodeClientInfo(raw)
+	if got == nil || *got != info {
+		t.Fatalf("client_info = %+v, want %+v", got, info)
+	}
+}
+
+func createClientInfoLegacyAITasks(t *testing.T, db *gorm.DB) {
+	t.Helper()
+
+	if err := db.Exec(`CREATE TABLE ai_tasks (
+		id bigserial PRIMARY KEY,
+		task_name varchar(128) NOT NULL,
+		created_at timestamptz NOT NULL DEFAULT now()
+	)`).Error; err != nil {
+		t.Fatalf("create legacy ai_tasks table: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO ai_tasks (task_name) VALUES ('legacy-task')`).Error; err != nil {
+		t.Fatalf("seed legacy task: %v", err)
+	}
+}
+
 func openClientInfoMigrationDB(t *testing.T) (db *gorm.DB, schema string) {
 	t.Helper()
 
@@ -223,5 +303,19 @@ func assertClientInfoColumn(t *testing.T, db *gorm.DB, schema string, want int64
 	}
 	if count != want {
 		t.Fatalf("jobs.client_info count = %d, want %d", count, want)
+	}
+}
+
+func assertClientInfoColumnForTable(t *testing.T, db *gorm.DB, schema, table string, want int64) {
+	t.Helper()
+
+	var count int64
+	if err := db.Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = ? AND table_name = ? AND column_name = 'client_info'`, schema, table).
+		Scan(&count).Error; err != nil {
+		t.Fatalf("check client_info column: %v", err)
+	}
+	if count != want {
+		t.Fatalf("%s.client_info count = %d, want %d", table, count, want)
 	}
 }

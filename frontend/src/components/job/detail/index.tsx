@@ -133,6 +133,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
     queryKey: ['job', 'detail', jobName, 'billing'],
     queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
     refetchInterval: REFETCH_INTERVAL,
+    enabled: jobUrl === 'vcjobs',
   })
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
@@ -415,24 +416,24 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           icon: ActivityIcon,
           value: <JobPhaseLabel jobPhase={data.status} podGroupPhase={data.podGroupPhase} />,
         },
+        {
+          title: t('jobs.clientType'),
+          icon: MonitorIcon,
+          value: <JobClientLabel clientInfo={data.clientInfo} withVersion />,
+        },
         ...(jobUrl === 'vcjobs'
           ? [
               {
-                title: t('jobs.clientType'),
-                icon: MonitorIcon,
-                value: <JobClientLabel clientInfo={data.clientInfo} withVersion />,
+                title: '累计消耗',
+                icon: CoinsIcon,
+                value: (
+                  <span className="font-mono text-sm">
+                    {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
+                  </span>
+                ),
               },
             ]
           : []),
-        {
-          title: '累计消耗',
-          icon: CoinsIcon,
-          value: (
-            <span className="font-mono text-sm">
-              {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
-            </span>
-          ),
-        },
         {
           title: '创建于',
           icon: CalendarIcon,

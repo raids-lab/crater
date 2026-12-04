@@ -1,0 +1,111 @@
+/**
+ * Copyright 2026 The Crater Project Team, RAIDS-Lab
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { useQuery } from '@tanstack/react-query'
+import { ColumnDef } from '@tanstack/react-table'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Badge } from '@/components/ui/badge'
+
+import JobPhaseLabel from '@/components/badge/job-phase-badge'
+import { TimeDistance } from '@/components/custom/time-distance'
+import { jobClientColumn } from '@/components/job/job-client-column'
+import { getHeader } from '@/components/job/statuses'
+import { JobNameCell } from '@/components/label/job-name-label'
+import { DataTable } from '@/components/query-table'
+import { DataTableColumnHeader } from '@/components/query-table/column-header'
+
+import { IJobInfo, apiSparseJobList } from '@/services/api/vcjob'
+
+import { REFETCH_INTERVAL } from '@/lib/constants'
+
+const SparseOverview = () => {
+  const { t } = useTranslation()
+
+  const query = useQuery({
+    queryKey: ['job', 'sparse'],
+    queryFn: apiSparseJobList,
+    select: (res) => res.data,
+    refetchInterval: REFETCH_INTERVAL,
+  })
+
+  const columns = useMemo<ColumnDef<IJobInfo>[]>(
+    () => [
+      {
+        accessorKey: 'jobType',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('jobType')} />
+        ),
+        cell: () => (
+          <Badge variant="outline" className="font-normal">
+            SEACS
+          </Badge>
+        ),
+      },
+      jobClientColumn(),
+      {
+        accessorKey: 'name',
+        header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('name')} />,
+        cell: ({ row }) => <JobNameCell jobInfo={row.original} />,
+      },
+      {
+        accessorKey: 'owner',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('owner')} />
+        ),
+        cell: ({ row }) => <div>{row.getValue('owner')}</div>,
+      },
+      {
+        accessorKey: 'status',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('status')} />
+        ),
+        cell: ({ row }) => <JobPhaseLabel jobPhase={row.original.status} />,
+      },
+      {
+        accessorKey: 'createdAt',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('createdAt')} />
+        ),
+        cell: ({ row }) => <TimeDistance date={row.getValue('createdAt')} />,
+        sortingFn: 'datetime',
+      },
+    ],
+    []
+  )
+
+  return (
+    <DataTable
+      info={{
+        title: t('jobs.customJobs.title'),
+        description: t('jobs.customJobs.description'),
+      }}
+      storageKey="portal_sparse_jobs"
+      query={query}
+      columns={columns}
+      toolbarConfig={{
+        filterInput: {
+          placeholder: t('jobs.toolbar.searchName'),
+          key: 'name',
+        },
+        filterOptions: [],
+        getHeader: getHeader,
+      }}
+    />
+  )
+}
+
+export default SparseOverview

@@ -37,6 +37,7 @@ func newAITask(db *gorm.DB, opts ...gen.DOOption) aITask {
 	_aITask.Owner = field.NewString(tableName, "owner")
 	_aITask.Namespace = field.NewString(tableName, "namespace")
 	_aITask.TaskType = field.NewString(tableName, "task_type")
+	_aITask.ClientInfo = field.NewField(tableName, "client_info")
 	_aITask.AdmittedAt = field.NewTime(tableName, "admitted_at")
 	_aITask.StartedAt = field.NewTime(tableName, "started_at")
 	_aITask.FinishAt = field.NewTime(tableName, "finish_at")
@@ -80,6 +81,7 @@ type aITask struct {
 	Owner           field.String
 	Namespace       field.String
 	TaskType        field.String
+	ClientInfo      field.Field // 作业创建客户端元数据
 	AdmittedAt      field.Time
 	StartedAt       field.Time
 	FinishAt        field.Time
@@ -129,6 +131,7 @@ func (a *aITask) updateTableName(table string) *aITask {
 	a.Owner = field.NewString(table, "owner")
 	a.Namespace = field.NewString(table, "namespace")
 	a.TaskType = field.NewString(table, "task_type")
+	a.ClientInfo = field.NewField(table, "client_info")
 	a.AdmittedAt = field.NewTime(table, "admitted_at")
 	a.StartedAt = field.NewTime(table, "started_at")
 	a.FinishAt = field.NewTime(table, "finish_at")
@@ -177,7 +180,7 @@ func (a *aITask) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (a *aITask) fillFieldMap() {
-	a.fieldMap = make(map[string]field.Expr, 33)
+	a.fieldMap = make(map[string]field.Expr, 34)
 	a.fieldMap["id"] = a.ID
 	a.fieldMap["created_at"] = a.CreatedAt
 	a.fieldMap["updated_at"] = a.UpdatedAt
@@ -187,6 +190,7 @@ func (a *aITask) fillFieldMap() {
 	a.fieldMap["owner"] = a.Owner
 	a.fieldMap["namespace"] = a.Namespace
 	a.fieldMap["task_type"] = a.TaskType
+	a.fieldMap["client_info"] = a.ClientInfo
 	a.fieldMap["admitted_at"] = a.AdmittedAt
 	a.fieldMap["started_at"] = a.StartedAt
 	a.fieldMap["finish_at"] = a.FinishAt

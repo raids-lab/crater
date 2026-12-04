@@ -37,6 +37,7 @@ import JobTypeLabel from '@/components/badge/job-type-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { jobClientColumn } from '@/components/job/job-client-column'
 import JobResourceSummary from '@/components/job/job-resource-summary'
 import { getHeader } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
@@ -58,9 +59,9 @@ import {
 import { apiJobBillingList } from '@/services/api/billing'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
-  IJobInfo,
+  IColocateJobInfo,
   JobType,
-  apiJobBatchList,
+  apiColocateJobList,
   apiJobDelete,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
@@ -150,12 +151,6 @@ const getToolbarConfig = (t: (key: string) => string): DataTableToolbarConfig =>
   getHeader: getHeader,
 })
 
-interface ColocateJobInfo extends IJobInfo {
-  id: number
-  profileStatus: string
-  priority: string
-}
-
 const ColocateOverview = () => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -167,11 +162,11 @@ const ColocateOverview = () => {
 
   const batchQuery = useQuery({
     queryKey: ['job', 'batch'],
-    queryFn: () => apiJobBatchList({ page: 1, page_size: 200, filters: {} }),
+    queryFn: apiColocateJobList,
     select: (res) =>
-      res.data.items
+      res.data
         .filter((task) => task.jobType !== JobType.Jupyter)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)) as unknown as ColocateJobInfo[],
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     refetchInterval: REFETCH_INTERVAL,
   })
   const billingQuery = useQuery({
@@ -237,7 +232,7 @@ const ColocateOverview = () => {
   const priorities = useMemo(() => getPriorities(t), [t])
   const profilingStatuses = useMemo(() => getProfilingStatuses(t), [t])
 
-  const batchColumns = useMemo<ColumnDef<ColocateJobInfo>[]>(
+  const batchColumns = useMemo<ColumnDef<IColocateJobInfo>[]>(
     () => [
       {
         accessorKey: 'jobType',
@@ -246,6 +241,7 @@ const ColocateOverview = () => {
         ),
         cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
       },
+      jobClientColumn(),
       {
         accessorKey: 'name',
         header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('name')} />,
@@ -342,7 +338,7 @@ const ColocateOverview = () => {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
               cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
-            } as ColumnDef<ColocateJobInfo>,
+            } as ColumnDef<IColocateJobInfo>,
           ]
         : []),
       {

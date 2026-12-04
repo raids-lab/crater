@@ -1823,6 +1823,7 @@ func main() {
 		agentRunActionMigration(),
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
+		aiTaskClientInfoMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2115,6 +2116,21 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 			// Keep NULL: restoring zero IDs would violate the reviewer foreign key.
 			// No schema change is needed when rolling back the Go representation.
 			return nil
+		},
+	}
+}
+
+func aiTaskClientInfoMigration() *gormigrate.Migration {
+	type AITask struct {
+		ClientInfo datatypes.JSON `gorm:"column:client_info;type:jsonb;comment:作业创建客户端元数据"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612051200",
+		Migrate: func(tx *gorm.DB) error {
+			return addColumnIfMissing(tx, "ai_tasks", &AITask{}, "ClientInfo")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropColumnIfPresent(tx, "ai_tasks", &AITask{}, "ClientInfo")
 		},
 	}
 }

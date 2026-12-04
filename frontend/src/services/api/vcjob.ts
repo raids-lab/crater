@@ -84,6 +84,12 @@ export interface IJobInfo {
   billedPointsTotal: number
 }
 
+export interface IColocateJobInfo extends IJobInfo {
+  id: number
+  priority: string
+  profileStatus: string
+}
+
 export const apiAdminGetJobList = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IJobInfo>>>(`admin/${JOB_URL}`, {
     searchParams: buildRemoteSearchParams(toJobProtocol(params)),
@@ -283,6 +289,11 @@ export const apiJobBatchFacets = (params: RemoteTableParams, signal?: AbortSigna
     searchParams: buildFacetSearchParams(toJobProtocol(withJobTypes(params, batchJobTypes))),
     signal,
   })
+
+// Colocate and Sparse list endpoints return arrays rather than paginated pages.
+export const apiColocateJobList = () => apiV1Get<IResponse<IColocateJobInfo[]>>('aijobs')
+
+export const apiSparseJobList = () => apiV1Get<IResponse<IJobInfo[]>>('spjobs')
 
 export const apiJobInteractiveList = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IJobInfo>>>(JOB_URL, {

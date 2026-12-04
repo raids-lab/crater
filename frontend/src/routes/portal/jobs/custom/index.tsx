@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 
 import VolcanoOverview from '@/components/job/overview/custom-jobs'
 import ColocateOverview from '@/components/job/overview/emias-jobs'
+import SparseOverview from '@/components/job/overview/sparse-jobs'
 
 import { globalJobUrl } from '@/utils/store'
 
@@ -18,5 +19,7 @@ export const Route = createFileRoute('/portal/jobs/custom/')({
 
 function RouteComponent() {
   const jobType = useAtomValue(globalJobUrl)
-  return jobType === 'aijobs' ? <ColocateOverview /> : <VolcanoOverview />
+  if (jobType === 'aijobs') return <ColocateOverview />
+  if (jobType === 'spjobs') return <SparseOverview />
+  return <VolcanoOverview />
 }

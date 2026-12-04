@@ -157,6 +157,7 @@ func (mgr *AIJobMgr) CreateJupyterJob(c *gin.Context) {
 	}
 	taskModel.PodTemplate = datatypes.NewJSONType(podSpec)
 	taskModel.Owner = token.Username
+	taskModel.ClientInfo = interutil.EncodeClientInfo(interutil.ParseClientInfo(c.Request.UserAgent()))
 
 	if err := interutil.CheckStorageQuota(token.Username, vcReq.VolumeMounts, mgr.kubeClient, mgr.kubeConfig); err != nil {
 		resputil.HandleError(c, err)
@@ -235,6 +236,7 @@ func (mgr *AIJobMgr) CreateCustom(c *gin.Context) {
 
 	taskModel.PodTemplate = datatypes.NewJSONType(podSpec)
 	taskModel.Owner = token.Username
+	taskModel.ClientInfo = interutil.EncodeClientInfo(interutil.ParseClientInfo(c.Request.UserAgent()))
 
 	if err := interutil.CheckStorageQuota(token.Username, vcReq.VolumeMounts, mgr.kubeClient, mgr.kubeConfig); err != nil {
 		resputil.HandleError(c, err)
