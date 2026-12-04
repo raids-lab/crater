@@ -51,11 +51,12 @@ var (
 type AITask struct {
 	gorm.Model
 
-	TaskName  string `gorm:"column:task_name;type:varchar(128);not null" json:"taskName"`
-	UserName  string `gorm:"column:username;type:varchar(128);not null" json:"userName"`
-	Owner     string `json:"owner"`
-	Namespace string `gorm:"column:namespace;type:varchar(128);not null" json:"nameSpace"`
-	TaskType  string `gorm:"column:task_type;type:varchar(128);not null" json:"taskType"`
+	TaskName   string         `gorm:"column:task_name;type:varchar(128);not null" json:"taskName"`
+	UserName   string         `gorm:"column:username;type:varchar(128);not null" json:"userName"`
+	Owner      string         `json:"owner"`
+	Namespace  string         `gorm:"column:namespace;type:varchar(128);not null" json:"nameSpace"`
+	TaskType   string         `gorm:"column:task_type;type:varchar(128);not null" json:"taskType"`
+	ClientInfo datatypes.JSON `gorm:"column:client_info;type:jsonb;comment:作业创建客户端元数据" json:"clientInfo"`
 
 	AdmittedAt      *time.Time `gorm:"column:admitted_at" json:"admittedAt"`
 	StartedAt       *time.Time `gorm:"column:started_at" json:"startedAt"`

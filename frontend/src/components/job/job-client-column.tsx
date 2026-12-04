@@ -78,7 +78,7 @@ export function JobClientCell({ clientInfo }: JobClientCellProps) {
   return <SimpleTooltip tooltip={tooltip}>{label}</SimpleTooltip>
 }
 
-export const jobClientColumn = (): ColumnDef<IJobInfo> => ({
+export const jobClientColumn = <T extends IJobInfo = IJobInfo>(): ColumnDef<T> => ({
   accessorFn: (row) => row.clientInfo?.type ?? 'unknown',
   id: 'clientInfo',
   enableSorting: false,

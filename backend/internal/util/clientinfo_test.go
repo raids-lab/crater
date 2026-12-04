@@ -145,3 +145,15 @@ func TestNormalizeClientInfo(t *testing.T) {
 		t.Fatalf("Web normalization = %+v", got)
 	}
 }
+
+func TestEncodeClientInfo(t *testing.T) {
+	want := ClientInfo{Type: model.ClientTypeWeb, OS: "Linux", Browser: "Firefox"}
+	encoded := EncodeClientInfo(want)
+	if encoded == nil {
+		t.Fatal("EncodeClientInfo returned nil")
+	}
+	got := DecodeClientInfo(encoded)
+	if got == nil || *got != want {
+		t.Fatalf("DecodeClientInfo(EncodeClientInfo(...)) = %+v, want %+v", got, want)
+	}
+}

@@ -73,6 +73,7 @@ jobs:
           go test -count=1 ./internal/util
           go test -count=1 -gcflags="all=-N -l" ./pkg/reconciler \
             -run '^TestCreateOrUpdateJobRecordClientInfo$'
+          go test -count=1 ./internal/handler/spjob
 
       - name: Test TensorBoard launcher
         run: make test-tensorboard-launcher
@@ -123,7 +124,7 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: |
           go test -count=1 ./cmd/gorm-gen/models \
-            -run 'TestJobClientInfo(Migration|Persistence)Postgres'
+            -run 'Test(Job|AITask)ClientInfo(Migration|Persistence)Postgres'
 
   backend-build-check:
     runs-on: ubuntu-latest

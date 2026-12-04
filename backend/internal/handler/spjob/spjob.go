@@ -21,6 +21,7 @@ import (
 	"github.com/raids-lab/crater/internal/handler/vcjob"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
 	recommenddljobapi "github.com/raids-lab/crater/pkg/apis/recommenddljob/v1"
 	"github.com/raids-lab/crater/pkg/config"
@@ -102,6 +103,10 @@ func (mgr *SparseJobMgr) rolePermit(token *util.JWTMessage, reqName string) bool
 	return true
 }
 
+func clientInfoFromAnnotations(annotations map[string]string) *util.ClientInfo {
+	return util.DecodeClientInfo([]byte(vcjobservice.ResolveClientInfo(annotations)))
+}
+
 type (
 	CreateRecommendDLJobReq struct {
 		vcjob.CreateCustomReq
@@ -162,6 +167,10 @@ func (mgr *SparseJobMgr) Create(c *gin.Context) {
 	annotations := map[string]string{
 		AnnotationKeyTaskName: req.Name,
 	}
+	vcjobservice.ApplyClientInfoAnnotations(
+		annotations,
+		util.ParseClientInfo(c.Request.UserAgent()),
+	)
 
 	imagePullSecrets := []corev1.LocalObjectReference{}
 	if config.GetConfig().Secrets.ImagePullSecretName != "" {
@@ -265,6 +274,7 @@ func (mgr *SparseJobMgr) List(c *gin.Context) {
 			return
 		}
 
+		clientInfo := clientInfoFromAnnotations(spjob.Annotations)
 		job := vcjob.JobResp{
 			Name:    spjob.Annotations[AnnotationKeyTaskName],
 			JobName: spjob.Name,
@@ -274,6 +284,7 @@ func (mgr *SparseJobMgr) List(c *gin.Context) {
 				Username: user.Name,
 			},
 			JobType:            "training",
+			ClientInfo:         clientInfo,
 			Queue:              token.AccountName,
 			Status:             string(jobStatusMap[pod.Status.Phase]),
 			CreationTimestamp:  spjob.CreationTimestamp,
@@ -351,6 +362,7 @@ func (mgr *SparseJobMgr) GetByName(c *gin.Context) {
 		return
 	}
 
+	clientInfo := clientInfoFromAnnotations(job.Annotations)
 	ret := vcjob.JobDetailResp{
 		Name:     job.Name,
 		JobName:  job.Name,
@@ -360,6 +372,7 @@ func (mgr *SparseJobMgr) GetByName(c *gin.Context) {
 			Username: user.Name,
 		},
 		Namespace:          dlNamespace,
+		ClientInfo:         clientInfo,
 		Queue:              token.AccountName,
 		Status:             batch.JobPhase(string(jobStatusMap[pod.Status.Phase])),
 		CreationTimestamp:  job.CreationTimestamp,

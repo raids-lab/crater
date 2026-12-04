@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/mileusna/useragent"
+	"gorm.io/datatypes"
 
 	"github.com/raids-lab/crater/dao/model"
 )
@@ -170,6 +171,15 @@ func NormalizeClientInfo(info ClientInfo) ClientInfo {
 		info = ClientInfo{Type: model.ClientTypeUnknown}
 	}
 	return info
+}
+
+// EncodeClientInfo serializes normalized metadata for direct model storage.
+func EncodeClientInfo(info ClientInfo) datatypes.JSON {
+	data, err := json.Marshal(NormalizeClientInfo(info))
+	if err != nil {
+		return nil
+	}
+	return data
 }
 
 func normalizeClientType(raw model.ClientType) model.ClientType {
