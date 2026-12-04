@@ -1673,6 +1673,7 @@
   "overviewDashboard.running": "运行中作业",
   "overviewDashboard.runningHint": "集群当前运行的全部作业。",
   "overviewDashboard.schedulableCards": "账户可调度",
+  "overviewDashboard.submissionStatistics": "作业提交统计",
   "overviewDashboard.submittedJobs": "提交作业数",
   "overviewDashboard.totalCards": "集群总卡数",
   "overviewDashboard.unallocated": "{{count}} 张未分配",

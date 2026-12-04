@@ -1673,6 +1673,7 @@
   "overviewDashboard.running": "Running jobs",
   "overviewDashboard.runningHint": "All currently running cluster jobs.",
   "overviewDashboard.schedulableCards": "Account schedulable",
+  "overviewDashboard.submissionStatistics": "Job submission statistics",
   "overviewDashboard.submittedJobs": "Submitted jobs",
   "overviewDashboard.totalCards": "Cluster total",
   "overviewDashboard.unallocated": "{{count}} unallocated",

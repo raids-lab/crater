@@ -1,3 +1,4 @@
+import type { PieCustomLayerProps, PieTooltipProps } from '@nivo/pie'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { ArrowRight, Clock, FlaskConical, Gpu, type LucideIcon, UsersRound } from 'lucide-react'
@@ -6,15 +7,16 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader } from '@/components/ui/card'
-import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import AcceleratorBadge from '@/components/badge/accelerator-badge'
 import { getJobPhaseLabel, jobPhases } from '@/components/badge/job-phase-badge'
-import { PhaseBadge } from '@/components/badge/phase-badge'
 import NivoPie from '@/components/chart/nivo-pie'
+import PieCard from '@/components/chart/pie-card'
 import { JobNameCell } from '@/components/label/job-name-label'
+import { SegmentedBar, hatchStyle } from '@/components/metrics/segmented-bar'
+import { StatList } from '@/components/metrics/stat-list'
 
 import type { INodeBriefInfo } from '@/services/api/cluster'
 import type { QueueJob } from '@/services/api/job-queue'
@@ -28,12 +30,58 @@ import { atomUserContext, atomUserInfo } from '@/utils/store'
 import { cn } from '@/lib/utils'
 
 import { QueueObservedAt, useQueueClock } from '../queue/rows'
-import { JobDateRangeSelect } from './job-date-range-select'
 
 interface ActivityCount {
   id: string
   label: string
   value: number
+}
+
+interface JobActivityCount extends ActivityCount {
+  filterable: boolean
+  onOpen: (phase: string) => void
+}
+
+function JobKeyboardLayer({
+  dataWithArc,
+  centerX,
+  centerY,
+  arcGenerator,
+}: PieCustomLayerProps<JobActivityCount>) {
+  return (
+    <g transform={`translate(${centerX},${centerY})`}>
+      {dataWithArc
+        .filter(({ data }) => data.filterable)
+        .map(({ id, data, arc, formattedValue }) => (
+          <path
+            key={id}
+            d={arcGenerator(arc)!}
+            fill="transparent"
+            pointerEvents="none"
+            className="focus-visible:stroke-foreground stroke-transparent outline-none"
+            strokeWidth={2}
+            role="button"
+            tabIndex={0}
+            aria-label={`${data.label}: ${formattedValue}`}
+            onClick={() => data.onOpen(data.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                data.onOpen(data.id)
+              }
+            }}
+          />
+        ))}
+    </g>
+  )
+}
+
+function UserSubmissionsTooltip({ datum }: PieTooltipProps<ActivityCount>) {
+  return (
+    <div className="bg-popover text-popover-foreground w-max max-w-40 rounded-md border px-3 py-2 text-xs break-words shadow-md">
+      {datum.data.label}: <strong className="tabular-nums">{datum.formattedValue}</strong>
+    </div>
+  )
 }
 
 interface AcceleratorTotals {
@@ -120,64 +168,47 @@ function PanelPlaceholder({ loading, error, empty }: PanelData & { empty: string
 export function JobActivityPanel({
   rows,
   days,
-  onDaysChange,
   onOpen,
   loading,
   error,
 }: PanelData & {
   rows: { id: string; phase: JobDisplayPhaseValue; value: number; filterable: boolean }[]
   days: number
-  onDaysChange: (days: number) => void
   onOpen: (phase: string) => void
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const chartRows = rows.map(({ id, phase, value, filterable }) => ({
     id,
     filterable,
     label: getJobPhaseLabel(phase).label,
     value,
+    onOpen,
   }))
   return (
-    <OverviewPanel
-      title={t('overviewDashboard.jobStatus')}
+    <PieCard
+      cardTitle={t('overviewDashboard.jobStatus')}
       icon={FlaskConical}
-      description={t('overviewDashboard.jobStatusHint', { days })}
-      action={<JobDateRangeSelect days={days} onChange={onDaysChange} size="sm" />}
+      cardDescription={t('overviewDashboard.jobStatusHint', { days })}
     >
       {rows.length ? (
-        <div className="grid min-w-0 items-center gap-4 @lg/overview-panel:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="h-52 min-w-0">
-            <NivoPie
-              data={chartRows}
-              margin={{ top: 12, right: 12, bottom: 12, left: 12 }}
-              colors={({ id }) =>
-                jobPhases.find((item) => item.value === id)?.color ??
-                extraPhaseColors[String(id)] ??
-                'var(--highlight-slate)'
-              }
-              enableArcLinkLabels={false}
-              arcLabelsSkipAngle={28}
-              arcLabelsTextColor="#ffffff"
-              onClick={({ data }) => {
-                if (data.filterable) onOpen(data.id)
-              }}
-            />
-          </div>
-          <ul className="divide-y">
-            {rows.map(({ id, phase, value, filterable }) => (
-              <li key={id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-                <PhaseBadge
-                  phase={phase}
-                  getPhaseLabel={getJobPhaseLabel}
-                  onClick={filterable ? () => onOpen(id) : undefined}
-                />
-                <span className="font-medium tabular-nums">
-                  {value.toLocaleString(i18n.language)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <NivoPie
+          data={chartRows}
+          role="group"
+          layers={['arcs', 'arcLinkLabels', 'arcLabels', 'legends', JobKeyboardLayer]}
+          margin={{ top: 20, right: 80, bottom: 30, left: 80 }}
+          arcLinkLabelsDiagonalLength={8}
+          arcLinkLabelsStraightLength={8}
+          arcLinkLabelsTextOffset={4}
+          colors={({ id }) =>
+            jobPhases.find((item) => item.value === id)?.color ??
+            extraPhaseColors[String(id)] ??
+            'var(--highlight-slate)'
+          }
+          arcLabelsTextColor="#ffffff"
+          onClick={({ data }) => {
+            if (data.filterable) onOpen(data.id)
+          }}
+        />
       ) : (
         <PanelPlaceholder
           loading={loading}
@@ -185,7 +216,7 @@ export function JobActivityPanel({
           empty={t('overviewDashboard.noJobs', { days })}
         />
       )}
-    </OverviewPanel>
+    </PieCard>
   )
 }
 
@@ -195,53 +226,31 @@ export function UserSubmissionsPanel({
   loading,
   error,
 }: PanelData & { rows: ActivityCount[]; days: number }) {
-  const { t, i18n } = useTranslation()
-  const top = rows.slice(0, 5)
-  const other = rows.slice(5)
-  const count = (value: number) => value.toLocaleString(i18n.language)
+  const { t } = useTranslation()
   return (
-    <OverviewPanel
-      title={t('overviewDashboard.userSubmissions')}
+    <PieCard
+      cardTitle={t('overviewDashboard.userSubmissions')}
       icon={UsersRound}
-      description={t('overviewDashboard.userSubmissionsHint', { days })}
+      cardDescription={t('overviewDashboard.userSubmissionsHint', { days })}
+      className="[&>div:last-child]:overflow-visible"
     >
       {rows.length ? (
-        <div className="grid min-w-0 items-center gap-4 @lg/overview-panel:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="h-52 min-w-0">
-            <NivoPie
-              data={rows}
-              margin={{ top: 12, right: 12, bottom: 12, left: 12 }}
-              enableArcLinkLabels={false}
-              enableArcLabels={false}
-              padAngle={Math.min(0.35, 60 / rows.length)}
-              cornerRadius={1}
-            />
-          </div>
-          <div className="min-w-0">
-            <div className="text-muted-foreground flex justify-between text-xs">
-              <span>{t('overviewDashboard.user')}</span>
-              <span>{t('overviewDashboard.submittedJobs')}</span>
-            </div>
-            <dl className="mt-1 divide-y">
-              {top.map(({ id, label, value }) => (
-                <div key={id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <dt className="truncate" title={label}>
-                    {label}
-                  </dt>
-                  <dd className="font-medium tabular-nums">{count(value)}</dd>
-                </div>
-              ))}
-              {other.length > 0 && (
-                <div className="text-muted-foreground flex items-center justify-between gap-2 py-2 text-sm">
-                  <dt>{t('overviewDashboard.otherUsers', { count: other.length })}</dt>
-                  <dd className="tabular-nums">
-                    {count(other.reduce((sum, row) => sum + row.value, 0))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </div>
-        </div>
+        <NivoPie
+          data={rows}
+          margin={{ top: 20, right: 80, bottom: 30, left: 80 }}
+          padAngle={Math.min(0.7, 10 / rows.length)}
+          cornerRadius={1}
+          arcLinkLabelsDiagonalLength={5}
+          arcLinkLabelsStraightLength={5}
+          arcLinkLabelsTextOffset={4}
+          arcLinkLabel={({ data }) => {
+            const characters = Array.from(data.label)
+            return characters.length > 5 ? `${characters.slice(0, 4).join('')}…` : data.label
+          }}
+          tooltip={UserSubmissionsTooltip}
+          arcLabelsSkipAngle={20}
+          arcLinkLabelsSkipAngle={20}
+        />
       ) : (
         <PanelPlaceholder
           loading={loading}
@@ -249,7 +258,7 @@ export function UserSubmissionsPanel({
           empty={t('overviewDashboard.noJobs', { days })}
         />
       )}
-    </OverviewPanel>
+    </PieCard>
   )
 }
 
@@ -272,15 +281,24 @@ export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Re
   })
 }
 
+const allocatedSwatch = { className: 'bg-primary' }
+const freeSwatch = { className: 'bg-primary/25' }
+const unavailableSwatch = { style: hatchStyle }
+
 export function AcceleratorPanel({
   rows,
   summary,
   onOpen,
   loading,
   error,
-}: PanelData & { rows: AcceleratorAllocation[]; summary: AcceleratorTotals; onOpen: () => void }) {
+}: PanelData & {
+  rows: AcceleratorAllocation[]
+  summary: AcceleratorTotals
+  onOpen: () => void
+}) {
   const { t, i18n } = useTranslation()
   const count = (value: number) => value.toLocaleString(i18n.language)
+  const label = (key: string) => t('overviewDashboard.' + key)
   return (
     <OverviewPanel
       title={t('overviewDashboard.accelerators')}
@@ -295,26 +313,40 @@ export function AcceleratorPanel({
     >
       {rows.length ? (
         <div className="space-y-4">
-          <dl className="grid grid-cols-2 gap-3 border-y py-3 @sm/overview-panel:grid-cols-3 @xl/overview-panel:grid-cols-5">
-            {[
-              { key: 'totalCards', value: summary.total },
-              { key: 'schedulableCards', value: summary.schedulable },
-              { key: 'allocatedCards', value: summary.used },
-              { key: 'freeCards', value: summary.schedulable - summary.used },
-              { key: 'unavailableCards', value: summary.total - summary.schedulable },
-            ].map(({ key, value }) => (
-              <div key={key} className="min-w-0">
-                <dt className="text-muted-foreground text-xs">{t('overviewDashboard.' + key)}</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums">{count(value)}</dd>
-              </div>
-            ))}
-          </dl>
-          <ul className="space-y-3">
+          <StatList
+            items={[
+              { key: 'totalCards', label: label('totalCards'), value: count(summary.total) },
+              {
+                key: 'schedulableCards',
+                label: label('schedulableCards'),
+                value: count(summary.schedulable),
+              },
+              {
+                key: 'allocatedCards',
+                label: label('allocatedCards'),
+                value: count(summary.used),
+                swatch: allocatedSwatch,
+              },
+              {
+                key: 'freeCards',
+                label: label('freeCards'),
+                value: count(summary.schedulable - summary.used),
+                swatch: freeSwatch,
+              },
+              {
+                key: 'unavailableCards',
+                label: label('unavailableCards'),
+                value: count(summary.total - summary.schedulable),
+                swatch: unavailableSwatch,
+              },
+            ]}
+          />
+          <ul className="space-y-3 border-t pt-4">
             {rows.map(({ name, total, schedulable, used }) => (
               <li key={name} className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
                   <AcceleratorBadge acceleratorString={name} />
-                  <div className="flex items-center gap-2 tabular-nums">
+                  <div className="flex items-baseline gap-2 tabular-nums">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="cursor-help font-medium" tabIndex={0}>
@@ -326,19 +358,39 @@ export function AcceleratorPanel({
                       </TooltipContent>
                     </Tooltip>
                     <span className="text-muted-foreground text-xs">
-                      {t('overviewDashboard.unallocated', { count: schedulable - used })}
+                      {[
+                        t('overviewDashboard.unallocated', { count: schedulable - used }),
+                        total > schedulable &&
+                          t('overviewDashboard.unavailable', { count: total - schedulable }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
-                    {total > schedulable && (
-                      <span className="text-muted-foreground text-xs">
-                        {t('overviewDashboard.unavailable', { count: total - schedulable })}
-                      </span>
-                    )}
                   </div>
                 </div>
-                <Progress
-                  aria-hidden="true"
-                  value={schedulable ? (used / schedulable) * 100 : 0}
-                  className="bg-muted h-1.5"
+                <SegmentedBar
+                  label={name}
+                  format={count}
+                  segments={[
+                    {
+                      key: 'used',
+                      label: label('allocatedCards'),
+                      value: used,
+                      ...allocatedSwatch,
+                    },
+                    {
+                      key: 'free',
+                      label: label('freeCards'),
+                      value: schedulable - used,
+                      ...freeSwatch,
+                    },
+                    {
+                      key: 'unavailable',
+                      label: label('unavailableCards'),
+                      value: total - schedulable,
+                      ...unavailableSwatch,
+                    },
+                  ]}
                 />
               </li>
             ))}
