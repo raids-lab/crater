@@ -1,3 +1,4 @@
+import type { PieCustomLayerProps, PieTooltipProps } from '@nivo/pie'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { ArrowRight, Clock, FlaskConical, Gpu, type LucideIcon, UsersRound } from 'lucide-react'
@@ -34,6 +35,53 @@ interface ActivityCount {
   id: string
   label: string
   value: number
+}
+
+interface JobActivityCount extends ActivityCount {
+  filterable: boolean
+  onOpen: (phase: string) => void
+}
+
+function JobKeyboardLayer({
+  dataWithArc,
+  centerX,
+  centerY,
+  arcGenerator,
+}: PieCustomLayerProps<JobActivityCount>) {
+  return (
+    <g transform={`translate(${centerX},${centerY})`}>
+      {dataWithArc
+        .filter(({ data }) => data.filterable)
+        .map(({ id, data, arc, formattedValue }) => (
+          <path
+            key={id}
+            d={arcGenerator(arc)!}
+            fill="transparent"
+            pointerEvents="none"
+            className="focus-visible:stroke-foreground stroke-transparent outline-none"
+            strokeWidth={2}
+            role="button"
+            tabIndex={0}
+            aria-label={`${data.label}: ${formattedValue}`}
+            onClick={() => data.onOpen(data.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                data.onOpen(data.id)
+              }
+            }}
+          />
+        ))}
+    </g>
+  )
+}
+
+function UserSubmissionsTooltip({ datum }: PieTooltipProps<ActivityCount>) {
+  return (
+    <div className="bg-popover text-popover-foreground w-max max-w-40 rounded-md border px-3 py-2 text-xs break-words shadow-md">
+      {datum.data.label}: <strong className="tabular-nums">{datum.formattedValue}</strong>
+    </div>
+  )
 }
 
 interface AcceleratorTotals {
@@ -134,6 +182,7 @@ export function JobActivityPanel({
     filterable,
     label: getJobPhaseLabel(phase).label,
     value,
+    onOpen,
   }))
   return (
     <PieCard
@@ -144,6 +193,8 @@ export function JobActivityPanel({
       {rows.length ? (
         <NivoPie
           data={chartRows}
+          role="group"
+          layers={['arcs', 'arcLinkLabels', 'arcLabels', 'legends', JobKeyboardLayer]}
           margin={{ top: 20, right: 80, bottom: 30, left: 80 }}
           colors={({ id }) =>
             jobPhases.find((item) => item.value === id)?.color ??
@@ -178,6 +229,7 @@ export function UserSubmissionsPanel({
       cardTitle={t('overviewDashboard.userSubmissions')}
       icon={UsersRound}
       cardDescription={t('overviewDashboard.userSubmissionsHint', { days })}
+      className="[&>div:last-child]:overflow-visible"
     >
       {rows.length ? (
         <NivoPie
@@ -185,8 +237,14 @@ export function UserSubmissionsPanel({
           margin={{ top: 20, right: 80, bottom: 30, left: 80 }}
           padAngle={Math.min(0.7, 10 / rows.length)}
           cornerRadius={1}
-          arcLinkLabelsDiagonalLength={12}
-          arcLinkLabelsStraightLength={16}
+          arcLinkLabelsDiagonalLength={5}
+          arcLinkLabelsStraightLength={5}
+          arcLinkLabelsTextOffset={4}
+          arcLinkLabel={({ data }) => {
+            const characters = Array.from(data.label)
+            return characters.length > 5 ? `${characters.slice(0, 4).join('')}…` : data.label
+          }}
+          tooltip={UserSubmissionsTooltip}
           arcLabelsSkipAngle={20}
           arcLinkLabelsSkipAngle={20}
         />
