@@ -47,6 +47,7 @@ import {
 
 import { ProjectStatus } from '@/services/api/account'
 import {
+  apiAdminUserApprove,
   apiAdminUserDelete,
   apiAdminUserList,
   apiAdminUserUpdateRole,
@@ -85,6 +86,7 @@ const createToolbarConfig = (t: TFunction): DataTableToolbarConfig => ({
       title: '状态',
       remoteFacets: true,
       option: [
+        { label: t('userApproval.pending'), value: ProjectStatus.Pending.toString() },
         { label: '已激活', value: ProjectStatus.Active.toString() },
         { label: '已禁用', value: ProjectStatus.Inactive.toString() },
       ],
@@ -210,6 +212,20 @@ function UserList() {
   })
 
   const rowsActive = Boolean(rows)
+  const { mutate: approveUser, isPending: isApproving } = useMutation({
+    mutationFn: ({ owner, user }: { owner: string; user: AdminUserRow }) => {
+      requireTarget(owner, user)
+      return apiAdminUserApprove(user.name)
+    },
+    onSuccess: async (_, { user }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] }),
+      ])
+      toast.success(t('userApproval.approveSuccess', { name: user.name }))
+    },
+  })
+
   const columns = useMemo<ColumnDef<AdminUserRow>[]>(() => {
     const baseColumns: ColumnDef<AdminUserRow>[] = [
       {
@@ -338,6 +354,14 @@ function UserList() {
                 >
                   {t('userTable.editInfo')}
                 </DropdownMenuItem>
+                {user.status === ProjectStatus.Pending.toString() && (
+                  <DropdownMenuItem
+                    disabled={isApproving}
+                    onClick={() => approveUser({ owner: page, user })}
+                  >
+                    {t('userApproval.approveAction')}
+                  </DropdownMenuItem>
+                )}
                 {billingEnabled && (
                   <DropdownMenuItem
                     onClick={() => {
@@ -428,6 +452,8 @@ function UserList() {
     })
     return baseColumns
   }, [
+    approveUser,
+    isApproving,
     billingEnabled,
     billingSummaryQuery.isPending,
     deleteUser,

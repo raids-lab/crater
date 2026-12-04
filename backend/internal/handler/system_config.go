@@ -67,6 +67,8 @@ func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.PUT("/model-download-limit", mgr.UpdateModelDownloadLimitConfig)
 	g.GET("/pod-bandwidth", mgr.GetAdminPodBandwidthConfig)
 	g.PUT("/pod-bandwidth", mgr.UpdateAdminPodBandwidthConfig)
+	g.GET("/user-approval", mgr.GetUserApprovalConfig)
+	g.PUT("/user-approval", mgr.UpdateUserApprovalConfig)
 
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.PUT("/billing", mgr.SetBillingStatus)
