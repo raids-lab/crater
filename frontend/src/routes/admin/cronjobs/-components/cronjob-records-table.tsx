@@ -16,6 +16,8 @@
 // i18n-processed-v1.1.0
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
+import { endOfDay, isSameDay, startOfDay } from 'date-fns'
+import { enUS, ja, ko, zhCN } from 'date-fns/locale'
 import { CalendarIcon, CopyIcon, Trash2Icon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DateRange } from 'react-day-picker'
@@ -61,8 +63,11 @@ import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import CronJobRecordStatus from './cronjob-record-status'
 
+const calendarLocales = { en: enUS, ja, ko, zh: zhCN }
+
 export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobNames?: string[] }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const calendarLocale = calendarLocales[i18n.resolvedLanguage as keyof typeof calendarLocales]
   const queryClient = useQueryClient()
   const tableState = useRemoteTableState('admin_cronjob_records', {
     sorting: [{ id: 'executeTime', desc: true }],
@@ -99,10 +104,10 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
         const res = await apiAdminCronJobRecordTimeRange()
         if (res.code === 0 && res.data) {
           if (res.data.startTime) {
-            setMinDate(new Date(res.data.startTime))
+            setMinDate(startOfDay(new Date(res.data.startTime)))
           }
           if (res.data.endTime) {
-            setMaxDate(new Date(res.data.endTime))
+            setMaxDate(endOfDay(new Date(res.data.endTime)))
           }
         }
       } catch (error) {
@@ -115,7 +120,7 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
   const recordQueryOptions = useMemo(
     () => ({
       startTime: dateRange?.from?.toISOString(),
-      endTime: dateRange?.to?.toISOString(),
+      endTime: dateRange?.from ? endOfDay(dateRange.to ?? dateRange.from).toISOString() : undefined,
       scopeNames: filteredJobNames,
     }),
     [dateRange, filteredJobNames]
@@ -337,129 +342,135 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
   }
 
   return (
-    <Card className="mt-1 p-0">
-      <CardContent className="p-6">
-        <RemoteDataTable
-          query={recordsQuery}
-          state={tableState}
-          columns={columns}
-          getRowId={(row) => String(row.id)}
-          toolbarConfig={toolbarConfig}
-          withI18n={true}
-          briefChildren={
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
-                <span className="text-sm">{t('cronJob.record.table.dateRange')}:</span>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start text-left sm:w-[280px]"
-                    >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {dateRange?.from ? (
-                        dateRange?.to ? (
-                          <>
-                            {dateRange.from.toLocaleDateString()} -{' '}
-                            {dateRange.to.toLocaleDateString()}
-                          </>
+    <section aria-labelledby="cronjob-records-heading" className="space-y-3">
+      <h2 id="cronjob-records-heading" className="text-foreground text-lg font-semibold">
+        {t('cronJob.record.table.recordsTitle')}
+      </h2>
+      <Card className="p-0 shadow-none">
+        <CardContent className="p-4 sm:p-5">
+          <RemoteDataTable
+            query={recordsQuery}
+            state={tableState}
+            columns={columns}
+            getRowId={(row) => String(row.id)}
+            toolbarConfig={toolbarConfig}
+            withI18n={true}
+            briefChildren={
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className="justify-start text-left"
+                        aria-label={t('cronJob.record.table.dateRange')}
+                      >
+                        <CalendarIcon className="mr-2 h-4 w-4" />
+                        {dateRange?.from ? (
+                          dateRange.to && !isSameDay(dateRange.from, dateRange.to) ? (
+                            <>
+                              {dateRange.from.toLocaleDateString()} -{' '}
+                              {dateRange.to.toLocaleDateString()}
+                            </>
+                          ) : (
+                            dateRange.from.toLocaleDateString()
+                          )
                         ) : (
-                          dateRange.from.toLocaleDateString()
-                        )
-                      ) : (
-                        <span>{t('cronJob.record.table.selectDateRange')}</span>
-                      )}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="range"
-                      selected={dateRange}
-                      onSelect={(value) => {
-                        setDateRange(value)
+                          <span>{t('cronJob.record.table.selectDateRange')}</span>
+                        )}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto p-0" align="start">
+                      <Calendar
+                        mode="range"
+                        locale={calendarLocale}
+                        selected={dateRange}
+                        onSelect={(value) => {
+                          setDateRange(value)
+                          tableState.setPagination((current) => ({ ...current, pageIndex: 0 }))
+                        }}
+                        numberOfMonths={1}
+                        fromDate={minDate}
+                        toDate={maxDate}
+                        disabled={(date) => {
+                          if (minDate && date < minDate) return true
+                          if (maxDate && date > maxDate) return true
+                          return false
+                        }}
+                      />
+                    </PopoverContent>
+                  </Popover>
+                  {(dateRange?.from || dateRange?.to) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setDateRange(undefined)
                         tableState.setPagination((current) => ({ ...current, pageIndex: 0 }))
                       }}
-                      numberOfMonths={2}
-                      fromDate={minDate}
-                      toDate={maxDate}
-                      disabled={(date) => {
-                        if (minDate && date < minDate) return true
-                        if (maxDate && date > maxDate) return true
-                        return false
-                      }}
-                    />
-                  </PopoverContent>
-                </Popover>
-                {(dateRange?.from || dateRange?.to) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDateRange(undefined)
-                      tableState.setPagination((current) => ({ ...current, pageIndex: 0 }))
-                    }}
-                  >
-                    {t('cronJob.record.table.clearDate')}
-                  </Button>
-                )}
-              </div>
-
-              <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="destructive" size="sm">
-                      <Trash2Icon className="mr-2 h-4 w-4" />
-                      {t('cronJob.record.table.deleteRecords')}
+                    >
+                      {t('cronJob.record.table.clearDate')}
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setDaysToDelete(1)
-                        setDeleteDialogOpen(true)
-                      }}
-                    >
-                      {t('cronJob.record.table.delete1DayBefore')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setDaysToDelete(7)
-                        setDeleteDialogOpen(true)
-                      }}
-                    >
-                      {t('cronJob.record.table.delete7DaysBefore')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setDaysToDelete(15)
-                        setDeleteDialogOpen(true)
-                      }}
-                    >
-                      {t('cronJob.record.table.delete15DaysBefore')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      {t('cronJob.record.table.deleteConfirmTitle')}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t('cronJob.record.table.deleteConfirmMessage', { days: daysToDelete })}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{t('cronJob.record.table.cancel')}</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleDeleteRecords}>
-                      {t('cronJob.record.table.confirmDelete')}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          }
-        />
-      </CardContent>
-    </Card>
+                  )}
+                </div>
+
+                <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="text-destructive" size="sm">
+                        <Trash2Icon className="mr-2 h-4 w-4" />
+                        {t('cronJob.record.table.deleteRecords')}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setDaysToDelete(1)
+                          setDeleteDialogOpen(true)
+                        }}
+                      >
+                        {t('cronJob.record.table.delete1DayBefore')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setDaysToDelete(7)
+                          setDeleteDialogOpen(true)
+                        }}
+                      >
+                        {t('cronJob.record.table.delete7DaysBefore')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setDaysToDelete(15)
+                          setDeleteDialogOpen(true)
+                        }}
+                      >
+                        {t('cronJob.record.table.delete15DaysBefore')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t('cronJob.record.table.deleteConfirmTitle')}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t('cronJob.record.table.deleteConfirmMessage', { days: daysToDelete })}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t('cronJob.record.table.cancel')}</AlertDialogCancel>
+                      <AlertDialogAction onClick={handleDeleteRecords}>
+                        {t('cronJob.record.table.confirmDelete')}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            }
+          />
+        </CardContent>
+      </Card>
+    </section>
   )
 }

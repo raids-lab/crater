@@ -27,6 +27,8 @@ const (
 	CLEAN_WAITING_CUSTOM_JOB    = "clean-waiting-custom"
 )
 
+const cleanupDeletedKey = "deleted"
+
 // Clients 包含清理任务所需的所有客户端
 type Clients struct {
 	Client     client.Client
@@ -50,6 +52,9 @@ func GetCleanerFunc(jobName string, clients *Clients, jobConfig datatypes.JSON) 
 	case CLEAN_LOW_GPU_USAGE_JOB:
 		req := &CleanLowGPUUsageRequest{}
 		if err := json.Unmarshal(jobConfig, req); err != nil {
+			return nil, err
+		}
+		if err := req.validate(); err != nil {
 			return nil, err
 		}
 		f = func(ctx context.Context) (any, error) {
