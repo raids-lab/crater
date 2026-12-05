@@ -45,7 +45,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 import { JobApprovalSummary } from '@/components/approval-order/job-approval-summary'
-import { ApprovalOrderStatusBadge } from '@/components/badge/approvalorder-badge'
+import {
+  LargeFileUploadDetails,
+  LargeFileUploadSessionDetails,
+} from '@/components/approval-order/large-file-upload-details'
+import {
+  ApprovalOrderStatusBadge,
+  ApprovalOrderType,
+  ApprovalOrderTypeBadge,
+} from '@/components/badge/approvalorder-badge'
 import NodeStatusBadge from '@/components/badge/node-status-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
 import JobOrderList from '@/components/job/detail/job-order-list'
@@ -55,6 +63,7 @@ import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import {
   type ApprovalOrder,
   adminGetApprovalOrder,
+  isLiveUploadOrder,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
 import {
@@ -111,6 +120,7 @@ function RouteComponent() {
       return res.data
     },
     enabled: orderId > 0,
+    refetchInterval: (query) => (isLiveUploadOrder(query.state.data) ? 2_000 : false),
   })
 
   // Fetch job detail if it's a job
@@ -227,7 +237,7 @@ function RouteComponent() {
     if (order.withdrawn) return '—'
     const hasReviewer = order.reviewer && order.reviewer.username
 
-    if (order.status !== 'Pending' && !hasReviewer) {
+    if (order.status !== 'Pending' && order.status !== 'Queued' && !hasReviewer) {
       return '系统'
     }
 
@@ -281,6 +291,12 @@ function RouteComponent() {
   if (!order) {
     return <div className="text-muted-foreground p-6 text-center">工单不存在或已被删除</div>
   }
+  const isLargeFileUpload = order.type === ApprovalOrderType.LargeFileUpload
+  const approveLabel = isLargeFileUpload
+    ? t('fileActions.largeUpload.approve')
+    : order.type === 'job'
+      ? '批准并锁定'
+      : '批准'
 
   const approvedLockDuration = formatApprovedLockDuration(t, order.content?.approvedLock)
 
@@ -308,18 +324,28 @@ function RouteComponent() {
                     拒绝
                   </Button>
                   <Button onClick={handleApprove} disabled={isProcessing}>
-                    {order.type === 'job' ? '批准并锁定' : '批准'}
+                    {approveLabel}
                   </Button>
                 </>
               )}
-              <Button variant="secondary" onClick={handleViewDetail}>
-                {detailButtonText}
-              </Button>
+              {!isLargeFileUpload && (
+                <Button variant="secondary" onClick={handleViewDetail}>
+                  {detailButtonText}
+                </Button>
+              )}
             </div>
           </div>
         }
         info={[
-          { title: '类型', icon: Type, value: order.type },
+          {
+            title: '类型',
+            icon: Type,
+            value: isLargeFileUpload ? (
+              <ApprovalOrderTypeBadge type={ApprovalOrderType.LargeFileUpload} />
+            ) : (
+              order.type
+            ),
+          },
           {
             title: '状态',
             icon: CheckCircle,
@@ -398,9 +424,14 @@ function RouteComponent() {
                   </CardHeader>
                   <CardContent className="space-y-2">
                     <div className="flex flex-col gap-1">
-                      <span className="text-muted-foreground text-sm">申请原因</span>
+                      <span className="text-muted-foreground text-sm">
+                        {isLargeFileUpload ? t('fileActions.largeUpload.reason') : '申请原因'}
+                      </span>
                       <p className="font-medium">{order.content?.approvalorderReason || '-'}</p>
                     </div>
+                    {isLargeFileUpload && order.content?.largeFileUpload && (
+                      <LargeFileUploadDetails upload={order.content.largeFileUpload} />
+                    )}
                     {order.content?.approvalorderExtensionHours > 0 && (
                       <div className="flex justify-between border-t pt-2">
                         <span className="text-muted-foreground text-sm">延长时间</span>
@@ -446,6 +477,12 @@ function RouteComponent() {
                       <span className="text-muted-foreground text-sm">审核备注</span>
                       <p className="text-sm">{order.reviewNotes || '暂无'}</p>
                     </div>
+                    {order.uploadSession && order.content?.largeFileUpload && (
+                      <LargeFileUploadSessionDetails
+                        session={order.uploadSession}
+                        totalBytes={order.content.largeFileUpload.sizeBytes}
+                      />
+                    )}
                   </CardContent>
                 </Card>
               </div>

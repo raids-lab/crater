@@ -237,7 +237,10 @@ export function ApprovalOrderDataTable({
       {
         key: 'status',
         title: (getHeader || defaultGetHeader)('status'),
-        option: approvalOrderStatuses,
+        option: [
+          ...approvalOrderStatuses,
+          { value: ApprovalOrderStatus.Queued, label: t('fileActions.largeUpload.approvalQueued') },
+        ],
         remoteFacets: Boolean(remoteState),
       },
     ],
@@ -297,7 +300,11 @@ export function ApprovalOrderDataTable({
         const { status, reviewer } = row.original
         const hasReviewer = reviewer && reviewer.username
 
-        if (status !== ApprovalOrderStatus.Pending && !hasReviewer) {
+        if (
+          status !== ApprovalOrderStatus.Pending &&
+          status !== ApprovalOrderStatus.Queued &&
+          !hasReviewer
+        ) {
           return <span className="truncate text-sm font-normal">系统</span>
         }
         return hasReviewer ? <UserLabel info={reviewer} /> : null

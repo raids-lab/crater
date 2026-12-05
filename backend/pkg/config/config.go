@@ -154,6 +154,14 @@ type Config struct {
 	// Storage contains persistent volume claim and path prefix configurations.
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
+		LargeFileUpload struct {
+			// Limits cover active upload sessions across storage replicas.
+			MaxActivePerUser int `json:"maxActivePerUser,omitempty"`
+			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
+			// MaxMiBPerSecond caps each stream. Zero uses the default.
+			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
+		} `json:"largeFileUpload,omitempty"`
+
 		Reclaim struct {
 			Enabled          bool   `json:"enabled,omitempty"`
 			StorageKey       string `json:"storageKey,omitempty"`

@@ -30,11 +30,40 @@ export interface ApprovedJobLock {
   lockedUntil: string
 }
 
+export interface LargeFileUpload {
+  fileName: string
+  sizeBytes: number
+  targetDir: string
+  sha256?: string
+}
+
+export interface FileUploadSession {
+  id: number
+  status: 'Waiting' | 'Queued' | 'Uploading' | 'Verifying' | 'Completed'
+  confirmedBytes: number
+}
+
+export interface FileUploadTask
+  extends Pick<LargeFileUpload, 'fileName' | 'sizeBytes' | 'targetDir'> {
+  id: number
+  status: ApprovalOrder['status']
+  createdAt: string
+  uploadSession?: FileUploadSession
+}
+
+export interface FileUploadEvent {
+  id: number
+  kind: string
+  confirmedBytes: number
+  createdAt: string
+}
+
 export interface Content {
   approvalorderTypeID: number
   approvalorderReason: string
   approvalorderExtensionHours: number
   approvedLock?: ApprovedJobLock
+  largeFileUpload?: LargeFileUpload
 }
 
 export interface ApprovalOrder {
@@ -42,8 +71,9 @@ export interface ApprovalOrder {
   id: number
   name: string
   type: string
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Canceled'
+  status: 'Pending' | 'Queued' | 'Approved' | 'Rejected' | 'Canceled'
   content: Content
+  uploadSession?: FileUploadSession
   reviewNotes: string
   creatorID: number
   creator: IUserInfo
@@ -68,6 +98,12 @@ export interface ApprovalOrderReq {
   reviewNotes?: string
 }
 
+export const isLiveUploadOrder = (order?: ApprovalOrder) =>
+  order?.type === 'large-file-upload' &&
+  (order.status === 'Queued' ||
+    order.status === 'Pending' ||
+    (!!order.uploadSession && order.uploadSession.status !== 'Completed'))
+
 export interface ApprovalOrderReviewReq {
   status: 'Approved' | 'Rejected' | 'Canceled'
   reviewNotes?: string
@@ -89,12 +125,28 @@ export const apiGetApprovalOrderPage = (
 export const apiGetApprovalOrderSummary = (signal?: AbortSignal) => {
   return apiV1Get<IResponse<ApprovalOrderSummary>>('admin/approvalorder/summary', { signal })
 }
+export const fileUploadTasksQueryKey = ['portal', 'file-upload-tasks'] as const
+
+export const listMyFileUploadTasks = () =>
+  apiV1Get<IResponse<FileUploadTask[]>>('approvalorder/uploads')
+
+export const getFileUploadEvents = (id: number) =>
+  apiV1Get<IResponse<FileUploadEvent[]>>(`approvalorder/${id}/upload-events`)
 export const deleteApprovalOrder = (id: number) => {
   return apiV1Delete<IResponse<ApprovalOrder>>(`approvalorder/${id}`)
 }
 export const createApprovalOrder = (data: ApprovalOrderReq) => {
   return apiV1Post<IResponse<string>>('approvalorder', data)
 }
+export const createLargeFileUploadOrder = (
+  largeFileUpload: LargeFileUpload & { sha256: string },
+  reason: string
+) =>
+  apiV1Post<IResponse<{ id: number; status: 'Pending' | 'Queued' }>>('approvalorder', {
+    type: 'large-file-upload',
+    largeFileUpload,
+    approvalOrderReason: reason,
+  })
 export const updateApprovalOrder = (id: number, data: ApprovalOrderReq) => {
   return apiV1Put<IResponse<ApprovalOrder>>(`approvalorder/${id}`, data)
 }
