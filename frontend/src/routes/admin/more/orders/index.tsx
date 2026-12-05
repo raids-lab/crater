@@ -47,6 +47,7 @@ import {
   type ApprovalOrder,
   apiGetApprovalOrderPage,
   apiGetApprovalOrderSummary,
+  isLiveUploadOrder,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
 import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
@@ -103,6 +104,7 @@ function RouteComponent() {
     queryKey: buildRemoteQueryKey('approval-orders-admin', tableState.params),
     queryFn: ({ signal }) =>
       apiGetApprovalOrderPage(tableState.params, true, signal).then((res) => res.data),
+    refetchInterval: ({ state }) => (state.data?.items.some(isLiveUploadOrder) ? 2_000 : false),
     placeholderData: keepPreviousData,
   })
   const { scope, isCurrentScope } = useAccountListScope()
@@ -159,10 +161,10 @@ function RouteComponent() {
         to: `${order.id}`,
         search: (prev) => ({ ...prev, type: 'job' }),
       })
-    } else if (orderType === 'dataset') {
+    } else if (orderType === 'dataset' || orderType === 'large-file-upload') {
       navigate({
         to: `${order.id}`,
-        search: (prev) => ({ ...prev, type: 'dataset' }),
+        search: (prev) => ({ ...prev, type: orderType }),
       })
     }
   }
@@ -196,6 +198,8 @@ function RouteComponent() {
             approveOrder(order)
           }
         },
+        label:
+          order.type === 'large-file-upload' ? t('fileActions.largeUpload.approve') : undefined,
         disabled: () => isApproving || isRejecting || isProcessingLock,
       },
       reject: {
