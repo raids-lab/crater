@@ -9,8 +9,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/pkg/alert"
 	"github.com/raids-lab/crater/pkg/monitor"
-	"github.com/raids-lab/crater/pkg/util"
 )
 
 const (
@@ -27,27 +28,38 @@ const (
 	CLEAN_WAITING_CUSTOM_JOB    = "clean-waiting-custom"
 )
 
-const cleanupDeletedKey = "deleted"
-
 // Clients 包含清理任务所需的所有客户端
 type Clients struct {
 	Client     client.Client
 	KubeClient kubernetes.Interface
 	PromClient monitor.PrometheusInterface
+	Alerts     alert.AlertInterface
 }
 
-// GetCleanerFunc 根据作业名称返回对应的清理函数
-func GetCleanerFunc(jobName string, clients *Clients, jobConfig datatypes.JSON) (util.AnyFunc, error) {
-	var f util.AnyFunc
+func (c *Clients) notifications() alert.AlertInterface {
+	if c.Alerts != nil {
+		return c.Alerts
+	}
+	return alert.GetAlertMgr()
+}
+
+// CleanupFunc runs a validated cleanup policy.
+type CleanupFunc func(context.Context) (CleanupResult, error)
+
+// GetCleanerFunc decodes the effective configuration for this run.
+func GetCleanerFunc(jobName string, clients *Clients, jobConfig datatypes.JSON, paused bool) (CleanupFunc, error) {
 	switch jobName {
 	case CLEAN_LONG_TIME_RUNNING_JOB:
-		req := &CleanLongTimeRunningJobsRequest{}
-		if err := json.Unmarshal(jobConfig, req); err != nil {
+		var req CleanLongTimeRunningJobsRequest
+		if err := json.Unmarshal(jobConfig, &req); err != nil {
 			return nil, err
 		}
-		f = func(ctx context.Context) (any, error) {
-			return CleanLongTimeRunningJobs(ctx, clients, req)
+		if _, _, err := req.timeouts(); err != nil {
+			return nil, err
 		}
+		return func(ctx context.Context) (CleanupResult, error) {
+			return CleanLongTimeRunningJobs(ctx, clients, req, paused)
+		}, nil
 
 	case CLEAN_LOW_GPU_USAGE_JOB:
 		req := &CleanLowGPUUsageRequest{}
@@ -57,28 +69,26 @@ func GetCleanerFunc(jobName string, clients *Clients, jobConfig datatypes.JSON) 
 		if err := req.validate(); err != nil {
 			return nil, err
 		}
-		f = func(ctx context.Context) (any, error) {
-			return CleanLowGPUUsageJobs(ctx, clients, req)
-		}
+		return func(ctx context.Context) (CleanupResult, error) {
+			return CleanLowGPUUsageJobs(ctx, clients, req, paused)
+		}, nil
 
-	case CLEAN_WAITING_JUPYTER_JOB:
-		req := &CancelWaitingJobsRequest{}
-		if err := json.Unmarshal(jobConfig, req); err != nil {
+	case CLEAN_WAITING_JUPYTER_JOB, CLEAN_WAITING_CUSTOM_JOB:
+		jobType := model.JobTypeJupyter
+		if jobName == CLEAN_WAITING_CUSTOM_JOB {
+			jobType = model.JobTypeCustom
+		}
+		var req CancelWaitingJobsRequest
+		if err := json.Unmarshal(jobConfig, &req); err != nil {
 			return nil, err
 		}
-		f = func(ctx context.Context) (any, error) {
-			return CleanWaitingJobs(ctx, clients, req)
-		}
-	case CLEAN_WAITING_CUSTOM_JOB:
-		req := &CancelWaitingJobsRequest{}
-		if err := json.Unmarshal(jobConfig, req); err != nil {
+		if err := req.validate(jobType); err != nil {
 			return nil, err
 		}
-		f = func(ctx context.Context) (any, error) {
-			return CleanWaitingJobs(ctx, clients, req)
-		}
+		return func(ctx context.Context) (CleanupResult, error) {
+			return CleanWaitingJobs(ctx, clients, req, jobType)
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported cleaner job name: %s", jobName)
 	}
-	return f, nil
 }

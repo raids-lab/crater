@@ -189,6 +189,7 @@ function CronPolicy({ className }: { className?: string }) {
               jobId={job.jobId}
               jobName={job.jobName}
               status={currentStatus}
+              executing={liveStatus?.executing ?? config.executing}
               scheduled={liveStatus?.scheduled}
               nextRun={liveStatus?.next_run}
               timezone={liveStatus?.timezone}

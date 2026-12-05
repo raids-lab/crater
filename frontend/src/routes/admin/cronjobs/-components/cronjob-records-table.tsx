@@ -38,13 +38,20 @@ import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Card, CardContent } from '@/components/ui/card'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
@@ -52,6 +59,7 @@ import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
 import {
+  CRONJOB_RECORD_STATUSES,
   CronJobRecord,
   apiAdminCronJobRecordDelete,
   apiAdminCronJobRecordPage,
@@ -61,6 +69,7 @@ import type { IPage } from '@/services/types'
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import CleanupActionList from './cleanup-action-list'
 import CronJobRecordStatus from './cronjob-record-status'
 
 const calendarLocales = { en: enUS, ja, ko, zh: zhCN }
@@ -75,20 +84,11 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
 
   // 定义状态选项（使用 i18n）
   const cronJobRecordStatuses = useMemo(
-    () => [
-      {
-        label: t('cronJob.record.table.success'),
-        value: 'success',
-      },
-      {
-        label: t('cronJob.record.table.failed'),
-        value: 'failed',
-      },
-      {
-        label: t('cronJob.record.table.unknown'),
-        value: 'unknown',
-      },
-    ],
+    () =>
+      CRONJOB_RECORD_STATUSES.map((value) => ({
+        value,
+        label: t(`cronJob.record.table.${value}`),
+      })),
     [t]
   )
   const [dateRange, setDateRange] = useState<DateRange | undefined>()
@@ -96,6 +96,7 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
   const [maxDate, setMaxDate] = useState<Date | undefined>()
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [daysToDelete, setDaysToDelete] = useState<number>(1)
+  const [selectedRecord, setSelectedRecord] = useState<CronJobRecord | null>(null)
 
   // 加载时间范围
   useEffect(() => {
@@ -167,18 +168,6 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
 
   const formatJobData = (jobData: unknown): string => {
     return JSON.stringify(jobData, undefined, 2)
-  }
-
-  const truncateText = (text: string, maxLength: number = 200): string => {
-    if (text.length <= maxLength) return text
-    return text.substring(0, maxLength) + '...'
-  }
-
-  const isJobDataEmpty = (jobData?: { reminded?: string[]; deleted?: string[] }): boolean => {
-    if (!jobData) return true
-    const hasReminded = jobData.reminded && jobData.reminded.length > 0
-    const hasDeleted = jobData.deleted && jobData.deleted.length > 0
-    return !hasReminded && !hasDeleted
   }
 
   const handleDeleteRecords = async () => {
@@ -266,49 +255,22 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
         header: () => <div className="text-xs">{getHeader('affected')}</div>,
         cell: ({ row }) => {
           const record = row.original
-          if (isJobDataEmpty(record.jobData)) {
+          const data = record.jobData
+          if (!data || !(data.trigger || data.deleted?.length || data.reminded?.length)) {
             return <div>-</div>
           }
           return (
-            <TooltipProvider>
-              <div className="flex items-center gap-2">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="cursor-help text-sm">
-                      {record.jobData!.reminded && record.jobData!.reminded.length > 0 && (
-                        <div>
-                          {t('cronJob.record.table.reminded')}: {record.jobData!.reminded.length}
-                        </div>
-                      )}
-                      {record.jobData!.deleted && record.jobData!.deleted.length > 0 && (
-                        <div>
-                          {t('cronJob.record.table.deleted')}: {record.jobData!.deleted.length}
-                        </div>
-                      )}
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent side="left" className="max-h-96 max-w-md overflow-auto">
-                    <pre className="font-mono text-xs whitespace-pre-wrap">
-                      {truncateText(formatJobData(record.jobData))}
-                    </pre>
-                  </TooltipContent>
-                </Tooltip>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
-                  onClick={() => copyToClipboard(formatJobData(record.jobData))}
-                >
-                  <CopyIcon className="h-3 w-3" />
-                </Button>
-              </div>
-            </TooltipProvider>
+            <Button variant="ghost" size="sm" onClick={() => setSelectedRecord(record)}>
+              {data.trigger
+                ? t('cronPolicy.executionId', { id: record.ID })
+                : t('cronPolicy.executionDetails')}
+            </Button>
           )
         },
         enableSorting: false,
       },
     ]
-  }, [t, copyToClipboard])
+  }, [t])
 
   // 配置 Toolbar
   const toolbarConfig: DataTableToolbarConfig = {
@@ -352,7 +314,7 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
             query={recordsQuery}
             state={tableState}
             columns={columns}
-            getRowId={(row) => String(row.id)}
+            getRowId={(row) => String(row.ID)}
             toolbarConfig={toolbarConfig}
             withI18n={true}
             briefChildren={
@@ -471,6 +433,70 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
           />
         </CardContent>
       </Card>
+      <Dialog
+        open={!!selectedRecord}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRecord(null)
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          {selectedRecord?.jobData && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t('cronPolicy.executionDetails')}</DialogTitle>
+                <DialogDescription>{selectedRecord.name}</DialogDescription>
+              </DialogHeader>
+              <CronJobRecordStatus status={selectedRecord.status} />
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+                {selectedRecord.jobData.trigger && (
+                  <>
+                    <dt className="text-muted-foreground">{t('cronPolicy.trigger')}</dt>
+                    <dd>{t(`cronPolicy.trigger.${selectedRecord.jobData.trigger}`)}</dd>
+                  </>
+                )}
+                {selectedRecord.jobData.operator && (
+                  <>
+                    <dt className="text-muted-foreground">{t('cronPolicy.operator')}</dt>
+                    <dd className="break-all">
+                      {selectedRecord.jobData.operator.username ||
+                        selectedRecord.jobData.operator.userId}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-muted-foreground">{t('cronPolicy.startedAt')}</dt>
+                <dd>{formatDate(selectedRecord.executeTime)}</dd>
+                {selectedRecord.jobData.finishedAt && (
+                  <>
+                    <dt className="text-muted-foreground">{t('cronPolicy.finishedAt')}</dt>
+                    <dd>{formatDate(selectedRecord.jobData.finishedAt)}</dd>
+                  </>
+                )}
+              </dl>
+              {selectedRecord.message && <p className="text-sm">{selectedRecord.message}</p>}
+              <CleanupActionList actions={selectedRecord.jobData} />
+              {selectedRecord.jobData.parameters && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    {t('cronPolicy.executionParameters')}
+                  </summary>
+                  <pre className="mt-2 max-h-40 overflow-auto rounded-md border px-3 py-2 text-xs">
+                    {formatJobData(selectedRecord.jobData.parameters)}
+                  </pre>
+                </details>
+              )}
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => copyToClipboard(formatJobData(selectedRecord.jobData))}
+                >
+                  <CopyIcon aria-hidden className="size-4" />
+                  {t('cronPolicy.copyExecutionData')}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

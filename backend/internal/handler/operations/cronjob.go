@@ -167,6 +167,7 @@ type GetCronjobConfigStatusReq struct {
 type GetCronjobConfigStatusRespItem struct {
 	Name      string                    `json:"name"`
 	Status    model.CronJobConfigStatus `json:"status"`
+	Executing bool                      `json:"executing"`
 	EntryID   int                       `json:"entry_id"`
 	Scheduled *bool                     `json:"scheduled,omitempty"`
 	NextRun   *time.Time                `json:"next_run,omitempty"`
@@ -192,9 +193,10 @@ func (mgr *OperationsMgr) GetCronjobConfigStatus(c *gin.Context) {
 	states, scheduling := mgr.cronJobManager.ScheduleStates()
 	status := lo.SliceToMap(configs, func(item *model.CronJobConfig) (string, *GetCronjobConfigStatusRespItem) {
 		resp := &GetCronjobConfigStatusRespItem{
-			Name:     item.Name,
-			Status:   item.Status,
-			Timezone: timezone,
+			Name:      item.Name,
+			Status:    item.Status,
+			Executing: item.Executing,
+			Timezone:  timezone,
 		}
 		if !scheduling {
 			return item.Name, resp
@@ -296,9 +298,12 @@ var cronJobRecordSortFields = map[string]string{
 }
 
 var cronJobRecordStatuses = map[string]struct{}{
-	string(model.CronJobRecordStatusUnknown): {},
-	string(model.CronJobRecordStatusSuccess): {},
-	string(model.CronJobRecordStatusFailed):  {},
+	string(model.CronJobRecordStatusUnknown):  {},
+	string(model.CronJobRecordStatusSuccess):  {},
+	string(model.CronJobRecordStatusFailed):   {},
+	string(model.CronJobRecordStatusRunning):  {},
+	string(model.CronJobRecordStatusPartial):  {},
+	string(model.CronJobRecordStatusCanceled): {},
 }
 
 func bindCronJobRecordPageQuery(c *gin.Context) (cronJobRecordPageQuery, []string, error) {

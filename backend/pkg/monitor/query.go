@@ -2,9 +2,7 @@
 package monitor
 
 import (
-	"context"
 	"fmt"
-	"time"
 
 	"k8s.io/klog/v2"
 
@@ -290,24 +288,4 @@ func (p *PrometheusClient) GetLeastUsedGPUJobList(podName, _time, util string) i
 		return 0
 	}
 	return data
-}
-
-func (p *PrometheusClient) QueryLowGPUUsagePods(
-	ctx context.Context, namespace string, minutes, limit int, at time.Time,
-) (map[string]struct{}, error) {
-	selector := fmt.Sprintf(`DCGM_FI_DEV_GPU_UTIL{namespace=%q,pod!=""}`, namespace)
-	// Require the GPU series to exist both now and at the start of the window.
-	expression := fmt.Sprintf(`(max_over_time(%s[%dm]) <= %d) and (%s offset %dm) and %s`,
-		selector, minutes, limit, selector, minutes, selector)
-	samples, err := p.queryVectorAt(ctx, expression, at)
-	if err != nil {
-		return nil, err
-	}
-	pods := make(map[string]struct{}, len(samples))
-	for _, sample := range samples {
-		if pod := string(sample.Metric["pod"]); pod != "" {
-			pods[pod] = struct{}{}
-		}
-	}
-	return pods, nil
 }

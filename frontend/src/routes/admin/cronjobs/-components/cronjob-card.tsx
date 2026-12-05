@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TimeoutError } from 'ky'
 import {
   CalendarClockIcon,
@@ -63,22 +63,21 @@ import CronJobStatusBadge from '@/components/badge/cronjob-status-badge'
 import LoadableButton from '@/components/button/loadable-button'
 
 import {
-  CleanupResult,
   CronJobConfigStatus,
   CronJobConfigStatusType,
-  apiAdminLongTimeRunningJobsCleanup,
-  apiAdminLowGPUUsageJobsCleanup,
-  apiAdminWaitingCustomJobCancel,
-  apiAdminWaitingJupyterJobCancel,
+  apiAdminRunCleanupPolicy,
   apiJobScheduleChangeAdmin,
 } from '@/services/api/vcjob'
 import { getApiErrorData } from '@/services/client'
-import type { IResponse } from '@/services/types'
+
+import CleanupActionList from './cleanup-action-list'
+import CronJobRecordStatus from './cronjob-record-status'
 
 export interface CronJobCardProps {
   jobId: string
   jobName: string
   status: CronJobConfigStatusType
+  executing?: boolean
   scheduled?: boolean
   nextRun?: string
   timezone?: string
@@ -110,26 +109,6 @@ const policyIcons = {
 } as const
 
 type JobParams = CronJobCardProps['params']
-
-const executeJobMap: Partial<
-  Record<string, (params: JobParams) => Promise<IResponse<CleanupResult>>>
-> = {
-  'clean-long-time-job': (params: JobParams) =>
-    apiAdminLongTimeRunningJobsCleanup({
-      batchDays: params.batchDays as number,
-      interactiveDays: params.interactiveDays as number,
-    }),
-  [LOW_GPU_JOB]: (params: JobParams) =>
-    apiAdminLowGPUUsageJobsCleanup({
-      timeRange: params.timeRange as number,
-      util: params.util as number,
-      waitTime: params.waitTime as number,
-    }),
-  'clean-waiting-jupyter': (params: JobParams) =>
-    apiAdminWaitingJupyterJobCancel({ waitMinutes: params.waitMinitues as number }),
-  'clean-waiting-custom': (params: JobParams) =>
-    apiAdminWaitingCustomJobCancel({ waitMinutes: params.waitMinitues as number }),
-}
 
 function visibleParams(params: JobParams) {
   return Object.entries(params)
@@ -171,6 +150,7 @@ export default function CronJobCard({
   jobId,
   jobName,
   status,
+  executing,
   scheduled,
   nextRun,
   timezone,
@@ -188,7 +168,9 @@ export default function CronJobCard({
   const enabledSwitch = useRef<HTMLButtonElement>(null)
 
   const JobIcon = policyIcons[jobId as keyof typeof policyIcons] ?? WorkflowIcon
-  const executeJob = executeJobMap[jobId]
+  const canRun = Object.prototype.hasOwnProperty.call(policyIcons, jobId)
+  const isExecuting = executing ?? status === CronJobConfigStatus.Running
+  const queryClient = useQueryClient()
   const isMissingFromScheduler = !isSuspended && scheduled === false
   const savedTimezone = spec.match(SPEC_TIMEZONE_PREFIX)?.[1] ?? timezone
   const draftTimezone = cronSpec.trim().match(SPEC_TIMEZONE_PREFIX)?.[1] ?? timezone
@@ -228,10 +210,13 @@ export default function CronJobCard({
   })
 
   const executeMutation = useMutation({
-    mutationFn: (run: NonNullable<typeof executeJob>) => run(params),
+    mutationFn: () => apiAdminRunCleanupPolicy(jobId),
     onSuccess: () => {
       setResultOpen(true)
+    },
+    onSettled: () => {
       onUpdate()
+      void queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-cronjob-records'] })
     },
     onError: (error: Error) => {
       if (error instanceof TimeoutError) {
@@ -241,8 +226,12 @@ export default function CronJobCard({
       }
     },
   })
-  const deletedJobs = executeMutation.data?.data.deleted ?? []
-  const remindedJobs = executeMutation.data?.data.reminded ?? []
+  const execution = executeMutation.data?.data
+  const deletedCount = execution?.deleted?.length ?? 0
+  const remindedCount = execution?.reminded?.length ?? 0
+  const noMatches =
+    execution?.status === 'success' &&
+    deletedCount + remindedCount + (execution.skipped?.length ?? 0) === 0
 
   const handleSettingsOpenChange = (open: boolean) => {
     if (open) {
@@ -352,7 +341,12 @@ export default function CronJobCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <CronJobStatusBadge status={status} />
+          <CronJobStatusBadge
+            status={isExecuting && !isSuspended ? CronJobConfigStatus.Running : status}
+          />
+          {isExecuting && isSuspended && (
+            <CronJobStatusBadge status={CronJobConfigStatus.Running} />
+          )}
           {isMissingFromScheduler && (
             <Badge variant="destructive">{t('cronPolicy.notScheduled')}</Badge>
           )}
@@ -485,7 +479,7 @@ export default function CronJobCard({
           </DialogContent>
         </Dialog>
 
-        {executeJob && (
+        {canRun && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <LoadableButton
@@ -494,7 +488,7 @@ export default function CronJobCard({
                 className="text-primary"
                 isLoading={executeMutation.isPending}
                 isLoadingText={t('cronPolicy.executing')}
-                disabled={status === CronJobConfigStatus.Running}
+                disabled={isExecuting}
               >
                 <PlayIcon />
                 {t('cronPolicy.executeNow')}
@@ -517,7 +511,10 @@ export default function CronJobCard({
               )}
               <AlertDialogFooter>
                 <AlertDialogCancel>{t('cronPolicy.cancel')}</AlertDialogCancel>
-                <AlertDialogAction onClick={() => executeMutation.mutate(executeJob)}>
+                <AlertDialogAction
+                  disabled={isExecuting || executeMutation.isPending}
+                  onClick={() => executeMutation.mutate()}
+                >
                   {t('cronPolicy.executeNow')}
                 </AlertDialogAction>
               </AlertDialogFooter>
@@ -529,29 +526,26 @@ export default function CronJobCard({
             <DialogHeader className="text-left">
               <DialogTitle>{t('cronPolicy.executionResult')}</DialogTitle>
               <DialogDescription>
-                {deletedJobs.length + remindedJobs.length > 0
-                  ? t('cronPolicy.cleanupSummary', {
-                      deleted: deletedJobs.length,
-                      reminded: remindedJobs.length,
-                    })
-                  : t('cronPolicy.noMatches')}
+                {noMatches
+                  ? t('cronPolicy.noMatches')
+                  : t('cronPolicy.cleanupSummary', {
+                      deleted: deletedCount,
+                      reminded: remindedCount,
+                    })}
               </DialogDescription>
             </DialogHeader>
-            {[
-              { label: 'cronJob.record.table.deleted', jobs: deletedJobs },
-              { label: 'cronJob.record.table.reminded', jobs: remindedJobs },
-            ]
-              .filter(({ jobs }) => jobs.length > 0)
-              .map(({ label, jobs }) => (
-                <div key={label} className="min-w-0 space-y-1.5">
-                  <h3 className="text-sm font-medium">{t(label)}</h3>
-                  <ul className="max-h-48 overflow-y-auto rounded-md border px-3 py-2 font-mono text-sm break-all">
-                    {jobs.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
+            {execution && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <CronJobRecordStatus status={execution.status} />
+                  <span className="text-muted-foreground">
+                    {t('cronPolicy.executionId', { id: execution.executionId })}
+                  </span>
                 </div>
-              ))}
+                {execution.message && <p className="text-sm">{execution.message}</p>}
+                <CleanupActionList actions={execution} />
+              </>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => setResultOpen(false)}>
                 {t('common.close')}

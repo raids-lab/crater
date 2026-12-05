@@ -2,96 +2,69 @@ package cleaner
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"math"
 	"time"
 
 	"gorm.io/gen/field"
-	"k8s.io/klog/v2"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
-
-	"github.com/samber/lo"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
-	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/utils"
 )
 
 type CancelWaitingJobsRequest struct {
-	WaitMinitues int             `json:"waitMinitues" form:"waitMinitues" binding:"required"`
+	WaitMinitues int             `json:"waitMinitues" form:"waitMinitues"`
 	JobTypes     []model.JobType `json:"jobTypes" form:"jobTypes"`
 }
 
-func CleanWaitingJobs(c context.Context, clients *Clients, req *CancelWaitingJobsRequest) (map[string][]string, error) {
-	if req == nil {
-		err := errors.New("invalid request")
-		return nil, err
+func (req CancelWaitingJobsRequest) validate(jobType model.JobType) error {
+	if req.WaitMinitues <= 0 || int64(req.WaitMinitues) > math.MaxInt64/int64(time.Minute) {
+		return fmt.Errorf("waitMinitues is outside the supported minute range")
 	}
-	if len(req.JobTypes) == 0 {
-		req.JobTypes = []model.JobType{model.JobTypeJupyter} // 向后兼容
+	for _, requested := range req.JobTypes {
+		if requested != jobType {
+			return fmt.Errorf("jobTypes must match the waiting policy's job type")
+		}
 	}
-	if req.WaitMinitues <= 0 {
-		err := errors.New("waitMinitues must be greater than 0")
-		return nil, err
-	}
-	deletedJobs := deleteUnscheduledJobs(c, clients, req.WaitMinitues, req.JobTypes)
-	ret := map[string][]string{
-		cleanupDeletedKey: deletedJobs,
-	}
-	return ret, nil
+	return nil
 }
 
-func deleteUnscheduledJobs(c context.Context, clients *Clients, waitMinitues int, jobTypes []model.JobType) []string {
-	jobTypeStrs := lo.Map(jobTypes, func(jobType model.JobType, _ int) string {
-		return string(jobType)
-	})
+// CleanWaitingJobs deletes only jobs of this policy's type that still have unscheduled Pods.
+func CleanWaitingJobs(
+	ctx context.Context, clients *Clients, req CancelWaitingJobsRequest, jobType model.JobType,
+) (CleanupResult, error) {
+	var result CleanupResult
+	if err := req.validate(jobType); err != nil {
+		return result, err
+	}
 	now := utils.GetLocalTime()
-	jobDB := query.Job
-	jobs, err := jobDB.WithContext(c).Where(
-		field.Or(
-			jobDB.LockedTimestamp.IsNull(),
-			jobDB.LockedTimestamp.Lte(now),
-		),
-		jobDB.Status.Eq(string(batch.Pending)),
-		jobDB.JobType.In(jobTypeStrs...),
-		jobDB.CreationTimestamp.Lt(now.Add(-time.Duration(waitMinitues)*time.Minute)),
+	j := query.Job
+	jobs, err := j.WithContext(ctx).Where(
+		field.Or(j.LockedTimestamp.IsNull(), j.LockedTimestamp.Lte(now)),
+		j.Status.Eq(string(batch.Pending)),
+		j.JobType.Eq(string(jobType)),
+		j.CreationTimestamp.Lt(now.Add(-time.Duration(req.WaitMinitues)*time.Minute)),
 	).Find()
-
 	if err != nil {
-		klog.Errorf("Failed to get unscheduled jobs: %v", err)
-		return nil
+		return result, fmt.Errorf("list waiting jobs: %w", err)
 	}
-
-	deletedJobs := []string{}
 	for _, job := range jobs {
-		if isJobscheduled(c, clients, job.JobName) {
-			continue
+		if err := ctx.Err(); err != nil {
+			return result, err
 		}
-
-		// delete job
-		vcjob := &batch.Job{}
-		namespace := config.GetConfig().Namespaces.Job
-		if err := clients.Client.Get(c, client.ObjectKey{Name: job.JobName, Namespace: namespace}, vcjob); err != nil {
-			klog.Errorf("Failed to get job %s: %v", job.JobName, err)
-			continue
-		}
-
-		latestJob, err := jobDB.WithContext(c).Where(jobDB.ID.Eq(job.ID)).First()
-		if err != nil {
-			klog.Errorf("Failed to get job %s from database: %v", job.JobName, err)
-			continue
-		}
-		if latestJob.LockedTimestamp.After(utils.GetLocalTime()) {
-			continue
-		}
-		if err := clients.Client.Delete(c, vcjob); err != nil {
-			klog.Errorf("Failed to delete job %s: %v", job.JobName, err)
-			continue
-		}
-
-		deletedJobs = append(deletedJobs, job.JobName)
+		deleted, skipped, err := deleteCurrentJob(ctx, clients, job, batch.Pending, func(ctx context.Context, vcJob *batch.Job) (string, error) {
+			scheduled, err := isJobScheduled(ctx, clients, vcJob)
+			if err != nil {
+				return "", err
+			}
+			if scheduled {
+				return "already_scheduled", nil
+			}
+			return "", nil
+		})
+		result.deletion(ctx, job.JobName, deleted, skipped, err)
 	}
-
-	return deletedJobs
+	return result, ctx.Err()
 }
