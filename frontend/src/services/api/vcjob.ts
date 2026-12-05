@@ -22,7 +22,7 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import { apiPost, apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 
 import { V1ResourceList } from '@/utils/resource'
 import { globalJobUrl } from '@/utils/store'
@@ -745,11 +745,12 @@ export const apiAdminLongTimeRunningJobsCleanup = (param: CleanLongTimeReq) => {
 }
 
 export const apiAdminLowGPUUsageJobsCleanup = (param: CleanLowGPUUsageReq) => {
-  return apiV1Post<IResponse<CleanupResult>>('admin/operations/clean/clean-low-gpu-usage-job', {
-    timeRange: param.timeRange,
-    waitTime: param.waitTime,
-    util: param.util,
-  })
+  // Two Prometheus windows can each use up to 30 seconds.
+  return apiPost<IResponse<CleanupResult>>(
+    'v1/admin/operations/clean/clean-low-gpu-usage-job',
+    param,
+    { timeout: 90_000 }
+  )
 }
 
 // Cronjob 执行记录

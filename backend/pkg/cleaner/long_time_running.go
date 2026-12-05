@@ -50,8 +50,8 @@ func CleanLongTimeRunningJobs(c context.Context, clients *Clients, req *CleanLon
 
 	remindJobList, deletionJobList := cleanLongTimeRunningJobs(c, clients, batchJobTimeout, interactiveJobTimeout, defaultRemindTime)
 	ret := map[string][]string{
-		"reminded": remindJobList,
-		"deleted":  deletionJobList,
+		"reminded":        remindJobList,
+		cleanupDeletedKey: deletionJobList,
 	}
 	return ret, nil
 }

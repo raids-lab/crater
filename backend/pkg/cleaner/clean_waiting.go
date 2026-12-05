@@ -37,7 +37,7 @@ func CleanWaitingJobs(c context.Context, clients *Clients, req *CancelWaitingJob
 	}
 	deletedJobs := deleteUnscheduledJobs(c, clients, req.WaitMinitues, req.JobTypes)
 	ret := map[string][]string{
-		"deleted": deletedJobs,
+		cleanupDeletedKey: deletedJobs,
 	}
 	return ret, nil
 }
