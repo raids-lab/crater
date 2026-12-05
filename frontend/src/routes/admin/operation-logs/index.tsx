@@ -39,6 +39,8 @@ import { betterResourceQuantity, convertKResourceToResource } from '@/utils/reso
 
 import { cn } from '@/lib/utils'
 
+import { OperationTypeFilter } from './-components/operation-type-filter'
+
 type ResourceDiffRow = {
   resourceName: string
   oldValue: string
@@ -59,19 +61,6 @@ const DEFAULT_SORTING: SortingState = [
     desc: true,
   },
 ]
-
-const OPERATION_TYPE_KEYS = [
-  'DeleteJob',
-  'AdminJobExec',
-  'SetExclusive',
-  'CancelExclusive',
-  'SetUnschedulable',
-  'CancelUnschedulable',
-  'DrainNode',
-  'UpdateVPA',
-  'UpdateLLMConfig',
-  'ResetLLMConfig',
-] as const
 
 const OPERATION_LOG_TIME_RANGE_OPTIONS: Array<{
   value: OperationLogTimeRange
@@ -789,17 +778,6 @@ function OperationLogsPage() {
     [t]
   )
 
-  const operationTypeOptions = useMemo(
-    () => [
-      { value: 'all', label: t('operationLog.filters.allTypes', { defaultValue: '全部类型' }) },
-      ...OPERATION_TYPE_KEYS.map((key) => ({
-        value: key,
-        label: operationTypeLabelMap[key] ?? key,
-      })),
-    ],
-    [operationTypeLabelMap, t]
-  )
-
   const columns = useMemo<ColumnDef<IOperationLog>[]>(
     () => [
       {
@@ -972,23 +950,11 @@ function OperationLogsPage() {
                 <span className="text-muted-foreground text-xs font-medium">
                   {t('operationLog.column.type', { defaultValue: '操作类型' })}
                 </span>
-                <Select
+                <OperationTypeFilter
                   value={getFilterValue('operation_type') || 'all'}
+                  labels={operationTypeLabelMap}
                   onValueChange={(value) => setFilterValue('operation_type', value)}
-                >
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue
-                      placeholder={t('operationLog.column.type', { defaultValue: '操作类型' })}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {operationTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               </div>
 
               <div className="flex flex-col gap-1">

@@ -17,7 +17,7 @@ func TestJobCreationMetadataMatchesQuotaOwner(t *testing.T) {
 		{UserID: 7, AccountID: model.DefaultAccountID, AccountName: vcqueue.PublicQueueName},
 		{UserID: 7, AccountID: 9, AccountName: "research"},
 	} {
-		labels, annotations, _ := getLabelAndAnnotations("jupyter", token, "", &CreateJobCommon{}, nil)
+		labels, annotations, _ := getLabelAndAnnotations("jupyter", token, "", &CreateJobCommon{}, nil, "crater-cli/1.4.1")
 		job := &batch.Job{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: annotations}, Spec: batch.JobSpec{Queue: vcqueue.ResolveJobQueueName(token)}}
 		if !vcjobservice.MatchesUserQueue(job, 7, token.AccountID) || vcjobservice.MatchesUserQueue(job, 8, token.AccountID) || vcjobservice.MatchesUserQueue(job, 7, 5) {
 			t.Fatalf("incorrect quota owner for queue %s using submitted metadata", job.Spec.Queue)
