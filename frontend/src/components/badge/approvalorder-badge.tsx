@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { PhaseBadge } from './phase-badge'
 
 // 审批单类型枚举
@@ -118,8 +120,25 @@ export const ApprovalOrderTypeBadge = ({ type }: { type: ApprovalOrderType }) =>
   return <PhaseBadge phase={type} getPhaseLabel={getApprovalOrderTypeLabel} />
 }
 
-export const ApprovalOrderStatusBadge = ({ status }: { status: string }) => {
-  return <PhaseBadge phase={status} getPhaseLabel={getApprovalOrderStatusLabel} />
+export const ApprovalOrderStatusBadge = ({
+  status,
+  withdrawn,
+}: {
+  status: string
+  withdrawn?: boolean
+}) => {
+  const { t } = useTranslation()
+  return (
+    <PhaseBadge
+      phase={status}
+      getPhaseLabel={(phase) => {
+        const badge = getApprovalOrderStatusLabel(phase)
+        if (!withdrawn) return badge
+        const label = t('ApprovalOrderTable.history.withdrawn')
+        return { ...badge, label, description: label }
+      }}
+    />
+  )
 }
 
 export default ApprovalOrderStatusBadge
