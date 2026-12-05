@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
 import { toast } from 'sonner'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -28,7 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
+import { ContainerInfo } from '@/services/api/tool'
 
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
@@ -41,6 +40,7 @@ import ResourceBadges from '../badge/resource-badges'
 import TipBadge from '../badge/tip-badge'
 import { TimeDistance } from '../custom/time-distance'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
+import { usePodContainerSelection } from './use-pod-container-selection'
 
 export interface PodNamespacedName {
   namespace: string
@@ -72,7 +72,7 @@ export function ContainerSelect({
 }) {
   return (
     <Select
-      defaultValue={currentContainer.name}
+      value={currentContainer.name}
       onValueChange={(name) => {
         const container = containers.find((container) => container.name === name)
         if (container) {
@@ -231,36 +231,21 @@ export const TableCellForm = ({
 function Content({
   namespacedName,
   ActionComponent,
+  pollUntilReady,
 }: {
   namespacedName?: PodNamespacedName
+  pollUntilReady: boolean
   ActionComponent: React.ComponentType<{
     namespacedName: PodNamespacedName
     selectedContainer: ContainerInfo
   }>
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
-
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  const { containers, selectedContainer, setSelectedContainer } = usePodContainerSelection(
+    namespace,
+    podName,
+    pollUntilReady
+  )
 
   return (
     <>
@@ -339,7 +324,11 @@ export function PodContainerDialog({
             <TipBadge title={type} className="uppercase" />
           </DialogTitle>
         </DialogHeader>
-        <Content namespacedName={namespacedName} ActionComponent={ActionComponent} />
+        <Content
+          namespacedName={namespacedName}
+          ActionComponent={ActionComponent}
+          pollUntilReady={type === 'log'}
+        />
       </DialogContent>
     </Dialog>
   )
