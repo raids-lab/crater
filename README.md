@@ -189,7 +189,7 @@ helm registry login ghcr.io
 helm install crater oci://ghcr.io/raids-lab/crater --version <chart-version>
 ```
 
-> 💡 The chart version is in `charts/crater/Chart.yaml` (field `version`) or in the GitHub releases.
+> 💡 The Chart version is recorded in `charts/crater/Chart.yaml` (`version`). Release notes are available in [GitHub Releases](https://github.com/raids-lab/crater/releases).
 
 **Deployment guides:**
 

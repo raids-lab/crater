@@ -327,7 +327,8 @@ PR 描述必须使用**双语 Markdown**，并覆盖：
 - **核心改动**：按「做了什么」归类，不要只按文件罗列。
 - **测试验证**：只列实际执行过的检查，并清晰区分自动化 / AI 检查与开发者人工检查。
 - **截图**：前端 / UI 改动应在 PR 描述或评论中提供实际界面截图；若没有有意义的可见变化或无法截图，应说明原因。其他改动在截图能显著帮助审查时推荐提供实际执行结果，例如 CLI 输出。作为验证证据的截图必须来自实际浏览器或真实执行：Agent 可以操作真实环境并截图，但不得使用 AI 生成图或模拟图；由 Agent 截取的真实结果归入 AI 检查，不能记作开发者人工检查。缺少截图或覆盖不完整时，review 仅在总览中简短提醒，不作为代码问题或行内评论，也不单独据此建议阻止合并。仅供 PR 使用的截图应作为 PR 附件上传，不得提交到代码仓库；无关文件被提交仍属于独立的修改范围问题。
-- **其他说明**：可选，记录特殊风险、迁移说明、上线说明或兼容性说明。
+- **配置兼容性**：每个开发 PR 必须说明是否支持当前正式版本的配置文件，注明 Chart 基线及判断依据。选择不兼容时，说明设计目标、取舍，以及为什么选择不保留兼容，再简述升级要求和维护团队确认结果；遵循[镜像配置兼容规则](#镜像与正式-chart-的配置兼容)。无运行时或配置影响的改动，说明兼容性不受影响及原因。
+- **其他说明**：按需记录其他特殊风险、迁移说明或上线说明。
 - **关联 ISSUE**：如适用，以 GitHub 可识别的方式逐行列出，例如 `Resolve #208`。
 
 简单改动保持简短即可。Agent 生成 PR 描述的具体流程见 `skills/crater-devel-shared/SKILL.md`；模板与示例见 `skills/crater-devel-shared/references/pr-description-template.md`。
@@ -338,23 +339,26 @@ PR 创建后，需要检查 workflow 状态。PR 也可能需要和 Copilot revi
 
 ## 发布 Workflow
 
-发布分成两条线。之后修改 workflow 必须保持这个划分。不要重新引入 `release.published` 这类 GitHub Release 事件作为触发条件，也不要让某个组件创建的 GitHub Release 去带动其它组件。不要移动已经用于正式发布的 `vX.Y.Z` tag。
+发布分为两条线：`main` 发布开发镜像，正式 tag 发布带版本的产物。已发布的 tag 固定指向对应源码提交。
 
-- **`main` 更新**（沿用各 workflow 已有的 path 过滤）：前端、后端和 Storage 向 GHCR 推送开发镜像。Helm 在 `charts/**` 变更时把 Chart 发布到 GHCR OCI。CLI 不发布。
-- **精确 `vX.Y.Z` tag**：上述镜像和 Chart workflow 再发布带该版本的产物。Helm 还要求 `charts/crater/Chart.yaml` 的 `version` 与 `appVersion` 都等于 tag 版本。CLI 通过 Trusted Publishing 暂存 npm 包；维护者在 npm 审批后才会公开。
-- **GitHub Release** 可选，只用于人工撰写更新说明。它不得触发 workflow，也不得挂发布用的二进制、镜像或 Chart。
+- **`main` 更新**（按各 workflow 的 path 过滤）：前端、后端和 Storage 向 GHCR 推送开发镜像。Chart 改动累计到发布准备时统一处理。
+- **精确 `vX.Y.Z` tag**：镜像 workflow 发布带该版本的产物，Helm 将 Chart 发布到 GHCR OCI。`charts/crater/Chart.yaml` 的 `version` 与 `appVersion` 须与 tag 版本一致。CLI 通过 Trusted Publishing 暂存 npm 包，经维护者在 npm 审批后公开。
+- **GitHub Release** 用于可选的更新说明。产物发布由上述 push 事件触发；镜像和 Chart 通过 GHCR 分发，CLI 包通过 npm 分发。
 
 ### 发布准备与验证
 
-- 正式发版准备时，根据上次正式发布以来的累计变化（包括前后端接口新增功能或行为变化）提升三段式发布版本（`major.minor.patch`）。维护者按 [charts/CONTRIBUTING.zh-CN.md](../../charts/CONTRIBUTING.zh-CN.md) 决定具体提升哪一段，并同步更新 `Chart.yaml` 的 `version` / `appVersion`。
-- 打 tag 前，先把发布准备内容（包括已审阅的 What's New 文案）合并到 `main`。记录 `main` 上经过确认的准确提交 SHA；squash merge 后的 SHA 可能不同于功能分支。`main` 前进后重新检查发布范围，不要直接给无关的本地 `HEAD` 打 tag。
-- 推送 tag 前核对目标版本、What's New 版本、Chart `version` / `appVersion`、相关 CI 结果和开发者人工检查。Chart 版本决策遵循 [charts/CONTRIBUTING.md](../../charts/CONTRIBUTING.md)；应用构建版本与 API 兼容计数器仍相互独立。
-- 分别记录 tag 创建、产物构建、npm 暂存、npm 审批和公开可用状态。核验预期的镜像与 Chart tag，以及 CLI 的 [npm 审批与安装检查](../../cli/CONTRIBUTING.zh-CN.md#npm-暂存发布)；暂存 workflow 变绿不等于 CLI 已发布。发布产物也不等于已部署到集群。
-- 重跑 tag workflow 仍使用该 tag 对应的源码，不会采用后来合入 `main` 的修复。重试前先检查失败 job 和实际发布状态，不得通过移动 tag 修复发布。
+- 共享发布版本由维护团队统一管理和提升。开发者须先与维护团队沟通并确认发布版本方案，再修改 Chart `version` / `appVersion`，不得自行升版。
+- 维护团队根据上次正式发布以来的累计变化，按 [charts/CONTRIBUTING.zh-CN.md](../../charts/CONTRIBUTING.zh-CN.md) 选择三段式发布版本（`major.minor.patch`）。完成发布内容与验证后，在最后一个发布准备提交中一并更新已审阅的 What's New 及其翻译、Chart `version` / `appVersion` 和 Chart README。
+- 将该提交合入 `main`，确认合并后的 SHA，立即在该提交上创建并推送匹配的 `vX.Y.Z` tag。使用 squash merge 时，以最终生成的 main 提交 SHA 为准。
+- 推送 tag 前检查目标版本、What's New 版本、Chart 字段、CI 结果和开发者人工检查。应用构建版本和 API 兼容计数器遵循下方各自的规则。
+- 跟进发布 workflow 并验证镜像与 Chart 产物，完成 CLI 的 [npm 审批与安装检查](../../cli/CONTRIBUTING.zh-CN.md#npm-暂存发布)。集群管理员通过所在环境的部署流程上线这些产物。
+- Workflow 失败时，在原 tag 和提交上重试；源码修复使用新的版本和 tag 发布。
 
 ### Release 文案
 
-GitHub Release 以目标提交中已审阅的 [What's New](../../frontend/CONTRIBUTING.zh-CN.md#whats-new) 为基础，保留相同的简短引言和面向用户的更新要点，不维护两套独立摘要。将 UI 版本占位符替换为实际发布版本，删除邀请用户反馈意见等仅适用于应用内的措辞，并且只根据已核实的发布状态调整可用性描述或时态。必要时补充升级、破坏性变化或迁移说明。不得把暂存包写成已公开可用，也不得把已发布产物写成已部署。PR 描述的双语要求不自动适用于 Release，发布语言与维护者确认。
+GitHub Release 以目标提交中已审阅的 [What's New](../../frontend/CONTRIBUTING.zh-CN.md#whats-new) 为基础，面向集群管理员调整引言和更新要点，说明相关的部署、配置、兼容性、运维及升级变化，并简要介绍用户可见的改进。按本次发布内容补充所需的升级或迁移步骤。
+
+起草前先阅读最近一至两次正式 GitHub Release，参考其标题、语言顺序、段落结构和完整变更链接格式。使用实际发布版本，按管理员受众调整应用内措辞，完整变更链接从上一次发布指向本次 tag。格式或语言需要调整时，遵循维护者的偏好。
 
 ## 应用构建版本
 
@@ -400,7 +404,17 @@ CLI 请求携带 `User-Agent: crater-cli/<product-version>` 与 `X-Crater-API-Ve
 
 - **前后端身份一致**：管理员视图只调管理员接口（URL / 函数名带 `admin` 前缀），普通用户调用户接口；前后端两侧需对应。
 - **功能上线同步文档**：新功能或重大变更须同步修订 `website/` 文档。
-- **配置结构变更同步 chart**：改动涉及配置结构时，须同步更新 `charts/`，提升 `charts/crater/Chart.yaml` 的 `version` 与 `appVersion`，并保持二者为完全相同的值，同时同步 `charts/crater/README.md`。版本提升级别与 GitHub tag 提醒遵循 `charts/CONTRIBUTING.zh-CN.md`。
+- **配置结构变更同步 chart**：改动涉及配置结构时，须同步更新 `charts/` 与 `charts/crater/README.md`。开发 PR 保持共享 Chart 版本不变，配置改动累计到维护团队统一发布；`version` 与 `appVersion` 保持相同，在正式发布准备时按 `charts/CONTRIBUTING.zh-CN.md` 统一提升。
+
+### 镜像与正式 Chart 的配置兼容
+
+镜像更新比 Helm Chart 发布更频繁。新镜像默认应兼容当前已发布的正式 Chart、该版本支持的 values（含用户覆盖配置），以及它渲染出的配置和部署清单，能够启动并保持已有功能正常。例如，当前正式 Chart 为 `1.4.5` 时，以该已发布版本作为兼容基线。
+
+- 新增配置优先采用合理的应用默认值或按需启用方式。缺少新字段时，已有功能应继续正常工作；只在开发中的 Chart 添加默认值，无法覆盖仍使用正式 Chart 的部署。
+- 使用正式 Chart 的配置验证受影响的启动路径和已有功能，覆盖有代表性的受支持覆盖配置，并检查缺少新配置时新功能的行为。记录基线版本、实际检查及结果。
+- 每个开发 PR 都说明新镜像是否支持当前正式版本的配置文件，注明 Chart 基线及判断依据。无运行时或配置影响的改动，简述兼容性不受影响及原因即可。
+- 必须显式配置，或团队基于其他考虑选择不同兼容边界时，允许例外。重点说明设计目标、考虑过的方案与取舍，以及为什么选择不保留兼容，例如为何需要管理员显式配置而不是采用隐式默认值。与维护团队沟通并确认该设计决定，再补充受影响的版本与功能、所需的 values 修改 / Chart 升级 / 迁移步骤及团队确认结果。相关管理员文档和发布说明同步升级指引。
+- 开发 PR 保持共享 Chart `version` / `appVersion` 不变。values、模板等配置改动及其文档随开发合入，平台侧先累计这些变更，不逐次发布新的 Helm 包；正式发布准备时，由维护团队统一升版并通过 tag 发布。开发镜像继续按现有 workflow 发布。
 
 ## 维护开发约定
 

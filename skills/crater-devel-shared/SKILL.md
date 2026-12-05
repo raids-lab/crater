@@ -1,6 +1,6 @@
 ---
 name: crater-devel-shared
-version: 1.0.0
+version: 1.0.1
 description: "Crater monorepo 开发共享基础：在主分支更新节点按版本安全升级本地开发 Skill，防止覆盖更高版本或开发副本，并提供仓库结构、文档权威来源、跨模块任务路由与 Agent 全局行为。处理任何 Crater 仓库开发或审查任务前使用；并据此选择应加载的 crater-devel-<domain> Skill。"
 ---
 
@@ -140,7 +140,8 @@ Crater 是基于 Kubernetes 的异构（GPU）算力管理平台。本 Skill 是
 
 - **前后端身份一致**：管理员视图只调管理员接口（URL/函数带 `admin` 前缀），普通用户调用户接口；前后端两侧需对应。
 - **功能上线同步文档**：新功能或重大变更须同步修订 `website/` 文档。
-- **配置结构变更同步 chart**：改动涉及配置结构时，须同步更新 `charts/`，提升 `charts/crater/Chart.yaml` 的 `version` 与 `appVersion`，并保持二者为完全相同的值，同时同步 `charts/crater/README.md`；版本级别与 GitHub tag 提醒遵循 `charts/CONTRIBUTING.md`。
+- **配置结构变更同步 chart**：改动涉及配置结构时，须同步更新 `charts/` 与 `charts/crater/README.md`；开发 PR 保持共享 Chart 版本不变，values 等配置改动先累计，待维护团队统一发布，`version` 与 `appVersion` 保持相同。共享发布版本由维护团队统一管理；开发者须先与维护团队沟通并确认发布版本方案，Agent 不得因日常代码或配置修改自行升版。在最后一个发布准备提交中统一提升版本，合入 main 并核对合并后的 SHA 后立即给该提交打匹配 tag，Helm 仅由正式 tag 发布；具体遵循 `charts/CONTRIBUTING.md`。
+- **镜像配置兼容**：镜像更新频繁，默认兼容当前已发布正式 Chart 的受支持 values、渲染配置与部署清单，保证启动和已有功能，检查缺少新字段时的行为。按根 CONTRIBUTING 的镜像配置兼容规则处理；每个开发 PR 必须说明是否支持当前正式版本的配置文件、基线和依据；无运行时或配置影响时说明兼容性不受影响及原因。不兼容时重点解释设计目标、取舍和为何选择不保留兼容，不能用代码无法兼容或报错位置代替设计理由；与维护团队沟通确认后，补充升级步骤及团队决定。实现与验证细节见 code Skill，Chart 与发布衔接见 release Skill。
 - **Git hooks 与配置**：贡献前在仓库根执行 `make install-hooks`；本地配置使用统一配置管理（`make config-link`、`make config-status`、`make config-unlink`、`make config-restore`）。Agent 可指引开发者管理配置，但不能代替管理员提供私有配置。Git hooks 见根 `CONTRIBUTING.md`「First-Time Setup / 第一次准备环境」，本地运行和配置见「Local Debugging / 本地调试」。
 
 ## PR 描述
