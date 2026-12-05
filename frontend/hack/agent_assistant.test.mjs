@@ -184,51 +184,19 @@ const { outputText: auditOutput } = ts.transpileModule(auditSource, {
 const { getLLMConfigAuditRows } = await import(
   `data:text/javascript;base64,${Buffer.from(auditOutput).toString('base64')}`
 )
-const examplesSource = await readFile(
-  new URL('../src/components/agent/agent-welcome-examples.ts', import.meta.url),
+const welcomeSource = await readFile(
+  new URL('../src/components/agent/agent-welcome.tsx', import.meta.url),
   'utf8'
 )
-const { outputText: examplesOutput } = ts.transpileModule(examplesSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
-})
-const { agentWelcomeExampleIDs, pickAgentWelcomeExamples } = await import(
-  `data:text/javascript;base64,${Buffer.from(examplesOutput).toString('base64')}`
-)
 
-test('welcome samples three distinct examples without modifying the pool', () => {
-  const original = [...agentWelcomeExampleIDs]
-  assert.ok(original.length >= 20)
-  assert.equal(new Set(original).size, original.length)
-  assert.deepEqual(
-    pickAgentWelcomeExamples(() => 0),
-    original.slice(0, 3)
-  )
-  let rank = 0
-  assert.deepEqual(
-    pickAgentWelcomeExamples(() => --rank),
-    original.slice(-3).reverse()
-  )
-  assert.deepEqual(agentWelcomeExampleIDs, original)
+test('welcome renders only the scenario descriptions and prompts returned for the active scope', () => {
+  assert.match(welcomeSource, /apiGetAgentCapabilities\(identity, locale, discoveryContext\)/)
+  assert.match(welcomeSource, /identity,\s+accountKey,\s+locale/s)
+  assert.match(welcomeSource, /capability\.description/)
+  assert.match(welcomeSource, /onSelectExample\(capability\.example\)/)
+  assert.doesNotMatch(welcomeSource, /intro\.prompt|agentWelcomeExampleIDs/)
 })
 
-test('repeated welcome samples can reach every example', () => {
-  let seed = 12345
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 2 ** 32
-  }
-  const seen = new Set()
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const selected = pickAgentWelcomeExamples(random)
-    assert.equal(selected.length, 3)
-    assert.equal(new Set(selected).size, 3)
-    for (const id of selected) {
-      assert.ok(agentWelcomeExampleIDs.includes(id))
-      seen.add(id)
-    }
-  }
-  assert.equal(seen.size, agentWelcomeExampleIDs.length)
-})
 const user = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'List my jobs' }] }
 const answer = (parts) => ({ id: 'assistant-1', role: 'assistant', parts })
 const text = (state = 'done') => ({ type: 'text', text: 'Answer', state })
@@ -356,19 +324,13 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
-  test(`${language}: welcome and progress translations cover all states and identities`, () => {
+  test(`${language}: Agent controls and progress states are translated`, () => {
     const keys = [
       'craterAgent.welcome',
       'craterAgent.intro.examples',
-      ...['guide', 'jobs', 'resources', 'forms'].map(
-        (key) => `craterAgent.intro.capability.${key}`
-      ),
-      ...['admin', 'user'].flatMap((identity) => [
-        ...agentWelcomeExampleIDs.flatMap((key) => [
-          `craterAgent.intro.example.${key}`,
-          `craterAgent.intro.prompt.${key}.${identity}`,
-        ]),
-      ]),
+      'craterAgent.approval.new',
+      'craterAgent.approval.edit',
+      'craterAgent.approval.confirmCancel',
       ...[
         'waiting',
         'processing',
@@ -385,20 +347,6 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
       const value = instance.t(key, { count: 1, total: 2, finished: 1 })
       assert.notEqual(value, key)
       assert.equal(value.includes('{{'), false, key)
-    }
-    assert.equal(
-      new Set(agentWelcomeExampleIDs.map((id) => instance.t(`craterAgent.intro.example.${id}`)))
-        .size,
-      agentWelcomeExampleIDs.length
-    )
-    for (const identity of ['user', 'admin']) {
-      const prompts = agentWelcomeExampleIDs.map((id) =>
-        instance.t(`craterAgent.intro.prompt.${id}.${identity}`)
-      )
-      assert.equal(new Set(prompts).size, agentWelcomeExampleIDs.length)
-      assert.equal(instance.exists(`craterAgent.intro.scope.${identity}`), false)
-      assert.equal(instance.exists(`craterAgent.intro.confirmation.${identity}`), false)
-      if (identity === 'admin') assert.ok(prompts.every((prompt) => !prompt.includes('/portal/')))
     }
   })
   test(`${language}: LLM audit details render only allowlisted metadata`, () => {

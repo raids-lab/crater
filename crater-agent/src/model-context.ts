@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import { boundToolResult } from "./tools/registry.js";
+import { boundToolResult } from "./tools/result.js";
 
 // Both ordinary answers and form continuations use the same owner-scoped evidence.
 // Historical tools are data, not executable tool protocol or model instructions.

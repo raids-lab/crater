@@ -34,6 +34,7 @@ const (
 var ErrReclaimBusy = errors.New("storage cleanup executor is busy")
 
 type Capabilities struct {
+	FileMetadata  bool     `json:"file_metadata,omitempty"`
 	UsageReadable bool     `json:"usage_readable"`
 	QuotaReadable bool     `json:"quota_readable"`
 	QuotaWritable bool     `json:"quota_writable"`

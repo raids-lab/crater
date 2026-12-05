@@ -21,6 +21,8 @@ import (
 )
 
 const (
+	agentOOMKilled                     = "OOMKilled"
+	agentCompletedReason               = "Completed"
 	agentDiagnosticMaximumEvents       = 20
 	agentDiagnosticMaximumPods         = 20
 	agentDiagnosticMaximumEventMessage = 1_024
@@ -65,7 +67,7 @@ type AgentDiagnosticJob struct {
 type AgentDiagnosticEvent struct {
 	Reason     string    `json:"reason"`
 	Type       string    `json:"type"`
-	Message    string    `json:"message"`
+	Message    string    `json:"-"`
 	Count      int32     `json:"count"`
 	ObjectKind string    `json:"objectKind"`
 	ObservedAt time.Time `json:"observedAt,omitempty"`
@@ -168,6 +170,9 @@ func (s *AgentJobDiagnosticService) snapshotForJob(
 		}
 	}
 	snapshot.Findings = buildAgentDiagnosticFindings(snapshot)
+	for i := range snapshot.Events {
+		snapshot.Events[i].Reason = agentPublicEventReason(snapshot.Events[i].Reason)
+	}
 	return snapshot
 }
 
@@ -471,7 +476,7 @@ func (collector *agentDiagnosticFindingCollector) addTerminations(
 ) {
 	for index := range terminations {
 		state := &terminations[index]
-		if state.Reason == "OOMKilled" {
+		if state.Reason == agentOOMKilled {
 			collector.add("oom-killed", "confirmed", "container termination reason is OOMKilled")
 		} else if state.ExitCode == agentExitCodeSIGKILL {
 			collector.add("sigkill-exit", "observed", "container exited with code 137; this alone does not establish OOM")
@@ -490,7 +495,7 @@ func (collector *agentDiagnosticFindingCollector) addEvents(events []AgentDiagno
 		event := &events[index]
 		message := strings.ToLower(event.Message)
 		reason := strings.ToLower(event.Reason)
-		evidence := event.Reason + ": " + event.Message
+		evidence := agentPublicEventReason(event.Reason) + " event"
 		if strings.Contains(reason, "failedscheduling") {
 			if strings.Contains(message, "insufficient") {
 				collector.add("insufficient-resources", "confirmed", evidence)
@@ -540,4 +545,15 @@ func truncateAgentDiagnosticText(value string, maximum int) string {
 		return value
 	}
 	return string([]rune(value)[:maximum]) + "..."
+}
+
+func agentPublicEventReason(reason string) string {
+	switch reason {
+	case "Scheduled", "FailedScheduling", "Unschedulable", "FailedMount", "FailedAttachVolume",
+		"ErrImagePull", "ImagePullBackOff", "Failed", "Evicted", "Killing", "BackOff", "Unhealthy",
+		"Pulled", "Pulling", "Started", "Created", agentCompletedReason, "Preempted", "DeadlineExceeded":
+		return reason
+	default:
+		return "Other"
+	}
 }

@@ -23,7 +23,14 @@ const expectedGroups = [
     'operationLog.typeGroups.nodes',
     ['SetExclusive', 'CancelExclusive', 'SetUnschedulable', 'CancelUnschedulable', 'DrainNode'],
   ],
-  ['operationLog.typeGroups.agent', ['UpdateLLMConfig', 'ResetLLMConfig']],
+  [
+    'operationLog.typeGroups.agent',
+    ['UpdateLLMConfig', 'ResetLLMConfig', 'UpdateAgentExecutionPolicy'],
+  ],
+  [
+    'operationLog.typeGroups.approvalOrders',
+    ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
+  ],
 ]
 
 const children = (node) => [node?.props?.children].flat(Infinity).filter(Boolean)
@@ -65,11 +72,11 @@ function renderFilter(locale, value = 'all') {
 }
 
 for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
-  test(`${locale}: user approval and existing operations are selectable by group`, () => {
+  test(`${locale}: all supported operation types are selectable`, () => {
     const { tree, t, labels, calls } = renderFilter(locale)
     const nodes = descendants(tree)
     const groups = nodes.filter((node) => node.type === 'DropdownMenuSub')
-    assert.equal(groups.length, 4)
+    assert.equal(groups.length, expectedGroups.length)
     for (const [index, [labelKey, types]] of expectedGroups.entries()) {
       assert.notEqual(t(labelKey), labelKey)
       const group = descendants(groups[index])
@@ -94,7 +101,7 @@ for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
       items.map((node) => node.props.value),
       ['all', ...expectedGroups.flatMap(([, types]) => types)]
     )
-    assert.equal(new Set(items.map((node) => node.props.value)).size, 14)
+    assert.equal(new Set(items.map((node) => node.props.value)).size, items.length)
     assert.equal(text(items[0]), t('operationLog.filters.allTypes'))
     const radio = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
     assert.equal(radio.props.value, 'all')

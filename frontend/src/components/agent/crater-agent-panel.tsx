@@ -1133,7 +1133,39 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       if (!isAgentNavigationDestination(identity, path)) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
-      await navigate({ to: path })
+      const orderInput = part.input as { approvalOrderId?: unknown; editApprovalOrder?: unknown }
+      const orderID = orderInput.approvalOrderId
+      if (typeof orderID === 'number' && Number.isSafeInteger(orderID) && orderID > 0) {
+        if (path === '/admin/more/orders' && identity === 'admin') {
+          await navigate({
+            to: '/admin/more/orders/$id',
+            params: { id: String(orderID) },
+            search: { tab: 'detail' },
+          })
+        } else if (path === '/portal/more/orders' && identity === 'user') {
+          await navigate({
+            to: '/portal/more/orders/$id',
+            params: { id: String(orderID) },
+            search: { edit: orderInput.editApprovalOrder === true ? true : undefined },
+          })
+        } else {
+          throw new Error(t('craterAgent.navigationNotAllowed'))
+        }
+        await saveToolOutput(messageID, part, {
+          status: 'accepted',
+          path,
+          approvalOrderId: orderID,
+        })
+        return
+      }
+      if (
+        path === '/portal/more/orders' &&
+        agentNavigationFormTarget(part.input, path) === 'approval.job-request'
+      ) {
+        await navigate({ to: '/portal/more/orders', search: { requestLock: true } })
+      } else {
+        await navigate({ to: path })
+      }
       if (needsAgentFormOptions(part.input, path)) {
         const target = agentNavigationFormTarget(part.input, path)
         if (!target) throw new Error(t('craterAgent.formChanged'))
@@ -1422,6 +1454,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     <AgentWelcome
                       key={`${identityCacheKey}:${activeConversationID}`}
                       identity={identity}
+                      accountKey={`${identityCacheKey}:${queue ?? 0}`}
+                      pageContext={currentPageContextRef.current()}
                       disabled={busy || awaitingConfirmation}
                       onSelectExample={sendPrompt}
                     />

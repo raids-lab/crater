@@ -3,7 +3,7 @@ import { baseInstructions } from "../prompts/base.js";
 import { platformGuideInstructions } from "../prompts/platform-guide.js";
 import type { AgentIdentity } from "../page-context.js";
 import { jobDiagnosisInstructions } from "./job-diagnosis.js";
-import { platformReadTools, type AgentSkill } from "./types.js";
+import { adminReadTools, platformReadTools, type AgentSkill } from "./types.js";
 
 export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
   const identityInstructions =
@@ -19,22 +19,19 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
       jobDiagnosisInstructions,
       platformUserGuideKnowledge,
     ].join("\n\n"),
-    capabilities: [
-      "解释 Crater 平台的稳定使用流程。",
-      "按当前身份查询授权范围内的作业列表与作业诊断信息。",
-      "查询节点列表、指定节点容量和集群汇总容量。",
-      "根据当前身份提出需要用户确认的页面跳转。",
-    ],
     limitations: [
       "镜像构建只提供说明和列表页面跳转，不支持自动打开或填写构建表单。",
-      "不能读取原始作业日志，也不能保证调度估算等于调度器最终决策。",
+      "作业日志只返回固定诊断类别与计数。调度估算不代表调度器最终决策。",
       "不能创建、修改、停止、删除或重新提交平台资源。",
       "不能越过当前身份和后端对象权限。",
     ],
     activeTools: [
       "navigate_to_page",
       "navigate_to_job_detail",
-      ...platformReadTools,
+      ...platformReadTools.filter(
+        (name) =>
+          identity === "admin" || !adminReadTools.some((tool) => tool === name),
+      ),
     ],
   };
 }

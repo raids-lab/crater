@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode/utf16"
 
@@ -161,6 +162,7 @@ func validateAgentFormContext(form *AgentFormContext) error {
 	if err := validateAgentCurrentValues(form.CurrentValues, paths); err != nil {
 		return err
 	}
+	omitSensitiveApprovalReason(form)
 	return validateAgentFormOptions(form.Options, paths)
 }
 
@@ -236,4 +238,20 @@ func validateAgentCurrentValues(
 		}
 	}
 	return nil
+}
+
+var approvalCredentialMarker = regexp.MustCompile(
+	`(?i)(sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{10,}|eyJ[a-z0-9_-]{10,}\.[a-z0-9_-]+\.[a-z0-9_-]+|` +
+		`(?:password|secret|token|api[ _-]?key|access[ _-]?key|authorization|密码|密钥|凭据|令牌)\s*[:=：]|bearer\s+[a-z0-9_-]{10,})`,
+)
+
+func omitSensitiveApprovalReason(form *AgentFormContext) {
+	if form.CapabilityID != "approval.job-request" && form.CapabilityID != "approval.order-edit" {
+		return
+	}
+	var reason string
+	if raw, present := form.CurrentValues["reason"]; present &&
+		(json.Unmarshal(raw, &reason) != nil || approvalCredentialMarker.MatchString(reason)) {
+		delete(form.CurrentValues, "reason")
+	}
 }

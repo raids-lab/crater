@@ -14,6 +14,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"k8s.io/klog/v2"
 
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -21,6 +25,8 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/constants"
+	"github.com/raids-lab/crater/pkg/extender"
+	"github.com/raids-lab/crater/pkg/monitor"
 )
 
 const (
@@ -42,6 +48,7 @@ func init() {
 type AgentMgr struct {
 	name              string
 	service           *service.AgentConfigService
+	executionPolicy   *service.ConfigService
 	conversations     *service.AgentConversationService
 	runtimeURL        string
 	internalToken     string
@@ -51,6 +58,15 @@ type AgentMgr struct {
 	llmRateByUser     map[uint]*agentLLMRateState
 	diagnostics       *service.AgentJobDiagnosticService
 	platformRead      *service.AgentPlatformReadService
+	agentMonitor      monitor.PrometheusInterface
+	agentKubeClient   kubernetes.Interface
+	agentKubeConfig   *rest.Config
+	admissionReader   ctrlclient.Reader
+	queueWarnings     *extender.QueueWarnings
+	queueQuota        *service.QueueQuotaService
+	billing           *service.BillingService
+	userBans          *service.UserBanService
+	statistics        *service.StatisticsService
 }
 
 func NewAgentMgr(conf *RegisterConfig) Manager {
@@ -61,15 +77,25 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 	return &AgentMgr{
 		name:              "agent",
 		service:           conf.AgentConfigService,
+		executionPolicy:   conf.ConfigService,
 		conversations:     conf.AgentConversationService,
 		runtimeURL:        runtimeURL,
 		internalToken:     internalToken,
 		contextSigningKey: contextSigningKey,
 		available: runtimeErr == nil && len(internalToken) >= 32 && len(contextSigningKey) >= 32 &&
 			internalToken != contextSigningKey,
-		llmRateByUser: make(map[uint]*agentLLMRateState),
-		diagnostics:   service.NewAgentJobDiagnosticService(query.GetDB(), conf.KubeClient),
-		platformRead:  service.NewAgentPlatformReadService(query.GetDB(), conf.KubeClient),
+		llmRateByUser:   make(map[uint]*agentLLMRateState),
+		diagnostics:     service.NewAgentJobDiagnosticService(query.GetDB(), conf.KubeClient),
+		platformRead:    service.NewAgentPlatformReadService(query.GetDB(), conf.KubeClient),
+		agentMonitor:    conf.PrometheusClient,
+		agentKubeClient: conf.KubeClient,
+		agentKubeConfig: conf.KubeConfig,
+		admissionReader: conf.Client,
+		queueWarnings:   conf.QueueWarnings,
+		queueQuota:      conf.QueueQuotaService,
+		billing:         conf.BillingService,
+		userBans:        conf.UserBanService,
+		statistics:      conf.StatisticsService,
 	}
 }
 
@@ -85,6 +111,12 @@ func (mgr *AgentMgr) RegisterPublic(g *gin.RouterGroup) {
 	g.GET("/nodes", mgr.ListAgentNodes)
 	g.GET("/nodes/:name/capacity", mgr.GetAgentNodeCapacity)
 	g.GET("/capacity", mgr.GetAgentClusterCapacity)
+	mgr.registerCoreTools(g)
+	mgr.registerJobReadTools(g)
+	mgr.registerAssetTools(g)
+	mgr.registerAccountTools(g)
+	mgr.registerStorageFileTools(g)
+	mgr.registerApprovalTools(g)
 }
 
 func (mgr *AgentMgr) RegisterProtected(g *gin.RouterGroup) {
@@ -94,6 +126,7 @@ func (mgr *AgentMgr) RegisterProtected(g *gin.RouterGroup) {
 
 func (mgr *AgentMgr) registerAgentConfigRoutes(g *gin.RouterGroup) {
 	g.GET("/availability", mgr.UserGetAgentAvailability)
+	g.POST("/capabilities", mgr.UserGetAgentCapabilities)
 	g.GET("/llm-config", mgr.UserGetPersonalLLMConfig)
 	g.PUT("/llm-config", mgr.UserUpdatePersonalLLMConfig)
 	g.DELETE("/llm-config", mgr.UserDeletePersonalLLMConfig)
@@ -307,6 +340,11 @@ func (mgr *AgentMgr) UserChat(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	policy, err := mgr.executionPolicy.GetAgentExecutionPolicy(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
 	userID := util.GetToken(c).UserID
 	prepared, err := mgr.conversations.PrepareRun(
 		c.Request.Context(), userID, identity, req.ConversationID, req.ParentMessageID, req.Mode, req.Message,
@@ -316,20 +354,26 @@ func (mgr *AgentMgr) UserChat(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	if _, err := mgr.service.ResolveEffectiveConfig(c.Request.Context(), userID); err != nil {
+	effectiveModel, err := mgr.service.ResolveEffectiveConfig(c.Request.Context(), userID)
+	if err != nil {
 		mgr.failAgentRun(c, userID, identity, prepared.RunID, err)
 		resputil.HandleError(c, err)
 		return
 	}
 	prepared.IdentityScope = identity
 	prepared.PageContext = req.PageContext
-	body, err = json.Marshal(prepared)
+	body, err = json.Marshal(struct {
+		*service.PreparedAgentRun
+		ExecutionPolicy service.AgentExecutionPolicy `json:"executionPolicy"`
+		ToolAccess      agentToolAccess              `json:"toolAccess"`
+		ModelMetadata   service.AgentModelMetadata   `json:"modelMetadata"`
+	}{prepared, policy, mgr.toolAccess(c, identity), effectiveModel.PublicMetadata()})
 	if err != nil {
 		mgr.failAgentRun(c, userID, identity, prepared.RunID, err)
 		resputil.HandleError(c, bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent chat request"))
 		return
 	}
-	resp, err := mgr.requestAgentRuntime(c, identity, body, "/chat")
+	resp, err := mgr.requestAgentRuntime(c, identity, body, "/chat", effectiveModel.ModelRouteBinding(mgr.contextSigningKey))
 	if err != nil {
 		mgr.failAgentRun(c, userID, identity, prepared.RunID, err)
 		resputil.HandleError(c, err)
@@ -412,7 +456,7 @@ func (mgr *AgentMgr) UserGenerateTitle(c *gin.Context) {
 		resputil.HandleError(c, bizerr.Internal.ServiceError.Wrap(err, "failed to encode title request"))
 		return
 	}
-	resp, err := mgr.requestAgentRuntime(c, identity, body, "/title")
+	resp, err := mgr.requestAgentRuntime(c, identity, body, "/title", "")
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -445,10 +489,10 @@ func (mgr *AgentMgr) requestAgentRuntime(
 	c *gin.Context,
 	identity service.AgentIdentity,
 	body []byte,
-	endpoint string,
+	endpoint, modelBinding string,
 ) (*http.Response, error) {
 	token := util.GetToken(c)
-	contextToken, err := service.SignAgentContext(token.UserID, token.AccountID, identity, mgr.contextSigningKey)
+	contextToken, err := service.SignAgentModelContext(token.UserID, token.AccountID, identity, mgr.contextSigningKey, modelBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -504,6 +548,10 @@ func (mgr *AgentMgr) ProxyLLMChatCompletion(c *gin.Context) {
 	)
 	if err != nil {
 		writeOpenAIError(c, http.StatusServiceUnavailable, err.Error(), "configuration_error")
+		return
+	}
+	if claims.ModelBinding != "" && !constantTimeTokenEqual(claims.ModelBinding, cfg.ModelRouteBinding(mgr.contextSigningKey)) {
+		writeOpenAIError(c, http.StatusConflict, "model configuration changed during this run", "configuration_error")
 		return
 	}
 	body, err = overrideModel(body, cfg.ModelName)

@@ -36,6 +36,20 @@ export interface AgentAvailability {
   enabled: boolean
 }
 
+export interface AgentCapability {
+  id: string
+  title: string
+  description: string
+  example: string
+}
+
+export const apiGetAgentCapabilities = (
+  identity: AgentIdentity,
+  locale: string,
+  pageContext?: unknown
+) =>
+  agentRequest<AgentCapability[]>('post', 'agent/capabilities', identity, { locale, pageContext })
+
 export interface PersonalLLMConfigInput {
   baseUrl: string
   modelName: string

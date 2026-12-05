@@ -3,6 +3,16 @@ import type { AgentFormCapability } from '@/components/agent/agent-context'
 import type { AgentIdentity } from '@/services/api/agent'
 
 export const agentFormCapabilities = {
+  approvalJobRequest: capability(
+    'approval.job-request',
+    '/portal/more/orders',
+    'Job approval request'
+  ),
+  approvalOrderEdit: capability(
+    'approval.order-edit',
+    '/portal/more/orders/$id',
+    'Approval order edit'
+  ),
   jupyterJob: capability('job.jupyter', '/portal/jobs/new/jupyter-job', 'Jupyter Lab'),
   webIDEJob: capability('job.webide', '/portal/jobs/new/webide-job', 'Web IDE'),
   singleJob: capability('job.single', '/portal/jobs/new/single-job', 'Single Job'),
@@ -109,6 +119,7 @@ export const agentUserNavigationDestinations = [
 
 export const agentAdminNavigationDestinations = [
   '/admin/jobs',
+  '/admin/more/orders',
   '/admin/cluster/nodes',
   '/admin/cluster/resources',
   '/admin/monitor/gpu',

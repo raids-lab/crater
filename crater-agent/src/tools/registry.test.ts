@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { z } from "zod";
 import { convertToModelMessages, type ToolExecutionOptions } from "ai";
 
 import { selectSkill } from "../skills/select.js";
@@ -106,7 +107,12 @@ void test("oversized node arrays keep whole items and disclose omitted records",
 void test("all entry points share read tools; navigation stays role scoped", async () => {
   const user = selectSkill("user");
   const admin = selectSkill("admin");
-  assert.deepEqual(user.activeTools, admin.activeTools);
+  assert.deepEqual(
+    admin.activeTools.filter(
+      (name) => !["list_admin_accounts", "list_admin_users"].includes(name),
+    ),
+    user.activeTools,
+  );
   const context = pageContextSchema.parse({
     route: "/portal/jobs/new/jupyter-job",
     action: "assist-form",
@@ -189,9 +195,8 @@ void test("image builds keep navigation but never enable form patches, including
     assert.ok(!skill.activeTools.includes("propose_form_patch"));
     assert.ok(skill.activeTools.includes("navigate_to_page"));
     const tools = selectSkillTools(skill.activeTools, config, "signed", "user");
-    const schema = tools.navigate_to_page?.inputSchema as {
-      safeParse: (value: unknown) => { success: boolean };
-    };
+    const schema = tools.navigate_to_page?.inputSchema;
+    assert.ok(schema instanceof z.ZodType);
     assert.equal(
       schema.safeParse({
         path: "/portal/env/registry",
@@ -375,9 +380,8 @@ void test("both form proposal paths use the same field value contract", async ()
       "user",
       form,
     );
-    const schema = tools.propose_form_patch?.inputSchema as {
-      safeParse: (value: unknown) => { success: boolean };
-    };
+    const schema = tools.propose_form_patch?.inputSchema;
+    assert.ok(schema instanceof z.ZodType);
     assert.equal(
       schema.safeParse({
         instanceId: form.instanceId,

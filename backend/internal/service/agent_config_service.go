@@ -29,7 +29,8 @@ const (
 
 type EffectiveLLMConfig struct {
 	LLMConfig
-	Source LLMConfigSource
+	Source      LLMConfigSource
+	UsingBackup bool
 }
 
 type PersonalLLMConfigStatus struct {
@@ -121,7 +122,7 @@ func (s *AgentConfigService) ResolveEffectiveConfig(
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load platform LLM configuration")
 	}
 	if isCompleteLLMConfig(platform) {
-		return &EffectiveLLMConfig{LLMConfig: *platform, Source: LLMConfigSourcePlatform}, nil
+		return &EffectiveLLMConfig{LLMConfig: *platform, Source: LLMConfigSourcePlatform, UsingBackup: found}, nil
 	}
 	return nil, bizerr.ServiceError.ServiceUnavailable.New(
 		"LLM is not configured. Configure a personal model or contact an administrator.",

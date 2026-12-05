@@ -491,6 +491,7 @@ func validateAgentContinuationTarget(parts []map[string]json.RawMessage, index i
 }
 
 var agentActionFormRoutes = map[string]string{
+	"approval.job-request":    "/portal/more/orders",
 	"job.jupyter":             "/portal/jobs/new/jupyter-job",
 	"job.webide":              "/portal/jobs/new/webide-job",
 	"job.single":              "/portal/jobs/new/single-job",

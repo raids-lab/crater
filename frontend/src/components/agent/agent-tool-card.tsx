@@ -50,7 +50,7 @@ interface AgentToolCardProps {
   onContinue?: () => Promise<void>
 }
 
-type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled'
+type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled' | 'reused' | 'skipped'
 
 const toolNameKeys: Record<string, string> = {
   list_jobs: 'craterAgent.toolName.listJobs',
@@ -60,6 +60,39 @@ const toolNameKeys: Record<string, string> = {
   list_nodes: 'craterAgent.toolName.listNodes',
   get_node_capacity: 'craterAgent.toolName.nodeCapacity',
   get_cluster_capacity: 'craterAgent.toolName.clusterCapacity',
+  get_gpu_utilization: 'craterAgent.toolName.gpuUtilization',
+  get_job_resource_metrics: 'craterAgent.toolName.jobResourceMetrics',
+  get_job_logs: 'craterAgent.toolName.jobLogs',
+  get_account_queue: 'craterAgent.toolName.accountQueue',
+  get_resource_quota: 'craterAgent.toolName.resourceQuota',
+  get_node_health: 'craterAgent.toolName.nodeHealth',
+  list_models: 'craterAgent.toolName.models',
+  list_datasets: 'craterAgent.toolName.datasets',
+  list_images: 'craterAgent.toolName.images',
+  get_storage_quota: 'craterAgent.toolName.storageQuota',
+  get_job_detail: 'craterAgent.toolName.jobDetail',
+  list_job_pods: 'craterAgent.toolName.jobPods',
+  check_job_admission: 'craterAgent.toolName.jobAdmission',
+  estimate_job_cost: 'craterAgent.toolName.jobCost',
+  list_job_templates: 'craterAgent.toolName.jobTemplates',
+  get_job_template: 'craterAgent.toolName.jobTemplate',
+  get_model_detail: 'craterAgent.toolName.modelDetail',
+  get_dataset_detail: 'craterAgent.toolName.datasetDetail',
+  get_image_detail: 'craterAgent.toolName.imageDetail',
+  list_download_tasks: 'craterAgent.toolName.downloadTasks',
+  list_storage_files: 'craterAgent.toolName.storageFiles',
+  get_file_metadata: 'craterAgent.toolName.fileMetadata',
+  get_current_account: 'craterAgent.toolName.currentAccount',
+  list_my_accounts: 'craterAgent.toolName.myAccounts',
+  list_admin_users: 'craterAgent.toolName.adminUsers',
+  list_admin_accounts: 'craterAgent.toolName.adminAccounts',
+  get_account_resource_usage: 'craterAgent.toolName.accountUsage',
+  get_billing_summary: 'craterAgent.toolName.billingSummary',
+  get_resource_prices: 'craterAgent.toolName.resourcePrices',
+  get_billing_history: 'craterAgent.toolName.billingHistory',
+  get_platform_info: 'craterAgent.toolName.platformInfo',
+  list_approval_orders: 'craterAgent.toolName.approvalOrders',
+  get_approval_order: 'craterAgent.toolName.approvalOrder',
   navigate_to_page: 'craterAgent.toolName.navigate',
   navigate_to_job_detail: 'craterAgent.toolName.navigateJobDetail',
   propose_form_patch: 'craterAgent.toolName.formPatch',
@@ -68,6 +101,10 @@ const toolNameKeys: Record<string, string> = {
 const toolStatusStyles: Record<ToolStatus, string> = {
   waiting:
     'border-blue-200 bg-blue-50/80 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200',
+  reused:
+    'border-sky-200 bg-sky-50/80 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200',
+  skipped:
+    'border-muted-foreground/20 bg-muted/60 text-muted-foreground dark:border-muted-foreground/30',
   success:
     'border-green-200 bg-green-50/80 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200',
   error:
@@ -422,6 +459,8 @@ function ToolFrame({
 
 function ToolStatusIcon({ status }: { status: ToolStatus }) {
   if (status === 'waiting') return <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
+  if (status === 'reused' || status === 'skipped')
+    return <CircleEllipsisIcon className="size-4 shrink-0" />
   if (status === 'success') return <CheckCircle2Icon className="size-4 shrink-0" />
   return <CircleXIcon className="size-4 shrink-0" />
 }
@@ -500,18 +539,24 @@ function resolveToolStatus(
   if (output.assistanceStatus === 'canceled') return 'cancelled'
   if (['waiting', 'running', 'proposed'].includes(String(output.assistanceStatus))) return 'waiting'
   if (part.state !== 'output-available') return 'waiting'
-  if (output.status === 'error' || output.status === 'partial-error') return 'error'
+  if (output.executionStatus === 'skipped') return 'skipped'
+  if (output.executionStatus === 'reused') return 'reused'
+  if (
+    output.executionStatus === 'failed' ||
+    ['error', 'partial-error', 'unavailable'].includes(String(output.status))
+  ) {
+    return 'error'
+  }
   return ['rejected', 'superseded'].includes(String(output.status)) ? 'cancelled' : 'success'
 }
 
 function resolveToolGroupStatus(parts: readonly AgentToolPart[]): ToolStatus {
-  if (
-    parts.some(
-      (part) => resolveToolStatus(part, isRecord(part.output) ? part.output : {}) === 'error'
-    )
+  const statuses = parts.map((part) =>
+    resolveToolStatus(part, isRecord(part.output) ? part.output : {})
   )
-    return 'error'
-  if (parts.some((part) => part.state !== 'output-available')) return 'waiting'
+  for (const status of ['error', 'waiting', 'skipped', 'reused', 'cancelled'] as const) {
+    if (statuses.includes(status)) return status
+  }
   return 'success'
 }
 
