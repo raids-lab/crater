@@ -24,6 +24,7 @@ const (
 	agentActionOptionsError = "options-error"
 	agentActionProposed     = "proposed"
 	agentActionSkipped      = "skipped"
+	agentProposalRunIDKey   = "proposalRunId"
 )
 
 type agentActionInput struct {
@@ -238,6 +239,8 @@ func saveAgentActionProposal(
 			if input.SourceToolCallID != run.TriggerToolCallID {
 				return bizerr.BadRequest.ParameterError.New("Agent proposal action does not match")
 			}
+			// Later continuations change the navigation output but keep this proposal.
+			part[agentProposalRunIDKey] = mustMarshalJSON(run.ID)
 			status = agentActionProposed
 		}
 		before = append(before, part)

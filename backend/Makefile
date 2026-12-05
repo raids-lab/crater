@@ -194,7 +194,7 @@ test-agent-tools: ## Test Agent services without loading cluster configuration.
 	go test internal/service/agent_identity.go internal/service/agent_context.go \
 		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
 		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
-		internal/service/agent_audit_service.go internal/service/agent_audit_service_test.go \
+		internal/service/agent_audit_service.go internal/service/agent_audit_service_test.go internal/service/agent_audit_postgres_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
 		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
 		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \

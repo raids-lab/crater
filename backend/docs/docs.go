@@ -1253,6 +1253,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Legacy platform-admin access to active messages with full parts. The audit UI uses /audit.",
                 "produces": [
                     "application/json"
                 ],
@@ -17672,6 +17673,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditRun"
                     }
+                },
+                "unattributedTools": {
+                    "description": "UnattributedTools contains tools from earlier branches that have no known run.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool"
+                    }
                 }
             }
         },
@@ -17703,6 +17711,9 @@ const docTemplate = `{
                 },
                 "finishedAt": {
                     "type": "integer"
+                },
+                "formAssistance": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string"

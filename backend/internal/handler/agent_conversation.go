@@ -314,6 +314,7 @@ func (mgr *AgentMgr) AdminListAgentConversations(c *gin.Context) {
 // AdminGetAgentConversationMessages returns messages from any Agent conversation.
 //
 //	@Summary		Get Agent conversation messages as an administrator
+//	@Description	Legacy platform-admin access to active messages with full parts. The audit UI uses /audit.
 //	@Tags			Agent Admin
 //	@Produce		json
 //	@Security		Bearer

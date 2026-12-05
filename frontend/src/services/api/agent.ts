@@ -195,7 +195,14 @@ export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery) => {
 
 export interface AdminAgentAuditTool {
   name: string
-  status: 'waiting' | 'success' | 'error' | 'canceled' | 'awaitingConfirmation' | 'unknown'
+  status:
+    | 'waiting'
+    | 'success'
+    | 'error'
+    | 'canceled'
+    | 'superseded'
+    | 'awaitingConfirmation'
+    | 'unknown'
 }
 
 export interface AdminAgentAuditMessage {
@@ -208,7 +215,8 @@ export interface AdminAgentAuditMessage {
 export interface AdminAgentAuditRun {
   id: string
   triggerMessageId: string
-  status: 'running' | 'completed' | 'failed' | 'canceled' | 'unknown'
+  formAssistance?: boolean
+  status: 'running' | 'unconfirmed' | 'completed' | 'failed' | 'canceled' | 'unknown'
   startedAt: number
   finishedAt?: number
   failureReason?:
@@ -224,6 +232,7 @@ export interface AdminAgentAuditRun {
 export interface AdminAgentAuditDetail {
   messages: AdminAgentAuditMessage[]
   runs: AdminAgentAuditRun[]
+  unattributedTools?: AdminAgentAuditTool[]
 }
 
 export const apiAdminGetAgentConversationAudit = (conversationID: string) =>

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { Fragment } from 'react'
+import { RefreshCwIcon } from 'lucide-react'
+import { Fragment, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +12,7 @@ import { toolDisplayName } from '@/components/agent/agent-tool-label'
 import { MarkdownRenderer } from '@/components/form/markdown-renderer'
 
 import {
+  type AdminAgentAuditDetail,
   type AdminAgentAuditMessage,
   type AdminAgentAuditRun,
   type AdminAgentAuditTool,
@@ -21,24 +23,37 @@ import { cn } from '@/lib/utils'
 
 const auditDateFormat = 'yyyy-MM-dd HH:mm:ss'
 
-function AuditTools({ tools }: { tools: AdminAgentAuditTool[] }) {
+function AuditTools({
+  tools,
+  unattributed = false,
+}: {
+  tools: AdminAgentAuditTool[]
+  unattributed?: boolean
+}) {
   const { t } = useTranslation()
   return (
-    <ul className="flex flex-wrap gap-2" aria-label={t('agentAudit.tools')}>
-      {tools.map((tool, index) => (
-        <li key={index}>
-          <Badge variant={tool.status === 'error' ? 'destructive' : 'outline'}>
-            {tool.name === 'unknown' ? t('agentAudit.unknownTool') : toolDisplayName(tool.name, t)}
-            <span aria-hidden="true">·</span>
-            {tool.status === 'unknown'
-              ? t('agentAudit.status.unknown')
-              : t(
-                  `craterAgent.toolStatus.${tool.status === 'canceled' ? 'cancelled' : tool.status}`
-                )}
-          </Badge>
-        </li>
-      ))}
-    </ul>
+    <>
+      {unattributed && (
+        <p className="text-muted-foreground text-xs">{t('agentAudit.unattributedTools')}</p>
+      )}
+      <ul className="flex flex-wrap gap-2" aria-label={t('agentAudit.tools')}>
+        {tools.map((tool, index) => (
+          <li key={index}>
+            <Badge variant={tool.status === 'error' ? 'destructive' : 'outline'}>
+              {tool.name === 'unknown'
+                ? t('agentAudit.unknownTool')
+                : toolDisplayName(tool.name, t)}
+              <span aria-hidden="true">·</span>
+              {tool.status === 'unknown' || tool.status === 'superseded'
+                ? t(`agentAudit.status.${tool.status}`)
+                : t(
+                    `craterAgent.toolStatus.${tool.status === 'canceled' ? 'cancelled' : tool.status}`
+                  )}
+            </Badge>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
@@ -62,7 +77,7 @@ function AuditMessage({ message }: { message: AdminAgentAuditMessage }) {
         ) : (
           <p className="text-muted-foreground">{t('agentAudit.structuredMessage')}</p>
         )}
-        {message.tools?.length ? <AuditTools tools={message.tools} /> : null}
+        {message.tools?.length ? <AuditTools tools={message.tools} unattributed /> : null}
       </div>
     </div>
   )
@@ -73,7 +88,11 @@ function AuditRun({ run, sequence }: { run: AdminAgentAuditRun; sequence: number
   return (
     <div className="space-y-2 rounded-lg border px-3 py-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{t('agentAudit.runNumber', { sequence })}</span>
+        <span className="font-medium">
+          {t(run.formAssistance ? 'agentAudit.formAssistanceRunNumber' : 'agentAudit.runNumber', {
+            sequence,
+          })}
+        </span>
         <Badge variant={run.status === 'failed' ? 'destructive' : 'secondary'}>
           {t(`agentAudit.status.${run.status}`)}
         </Badge>
@@ -104,31 +123,9 @@ function AuditRun({ run, sequence }: { run: AdminAgentAuditRun; sequence: number
   )
 }
 
-export function AdminAgentConversationAudit({ conversationId }: { conversationId: string }) {
+const AuditTranscript = memo(function AuditTranscript({ data }: { data: AdminAgentAuditDetail }) {
   const { t } = useTranslation()
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['admin', 'agent', 'conversations', conversationId, 'audit'],
-    queryFn: () => apiAdminGetAgentConversationAudit(conversationId).then((res) => res.data),
-  })
-
-  if (isLoading) {
-    return (
-      <p className="text-muted-foreground py-8 text-center text-sm">
-        {t('agentAudit.loadingMessages')}
-      </p>
-    )
-  }
-  if (isError && !data) {
-    return (
-      <div className="flex flex-col items-center gap-3 py-8 text-sm">
-        <p>{t('agentAudit.loadFailed')}</p>
-        <Button size="sm" variant="outline" onClick={() => void refetch()}>
-          {t('agentAudit.retry')}
-        </Button>
-      </div>
-    )
-  }
-  if (!data || (!data.messages.length && !data.runs.length)) {
+  if (!data.messages.length && !data.runs.length && !data.unattributedTools?.length) {
     return (
       <p className="text-muted-foreground py-8 text-center text-sm">{t('agentAudit.noMessages')}</p>
     )
@@ -167,7 +164,54 @@ export function AdminAgentConversationAudit({ conversationId }: { conversationId
             ))}
           </section>
         )}
+        {data.unattributedTools?.length ? (
+          <section className="space-y-2 rounded-lg border px-3 py-2.5">
+            <AuditTools tools={data.unattributedTools} unattributed />
+          </section>
+        ) : null}
       </div>
     </ScrollArea>
+  )
+})
+
+export function AdminAgentConversationAudit({ conversationId }: { conversationId: string }) {
+  const { t } = useTranslation()
+  const { data, isLoading, isError, isFetching, isRefetchError, refetch } = useQuery({
+    queryKey: ['admin', 'agent', 'conversations', conversationId, 'audit'],
+    queryFn: () => apiAdminGetAgentConversationAudit(conversationId).then((res) => res.data),
+  })
+
+  if (isLoading) {
+    return (
+      <p className="text-muted-foreground py-8 text-center text-sm">
+        {t('agentAudit.loadingMessages')}
+      </p>
+    )
+  }
+  if (isError && !data) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-8 text-sm">
+        <p>{t('agentAudit.loadFailed')}</p>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          {t('agentAudit.retry')}
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {isRefetchError && (
+          <p role="status" className="text-destructive mr-auto text-sm">
+            {t('agentAudit.refreshFailed')}
+          </p>
+        )}
+        <Button size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+          <RefreshCwIcon className={cn(isFetching && 'motion-safe:animate-spin')} />
+          {t('agentAudit.refresh')}
+        </Button>
+      </div>
+      {data && <AuditTranscript data={data} />}
+    </div>
   )
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -13,13 +14,17 @@ import (
 )
 
 const (
-	auditUnknown   = "unknown"
-	auditToolError = "error"
+	auditUnknown        = "unknown"
+	auditToolError      = "error"
+	auditToolSuperseded = "superseded"
+	auditRunUnconfirmed = "unconfirmed"
 )
 
 type AdminAgentAuditDetail struct {
 	Messages []AdminAgentAuditMessage `json:"messages"`
 	Runs     []AdminAgentAuditRun     `json:"runs"`
+	// UnattributedTools contains tools from earlier branches that have no known run.
+	UnattributedTools []AdminAgentAuditTool `json:"unattributedTools,omitempty"`
 }
 
 type AdminAgentAuditMessage struct {
@@ -32,6 +37,7 @@ type AdminAgentAuditMessage struct {
 type AdminAgentAuditRun struct {
 	ID               string                `json:"id"`
 	TriggerMessageID string                `json:"triggerMessageId"`
+	FormAssistance   bool                  `json:"formAssistance,omitempty"`
 	Status           string                `json:"status"`
 	StartedAt        int64                 `json:"startedAt"`
 	FinishedAt       *int64                `json:"finishedAt,omitempty"`
@@ -42,6 +48,29 @@ type AdminAgentAuditRun struct {
 type AdminAgentAuditTool struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+}
+
+type auditMessagePart struct {
+	Kind          string            `json:"type"`
+	State         string            `json:"state"`
+	Text          string            `json:"text"`
+	ProposalRunID string            `json:"proposalRunId"`
+	Input         json.RawMessage   `json:"input"`
+	OutputStatus  auditOutputStatus `json:"output"`
+}
+
+// auditOutputStatus reads the status of object results without retaining tool evidence.
+type auditOutputStatus string
+
+func (status *auditOutputStatus) UnmarshalJSON(raw []byte) error {
+	var output struct {
+		Status string `json:"status"`
+	}
+	if len(raw) > 0 && raw[0] == '{' {
+		_ = json.Unmarshal(raw, &output)
+	}
+	*status = auditOutputStatus(output.Status)
+	return nil
 }
 
 func (s *AgentConversationService) GetAuditForAdmin(ctx context.Context, conversationID string) (*AdminAgentAuditDetail, error) {
@@ -68,10 +97,10 @@ func (s *AgentConversationService) GetAuditForAdmin(ctx context.Context, convers
 	if err != nil {
 		return nil, err
 	}
-	return buildAdminAgentAudit(runs, messages), nil
+	return buildAdminAgentAudit(runs, messages, time.Now()), nil
 }
 
-func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage) *AdminAgentAuditDetail {
+func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, now time.Time) *AdminAgentAuditDetail {
 	detail := &AdminAgentAuditDetail{
 		Runs:     make([]AdminAgentAuditRun, len(runs)),
 		Messages: make([]AdminAgentAuditMessage, 0, len(messages)),
@@ -82,7 +111,8 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage) 
 		auditRun := AdminAgentAuditRun{
 			ID:               run.ID,
 			TriggerMessageID: run.TriggerMessageID,
-			Status:           auditRunStatus(run.Status),
+			FormAssistance:   run.TriggerToolCallID != "",
+			Status:           auditRunStatus(run, now),
 			StartedAt:        run.StartedAt.UnixMilli(),
 		}
 		if run.FinishedAt != nil {
@@ -100,6 +130,8 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage) 
 		auditMessage := summarizeAuditMessage(message, runs, detail.Runs, runIndexes)
 		if message.SupersededAt == nil {
 			detail.Messages = append(detail.Messages, auditMessage)
+		} else {
+			detail.UnattributedTools = append(detail.UnattributedTools, auditMessage.Tools...)
 		}
 	}
 	return detail
@@ -109,38 +141,24 @@ func summarizeAuditMessage(
 	message *model.AgentMessage, runs []model.AgentRun, auditRuns []AdminAgentAuditRun, runIndexes map[string]int,
 ) AdminAgentAuditMessage {
 	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role}
-	var parts []map[string]json.RawMessage
+	var parts []auditMessagePart
 	_ = json.Unmarshal(message.Parts, &parts)
 	var text strings.Builder
-	actionRuns := auditActionRunIndexes(parts, message.ID, runs, runIndexes)
-	for _, part := range parts {
-		kind := agentPartString(part, "type")
-		if kind == "text" && message.SupersededAt == nil {
-			text.WriteString(agentPartString(part, "text"))
+	for index := range parts {
+		part := &parts[index]
+		if part.Kind == "text" && message.SupersededAt == nil {
+			text.WriteString(part.Text)
 		}
-		if message.Role != agentRoleAssistant || (!strings.HasPrefix(kind, "tool-") && kind != "dynamic-tool") {
+		if message.Role != agentRoleAssistant || (!strings.HasPrefix(part.Kind, "tool-") && part.Kind != "dynamic-tool") {
 			continue
 		}
-		var output agentActionOutput
-		_ = json.Unmarshal(part["output"], &output)
 		tool := AdminAgentAuditTool{
-			Name:   auditToolName(kind),
-			Status: auditToolStatus(kind, agentPartString(part, "state"), &output),
+			Name:   auditToolName(part.Kind),
+			Status: auditToolStatus(part.Kind, part.State, string(part.OutputStatus)),
 		}
-		if kind == agentToolFormPatch {
-			var input agentActionInput
-			_ = json.Unmarshal(part["input"], &input)
-			if index, ok := actionRuns[input.SourceToolCallID]; ok &&
-				runs[index].Status == AgentRunStatusCompleted && output.Status != "superseded" {
-				auditRuns[index].Tools = append(auditRuns[index].Tools, tool)
-				continue
-			}
-			// Older proposals without an explicit run link stay with their message.
-		} else if message.RunID != nil {
-			if index, ok := runIndexes[*message.RunID]; ok {
-				auditRuns[index].Tools = append(auditRuns[index].Tools, tool)
-				continue
-			}
+		if runIndex, ok := auditToolRunIndex(part, message, runs, runIndexes); ok {
+			auditRuns[runIndex].Tools = append(auditRuns[runIndex].Tools, tool)
+			continue
 		}
 		auditMessage.Tools = append(auditMessage.Tools, tool)
 	}
@@ -148,31 +166,40 @@ func summarizeAuditMessage(
 	return auditMessage
 }
 
-func auditActionRunIndexes(
-	parts []map[string]json.RawMessage, messageID string, runs []model.AgentRun, runIndexes map[string]int,
-) map[string]int {
-	// A form continuation appends its proposal to the original assistant message.
-	// The navigation part stores the run ID for the latest continuation of that tool call.
-	actionRuns := make(map[string]int)
-	for _, part := range parts {
-		if agentPartString(part, "type") != agentToolNavigate {
-			continue
+func auditToolRunIndex(
+	part *auditMessagePart, message *model.AgentMessage, runs []model.AgentRun, runIndexes map[string]int,
+) (int, bool) {
+	if part.Kind == agentToolFormPatch {
+		var input *agentActionInput
+		if json.Unmarshal(part.Input, &input) != nil || input == nil {
+			return 0, false
 		}
-		var output agentActionOutput
-		_ = json.Unmarshal(part["output"], &output)
-		callID := agentPartString(part, "toolCallId")
-		if index, ok := runIndexes[output.RunID]; ok && callID != "" &&
-			runs[index].TriggerMessageID == messageID && runs[index].TriggerToolCallID == callID {
-			actionRuns[callID] = index
+		if input.SourceToolCallID != "" {
+			index, ok := runIndexes[part.ProposalRunID]
+			if !ok {
+				return 0, false
+			}
+			run := &runs[index]
+			return index, run.TriggerMessageID == message.ID &&
+				run.TriggerToolCallID == input.SourceToolCallID && run.Status == AgentRunStatusCompleted
 		}
 	}
-	return actionRuns
+	if message.RunID == nil {
+		return 0, false
+	}
+	index, ok := runIndexes[*message.RunID]
+	return index, ok
 }
 
-func auditRunStatus(status string) string {
-	switch status {
-	case AgentRunStatusRunning, AgentRunStatusCompleted, AgentRunStatusFailed, AgentRunStatusCanceled:
-		return status
+func auditRunStatus(run *model.AgentRun, now time.Time) string {
+	switch run.Status {
+	case AgentRunStatusRunning:
+		if run.StartedAt.Before(now.Add(-agentContextLifetime)) {
+			return auditRunUnconfirmed
+		}
+		return AgentRunStatusRunning
+	case AgentRunStatusCompleted, AgentRunStatusFailed, AgentRunStatusCanceled:
+		return run.Status
 	default:
 		return auditUnknown
 	}
@@ -208,20 +235,18 @@ func auditToolName(kind string) string {
 	}
 }
 
-func auditToolStatus(kind, state string, output *agentActionOutput) string {
+func auditToolStatus(kind, state, outputStatus string) string {
 	switch {
-	case state == agentToolStateError, output.Status == auditToolError, output.Status == "partial-error",
-		output.AssistanceStatus == AgentRunStatusFailed, output.AssistanceStatus == agentActionOptionsError:
+	case state == agentToolStateError, outputStatus == auditToolError, outputStatus == "partial-error":
 		return auditToolError
-	case state == "output-denied", output.Status == agentActionRejected, output.Status == "superseded",
-		output.AssistanceStatus == AgentRunStatusCanceled:
+	case outputStatus == auditToolSuperseded:
+		return auditToolSuperseded
+	case state == "output-denied", outputStatus == agentActionRejected:
 		return AgentRunStatusCanceled
 	case state == "approval-requested", state == agentToolStatePending &&
 		(kind == agentToolNavigate || kind == agentToolNavigateJob || kind == agentToolFormPatch):
 		return "awaitingConfirmation"
-	case state == agentToolStatePending, state == "input-streaming", state == "approval-responded",
-		output.AssistanceStatus == AgentRunStatusRunning, output.AssistanceStatus == agentActionWaiting,
-		output.AssistanceStatus == agentActionProposed:
+	case state == agentToolStatePending, state == "input-streaming", state == "approval-responded":
 		return "waiting"
 	case state == agentToolStateAvailable:
 		return "success"
