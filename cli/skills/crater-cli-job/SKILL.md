@@ -1,6 +1,6 @@
 ---
 name: crater-cli-job
-version: 0.6.1
+version: 0.6.2
 description: "Use Crater CLI to inspect, create, connect to, execute commands in, stop, and snapshot jobs."
 metadata:
   requires:
@@ -17,6 +17,7 @@ Use this skill when the user asks to operate Crater jobs from the CLI: list jobs
 ## Command Map
 
 - List jobs: `crater job ls [--search TEXT] [--page N] [--page-size N] [--all-pages]`
+- Diagnose the active account queue: `crater job queue [--mine] --json --no-interactive`
 - Detail surfaces: `crater job get|events|yaml|template <jobName>`
 - Pod list: `crater job pods <jobName> [--status STATUS] [--search TEXT] [--page N] [--page-size N] [--all-pages]`
 - Logs: `crater job logs <jobName> [--pod POD | --all-pods] [-c CONTAINER | --all-containers]`

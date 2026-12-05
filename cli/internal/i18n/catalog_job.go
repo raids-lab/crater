@@ -2,6 +2,18 @@ package i18n
 
 var catalogJob = map[Language]map[string]string{
 	En: {
+		"job_queue_short":                         "Show queued jobs in the active account",
+		"job_queue_flag_mine":                     "Show only your queued jobs",
+		"admin_job_queue_short":                   "Show queued jobs across accounts",
+		"admin_job_queue_flag_account":            "Filter by numeric account ID",
+		"job_queue_table_account":                 "Account",
+		"job_queue_table_wait":                    "Wait",
+		"job_queue_empty":                         "No queued jobs.",
+		"job_queue_reasons_unavailable":           "Some scheduling reasons could not be loaded.",
+		"job_queue_reason_QueueQuotaExceeded":     "Queue quota exceeded",
+		"job_queue_reason_BlockedByTimedOutJob":   "Blocked by a job that exceeded its waiting limit",
+		"job_queue_reason_ExceedsQueueCapability": "Request exceeds queue capacity",
+
 		"flag_alert":            "Enable job alert",
 		"flag_batch-days":       "Batch job running days threshold",
 		"flag_command":          "Command to run",
@@ -176,6 +188,18 @@ var catalogJob = map[Language]map[string]string{
 		"table_url":          "URL",
 	},
 	ZhCN: {
+		"job_queue_short":                         "查看当前账户的排队作业",
+		"job_queue_flag_mine":                     "只查看我的排队作业",
+		"admin_job_queue_short":                   "查看各账户的排队作业",
+		"admin_job_queue_flag_account":            "按账户数字 ID 筛选",
+		"job_queue_table_account":                 "账户",
+		"job_queue_table_wait":                    "等待时长",
+		"job_queue_empty":                         "暂无排队作业。",
+		"job_queue_reasons_unavailable":           "部分调度原因暂不可用。",
+		"job_queue_reason_QueueQuotaExceeded":     "队列配额不足",
+		"job_queue_reason_BlockedByTimedOutJob":   "被等待超时的作业阻塞",
+		"job_queue_reason_ExceedsQueueCapability": "资源请求超出队列容量",
+
 		"flag_alert":            "开启作业告警",
 		"flag_batch-days":       "批处理作业运行天数阈值",
 		"flag_command":          "要运行的命令",

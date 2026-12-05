@@ -1,0 +1,133 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- zh-CN/01-current-account-table/argv --
+crater job queue --no-interactive
+-- zh-CN/01-current-account-table/exit --
+0
+-- zh-CN/01-current-account-table/stdout --
+平台作业名                         账户               所有者           阶段         等待时长     资源                         原因
+vcjob-alice-train                  Public             alice            Pending      3m0s         cpu=2,memory=4Gi             队列配额不足
+vcjob-bob-notebook                 Public             bob              Inqueue      1m30s        cpu=1                        -
+-- zh-CN/01-current-account-table/stderr --
+-- zh-CN/02-mine-json/argv --
+crater job queue --mine --json
+-- zh-CN/02-mine-json/exit --
+0
+-- zh-CN/02-mine-json/stdout --
+{
+  "data": {
+    "queue": {
+      "observedAt": "2026-12-05T08:03:00Z",
+      "jobs": [
+        {
+          "name": "notebook",
+          "jobName": "vcjob-bob-notebook",
+          "jobType": "jupyter",
+          "accountId": 1,
+          "account": "Public",
+          "userInfo": {
+            "username": "bob",
+            "nickname": "Bob"
+          },
+          "resources": {
+            "cpu": "1"
+          },
+          "createdAt": "2026-12-05T08:01:30Z",
+          "phase": "Inqueue"
+        }
+      ],
+      "reasonsAvailable": true
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/02-mine-json/stderr --
+-- zh-CN/03-admin-all-table/argv --
+crater admin job queue --no-interactive
+-- zh-CN/03-admin-all-table/exit --
+0
+-- zh-CN/03-admin-all-table/stdout --
+部分调度原因暂不可用。
+平台作业名                         账户               所有者           阶段         等待时长     资源                         原因
+vcjob-alice-train                  Public             alice            Pending      3m0s         cpu=2,memory=4Gi             队列配额不足
+vcjob-bob-notebook                 Public             bob              Inqueue      1m30s        cpu=1                        -
+vcjob-carol-ddp                    Project            carol            Init         5s           nvidia.com/gpu=2             -
+-- zh-CN/03-admin-all-table/stderr --
+-- zh-CN/04-admin-account-json/argv --
+crater admin job queue --account 7 --json
+-- zh-CN/04-admin-account-json/exit --
+0
+-- zh-CN/04-admin-account-json/stdout --
+{
+  "data": {
+    "queue": {
+      "observedAt": "2026-12-05T08:03:00Z",
+      "jobs": [
+        {
+          "name": "ddp",
+          "jobName": "vcjob-carol-ddp",
+          "jobType": "pytorch",
+          "accountId": 7,
+          "account": "Project",
+          "userInfo": {
+            "username": "carol",
+            "nickname": "Carol"
+          },
+          "resources": {
+            "nvidia.com/gpu": "2"
+          },
+          "createdAt": "2026-12-05T08:02:55Z",
+          "phase": "Init"
+        }
+      ],
+      "reasonsAvailable": false
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/04-admin-account-json/stderr --
+-- zh-CN/05-admin-empty-json/argv --
+crater admin job queue --account 999 --json
+-- zh-CN/05-admin-empty-json/exit --
+0
+-- zh-CN/05-admin-empty-json/stdout --
+{
+  "data": {
+    "queue": {
+      "observedAt": "2026-12-05T08:03:00Z",
+      "jobs": [],
+      "reasonsAvailable": false
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/05-admin-empty-json/stderr --
+-- zh-CN/06-admin-empty-table/argv --
+crater admin job queue --account 999 --no-interactive
+-- zh-CN/06-admin-empty-table/exit --
+0
+-- zh-CN/06-admin-empty-table/stdout --
+部分调度原因暂不可用。
+暂无排队作业。
+-- zh-CN/06-admin-empty-table/stderr --
+-- zh-CN/07-extra-arg-json/argv --
+crater job queue extra --json
+-- zh-CN/07-extra-arg-json/exit --
+2
+-- zh-CN/07-extra-arg-json/stdout --
+-- zh-CN/07-extra-arg-json/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "crater job queue 的参数过多：收到 1 个，最多允许 0 个"
+}
+-- zh-CN/08-admin-invalid-account-json/argv --
+crater admin job queue --account invalid --json
+-- zh-CN/08-admin-invalid-account-json/exit --
+2
+-- zh-CN/08-admin-invalid-account-json/stdout --
+-- zh-CN/08-admin-invalid-account-json/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "invalid argument \"invalid\" for \"--account\" flag: strconv.ParseUint: parsing \"invalid\": invalid syntax"
+}
