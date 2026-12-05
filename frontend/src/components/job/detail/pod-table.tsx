@@ -40,12 +40,15 @@ import { PodDetail, apiJobGetPods } from '@/services/api/vcjob'
 
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
+import { REFETCH_INTERVAL } from '@/lib/constants'
+
 import PodIngressDialog from './ingress'
 
 interface PodTableProps {
   jobName: string
   userName: string
   jobType?: string
+  watchPodStartup: boolean
 }
 
 const getHeader = (key: string): string => {
@@ -151,7 +154,7 @@ const PodInfo = ({
   )
 }
 
-export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
+export const PodTable = ({ jobName, userName, jobType, watchPodStartup }: PodTableProps) => {
   const [showLog, setShowLog] = useState<NamespacedName>()
   const [showTerminal, setShowTerminal] = useState<NamespacedName>()
   const [showIngress, setShowIngress] = useState<NamespacedName>()
@@ -164,6 +167,11 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
     queryFn: () => apiJobGetPods(jobName),
     select: (res) => res.data.sort((a, b) => a.name.localeCompare(b.name)),
     enabled: !!jobName,
+    refetchInterval: (query) => {
+      if (!watchPodStartup || query.state.status === 'error') return false
+      const pods = query.state.data?.data
+      return !pods?.length || pods.some((pod) => pod.phase === 'Pending') ? REFETCH_INTERVAL : false
+    },
   })
 
   const columns: ColumnDef<PodDetail>[] = useMemo(
