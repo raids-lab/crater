@@ -124,6 +124,7 @@ func (mgr *AgentMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/subjects", mgr.AdminListAgentSubjects)
 	g.GET("/conversations", mgr.AdminListAgentConversations)
 	g.GET("/conversations/:id/messages", mgr.AdminGetAgentConversationMessages)
+	g.GET("/conversations/:id/audit", mgr.AdminGetAgentConversationAudit)
 }
 
 func resolveAgentIdentity(c *gin.Context) (service.AgentIdentity, error) {
