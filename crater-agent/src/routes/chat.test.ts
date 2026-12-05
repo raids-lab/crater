@@ -226,6 +226,180 @@ void test("query nodes before proposing both requested pages without form assist
   );
 });
 
+for (const scenario of [
+  "empty answer",
+  "preamble only",
+  "canceled",
+  "navigation card",
+] as const) {
+  void test(`read-only query with ${scenario} records the correct outcome`, async (t) => {
+    const config = {
+      port: 8000,
+      backendInternalURL: "http://backend.invalid",
+      internalToken: "isolated-test-internal-token-value",
+    };
+    const abort = new AbortController();
+    let modelCalls = 0;
+    let nodeQueries = 0;
+    const completions: {
+      status: string;
+      message: UIMessage;
+      error?: string;
+    }[] = [];
+    const modelResponse = (delta: object, finishReason: string) => {
+      const chunks = [
+        { choices: [{ index: 0, delta, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: finishReason }] },
+      ];
+      return new Response(
+        chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") +
+          "data: [DONE]\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    t.mock.method(
+      globalThis,
+      "fetch",
+      (input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.endsWith("/llm/chat/completions")) {
+          if (modelCalls++ === 0) {
+            return Promise.resolve(
+              modelResponse(
+                {
+                  ...(scenario === "preamble only"
+                    ? { content: "我先查一下节点。" }
+                    : {}),
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "nodes",
+                      type: "function",
+                      function: { name: "list_nodes", arguments: "{}" },
+                    },
+                  ],
+                },
+                "tool_calls",
+              ),
+            );
+          }
+          if (scenario === "canceled") {
+            const signal = init?.signal;
+            assert.ok(signal);
+            return new Promise<Response>((_resolve, reject) => {
+              const rejectAbort = () =>
+                reject(new DOMException("Test request aborted", "AbortError"));
+              if (signal.aborted) rejectAbort();
+              else
+                signal.addEventListener("abort", rejectAbort, { once: true });
+            });
+          }
+          if (scenario === "navigation card") {
+            return Promise.resolve(
+              modelResponse(
+                {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "navigate",
+                      type: "function",
+                      function: {
+                        name: "navigate_to_page",
+                        arguments: JSON.stringify({
+                          path: "/portal/jobs/new/jupyter-job",
+                          label: "New Jupyter job",
+                          reason: "Open the requested form",
+                          assistForm: false,
+                        }),
+                      },
+                    },
+                  ],
+                },
+                "tool_calls",
+              ),
+            );
+          }
+          return Promise.resolve(modelResponse({ content: "   " }, "stop"));
+        }
+        if (url.endsWith("/api/agent/nodes")) {
+          nodeQueries++;
+          return Promise.resolve(
+            Response.json({ code: 0, data: [{ name: "worker-1" }] }),
+          );
+        }
+        assert.ok(url.endsWith("/complete"), `unexpected request: ${url}`);
+        assert.ok(typeof init?.body === "string");
+        completions.push(JSON.parse(init.body) as (typeof completions)[number]);
+        return Promise.resolve(Response.json({ code: 0 }));
+      },
+    );
+
+    const response = await createChatRoutes(config).request("/chat", {
+      method: "POST",
+      signal: abort.signal,
+      headers: {
+        Authorization: `Bearer ${config.internalToken}`,
+        "X-Crater-Agent-Context": "signed-test-context",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        runId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+        messages: [
+          {
+            id: "question",
+            role: "user",
+            parts: [{ type: "text", text: "当前有哪些可调度节点？" }],
+          },
+        ],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok(response.body);
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream())
+      .getReader();
+    let stream = "";
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      stream += next.value;
+      if (
+        scenario === "canceled" &&
+        stream.includes('"type":"tool-output-available"')
+      ) {
+        abort.abort();
+      }
+    }
+
+    assert.equal(nodeQueries, 1);
+    assert.equal(completions.length, 1);
+    assert.match(stream, /worker-1/);
+    const completion = completions[0];
+    assert.ok(completion);
+    assert.ok(
+      completion.message.parts.some(
+        (part) =>
+          part.type === "tool-list_nodes" && part.state === "output-available",
+      ),
+    );
+    if (scenario === "navigation card") {
+      assert.equal(completion.status, "completed");
+      assert.match(stream, /"toolName":"navigate_to_page"/);
+      assert.doesNotMatch(stream, /"type":"error"/);
+    } else if (scenario === "canceled") {
+      assert.equal(completion.status, "canceled");
+      assert.doesNotMatch(stream, /未生成最终答复/);
+    } else {
+      assert.equal(completion.status, "failed");
+      assert.match(completion.error ?? "", /未生成最终答复/);
+      assert.match(
+        stream,
+        /"type":"error","errorText":"[^"]*未生成最终答复[^"]*重试/,
+      );
+    }
+  });
+}
+
 void test("whole-message budgeting preserves the answer and navigation but not oversized read evidence", () => {
   const message: UIMessage = {
     id: "large-answer",
