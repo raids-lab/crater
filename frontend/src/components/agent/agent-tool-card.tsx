@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next'
 import {
   CheckCircle2Icon,
   CheckIcon,
@@ -18,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 import type { AgentFormPatch, AgentFormRuntime } from '@/components/agent/agent-context'
+import { toolDisplayName } from '@/components/agent/agent-tool-label'
 import {
   isAgentNavigationDestination,
   needsAgentFormOptions,
@@ -51,19 +51,6 @@ interface AgentToolCardProps {
 }
 
 type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled'
-
-const toolNameKeys: Record<string, string> = {
-  list_jobs: 'craterAgent.toolName.listJobs',
-  get_job_diagnostic_snapshot: 'craterAgent.toolName.jobDiagnostic',
-  get_job_diagnostic_snapshots: 'craterAgent.toolName.jobDiagnostics',
-  get_job_scheduling_diagnosis: 'craterAgent.toolName.schedulingDiagnosis',
-  list_nodes: 'craterAgent.toolName.listNodes',
-  get_node_capacity: 'craterAgent.toolName.nodeCapacity',
-  get_cluster_capacity: 'craterAgent.toolName.clusterCapacity',
-  navigate_to_page: 'craterAgent.toolName.navigate',
-  navigate_to_job_detail: 'craterAgent.toolName.navigateJobDetail',
-  propose_form_patch: 'craterAgent.toolName.formPatch',
-}
 
 const toolStatusStyles: Record<ToolStatus, string> = {
   waiting:
@@ -508,11 +495,6 @@ function resolveToolGroupStatus(parts: readonly AgentToolPart[]): ToolStatus {
     return 'error'
   if (parts.some((part) => part.state !== 'output-available')) return 'waiting'
   return 'success'
-}
-
-function toolDisplayName(toolName: string, t: TFunction) {
-  const key = toolNameKeys[toolName]
-  return key ? t(key) : toolName
 }
 
 function parsePatches(value: unknown): AgentFormPatch[] {
