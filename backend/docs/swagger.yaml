@@ -290,6 +290,7 @@ definitions:
     - ProgressExpired
     - Verifying
     - PublishFailed
+    - VerificationTimedOut
     - IntegrityFailed
     - Completed
     type: string
@@ -307,6 +308,7 @@ definitions:
     - FileUploadProgressExpired
     - FileUploadVerifying
     - FileUploadPublishFailed
+    - FileUploadVerificationTimedOut
     - FileUploadIntegrityFailed
     - FileUploadTransferComplete
   github_com_raids-lab_crater_dao_model.FileUploadSessionStatus:
@@ -1015,6 +1017,19 @@ definitions:
       total:
         type: integer
     type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.FileUploadTaskResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp:
     properties:
       items:
@@ -1212,18 +1227,6 @@ definitions:
       msg:
         type: string
     type: object
-  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp:
-    properties:
-      code:
-        description: 依然保持 int (ErrorCode) 类型
-        type: integer
-      data:
-        items:
-          $ref: '#/definitions/internal_handler.FileUploadTaskResp'
-        type: array
-      msg:
-        type: string
-    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo:
     properties:
       code:
@@ -1365,6 +1368,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_FileUploadTaskResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp'
       msg:
         type: string
     type: object
@@ -3017,6 +3030,8 @@ definitions:
     properties:
       confirmedBytes:
         type: integer
+      failureReason:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEventKind'
       id:
         type: integer
       status:
@@ -10271,11 +10286,28 @@ paths:
       - approvalorder
   /v1/approvalorder/uploads:
     get:
+      parameters:
+      - description: Page number, starting at 1
+        in: query
+        name: page
+        type: integer
+      - description: Items per page (1–200)
+        in: query
+        name: page_size
+        type: integer
+      - description: File name, target directory or status
+        in: query
+        name: search
+        type: string
+      - description: Sort fields, with - for descending
+        in: query
+        name: sort
+        type: string
       responses:
         "200":
-          description: OK
+          description: Explicit page; without pagination data is an array
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_FileUploadTaskResp'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_FileUploadTaskResp'
       security:
       - Bearer: []
       summary: List my large-file upload tasks

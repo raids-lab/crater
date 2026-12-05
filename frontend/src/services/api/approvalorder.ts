@@ -40,6 +40,7 @@ export interface LargeFileUpload {
 export interface FileUploadSession {
   id: number
   status: 'Waiting' | 'Queued' | 'Uploading' | 'Verifying' | 'Completed'
+  failureReason?: 'IntegrityFailed' | 'PublishFailed' | 'VerificationTimedOut'
   confirmedBytes: number
 }
 
@@ -127,8 +128,11 @@ export const apiGetApprovalOrderSummary = (signal?: AbortSignal) => {
 }
 export const fileUploadTasksQueryKey = ['portal', 'file-upload-tasks'] as const
 
-export const listMyFileUploadTasks = () =>
-  apiV1Get<IResponse<FileUploadTask[]>>('approvalorder/uploads')
+export const listMyFileUploadTasks = (params: RemoteTableParams, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IPage<FileUploadTask>>>('approvalorder/uploads', {
+    searchParams: buildRemoteSearchParams(params),
+    signal,
+  })
 
 export const getFileUploadEvents = (id: number) =>
   apiV1Get<IResponse<FileUploadEvent[]>>(`approvalorder/${id}/upload-events`)

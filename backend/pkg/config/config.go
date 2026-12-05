@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
@@ -160,6 +161,10 @@ type Config struct {
 			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
 			// MaxMiBPerSecond caps each stream. Zero uses the default.
 			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
+			// Shared staging budgets apply even on storage without directory quotas.
+			MaxStagingGiBPerUser       int `json:"maxStagingGiBPerUser,omitempty"`
+			MaxStagingGiBTotal         int `json:"maxStagingGiBTotal,omitempty"`
+			VerificationTimeoutMinutes int `json:"verificationTimeoutMinutes,omitempty"`
 		} `json:"largeFileUpload,omitempty"`
 
 		Reclaim struct {
@@ -692,6 +697,15 @@ const (
 	defaultStorageQuotaToolboxLabelSelector = "app=rook-ceph-tools"
 	defaultStorageQuotaCephFSName           = "cephfs"
 )
+
+// UploadVerificationTimeout bounds one checksum and publication attempt.
+func (c *Config) UploadVerificationTimeout() time.Duration {
+	minutes := c.Storage.LargeFileUpload.VerificationTimeoutMinutes
+	if minutes <= 0 {
+		minutes = 120
+	}
+	return time.Duration(minutes) * time.Minute
+}
 
 func (c *Config) StorageQuotaRookNamespace() string {
 	if value := strings.TrimSpace(c.Storage.Quota.RookNamespace); value != "" {

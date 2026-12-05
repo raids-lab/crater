@@ -1827,6 +1827,7 @@ func main() {
 		agentRunActionMigration(),
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
+		uploadRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1875,6 +1876,9 @@ func main() {
 		}
 
 		if err := createDatasetReclaimIndexes(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
 			return err
 		}
 
@@ -2164,6 +2168,37 @@ func fileUploadColumnsMigration(id string, columns ...string) *gormigrate.Migrat
 			return nil
 		},
 	}
+}
+
+func createUploadHistoryIndex(tx *gorm.DB) error {
+	return tx.Exec("CREATE INDEX IF NOT EXISTS idx_upload_task_history ON approval_orders (creator_id, created_at DESC, id DESC) " +
+		"WHERE type = 'large-file-upload' AND deleted_at IS NULL").Error
+}
+
+func uploadRecoveryMigration() *gormigrate.Migration {
+	m := fileUploadColumnsMigration("202612060001", "LastProgressAt", "StageReservedBytes", "StageReservedAt",
+		"VerificationAttempt", "VerifyUntil", "FailureReason")
+	addColumns := m.Migrate
+	m.Migrate = func(tx *gorm.DB) error {
+		if err := addColumns(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
+			return err
+		}
+		// Preserve the retention window and capacity already consumed by pre-upgrade sessions.
+		return tx.Model(&model.FileUploadSession{}).
+			Where("confirmed_bytes > 0 AND status <> ? AND last_progress_at IS NULL", model.FileUploadSessionCompleted).
+			UpdateColumns(map[string]any{"last_progress_at": gorm.Expr("updated_at"), "stage_reserved_bytes": gorm.Expr("confirmed_bytes")}).Error
+	}
+	dropColumns := m.Rollback
+	m.Rollback = func(tx *gorm.DB) error {
+		if err := tx.Exec("DROP INDEX IF EXISTS idx_upload_task_history").Error; err != nil {
+			return err
+		}
+		return dropColumns(tx)
+	}
+	return m
 }
 
 func jobClientInfoMigration() *gormigrate.Migration {

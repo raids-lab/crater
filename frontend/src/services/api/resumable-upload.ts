@@ -42,6 +42,28 @@ export async function waitForUploadSlot(
   }
 }
 
+// Each chunk renews on commit. The heartbeat covers time spent sending through a
+// buffering proxy and never turns a paused or expired session back into an upload.
+export function keepUploadLease(id: number) {
+  const controller = new AbortController()
+  let timer: number
+  const schedule = () => {
+    timer = window.setTimeout(() => {
+      void apiClient
+        .post(`${uploadPath(id)}/heartbeat`, { signal: controller.signal, retry: 0 })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!controller.signal.aborted) schedule()
+        })
+    }, 20_000)
+  }
+  schedule()
+  return () => {
+    controller.abort()
+    window.clearTimeout(timer)
+  }
+}
+
 export const getUploadState = (id: number, signal: AbortSignal) =>
   apiClient.get(uploadPath(id), { signal, retry: 0 }).json<IResponse<UploadState>>()
 

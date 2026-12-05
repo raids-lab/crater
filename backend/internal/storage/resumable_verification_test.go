@@ -106,7 +106,7 @@ func TestResumableVerificationAndLeaseRecovery(t *testing.T) {
 		_, err := requestUploadVerification(db.WithContext(ctx), s.ID, s.UserID)
 		return err
 	}))
-	processed, err := verifyNextUpload(db)
+	processed, err := verifyNextUpload(db, VerifyUploadClaim)
 	checkUploadTest(t, err)
 	if !processed {
 		t.Fatal("worker missed a committed verification after the browser disconnected")
@@ -160,7 +160,7 @@ func TestWorkerRejectsUnapprovedFileContents(t *testing.T) {
 	checkUploadTest(t, storeResumableChunk(t.Context(), strings.NewReader(wrong), &s, 0, s.SizeBytes))
 	_, err := requestUploadVerification(db, s.ID, s.UserID)
 	checkUploadTest(t, err)
-	processed, err := verifyNextUpload(db)
+	processed, err := verifyNextUpload(db, VerifyUploadClaim)
 	checkUploadTest(t, err)
 	checkUploadTest(t, db.First(&s, s.ID).Error)
 	if !processed || s.ConfirmedBytes != 0 || s.Status != model.FileUploadSessionWaiting {

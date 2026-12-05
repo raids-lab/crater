@@ -17,7 +17,7 @@ import { ApprovalOrderStatusBadge } from '@/components/badge/approvalorder-badge
 import { TimeDistance } from '@/components/custom/time-distance'
 import { FileSizeComponent } from '@/components/file/file-size'
 import PageTitle from '@/components/layout/page-title'
-import { DataTable } from '@/components/query-table'
+import { RemoteDataTable } from '@/components/query-table/remote'
 
 import {
   type FileUploadTask,
@@ -25,18 +25,21 @@ import {
   listMyFileUploadTasks,
 } from '@/services/api/approvalorder'
 
+import useRemoteTableState from '@/hooks/use-remote-table-state'
+
 export const Route = createFileRoute('/portal/files/upload-tasks/')({
   component: UploadTasksPage,
 })
 
 function UploadTasksPage() {
   const { t } = useTranslation()
+  const tableState = useRemoteTableState('portal-file-upload-tasks')
   const query = useQuery({
-    queryKey: fileUploadTasksQueryKey,
-    queryFn: listMyFileUploadTasks,
+    queryKey: [...fileUploadTasksQueryKey, tableState.params],
+    queryFn: ({ signal }) => listMyFileUploadTasks(tableState.params, signal),
     select: (res) => res.data,
     refetchInterval: (current) =>
-      current.state.data?.data.some(
+      current.state.data?.data.items.some(
         (task) =>
           task.status === 'Pending' ||
           task.status === 'Queued' ||
@@ -145,8 +148,9 @@ function UploadTasksPage() {
           </Link>
         </Button>
       </PageTitle>
-      <DataTable
-        storageKey="portal-file-upload-tasks"
+      <RemoteDataTable
+        state={tableState}
+        getRowId={(row) => String(row.id)}
         query={query}
         columns={columns}
         toolbarConfig={{

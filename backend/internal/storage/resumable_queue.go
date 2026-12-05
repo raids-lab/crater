@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -17,7 +18,7 @@ import (
 
 // Active browser operations renew the lease. An abandoned reservation becomes
 // available after this interval. A request still writing holds its row lock.
-const uploadQueueLease = 30 * time.Second
+const uploadQueueLease = 2 * time.Minute
 
 func queueResumableUpload(c *gin.Context) {
 	updateResumableQueueEntry(c, true)
@@ -33,29 +34,34 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 		resputil.HandleError(c, err)
 		return
 	}
-	db := query.GetDB().WithContext(c.Request.Context())
-	var session model.FileUploadSession
+	session, err := changeResumableQueueEntry(query.GetDB().WithContext(c.Request.Context()), id, userID, start)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	writeResumableUploadResponse(c, &session)
+}
+
+func changeResumableQueueEntry(db *gorm.DB, id, userID uint, start bool) (session model.FileUploadSession, err error) {
+	session, err = loadResumableUpload(db, id, userID)
+	if err != nil || session.Status == model.FileUploadSessionCompleted || session.Status == model.FileUploadSessionVerifying {
+		return session, err
+	}
 	err = db.Transaction(func(tx *gorm.DB) error {
+		// Wait for this transfer before acquiring the shared admission lock.
+		// Admission and lease recovery skip rows that other transfers already own.
+		var err error
+		session, err = loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
+		if err != nil || session.Status == model.FileUploadSessionCompleted || session.Status == model.FileUploadSessionVerifying {
+			return err
+		}
 		if err := lockResumableQueue(tx); err != nil {
 			return err
 		}
-		if err := releaseExpiredUploadLeases(tx, time.Now()); err != nil {
-			return err
-		}
-		loaded, err := loadResumableUpload(tx, id, userID)
-		if err != nil {
-			return err
-		}
-		session = loaded
-		if session.Status == model.FileUploadSessionCompleted || session.Status == model.FileUploadSessionVerifying {
-			return nil
-		}
-		// Verification requests share the queue lock; a verifier never owns this transfer row.
-		session, err = loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
-		if err != nil {
-			return err
-		}
 		now := time.Now()
+		if err := releaseExpiredUploadLeases(tx, now); err != nil {
+			return err
+		}
 		if err := setResumableQueueEntry(tx, &session, start, now); err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "save the upload queue entry")
 		}
@@ -65,11 +71,30 @@ func updateResumableQueueEntry(c *gin.Context, start bool) {
 		session, err = loadResumableUpload(tx, id, userID)
 		return err
 	})
+	return session, err
+}
+
+// A writer holds its session row until it renews the lease at commit. A heartbeat
+// arriving during that write has nothing to do and must not wait behind the body.
+func heartbeatResumableUpload(c *gin.Context) {
+	id, userID, err := resumableUploadIdentity(c)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	writeResumableUploadResponse(c, &session)
+	db := query.GetDB().WithContext(c.Request.Context())
+	if err := renewResumableUpload(db, id, userID, time.Now()); err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "renew upload lease"))
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func renewResumableUpload(db *gorm.DB, id, userID uint, now time.Time) error {
+	active := db.Model(&model.FileUploadSession{}).Select("id").
+		Where("id = ? AND user_id = ? AND status = ? AND lease_until > ?", id, userID, model.FileUploadSessionUploading, now).
+		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+	return db.Model(&model.FileUploadSession{}).Where("id IN (?)", active).UpdateColumn("lease_until", now.Add(uploadQueueLease)).Error
 }
 
 func setResumableQueueEntry(tx *gorm.DB, session *model.FileUploadSession, start bool, now time.Time) error {
@@ -90,7 +115,7 @@ func setResumableQueueEntry(tx *gorm.DB, session *model.FileUploadSession, start
 		return tx.Model(session).Update("lease_until", lease).Error
 	}
 	if err := tx.Model(session).Updates(map[string]any{
-		"status": model.FileUploadSessionQueued, "queued_at": now, "lease_until": lease,
+		"status": model.FileUploadSessionQueued, "queued_at": now, "lease_until": lease, "failure_reason": "",
 	}).Error; err != nil {
 		return err
 	}

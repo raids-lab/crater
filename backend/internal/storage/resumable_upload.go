@@ -25,7 +25,7 @@ import (
 
 const (
 	resumableChunkSize      int64 = 16 << 20
-	resumableChunkTimeout         = 2 * time.Minute
+	resumableChunkTimeout         = 4 * time.Minute
 	defaultUploadUserSlots        = 1
 	defaultUploadTotalSlots       = 5
 )
@@ -35,12 +35,14 @@ type resumableUploadResponse struct {
 	Status         model.FileUploadSessionStatus `json:"status"`
 	ConfirmedBytes int64                         `json:"confirmedBytes"`
 	ChunkSize      int64                         `json:"chunkSize"`
+	FailureReason  model.FileUploadEventKind     `json:"failureReason,omitempty"`
 }
 
 func registerResumableUploads(group *gin.RouterGroup) {
 	uploads := group.Group("/resumable-upload")
 	uploads.GET("/:id", readResumableUpload)
 	uploads.POST("/:id/start", queueResumableUpload)
+	uploads.POST("/:id/heartbeat", heartbeatResumableUpload)
 	uploads.POST("/:id/pause", pauseResumableUpload)
 	uploads.POST("/:id/chunk", appendResumableUpload)
 	uploads.POST("/:id/complete", finishResumableUpload)
@@ -79,7 +81,8 @@ func loadResumableUpload(db *gorm.DB, id, userID uint) (model.FileUploadSession,
 func writeResumableUploadResponse(c *gin.Context, session *model.FileUploadSession) {
 	c.Header("Cache-Control", "no-store")
 	resputil.Success(c, resumableUploadResponse{
-		ID: session.ID, Status: session.Status, ConfirmedBytes: session.ConfirmedBytes, ChunkSize: resumableChunkSize,
+		ID: session.ID, Status: session.Status, ConfirmedBytes: session.ConfirmedBytes,
+		ChunkSize: resumableChunkSize, FailureReason: session.FailureReason,
 	})
 }
 
@@ -113,37 +116,52 @@ func appendResumableUpload(c *gin.Context) {
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
 	c.Request = c.Request.WithContext(ctx)
-	runResumableUploadMutation(c, func(tx *gorm.DB, session *model.FileUploadSession) error {
-		if err := requireResumableUploadSlot(session); err != nil {
-			return err
-		}
-		if session.Status == model.FileUploadSessionCompleted || offset != session.ConfirmedBytes ||
-			offset >= session.SizeBytes {
-			return bizerr.Conflict.ResourceStatusError.New("upload offset changed, reload the upload progress")
-		}
-		length := min(resumableChunkSize, session.SizeBytes-offset)
-		if c.Request.ContentLength >= 0 && c.Request.ContentLength != length {
-			return bizerr.BadRequest.ParameterError.New("chunk length does not match the approved file size")
-		}
-		if offset == 0 {
-			parent, name, err := openResumableTarget(tx, session)
-			if err != nil {
-				return err
-			}
-			err = validateUploadTarget(parent, name, false)
-			_ = parent.Close()
-			if err != nil {
-				return resumableTargetError(err)
-			}
-		}
-		if err := storeResumableChunk(c.Request.Context(), c.Request.Body, session, offset, length); err != nil {
-			return err
-		}
-		session.ConfirmedBytes += length
-		lease := time.Now().Add(uploadQueueLease)
-		session.LeaseUntil = &lease
-		return nil
+	id, userID, err := resumableUploadIdentity(c)
+	if err == nil {
+		err = reserveUploadCapacity(query.GetDB().WithContext(ctx), id, userID, offset)
+	}
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	runResumableUploadMutation(c, id, userID, func(tx *gorm.DB, session *model.FileUploadSession) error {
+		return appendUploadChunk(c.Request, tx, session, offset)
 	})
+}
+
+func appendUploadChunk(req *http.Request, tx *gorm.DB, session *model.FileUploadSession, offset int64) error {
+	if err := requireResumableUploadSlot(session); err != nil {
+		return err
+	}
+	if session.StageReservedBytes < session.SizeBytes || offset != session.ConfirmedBytes ||
+		offset >= session.SizeBytes {
+		return bizerr.Conflict.ResourceStatusError.New("upload offset changed, reload the upload progress")
+	}
+	length := min(resumableChunkSize, session.SizeBytes-offset)
+	if req.ContentLength >= 0 && req.ContentLength != length {
+		return bizerr.BadRequest.ParameterError.New("chunk length does not match the approved file size")
+	}
+	if offset == 0 {
+		parent, name, err := openResumableTarget(tx, session)
+		if err != nil {
+			return err
+		}
+		err = validateUploadTarget(parent, name, false)
+		_ = parent.Close()
+		if err != nil {
+			return resumableTargetError(err)
+		}
+	}
+	if err := storeResumableChunk(req.Context(), req.Body, session, offset, length); err != nil {
+		return err
+	}
+	session.ConfirmedBytes += length
+	now := time.Now()
+	session.LastProgressAt = &now
+	session.FailureReason = ""
+	lease := now.Add(uploadQueueLease)
+	session.LeaseUntil = &lease
+	return nil
 }
 
 func finishResumableUpload(c *gin.Context) {
@@ -177,16 +195,10 @@ func requireResumableUploadSlot(session *model.FileUploadSession) error {
 
 // runResumableUploadMutation serializes file and offset updates on the same PostgreSQL row.
 // On a lost response, the client recovers the last committed offset from GET.
-func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.FileUploadSession) error) {
-	id, userID, err := resumableUploadIdentity(c)
-	if err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-
+func runResumableUploadMutation(c *gin.Context, id, userID uint, mutate func(*gorm.DB, *model.FileUploadSession) error) {
 	var session model.FileUploadSession
 	var integrityMismatch bool
-	err = query.GetDB().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+	err := query.GetDB().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		loaded, err := loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
 		if err != nil {
 			return err
@@ -200,11 +212,18 @@ func runResumableUploadMutation(c *gin.Context, mutate func(*gorm.DB, *model.Fil
 			}
 			session.Status, session.ConfirmedBytes = model.FileUploadSessionWaiting, 0
 			session.LeaseUntil = nil
+			if err := removeResumableStage(&session); err != nil {
+				return err
+			}
+			session.FailureReason = model.FileUploadIntegrityFailed
+			session.StageReservedBytes, session.StageReservedAt = 0, nil
+			session.LastProgressAt = nil
 		} else if err != nil {
 			return err
 		}
 		return bizerr.Internal.DatabaseError.Wrap(tx.Model(&session).
-			Select("confirmed_bytes", "status", "lease_until", "updated_at").Updates(&session).Error, "save upload progress")
+			Select("confirmed_bytes", "status", "lease_until", "updated_at", "last_progress_at",
+				"stage_reserved_bytes", "stage_reserved_at", "failure_reason").Updates(&session).Error, "save upload progress")
 	})
 	if err != nil {
 		resputil.HandleError(c, err)

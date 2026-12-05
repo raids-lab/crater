@@ -176,7 +176,7 @@ func writeResumableChunk(ctx context.Context, file *os.File, body io.Reader, off
 	return bizerr.Internal.FileSystemError.Wrap(file.Sync(), "sync upload chunk")
 }
 
-func verifyAndPublishResumableUpload(tx *gorm.DB, session *model.FileUploadSession) error {
+func verifyAndPublishResumableUpload(ctx context.Context, tx *gorm.DB, session *model.FileUploadSession) error {
 	stage, err := openResumableStage(session, false)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -194,7 +194,7 @@ func verifyAndPublishResumableUpload(tx *gorm.DB, session *model.FileUploadSessi
 	}
 	defer file.Close()
 
-	info, err := verifyResumableFile(tx.Statement.Context, file, session)
+	info, err := verifyResumableFile(ctx, file, session)
 	if err != nil {
 		if errors.Is(err, errResumableIntegrity) {
 			// Drop the staging link only. It may already have been published by a retried commit.
@@ -213,7 +213,7 @@ func verifyAndPublishResumableUpload(tx *gorm.DB, session *model.FileUploadSessi
 	if err := file.Chmod(uploadFileMode); err != nil {
 		return bizerr.Internal.FileSystemError.Wrap(err, "set uploaded file permissions")
 	}
-	if err := publishResumableFile(tx.Statement.Context, stage, parent, file, info, target, session); err != nil {
+	if err := publishResumableFile(ctx, stage, parent, file, info, target, session); err != nil {
 		return resumableTargetError(err)
 	}
 	return nil
@@ -241,6 +241,9 @@ func verifyResumableFile(ctx context.Context, file *os.File, session *model.File
 func publishResumableFile(
 	ctx context.Context, stage, parent *os.Root, source *os.File, info os.FileInfo, name string, session *model.FileUploadSession,
 ) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err := publishUploadNoClobber(stage, parent, name)
 	if errors.Is(err, syscall.EXDEV) {
 		// Some mounts and quota domains require a staged copy within the destination filesystem.

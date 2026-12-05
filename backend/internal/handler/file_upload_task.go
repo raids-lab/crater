@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +13,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 )
@@ -26,56 +28,97 @@ type FileUploadTaskResp struct {
 	TargetDir     string                    `json:"targetDir"`
 	Status        model.ApprovalOrderStatus `json:"status"`
 	CreatedAt     time.Time                 `json:"createdAt"`
-	UploadSession *FileUploadSessionResp    `json:"uploadSession,omitempty"`
+	UploadSession *FileUploadSessionResp    `json:"uploadSession,omitempty" gorm:"-"`
 }
 
-// ListMyFileUploadTasks lists the caller's requests and current upload progress.
+const uploadFileName = "approval_orders.content -> 'largeFileUpload' ->> 'fileName'"
+const uploadTargetDir = "approval_orders.content -> 'largeFileUpload' ->> 'targetDir'"
+
+var uploadTaskSortFields = map[string]string{
+	"fileName": uploadFileName, "targetDir": uploadTargetDir, "status": "approval_orders.status",
+	"createdAt": "approval_orders.created_at", "uploadStatus": "s.status", "progress": "s.confirmed_bytes",
+}
+
+// ListMyFileUploadTasks returns a page when requested and preserves the legacy array for complete-list callers.
 //
-//	@Summary		List my large-file upload tasks
-//	@Tags			approvalorder
-//	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[[]FileUploadTaskResp]
-//	@Router			/v1/approvalorder/uploads [get]
+//	@Summary	List my large-file upload tasks
+//	@Tags		approvalorder
+//	@Security	Bearer
+//	@Param		page	query	int	false	"Page number, starting at 1"
+//	@Param		page_size	query	int	false	"Items per page (1–200)"
+//	@Param		search	query	string	false	"File name, target directory or status"
+//	@Param		sort	query	string	false	"Sort fields, with - for descending"
+//	@Success	200	{object}	resputil.Response[resputil.Page[FileUploadTaskResp]]	"Explicit page; without pagination data is an array"
+//	@Router		/v1/approvalorder/uploads [get]
 func (mgr *ApprovalOrderMgr) ListMyFileUploadTasks(c *gin.Context) {
 	userID := util.GetToken(c).UserID
 	if userID == 0 {
 		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("cannot get user id"))
 		return
 	}
-	orders := query.ApprovalOrder
-	requests, err := orders.WithContext(c).Select(orders.ID, orders.Status, orders.Content, orders.CreatedAt).
-		Where(orders.CreatorID.Eq(userID), orders.Type.Eq(string(model.ApprovalOrderTypeLargeFileUpload))).
-		Order(orders.CreatedAt.Desc(), orders.ID.Desc()).Find()
+	var req approvalOrderListQuery
+	if err := pagination.PrepareBoundPageQuery(c.ShouldBindQuery(&req), "invalid upload task query", &req.Search, req.Page, req.PageSize,
+		&req.Sort, "-createdAt", uploadTaskSortFields); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	paged := pagination.Requested(c.Request.URL.Query())
+	offset, limit := pagination.Bounds(c.Request.URL.Query(), req.Page, req.PageSize)
+	db := query.ApprovalOrder.WithContext(c).UnderlyingDB()
+	var tasks []FileUploadTaskResp
+	var total int64
+	err := pagination.WithListSnapshot(db, paged, func(tx *gorm.DB) error {
+		scoped := tx.Model(&model.ApprovalOrder{}).
+			Joins("LEFT JOIN file_upload_sessions s ON s.order_id = approval_orders.id AND s.user_id = approval_orders.creator_id").
+			Where("approval_orders.creator_id = ? AND approval_orders.type = ?", userID, model.ApprovalOrderTypeLargeFileUpload).
+			Where(uploadFileName + " IS NOT NULL")
+		if req.Search != "" {
+			pattern := util.ContainsPattern(req.Search)
+			const match = " LIKE ? ESCAPE '\\' "
+			const search = "LOWER(" + uploadFileName + ")" + match + "OR LOWER(" + uploadTargetDir + ")" + match +
+				"OR LOWER(approval_orders.status)" + match + "OR LOWER(s.status)" + match
+			scoped = scoped.Where(search, pattern, pattern, pattern, pattern)
+		}
+		if paged {
+			if err := scoped.Count(&total).Error; err != nil {
+				return err
+			}
+		}
+		var rows []struct {
+			FileUploadTaskResp `gorm:"embedded"`
+			SessionID          uint
+			TransferStatus     model.FileUploadSessionStatus
+			ConfirmedBytes     int64
+			FailureReason      model.FileUploadEventKind
+		}
+		order := strings.Join(pagination.SortClauses(req.Sort, uploadTaskSortFields, "approval_orders.id DESC"), ", ")
+		err := scoped.Select("approval_orders.id, approval_orders.status, approval_orders.created_at, " +
+			uploadFileName + " AS file_name, " + uploadTargetDir + " AS target_dir, " +
+			"CAST(approval_orders.content -> 'largeFileUpload' ->> 'sizeBytes' AS BIGINT) AS size_bytes, " +
+			"s.id AS session_id, s.status AS transfer_status, s.confirmed_bytes, s.failure_reason").
+			Order(order).Offset(offset).Limit(limit).Scan(&rows).Error
+		if err != nil {
+			return err
+		}
+		tasks = make([]FileUploadTaskResp, 0, len(rows))
+		for i := range rows {
+			row := &rows[i]
+			task := row.FileUploadTaskResp
+			if row.SessionID != 0 {
+				task.UploadSession = &FileUploadSessionResp{ID: row.SessionID, Status: row.TransferStatus,
+					ConfirmedBytes: row.ConfirmedBytes, FailureReason: row.FailureReason}
+			}
+			tasks = append(tasks, task)
+		}
+		return nil
+	})
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "load file upload tasks"))
 		return
 	}
-	tasks := make([]FileUploadTaskResp, 0, len(requests))
-	orderIDs := make([]uint, 0, len(requests))
-	for _, order := range requests {
-		if upload := order.Content.Data().LargeFileUpload; upload != nil {
-			tasks = append(tasks, FileUploadTaskResp{
-				ID: order.ID, FileName: upload.FileName, SizeBytes: upload.SizeBytes, TargetDir: upload.TargetDir,
-				Status: order.Status, CreatedAt: order.CreatedAt,
-			})
-			orderIDs = append(orderIDs, order.ID)
-		}
-	}
-	if len(orderIDs) > 0 {
-		sessions := query.FileUploadSession
-		rows, err := sessions.WithContext(c).Select(sessions.ID, sessions.OrderID, sessions.Status, sessions.ConfirmedBytes).
-			Where(sessions.UserID.Eq(userID), sessions.OrderID.In(orderIDs...)).Find()
-		if err != nil {
-			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "load file upload progress"))
-			return
-		}
-		byOrder := make(map[uint]*FileUploadSessionResp, len(rows))
-		for _, session := range rows {
-			byOrder[session.OrderID] = fileUploadSessionResponse(session)
-		}
-		for i := range tasks {
-			tasks[i].UploadSession = byOrder[tasks[i].ID]
-		}
+	if paged {
+		resputil.Success(c, resputil.NewPage(tasks, total, req.Page, req.PageSize))
+		return
 	}
 	resputil.Success(c, tasks)
 }

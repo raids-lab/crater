@@ -10,11 +10,12 @@ import {
   finishUpload,
   getUploadState,
   hashUploadFile,
+  keepUploadLease,
   pauseUpload,
   uploadFileChunk,
   waitForUploadSlot,
 } from '@/services/api/resumable-upload'
-import { ERROR_RESOURCE_ALREADY_EXISTS } from '@/services/error_code'
+import { ERROR_RESOURCE_ALREADY_EXISTS, ERROR_UPLOAD_STAGING_FULL } from '@/services/error_code'
 import type { IErrorResponse } from '@/services/types'
 
 import { LargeFileUploadSessionDetails } from './large-file-upload-details'
@@ -37,6 +38,8 @@ export function LargeFileUploadTransfer({
   const [message, setMessage] = useState<string>()
   const [pausing, setPausing] = useState(false)
   const currentSession = phase ? (latestSession ?? session) : session
+  const retryVerification =
+    currentSession.status === 'Waiting' && currentSession.confirmedBytes === upload.sizeBytes
   const phaseLabels = {
     checking: t('fileActions.largeUpload.checking', { progress: hashProgress }),
     queued: t('fileActions.largeUpload.uploadQueued'),
@@ -68,10 +71,10 @@ export function LargeFileUploadTransfer({
     }
   }
 
-  async function transfer(file: File) {
+  async function transfer(file?: File) {
     if (inFlight.current || !upload.sha256) return
     setMessage(undefined)
-    if (file.name !== upload.fileName || file.size !== upload.sizeBytes) {
+    if (file && (file.name !== upload.fileName || file.size !== upload.sizeBytes)) {
       setMessage(t('fileActions.largeUpload.fileMismatch'))
       return
     }
@@ -81,13 +84,14 @@ export function LargeFileUploadTransfer({
     inFlight.current = controller
     setHashProgress(0)
     setPhase('checking')
+    let stopHeartbeat: (() => void) | undefined
     let verifying = false
     try {
       let { data: progress } = await getUploadState(session.id, signal)
       setLatestSession(progress)
       if (progress.status === 'Completed' || progress.status === 'Verifying') return
 
-      if ((await hashUploadFile(file, setHashProgress, signal)) !== upload.sha256) {
+      if (file && (await hashUploadFile(file, setHashProgress, signal)) !== upload.sha256) {
         setMessage(t('fileActions.largeUpload.fileMismatch'))
         return
       }
@@ -97,8 +101,14 @@ export function LargeFileUploadTransfer({
         if (state.status === 'Queued') setPhase('queued')
       })
       if (progress.status === 'Completed' || progress.status === 'Verifying') return
+      if (!file && progress.confirmedBytes !== upload.sizeBytes) {
+        await pauseUpload(session.id)
+        setMessage(t('fileActions.largeUpload.integrityFailed'))
+        return
+      }
+      stopHeartbeat = keepUploadLease(session.id)
       setPhase('sending')
-      while (progress.confirmedBytes < file.size) {
+      while (file && progress.confirmedBytes < file.size) {
         const offset = progress.confirmedBytes
         const chunk = file.slice(offset, offset + progress.chunkSize)
         const { data } = await uploadFileChunk(session.id, offset, chunk, signal)
@@ -126,6 +136,8 @@ export function LargeFileUploadTransfer({
               .catch(() => undefined)
             if (result?.code === ERROR_RESOURCE_ALREADY_EXISTS) {
               errorKey = 'fileActions.largeUpload.destinationExists'
+            } else if (result?.code === ERROR_UPLOAD_STAGING_FULL) {
+              errorKey = 'fileActions.largeUpload.stagingFull'
             }
           }
         }
@@ -134,6 +146,7 @@ export function LargeFileUploadTransfer({
         if (updated) setLatestSession(updated.data)
       }
     } finally {
+      stopHeartbeat?.()
       if (inFlight.current === controller) {
         inFlight.current = null
         setPhase(undefined)
@@ -190,12 +203,18 @@ export function LargeFileUploadTransfer({
                     )}
                   </Button>
                 ) : (
-                  <Button size="sm" disabled={pausing} onClick={() => input.current?.click()}>
+                  <Button
+                    size="sm"
+                    disabled={pausing}
+                    onClick={() => (retryVerification ? void transfer() : input.current?.click())}
+                  >
                     <Upload />
                     {t(
-                      currentSession.confirmedBytes > 0
-                        ? 'fileActions.largeUpload.resume'
-                        : 'fileActions.largeUpload.start'
+                      retryVerification
+                        ? 'fileActions.largeUpload.retryVerification'
+                        : currentSession.confirmedBytes > 0
+                          ? 'fileActions.largeUpload.resume'
+                          : 'fileActions.largeUpload.start'
                     )}
                   </Button>
                 )}

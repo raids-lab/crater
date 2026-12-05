@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/time/rate"
@@ -82,5 +83,63 @@ func TestResumableUploadVerifiesActualSizeAndDigest(t *testing.T) {
 				t.Fatalf("verification error = %v, want success", err)
 			}
 		})
+	}
+}
+
+func TestResumableCrossFilesystemPublishRetry(t *testing.T) {
+	secondFS := os.Getenv("CRATER_TEST_SECOND_FS")
+	if secondFS == "" {
+		t.Skip("set CRATER_TEST_SECOND_FS to a scratch directory on another filesystem")
+	}
+	destination, err := os.MkdirTemp(secondFS, "crater-publish-")
+	checkUploadTest(t, err)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(destination); err != nil {
+			t.Error(err)
+		}
+	})
+	parent, err := os.OpenRoot(destination)
+	checkUploadTest(t, err)
+	defer parent.Close()
+	stage, err := os.OpenRoot(t.TempDir())
+	checkUploadTest(t, err)
+	defer stage.Close()
+	const data = "approved bytes"
+	checkUploadTest(t, stage.WriteFile(uploadStagePayload, []byte(data), 0600))
+	if err := publishUploadNoClobber(stage, parent, "probe"); !errors.Is(err, syscall.EXDEV) {
+		t.Fatalf("fixture must span filesystems: link returned %v", err)
+	}
+
+	file, err := stage.Open(uploadStagePayload)
+	checkUploadTest(t, err)
+	defer file.Close()
+	digest := sha256.Sum256([]byte(data))
+	session := &model.FileUploadSession{SizeBytes: int64(len(data)), SHA256: hex.EncodeToString(digest[:])}
+	info, err := verifyResumableFile(t.Context(), file, session)
+	checkUploadTest(t, err)
+	publish := func(name string) error {
+		return publishResumableFile(t.Context(), stage, parent, file, info, name, session)
+	}
+	checkUploadTest(t, publish("published"))
+	first, err := parent.Stat("published")
+	checkUploadTest(t, err)
+	checkUploadTest(t, publish("published"))
+	again, err := parent.Stat("published")
+	checkUploadTest(t, err)
+	contents, err := parent.ReadFile("published")
+	checkUploadTest(t, err)
+	if !os.SameFile(first, again) || string(contents) != data {
+		t.Fatal("retry replaced or changed the already-published file")
+	}
+
+	const other = "different data"
+	checkUploadTest(t, parent.WriteFile("existing", []byte(other), 0600))
+	if err := publish("existing"); !errors.Is(err, errUploadTargetExists) {
+		t.Fatalf("conflicting target returned %v", err)
+	}
+	contents, err = parent.ReadFile("existing")
+	checkUploadTest(t, err)
+	if string(contents) != other {
+		t.Fatal("publish changed the existing destination")
 	}
 }

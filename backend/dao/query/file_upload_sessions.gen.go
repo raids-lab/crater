@@ -39,6 +39,12 @@ func newFileUploadSession(db *gorm.DB, opts ...gen.DOOption) fileUploadSession {
 	_fileUploadSession.Status = field.NewString(tableName, "status")
 	_fileUploadSession.QueuedAt = field.NewTime(tableName, "queued_at")
 	_fileUploadSession.LeaseUntil = field.NewTime(tableName, "lease_until")
+	_fileUploadSession.LastProgressAt = field.NewTime(tableName, "last_progress_at")
+	_fileUploadSession.StageReservedBytes = field.NewInt64(tableName, "stage_reserved_bytes")
+	_fileUploadSession.StageReservedAt = field.NewTime(tableName, "stage_reserved_at")
+	_fileUploadSession.VerificationAttempt = field.NewString(tableName, "verification_attempt")
+	_fileUploadSession.VerifyUntil = field.NewTime(tableName, "verify_until")
+	_fileUploadSession.FailureReason = field.NewString(tableName, "failure_reason")
 	_fileUploadSession.CreatedAt = field.NewTime(tableName, "created_at")
 	_fileUploadSession.UpdatedAt = field.NewTime(tableName, "updated_at")
 
@@ -50,20 +56,26 @@ func newFileUploadSession(db *gorm.DB, opts ...gen.DOOption) fileUploadSession {
 type fileUploadSession struct {
 	fileUploadSessionDo fileUploadSessionDo
 
-	ALL            field.Asterisk
-	ID             field.Uint
-	OrderID        field.Uint
-	UserID         field.Uint
-	TargetPath     field.String
-	SizeBytes      field.Int64
-	SHA256         field.String
-	StagingKey     field.String
-	ConfirmedBytes field.Int64
-	Status         field.String
-	QueuedAt       field.Time
-	LeaseUntil     field.Time
-	CreatedAt      field.Time
-	UpdatedAt      field.Time
+	ALL                 field.Asterisk
+	ID                  field.Uint
+	OrderID             field.Uint
+	UserID              field.Uint
+	TargetPath          field.String
+	SizeBytes           field.Int64
+	SHA256              field.String
+	StagingKey          field.String
+	ConfirmedBytes      field.Int64
+	Status              field.String
+	QueuedAt            field.Time
+	LeaseUntil          field.Time
+	LastProgressAt      field.Time
+	StageReservedBytes  field.Int64
+	StageReservedAt     field.Time
+	VerificationAttempt field.String
+	VerifyUntil         field.Time
+	FailureReason       field.String
+	CreatedAt           field.Time
+	UpdatedAt           field.Time
 
 	fieldMap map[string]field.Expr
 }
@@ -91,6 +103,12 @@ func (f *fileUploadSession) updateTableName(table string) *fileUploadSession {
 	f.Status = field.NewString(table, "status")
 	f.QueuedAt = field.NewTime(table, "queued_at")
 	f.LeaseUntil = field.NewTime(table, "lease_until")
+	f.LastProgressAt = field.NewTime(table, "last_progress_at")
+	f.StageReservedBytes = field.NewInt64(table, "stage_reserved_bytes")
+	f.StageReservedAt = field.NewTime(table, "stage_reserved_at")
+	f.VerificationAttempt = field.NewString(table, "verification_attempt")
+	f.VerifyUntil = field.NewTime(table, "verify_until")
+	f.FailureReason = field.NewString(table, "failure_reason")
 	f.CreatedAt = field.NewTime(table, "created_at")
 	f.UpdatedAt = field.NewTime(table, "updated_at")
 
@@ -121,7 +139,7 @@ func (f *fileUploadSession) GetFieldByName(fieldName string) (field.OrderExpr, b
 }
 
 func (f *fileUploadSession) fillFieldMap() {
-	f.fieldMap = make(map[string]field.Expr, 13)
+	f.fieldMap = make(map[string]field.Expr, 19)
 	f.fieldMap["id"] = f.ID
 	f.fieldMap["order_id"] = f.OrderID
 	f.fieldMap["user_id"] = f.UserID
@@ -133,6 +151,12 @@ func (f *fileUploadSession) fillFieldMap() {
 	f.fieldMap["status"] = f.Status
 	f.fieldMap["queued_at"] = f.QueuedAt
 	f.fieldMap["lease_until"] = f.LeaseUntil
+	f.fieldMap["last_progress_at"] = f.LastProgressAt
+	f.fieldMap["stage_reserved_bytes"] = f.StageReservedBytes
+	f.fieldMap["stage_reserved_at"] = f.StageReservedAt
+	f.fieldMap["verification_attempt"] = f.VerificationAttempt
+	f.fieldMap["verify_until"] = f.VerifyUntil
+	f.fieldMap["failure_reason"] = f.FailureReason
 	f.fieldMap["created_at"] = f.CreatedAt
 	f.fieldMap["updated_at"] = f.UpdatedAt
 }

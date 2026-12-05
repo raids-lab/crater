@@ -107,6 +107,10 @@ storage:
     maxActivePerUser: 1
     maxActiveTotal: 5
     maxMiBPerSecond: 32
+    # Capacity reserved before writing an approved upload. Pause retains the reservation.
+    maxStagingGiBPerUser: 100
+    maxStagingGiBTotal: 1024
+    verificationTimeoutMinutes: 120
   reclaim:
     # Enable after both components are upgraded and all access to this shared root is through Crater.
     # The webdav-deployment must mount the same backing root at /crater on its webdav container.

@@ -344,3 +344,51 @@ func assertFileUploadSessionCount(t *testing.T, db *gorm.DB, id uint, want int64
 		t.Fatalf("order %d has %d sessions, want %d", id, count, want)
 	}
 }
+
+func TestFileUploadTaskPagesScopeAndSearchBeforeCounting(t *testing.T) {
+	db, router := newFileUploadFixture(t)
+	const tasks = 23
+	seedUploadHistory(t, db, tasks)
+	page := func(queryString string) resputil.Page[FileUploadTaskResp] {
+		t.Helper()
+		w := uploadOrderRequest(t, router, http.MethodGet, uploadOrderURL+"/uploads?"+queryString, "", "owner")
+		assertUploadHTTPStatus(t, w, http.StatusOK)
+		var reply resputil.Response[resputil.Page[FileUploadTaskResp]]
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Data
+	}
+	first := page("page=1&page_size=10")
+	last := page("page=3&page_size=10")
+	if first.Total != tasks || len(first.Items) != 10 || first.Items[0].FileName != "sample-23.bin" || len(last.Items) != 3 || last.Items[2].FileName != "sample-01.bin" {
+		t.Fatalf("unexpected scoped page: first=%+v last=%+v", first, last)
+	}
+	match := page("page=2&page_size=1&search=SAMPLE-1&sort=fileName")
+	if match.Total != 10 || len(match.Items) != 1 || match.Items[0].FileName != "sample-11.bin" {
+		t.Fatalf("search was not applied before pagination: %+v", match)
+	}
+	empty := page("page=99&page_size=10")
+	if empty.Total != tasks || len(empty.Items) != 0 {
+		t.Fatalf("empty page = %+v", empty)
+	}
+	assertUploadHTTPStatus(t, uploadOrderRequest(t, router, http.MethodGet, uploadOrderURL+"/uploads?page=0", "", "owner"), http.StatusBadRequest)
+}
+
+func seedUploadHistory(t *testing.T, db *gorm.DB, tasks int) {
+	t.Helper()
+	for i := 1; i <= tasks+2; i++ {
+		owner, kind := 1, model.ApprovalOrderTypeLargeFileUpload
+		if i == tasks+1 {
+			owner = 3
+		}
+		if i == tasks+2 {
+			kind = model.ApprovalOrderTypeJob
+		}
+		name := fmt.Sprintf("sample-%02d.bin", i)
+		content := fmt.Sprintf(`{"largeFileUpload":{"fileName":%q,"targetDir":"user/data","sizeBytes":32}}`, name)
+		if err := db.Exec("INSERT INTO approval_orders (name,type,status,creator_id,content,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)", name, kind, "Approved", owner, content).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

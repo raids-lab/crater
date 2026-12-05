@@ -31,6 +31,7 @@ type FileUploadSessionResp struct {
 	ID             uint                          `json:"id"`
 	Status         model.FileUploadSessionStatus `json:"status"`
 	ConfirmedBytes int64                         `json:"confirmedBytes"`
+	FailureReason  model.FileUploadEventKind     `json:"failureReason,omitempty"`
 }
 
 func (mgr *ApprovalOrderMgr) createLargeFileUploadOrder(c *gin.Context, req *ApprovalOrderreq, userID uint) {
@@ -254,5 +255,6 @@ func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder) {
 }
 
 func fileUploadSessionResponse(session *model.FileUploadSession) *FileUploadSessionResp {
-	return &FileUploadSessionResp{ID: session.ID, Status: session.Status, ConfirmedBytes: session.ConfirmedBytes}
+	return &FileUploadSessionResp{ID: session.ID, Status: session.Status,
+		ConfirmedBytes: session.ConfirmedBytes, FailureReason: session.FailureReason}
 }

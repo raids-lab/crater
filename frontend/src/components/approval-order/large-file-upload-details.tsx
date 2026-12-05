@@ -21,6 +21,8 @@ export function largeFileUploadProgress(confirmedBytes: number, totalBytes: numb
 export function fileUploadStatusLabel(t: TFunction, session: FileUploadSession) {
   switch (session.status) {
     case 'Waiting':
+      if (session.failureReason)
+        return t(`fileActions.largeUpload.tasks.events.${session.failureReason}`)
       return t(
         session.confirmedBytes > 0
           ? 'fileActions.largeUpload.resumeReady'
