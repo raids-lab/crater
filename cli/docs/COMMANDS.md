@@ -472,7 +472,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 
 ## 6. 作业模块 (job)
 
-本模块覆盖前端作业页面的通用 Volcano 作业能力：列表、详情、Pods、日志、事件、YAML、模板、Jupyter/WebIDE 访问凭据、SSH、快照、告警、删除/停止、基础创建，以及管理员锁定/保留/清理操作。所有访问平台的命令都使用当前 `auth` active context 的 token。管理员能力统一放在 `crater admin job ...` 下，不使用普通命令加 `--admin`。
+本模块覆盖前端作业页面的通用 Volcano 作业能力：列表、排队快照、详情、Pods、日志、事件、YAML、模板、Jupyter/WebIDE 访问凭据、SSH、快照、告警、删除/停止、基础创建，以及管理员锁定/保留/清理操作。所有访问平台的命令都使用当前 `auth` active context 的 token。管理员能力统一放在 `crater admin job ...` 下，不使用普通命令加 `--admin`。
 
 ### `crater job ls`
 - **描述**: 列出当前账号可见的作业。
@@ -500,6 +500,12 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
   - 默认模式以表格展示名称、平台作业名、类型、状态、队列、节点和资源。
 - **`--json` 的 `data`**：`jobs`（当前页数组）和 `pagination`。需要本地过滤时，CLI 先以较大批次取回候选项、完成过滤，再对过滤结果分页；只有 `--all-pages` 会返回完整过滤结果并省略 `pagination`。
 - **状态**: [x] Completed
+
+### `crater job queue [--mine]`
+
+- 查询当前账户的排队快照，按服务端顺序显示作业。`--mine` 只查询当前登录用户的作业。命令调用 `GET /api/v1/vcjobs/queue`，启用 `--mine` 时传递 `mine=true`。无位置参数。
+- 表格显示平台作业名、账户、提交用户、调度阶段、等待时长、资源请求和已知原因。等待时长按服务端的 `observedAt` 与作业的 `createdAt` 计算。缺少创建时间时显示 `-`。`Inqueue` 表示作业已通过准入并仍在等待调度。原因查询不完整时显示提示。没有匹配作业时命令成功。
+- `--json` 的 `data.queue` 包含 `observedAt`、`reasonsAvailable` 和 `jobs` 数组。每个作业沿用快照字段 `name`、`jobName`、`jobType`、`accountId`、`account`、`userInfo`、`resources`、`createdAt`、`phase` 和可选的 `reason`。没有匹配作业时 `jobs` 为 `[]`。
 
 ### `crater job get|pods|events|yaml|template <name>`
 - **描述**:
@@ -655,6 +661,11 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
   - `--page` (int, default `1`) / `--page-size` (int, default `15`, max `200`) / `--all-pages`: 与 `crater job ls` 使用相同的服务端/本地混合分页语义。
 - **`--json` 的 `data`**：`jobs`（当前页数组）和 `pagination`；`--all-pages` 时省略 `pagination`。
 - **状态**: [x] Completed
+
+### `crater admin job queue [--account <id>]`
+
+- 使用 `GET /api/v1/admin/vcjobs/queue` 查询跨账户排队快照。`--account` 以账户数字 ID 在 CLI 侧筛选结果。无位置参数，平台管理员权限由后端校验。
+- 表格账户列显示名称和数字 ID，例如 `Public (1)`，可用该 ID 作为 `--account` 的参数。`--json` 输出结构与 `crater job queue` 一致。筛选保留原快照的观测时间、原因查询状态和匹配作业的顺序。
 
 ### `crater admin job exec <name> [--pod POD] [-c CONTAINER] [-i] [-t] [--env-mode user|container] [-- COMMAND [ARG...]]`
 

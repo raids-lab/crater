@@ -1,6 +1,6 @@
 ---
 name: crater-cli-admin-job
-version: 0.3.0
+version: 0.3.1
 description: "Use Crater CLI as a platform administrator to list and manage jobs across users and projects and to execute commands in running jobs."
 metadata:
   requires:
@@ -17,6 +17,7 @@ Use this skill when the user asks for administrator job operations from the CLI.
 ## Command Map
 
 - List admin-visible jobs: `crater admin job ls [--search TEXT] [--page N] [--page-size N] [--all-pages]`
+- Diagnose queues across accounts: `crater admin job queue [--account ID] --json --no-interactive`
 - Open a shell or execute a command in a running job: `crater admin job exec <jobName> [--pod POD] [-c CONTAINER] [-i] [-t] [--env-mode user|container] [-- COMMAND [ARG...]]`
 - Delete a job as admin: `crater admin job delete <jobName>`
 - Lock cleanup: `crater admin job lock <jobName> [--permanent | --days N | --hours N | --minutes N]`
