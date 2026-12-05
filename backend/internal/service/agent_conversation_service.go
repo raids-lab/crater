@@ -779,18 +779,21 @@ func prepareAgentRunTransaction(
 	}
 
 	contextRecords := append(append([]model.AgentMessage{}, active[:prefixLength]...), userMessage)
-	contextRecords = trimAgentContext(contextRecords)
-	contextRecords, err = excludeFailedAgentTurns(tx, conversationID, contextRecords)
+	// Bound the database lookup by message count, then budget only the history sent to the model.
+	contextRecords = contextRecords[max(0, len(contextRecords)-agentMaximumContextMessages):]
+	contextRecords, err = filterInterruptedAgentHistory(tx, conversationID, contextRecords, scope.AccountID)
 	if err != nil {
 		return err
 	}
 	prepared.RunID = runID
 	prepared.AccountID = scope.AccountID
-	prepared.Messages, err = scopedAgentContext(tx, contextRecords, scope.AccountID)
+	prepared.Messages, err = scopedAgentContext(tx, trimAgentContext(contextRecords), scope.AccountID)
 	return err
 }
 
-func excludeFailedAgentTurns(tx *gorm.DB, conversationID string, records []model.AgentMessage) ([]model.AgentMessage, error) {
+func filterInterruptedAgentHistory(
+	tx *gorm.DB, conversationID string, records []model.AgentMessage, accountID uint,
+) ([]model.AgentMessage, error) {
 	messageIDs := make([]string, 0, len(records))
 	runIDs := make([]string, 0, len(records))
 	for index := range records {
@@ -801,24 +804,27 @@ func excludeFailedAgentTurns(tx *gorm.DB, conversationID string, records []model
 		}
 	}
 	var runs []model.AgentRun
-	if err := tx.Select("id", "trigger_message_id").
+	if err := tx.Select("id", "trigger_message_id", "account_id").
 		Where("conversation_id = ? AND status IN ? AND (trigger_message_id IN ? OR id IN ?)",
 			conversationID, []string{AgentRunStatusFailed, AgentRunStatusCanceled}, messageIDs, runIDs).
 		Find(&runs).Error; err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load unsuccessful Agent runs")
 	}
-	failedMessages := make(map[string]bool, len(runs))
-	failedRuns := make(map[string]bool, len(runs))
+	// Interrupted prompts are reusable in the originating account; their outputs are never reused.
+	otherAccountPrompts := make(map[string]bool, len(runs))
+	interruptedRuns := make(map[string]bool, len(runs))
 	for index := range runs {
 		run := &runs[index]
-		failedMessages[run.TriggerMessageID] = true
-		failedRuns[run.ID] = true
+		if run.AccountID != accountID {
+			otherAccountPrompts[run.TriggerMessageID] = true
+		}
+		interruptedRuns[run.ID] = true
 	}
 	filtered := make([]model.AgentMessage, 0, len(records))
 	for index := range records {
 		record := &records[index]
-		if (record.Role == agentRoleUser && failedMessages[record.ID]) ||
-			(record.RunID != nil && failedRuns[*record.RunID]) {
+		if (record.Role == agentRoleUser && otherAccountPrompts[record.ID]) ||
+			(record.RunID != nil && interruptedRuns[*record.RunID]) {
 			continue
 		}
 		filtered = append(filtered, *record)
