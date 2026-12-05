@@ -172,6 +172,9 @@ func VerifyUploadClaim(db *gorm.DB, id uint, attempt string) error {
 				kind = model.FileUploadVerificationTimedOut
 			}
 			if errors.Is(verifyErr, errResumableIntegrity) {
+				if err := reclaimResumablePublishStage(tx, &session); err != nil {
+					return err
+				}
 				if err := removeResumableStage(&session); err != nil {
 					return err
 				}

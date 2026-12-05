@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -140,6 +142,14 @@ func WakeResumableUploadQueue(db *gorm.DB) error {
 		}
 		return admitResumableUploads(tx, now)
 	})
+}
+
+func wakeResumableUploadQueueAfterRelease(db *gorm.DB, id uint) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(db.Statement.Context), 3*time.Second)
+	defer cancel()
+	if err := WakeResumableUploadQueue(db.WithContext(ctx)); err != nil {
+		klog.Errorf("wake queue after upload session %d released its slot: %v", id, err)
+	}
 }
 
 func admitResumableUploads(tx *gorm.DB, now time.Time) error {

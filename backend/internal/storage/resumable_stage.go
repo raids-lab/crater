@@ -213,7 +213,18 @@ func verifyAndPublishResumableUpload(ctx context.Context, tx *gorm.DB, session *
 	if err := file.Chmod(uploadFileMode); err != nil {
 		return bizerr.Internal.FileSystemError.Wrap(err, "set uploaded file permissions")
 	}
-	if err := publishResumableFile(ctx, stage, parent, file, info, target, session); err != nil {
+	checkQuota := func() error {
+		// CephFS can allow a hard link from outside the personal quota domain.
+		available, err := uploadQuotaAvailable(tx, session.UserID)
+		if err != nil {
+			return err
+		}
+		if available >= 0 && available < session.SizeBytes {
+			return syscall.EDQUOT
+		}
+		return nil
+	}
+	if err := publishResumableFile(ctx, stage, parent, file, info, target, session, checkQuota); err != nil {
 		return resumableTargetError(err)
 	}
 	return nil
@@ -239,28 +250,48 @@ func verifyResumableFile(ctx context.Context, file *os.File, session *model.File
 }
 
 func publishResumableFile(
-	ctx context.Context, stage, parent *os.Root, source *os.File, info os.FileInfo, name string, session *model.FileUploadSession,
+	ctx context.Context,
+	stage, parent *os.Root,
+	source *os.File,
+	info os.FileInfo,
+	name string,
+	session *model.FileUploadSession,
+	checkQuota func() error,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err := publishUploadNoClobber(stage, parent, name)
+	if err := removeResumablePublishStage(parent, session); err != nil {
+		return err
+	}
+	err := validateUploadTarget(parent, name, false)
+	if err == nil {
+		if err := checkQuota(); err != nil {
+			return err
+		}
+		err = publishUploadNoClobber(stage, parent, name)
+	}
 	if errors.Is(err, syscall.EXDEV) {
 		// Some mounts and quota domains require a staged copy within the destination filesystem.
 		if _, err := source.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		_, err = stageAndPublishFile(&resumableUploadReader{ctx: ctx, source: source}, parent, name, false, uploadFileMode)
+		err = copyAndPublishResumableFile(&resumableUploadReader{ctx: ctx, source: source}, parent, name, session)
 	}
 	if !os.IsExist(err) && !errors.Is(err, errUploadTargetExists) {
 		return err
 	}
+	return verifyExistingResumableTarget(ctx, parent, info, name, session)
+}
 
+func verifyExistingResumableTarget(
+	ctx context.Context, parent *os.Root, source os.FileInfo, name string, session *model.FileUploadSession,
+) error {
 	existing, err := parent.Lstat(name)
 	if err != nil {
 		return err
 	}
-	if os.SameFile(existing, info) {
+	if os.SameFile(existing, source) {
 		return nil // The link succeeded before a previous database commit or response was lost.
 	}
 	if !existing.Mode().IsRegular() || existing.Size() != session.SizeBytes {

@@ -14,7 +14,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -230,13 +229,7 @@ func runResumableUploadMutation(c *gin.Context, id, userID uint, mutate func(*go
 		return
 	}
 	if integrityMismatch {
-		wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 3*time.Second)
-		defer cancel()
-		if err := WakeResumableUploadQueue(query.GetDB().WithContext(wakeCtx)); err != nil {
-			klog.Errorf("wake queue after upload session %d released its slot: %v", session.ID, err)
-		}
-	}
-	if integrityMismatch {
+		wakeResumableUploadQueueAfterRelease(query.GetDB().WithContext(c.Request.Context()), session.ID)
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("uploaded file differs from the approved size or SHA-256"))
 		return
 	}

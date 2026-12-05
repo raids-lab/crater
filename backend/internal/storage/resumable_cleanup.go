@@ -116,6 +116,11 @@ func cleanStaleResumableStage(db *gorm.DB, name string, cutoff time.Time) error 
 		if session.Status == model.FileUploadSessionVerifying {
 			return nil
 		}
+		if session.Status != model.FileUploadSessionCompleted && session.ConfirmedBytes > 0 && session.ConfirmedBytes == session.SizeBytes {
+			if err := reclaimResumablePublishStage(tx, &session); err != nil {
+				return err
+			}
+		}
 		if err := removeResumableStage(&session); err != nil {
 			return err
 		}

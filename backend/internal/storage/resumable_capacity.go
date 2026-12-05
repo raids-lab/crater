@@ -25,10 +25,8 @@ const (
 // Reserve the whole approved file once. The reservation commits before disk IO
 // and survives a disconnect or a failed chunk commit. Pausing only releases a slot.
 func reserveUploadCapacity(db *gorm.DB, id, userID uint, offset int64) error {
-	cfg := config.GetConfig().Storage
-	userLimit := stagingByteLimit(cfg.LargeFileUpload.MaxStagingGiBPerUser, defaultUserStagingGiB)
-	totalLimit := stagingByteLimit(cfg.LargeFileUpload.MaxStagingGiBTotal, defaultTotalStagingGiB)
-	return db.Transaction(func(tx *gorm.DB) error {
+	var capacityErr error
+	err := db.Transaction(func(tx *gorm.DB) error {
 		current, err := loadResumableUpload(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID)
 		if err != nil {
 			return err
@@ -36,39 +34,59 @@ func reserveUploadCapacity(db *gorm.DB, id, userID uint, offset int64) error {
 		if err := requireResumableUploadSlot(&current); err != nil {
 			return err
 		}
-		if current.ConfirmedBytes != offset {
+		if current.ConfirmedBytes != offset || offset >= current.SizeBytes {
 			return bizerr.Conflict.ResourceStatusError.New("upload offset changed, reload the upload progress")
 		}
-		// A personal reservation is released only after publication. Serialize the
-		// mount reading with that release so a file cannot disappear from both totals.
-		if err := lockUploadOwnerCapacity(tx, userID); err != nil {
+		err = reserveCurrentUploadCapacity(tx, &current)
+		var rejected *bizerr.BizError
+		if !errors.As(err, &rejected) || rejected.Code != bizerr.Conflict.UploadStagingFull {
 			return err
 		}
-		remaining, err := uploadQuotaAvailable(tx, userID)
-		if err != nil {
-			return err
-		}
-		if remaining >= 0 {
-			userLimit = min(userLimit, remaining)
-		}
-		if current.StageReservedBytes >= current.SizeBytes {
-			if remaining < 0 {
-				return nil
-			}
-			// Other workloads and quota changes can reduce the space available
-			// between chunks. Check again before writing additional bytes.
-			var reserved int64
-			if err := tx.Model(&model.FileUploadSession{}).Select("COALESCE(SUM(stage_reserved_bytes),0)").
-				Where("user_id = ? AND stage_reserved_bytes > 0", userID).Scan(&reserved).Error; err != nil {
-				return err
-			}
-			if reserved > userLimit {
-				return stagingCapacityError()
-			}
-			return nil
-		}
-		return assignUploadReservation(tx, &current, userLimit, totalLimit)
+		// Commit the pause on the same locked row before returning the capacity error.
+		capacityErr = err
+		return bizerr.Internal.DatabaseError.Wrap(setResumableQueueEntry(tx, &current, false, time.Now()), "release upload slot")
 	})
+	if err != nil {
+		return err
+	}
+	if capacityErr != nil {
+		wakeResumableUploadQueueAfterRelease(db, id)
+	}
+	return capacityErr
+}
+
+func reserveCurrentUploadCapacity(tx *gorm.DB, current *model.FileUploadSession) error {
+	cfg := config.GetConfig().Storage.LargeFileUpload
+	userLimit := stagingByteLimit(cfg.MaxStagingGiBPerUser, defaultUserStagingGiB)
+	totalLimit := stagingByteLimit(cfg.MaxStagingGiBTotal, defaultTotalStagingGiB)
+	// A personal reservation is released only after publication. Serialize the
+	// mount reading with that release so a file cannot disappear from both totals.
+	if err := lockUploadOwnerCapacity(tx, current.UserID); err != nil {
+		return err
+	}
+	remaining, err := uploadQuotaAvailable(tx, current.UserID)
+	if err != nil {
+		return err
+	}
+	if remaining >= 0 {
+		userLimit = min(userLimit, remaining)
+	}
+	if current.StageReservedBytes < current.SizeBytes {
+		return assignUploadReservation(tx, current, userLimit, totalLimit)
+	}
+	if remaining < 0 {
+		return nil
+	}
+	// Other workloads and quota changes can reduce the space available between chunks.
+	var reserved int64
+	if err := tx.Model(&model.FileUploadSession{}).Select("COALESCE(SUM(stage_reserved_bytes),0)").
+		Where("user_id = ? AND stage_reserved_bytes > 0", current.UserID).Scan(&reserved).Error; err != nil {
+		return err
+	}
+	if reserved > userLimit {
+		return stagingCapacityError()
+	}
+	return nil
 }
 
 func stagingByteLimit(gib, fallback int) int64 {
