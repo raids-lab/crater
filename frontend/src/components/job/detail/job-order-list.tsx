@@ -83,7 +83,7 @@ export default function JobOrderList({ jobName, currentOrderId }: JobOrderListPr
         if (showHistory) return compareApprovalOrderCreation(b, a)
 
         // 先按状态排序：待审批 > 已批准 > 已拒绝
-        const statusOrder = { Pending: 0, Approved: 1, Rejected: 2, Canceled: 3 }
+        const statusOrder = { Pending: 0, Approved: 1, Rejected: 2, Canceled: 3, Queued: 4 }
         const statusDiff = (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4)
         if (statusDiff !== 0) return statusDiff
 

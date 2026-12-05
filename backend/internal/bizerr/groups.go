@@ -97,6 +97,8 @@ type conflictGroup struct {
 	JobAdmissionFailed BizCode `code:"40905"`
 	// NoEligibleReclaimResources: 提交的资源均已不符合回收条件。
 	NoEligibleReclaimResources BizCode `code:"40906"`
+	// UploadStagingFull: 个人或共享暂存空间不足。
+	UploadStagingFull BizCode `code:"40907"`
 }
 
 // payloadTooLargeGroup 413xx - 数据过大

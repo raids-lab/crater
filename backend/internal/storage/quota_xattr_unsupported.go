@@ -3,6 +3,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -29,7 +30,7 @@ func inspectXattrCapabilities(_ string) storagequota.Capabilities {
 }
 
 func readXattrInt64(_, name string) (int64, error) {
-	return 0, fmt.Errorf("reading xattr %s is not supported on this operating system", name)
+	return 0, fmt.Errorf("reading xattr %s: %w", name, errors.ErrUnsupported)
 }
 
 func writeXattr(_, name string, _ []byte) error {
