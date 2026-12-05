@@ -600,6 +600,7 @@
   "craterAgent.toolExpand": "ツール詳細を展開",
   "craterAgent.toolFailed": "操作に失敗しました。再試行してください。",
   "craterAgent.toolInput": "呼び出しパラメーター",
+  "craterAgent.toolName.accountQueue": "アカウントのキュー照会",
   "craterAgent.toolName.clusterCapacity": "クラスターリソース集計",
   "craterAgent.toolName.formPatch": "フォーム入力提案",
   "craterAgent.toolName.jobDiagnostic": "ジョブ診断照会",

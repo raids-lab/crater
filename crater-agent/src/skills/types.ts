@@ -8,6 +8,7 @@ export interface AgentSkill {
 
 export const platformReadTools = [
   "list_jobs",
+  "get_account_queue",
   "get_job_diagnostic_snapshot",
   "get_job_diagnostic_snapshots",
   "get_job_scheduling_diagnosis",

@@ -600,6 +600,7 @@
   "craterAgent.toolExpand": "展开工具详情",
   "craterAgent.toolFailed": "操作失败，请重试",
   "craterAgent.toolInput": "调用参数",
+  "craterAgent.toolName.accountQueue": "账户排队查询",
   "craterAgent.toolName.clusterCapacity": "集群资源汇总",
   "craterAgent.toolName.formPatch": "表单填写建议",
   "craterAgent.toolName.jobDiagnostic": "作业诊断查询",

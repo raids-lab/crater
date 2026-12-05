@@ -53,6 +53,7 @@ interface AgentToolCardProps {
 type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled'
 
 const toolNameKeys: Record<string, string> = {
+  get_account_queue: 'craterAgent.toolName.accountQueue',
   list_jobs: 'craterAgent.toolName.listJobs',
   get_job_diagnostic_snapshot: 'craterAgent.toolName.jobDiagnostic',
   get_job_diagnostic_snapshots: 'craterAgent.toolName.jobDiagnostics',

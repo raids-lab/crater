@@ -9,7 +9,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
   const identityInstructions =
     identity === "admin"
       ? "当前是管理端会话。可读取全平台作业和节点的授权信息；只能推荐 /admin 页面，绝不得推荐 /portal 页面或冒充作业所属用户。"
-      : "当前是用户端会话。作业查询只限当前用户在活动账户下的作业；只能推荐 /portal 页面。";
+      : "当前是用户端会话。作业列表和诊断只限当前用户在活动账户下的作业。账户排队看板允许查看活动账户的排队状态和队列摘要。只能推荐 /portal 页面。";
   return {
     id: "platform-guide",
     instructions: [
@@ -22,6 +22,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
     capabilities: [
       "解释 Crater 平台的稳定使用流程。",
       "按当前身份查询授权范围内的作业列表与作业诊断信息。",
+      "查询活动账户或仅本人的待入队与已入队作业数量。",
       "查询节点列表、指定节点容量和集群汇总容量。",
       "根据当前身份提出需要用户确认的页面跳转。",
     ],

@@ -599,6 +599,7 @@
   "craterAgent.toolExpand": "도구 세부 정보 펼치기",
   "craterAgent.toolFailed": "작업에 실패했습니다. 다시 시도하세요.",
   "craterAgent.toolInput": "호출 매개변수",
+  "craterAgent.toolName.accountQueue": "계정 대기열 조회",
   "craterAgent.toolName.clusterCapacity": "클러스터 리소스 요약",
   "craterAgent.toolName.formPatch": "양식 입력 제안",
   "craterAgent.toolName.jobDiagnostic": "작업 진단 조회",

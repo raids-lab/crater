@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -21,6 +22,7 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/constants"
+	"github.com/raids-lab/crater/pkg/extender"
 )
 
 const (
@@ -51,6 +53,8 @@ type AgentMgr struct {
 	llmRateByUser     map[uint]*agentLLMRateState
 	diagnostics       *service.AgentJobDiagnosticService
 	platformRead      *service.AgentPlatformReadService
+	queueDB           *gorm.DB
+	queueWarnings     *extender.QueueWarnings
 }
 
 func NewAgentMgr(conf *RegisterConfig) Manager {
@@ -70,6 +74,8 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 		llmRateByUser: make(map[uint]*agentLLMRateState),
 		diagnostics:   service.NewAgentJobDiagnosticService(query.GetDB(), conf.KubeClient),
 		platformRead:  service.NewAgentPlatformReadService(query.GetDB(), conf.KubeClient),
+		queueDB:       query.GetDB(),
+		queueWarnings: conf.QueueWarnings,
 	}
 }
 
@@ -78,10 +84,15 @@ func (mgr *AgentMgr) GetName() string { return mgr.name }
 func (mgr *AgentMgr) RegisterPublic(g *gin.RouterGroup) {
 	g.POST("/llm/chat/completions", mgr.ProxyLLMChatCompletion)
 	g.POST("/runs/:id/complete", mgr.CompleteAgentRun)
+	mgr.registerReadToolRoutes(g)
+}
+
+func (mgr *AgentMgr) registerReadToolRoutes(g *gin.RouterGroup) {
 	g.GET("/jobs/:name/diagnostic", mgr.GetAgentJobDiagnostic)
 	g.GET("/job-diagnostics", mgr.GetAgentJobDiagnostics)
 	g.GET("/jobs/:name/scheduling-diagnosis", mgr.GetAgentJobSchedulingDiagnosis)
 	g.GET("/jobs", mgr.ListAgentJobs)
+	g.GET("/account-queue", mgr.GetAgentAccountQueue)
 	g.GET("/nodes", mgr.ListAgentNodes)
 	g.GET("/nodes/:name/capacity", mgr.GetAgentNodeCapacity)
 	g.GET("/capacity", mgr.GetAgentClusterCapacity)

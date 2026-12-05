@@ -78,6 +78,87 @@ void test("job lists skip exact counts unless requested", async (t) => {
   assert.equal(new URL(fourth).searchParams.get("scope"), "all");
 });
 
+void test("account queue uses the signed session and honors only-my-jobs scope", async (t) => {
+  const requests: URL[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (input: string | URL, init?: RequestInit) => {
+      const url = new URL(input);
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("X-Crater-Agent-Context"), "signed-context");
+      assert.equal(
+        headers.get("Authorization"),
+        `Bearer ${config.internalToken}`,
+      );
+      requests.push(url);
+      const mine = url.searchParams.get("mine") === "true";
+      if (url.searchParams.get("jobName") === "temporarily-unavailable") {
+        return Promise.resolve(
+          Response.json(
+            { code: 50300, msg: "queue lookup failed" },
+            { status: 503 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        Response.json({
+          code: 0,
+          data: {
+            mine,
+            pending: mine ? 0 : 3,
+            admitted: mine ? 0 : 2,
+            jobs: [],
+          },
+        }),
+      );
+    },
+  );
+  const queue = selectSkillTools(
+    selectSkill("user").activeTools,
+    config,
+    "signed-context",
+    "user",
+  ).get_account_queue;
+  const execute = queue?.execute;
+  assert.ok(execute);
+  assert.ok(queue);
+  const schema = queue.inputSchema as {
+    safeParse: (value: unknown) => { success: boolean };
+  };
+  assert.equal(schema.safeParse({ accountId: 42 }).success, false);
+  assert.deepEqual(await execute({ mine: false, limit: 0 }, options), {
+    mine: false,
+    pending: 3,
+    admitted: 2,
+    jobs: [],
+  });
+  assert.deepEqual(await execute({ mine: true, limit: 0 }, options), {
+    mine: true,
+    pending: 0,
+    admitted: 0,
+    jobs: [],
+  });
+  await assert.rejects(async () => {
+    await execute(
+      { mine: true, limit: 0, jobName: "temporarily-unavailable" },
+      options,
+    );
+  }, /queue lookup failed/);
+  assert.deepEqual(
+    requests.map((url) => [
+      url.pathname,
+      url.searchParams.get("mine"),
+      url.searchParams.has("accountId"),
+    ]),
+    Array.from([false, true, true], (mine) => [
+      "/api/agent/account-queue",
+      String(mine),
+      false,
+    ]),
+  );
+});
+
 void test("oversized node arrays keep whole items and disclose omitted records", () => {
   const nodes = Array.from({ length: 1_000 }, (_, index) => ({
     name: `node-${String(index)}`,

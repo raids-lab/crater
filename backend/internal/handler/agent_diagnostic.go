@@ -8,6 +8,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/service/jobqueue"
 )
 
 type agentJobListQuery struct {
@@ -117,6 +118,29 @@ func (mgr *AgentMgr) ListAgentJobs(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, page)
+}
+
+func (mgr *AgentMgr) GetAgentAccountQueue(c *gin.Context) {
+	claims, ok := mgr.getInternalAgentClaims(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		Mine    bool   `form:"mine"`
+		Limit   int    `form:"limit" binding:"min=0,max=20"`
+		JobName string `form:"jobName" binding:"omitempty,max=253"`
+	}
+	if err := c.ShouldBindQuery(&request); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid Agent account queue query"))
+		return
+	}
+	snapshot, err := jobqueue.ReadAgentSnapshot(c.Request.Context(), mgr.queueDB, mgr.queueWarnings,
+		claims.AccountID, claims.UserID, jobqueue.AgentQueueOptions{Mine: request.Mine, Limit: request.Limit, JobName: request.JobName})
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, snapshot)
 }
 
 func (mgr *AgentMgr) ListAgentNodes(c *gin.Context) {

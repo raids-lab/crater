@@ -600,6 +600,7 @@
   "craterAgent.toolExpand": "Expand tool details",
   "craterAgent.toolFailed": "The action failed. Please try again.",
   "craterAgent.toolInput": "Arguments",
+  "craterAgent.toolName.accountQueue": "Account queue query",
   "craterAgent.toolName.clusterCapacity": "Cluster capacity summary",
   "craterAgent.toolName.formPatch": "Form update proposal",
   "craterAgent.toolName.jobDiagnostic": "Job diagnostic query",

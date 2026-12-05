@@ -286,7 +286,7 @@ test-dataset-postgres: ## Execute dataset list regressions on an isolated Postgr
 .PHONY: test-job-phases
 test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
 	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=sqlite go test list.go phase.go phase_test.go -count=1
-	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./pkg/extender -run '^TestQueue' -count=1
+	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./internal/service/jobqueue ./pkg/extender -run '^TestQueue' -count=1
 
 .PHONY: test-job-phases-postgres
 test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQL on isolated PostgreSQL 16.

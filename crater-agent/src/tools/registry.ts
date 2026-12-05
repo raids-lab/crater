@@ -190,6 +190,27 @@ function createReadToolRegistry(runtime: ToolRuntime): ToolSet {
         );
       },
     }),
+    get_account_queue: tool({
+      description:
+        "Read the active account's live queue with exact Pending-admission and Admitted counts, using the same stages as the Portal account queue. Only Inqueue is Admitted. Set mine=true for the signed-in user's queue in this account, including follow-ups such as '只看我的'. Account and user come from the signed session. Request bounded details with limit only when asked to list jobs, or supply an exact jobName. The counts cover the selected account scope even when details are limited, and reasons may be unavailable.",
+      inputSchema: z.strictObject({
+        mine: z.boolean().default(false),
+        limit: z.number().int().min(0).max(20).default(0),
+        jobName: z.string().trim().min(1).max(253).optional(),
+      }),
+      execute: async ({ mine, limit, jobName }, { abortSignal }) => {
+        const query = new URLSearchParams({
+          mine: String(mine),
+          limit: String(limit),
+        });
+        if (jobName) query.set("jobName", jobName);
+        return requestBackend(
+          runtime,
+          `/api/agent/account-queue?${query.toString()}`,
+          abortSignal,
+        );
+      },
+    }),
     get_job_diagnostic_snapshot: tool({
       description:
         runtime.identity === "admin"
