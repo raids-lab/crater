@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 	"k8s.io/utils/ptr"
 
+	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/pkg/config"
@@ -71,6 +72,9 @@ func TestCheckStorageQuotaMountedJobs(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, space TEXT, deleted_at DATETIME)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.FileUploadSession{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("INSERT INTO users (id, name, space) VALUES (?, ?, ?)", 1, "alice", "alice-space").Error; err != nil {

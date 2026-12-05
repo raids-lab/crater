@@ -21,11 +21,13 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import styled, { keyframes } from 'styled-components'
 
-import { Button } from '@/components/ui/button'
+import TooltipButton from '@/components/button/tooltip-button'
 
 import { apiXMLPut } from '@/services/client'
 
 import { FILE_SIZE_LIMITS, isFileSizeExceeded } from '@/utils/file-size'
+
+import { cn } from '@/lib/utils'
 
 const progressPulse = keyframes`
   0% { left: -50%; }
@@ -137,9 +139,11 @@ const FloatingProgress: React.FC<ProgressProps> = ({ progress, isProcessing, fil
 interface FileUploadProps {
   uploadPath: string
   disabled: boolean
+  className?: string
+  uploadHelp?: string
 }
 
-const FileUpload: React.FC<FileUploadProps> = ({ uploadPath, disabled }) => {
+const FileUpload: React.FC<FileUploadProps> = ({ uploadPath, disabled, className, uploadHelp }) => {
   const { t } = useTranslation()
   const [isUploading, setIsUploading] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -210,16 +214,17 @@ const FileUpload: React.FC<FileUploadProps> = ({ uploadPath, disabled }) => {
 
   return (
     <>
-      <Button
+      <TooltipButton
         variant="outline"
         size="icon"
-        className="h-8 w-8"
-        title={t('fileUpload.buttonTitle')}
+        className={cn('h-8 w-8', className)}
+        aria-label={t('fileUpload.buttonTitle')}
+        tooltipContent={uploadHelp ?? t('fileUpload.buttonTitle')}
         disabled={isUploading || disabled}
         onClick={handleClick}
       >
         <UploadIcon className="size-4" />
-      </Button>
+      </TooltipButton>
       <input
         type="file"
         ref={fileInputRef}
