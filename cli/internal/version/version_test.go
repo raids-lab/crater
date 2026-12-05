@@ -206,9 +206,6 @@ func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
 }
 
 func TestUnifiedListContractCompatibility(t *testing.T) {
-	if APIVersion != 11 || MinSupportedBackendAPIVersion != 11 {
-		t.Fatalf("paginated list contract = %d, minimum backend = %d, want 11/11", APIVersion, MinSupportedBackendAPIVersion)
-	}
 	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10} {
 		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
 			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
@@ -219,10 +216,16 @@ func TestUnifiedListContractCompatibility(t *testing.T) {
 	}
 }
 
-func TestPreviousCLIContractsRemainCompatibleWithBackend(t *testing.T) {
-	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}} {
-		if got := evaluateCompatibility(client.api, client.minimumBackend, 11, 8); got != CompatibilityCompatible {
-			t.Fatalf("CLI API %d with Backend API 11/min CLI 8: got %s, want compatible", client.api, got)
+func TestApprovalOrderSortContractCompatibility(t *testing.T) {
+	if APIVersion != 12 || MinSupportedBackendAPIVersion != 11 {
+		t.Fatalf("approval order sort contract = %d, minimum backend = %d, want 12/11", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := EvaluateCompatibility(12, 12); got != CompatibilityCompatible {
+		t.Fatalf("backend API 12: got %s, want compatible", got)
+	}
+	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}, {11, 11}} {
+		if got := evaluateCompatibility(client.api, client.minimumBackend, 12, 12); got != CompatibilityCLITooOld {
+			t.Fatalf("CLI API %d with backend API 12: got %s, want CLI too old", client.api, got)
 		}
 	}
 }

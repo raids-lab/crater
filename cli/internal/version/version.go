@@ -24,7 +24,8 @@ const (
 	// v9 adds the optional node CPU model.
 	// v10 adds administrator scope and acknowledgement to job exec.
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
-	APIVersion = 11
+	// v12 lists approval orders by descending creation time, then descending ID.
+	APIVersion = 12
 	// Job order approval requires the v8 approve-and-lock endpoint, and the
 	// unified list pagination contract requires v11.
 	MinSupportedBackendAPIVersion    = 11
