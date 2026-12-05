@@ -38,7 +38,11 @@ func (c *Client) GetAdminJobQueue() (JobQueueSnapshot, error) {
 }
 
 func (c *Client) getJobQueue(path string, params map[string]string) (JobQueueSnapshot, error) {
-	var result Response[JobQueueSnapshot]
+	var result Response[struct {
+		ObservedAt       time.Time   `json:"observedAt"`
+		Jobs             []QueuedJob `json:"jobs"`
+		ReasonsAvailable *bool       `json:"reasonsAvailable"`
+	}]
 	resp, err := c.httpClient.R().
 		SetQueryParams(params).
 		SetSuccessResult(&result).
@@ -47,11 +51,24 @@ func (c *Client) getJobQueue(path string, params map[string]string) (JobQueueSna
 	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return JobQueueSnapshot{}, err
 	}
-	if result.Data.ObservedAt.IsZero() {
-		return JobQueueSnapshot{}, &RequestError{HTTPStatus: resp.GetStatusCode(), Msg: "job queue response is missing observedAt"}
+	data := result.Data
+	var missingField string
+	switch {
+	case data.ObservedAt.IsZero():
+		missingField = "observedAt"
+	case data.Jobs == nil:
+		missingField = "jobs"
+	case data.ReasonsAvailable == nil:
+		missingField = "reasonsAvailable"
+	default:
+		return JobQueueSnapshot{
+			ObservedAt:       data.ObservedAt,
+			Jobs:             data.Jobs,
+			ReasonsAvailable: *data.ReasonsAvailable,
+		}, nil
 	}
-	if result.Data.Jobs == nil {
-		result.Data.Jobs = []QueuedJob{}
+	return JobQueueSnapshot{}, &RequestError{
+		HTTPStatus: resp.GetStatusCode(),
+		Msg:        "job queue response is missing " + missingField,
 	}
-	return result.Data, nil
 }

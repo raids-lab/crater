@@ -504,7 +504,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 ### `crater job queue [--mine]`
 
 - 查询当前账户的排队快照，按服务端顺序显示作业。`--mine` 只查询当前登录用户的作业。命令调用 `GET /api/v1/vcjobs/queue`，启用 `--mine` 时传递 `mine=true`。无位置参数。
-- 表格显示平台作业名、账户、提交用户、调度阶段、等待时长、资源请求和已知原因。等待时长按服务端的 `observedAt` 与作业的 `createdAt` 计算。`Inqueue` 表示作业已通过准入并仍在等待调度。原因查询不完整时显示提示。没有匹配作业时命令成功。
+- 表格显示平台作业名、账户、提交用户、调度阶段、等待时长、资源请求和已知原因。等待时长按服务端的 `observedAt` 与作业的 `createdAt` 计算。缺少创建时间时显示 `-`。`Inqueue` 表示作业已通过准入并仍在等待调度。原因查询不完整时显示提示。没有匹配作业时命令成功。
 - `--json` 的 `data.queue` 包含 `observedAt`、`reasonsAvailable` 和 `jobs` 数组。每个作业沿用快照字段 `name`、`jobName`、`jobType`、`accountId`、`account`、`userInfo`、`resources`、`createdAt`、`phase` 和可选的 `reason`。没有匹配作业时 `jobs` 为 `[]`。
 
 ### `crater job get|pods|events|yaml|template <name>`
@@ -665,7 +665,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 ### `crater admin job queue [--account <id>]`
 
 - 使用 `GET /api/v1/admin/vcjobs/queue` 查询跨账户排队快照。`--account` 以账户数字 ID 在 CLI 侧筛选结果。无位置参数，平台管理员权限由后端校验。
-- 表格和 `--json` 输出结构与 `crater job queue` 一致。筛选保留原快照的观测时间、原因查询状态和匹配作业的顺序。
+- 表格账户列显示名称和数字 ID，例如 `Public (1)`，可用该 ID 作为 `--account` 的参数。`--json` 输出结构与 `crater job queue` 一致。筛选保留原快照的观测时间、原因查询状态和匹配作业的顺序。
 
 ### `crater admin job exec <name> [--pod POD] [-c CONTAINER] [-i] [-t] [--env-mode user|container] [-- COMMAND [ARG...]]`
 

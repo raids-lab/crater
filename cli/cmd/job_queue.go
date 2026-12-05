@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/mattn/go-runewidth"
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/i18n"
 	"github.com/raids-lab/crater/cli/internal/output"
@@ -36,7 +38,7 @@ func runJobQueue(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return cliErrFromAPI(err)
 	}
-	return writeJobQueue(snapshot)
+	return writeJobQueue(snapshot, false)
 }
 
 func runAdminJobQueue(cmd *cobra.Command, _ []string) error {
@@ -54,10 +56,10 @@ func runAdminJobQueue(cmd *cobra.Command, _ []string) error {
 			return job.AccountID != id
 		})
 	}
-	return writeJobQueue(snapshot)
+	return writeJobQueue(snapshot, true)
 }
 
-func writeJobQueue(snapshot api.JobQueueSnapshot) error {
+func writeJobQueue(snapshot api.JobQueueSnapshot, showAccountID bool) error {
 	if outputJSON {
 		return output.WriteSuccessJSON(os.Stdout, output.SuccessEnvelope(map[string]any{"queue": snapshot}))
 	}
@@ -69,19 +71,46 @@ func writeJobQueue(snapshot api.JobQueueSnapshot) error {
 		return nil
 	}
 
-	const row = "%s %s %s %s %s %s %s\n"
-	fmt.Printf(row,
-		i18nPad("table_job_name", 34), i18nPad("job_queue_table_account", 18),
-		i18nPad("table_owner", 16), i18nPad("table_phase", 12),
-		i18nPad("job_queue_table_wait", 12), i18nPad("table_resources", 28), i18n.T("table_reason"))
+	rows := make([][7]string, 1, len(snapshot.Jobs)+1)
+	rows[0] = [7]string{
+		i18n.T("table_job_name"), i18n.T("job_queue_table_account"), i18n.T("table_owner"),
+		i18n.T("table_phase"), i18n.T("job_queue_table_wait"), i18n.T("table_resources"), i18n.T("table_reason"),
+	}
 	for _, job := range snapshot.Jobs {
-		wait := max(snapshot.ObservedAt.Sub(job.CreatedAt), 0).Truncate(time.Second)
-		fmt.Printf(row,
-			pad(job.JobName, 34), pad(emptyDash(job.Account), 18),
-			pad(emptyDash(job.UserInfo.Username), 16), pad(job.Phase, 12),
-			pad(wait.String(), 12), pad(formatResources(job.Resources), 28), queueReasonLabel(job.Reason))
+		account := output.EscapeTerminalControls(emptyDash(job.Account))
+		if showAccountID {
+			account = fmt.Sprintf("%s (%d)", account, job.AccountID)
+		}
+		rows = append(rows, [7]string{
+			output.EscapeTerminalControls(job.JobName),
+			account,
+			output.EscapeTerminalControls(emptyDash(job.UserInfo.Username)),
+			output.EscapeTerminalControls(job.Phase),
+			formatQueueWait(snapshot.ObservedAt, job.CreatedAt),
+			output.EscapeTerminalControls(formatResources(job.Resources)),
+			output.EscapeTerminalControls(queueReasonLabel(job.Reason)),
+		})
+	}
+	var widths [6]int
+	for _, row := range rows {
+		for column := range widths {
+			widths[column] = max(widths[column], runewidth.StringWidth(row[column]))
+		}
+	}
+	for _, row := range rows {
+		for column, width := range widths {
+			row[column] = i18n.PadRight(row[column], width)
+		}
+		fmt.Println(strings.Join(row[:], "  "))
 	}
 	return nil
+}
+
+func formatQueueWait(observedAt, createdAt time.Time) string {
+	if createdAt.IsZero() {
+		return "-"
+	}
+	return max(observedAt.Sub(createdAt), 0).Truncate(time.Second).String()
 }
 
 func queueReasonLabel(reason string) string {
