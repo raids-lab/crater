@@ -510,6 +510,7 @@ func getLabelAndAnnotations(
 	baseURL string,
 	c *CreateJobCommon,
 	waitingToleranceSeconds *int64,
+	userAgent string,
 ) (
 	labels map[string]string,
 	jobAnnotations map[string]string,
@@ -528,6 +529,7 @@ func getLabelAndAnnotations(
 		AnnotationKeyUserID:       strconv.FormatUint(uint64(token.UserID), 10),
 	}
 	vcjobservice.ApplyScheduleMetadataAnnotations(jobAnnotations, waitingToleranceSeconds)
+	vcjobservice.ApplyClientInfoAnnotations(jobAnnotations, util.ParseClientInfo(userAgent))
 	if len(c.Forwards) > 0 {
 		if data, err := json.Marshal(c.Forwards); err == nil {
 			jobAnnotations[AnnotationKeyForwards] = string(data)

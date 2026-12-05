@@ -472,15 +472,27 @@ function Overview() {
             },
           ]}
         />
+        <section aria-labelledby="submission-statistics-title" className="grid min-w-0 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="submission-statistics-title"
+              className="text-muted-foreground text-sm font-medium"
+            >
+              {t('overviewDashboard.submissionStatistics')}
+            </h2>
+            <JobDateRangeSelect days={overviewDays} onChange={setOverviewDays} size="sm" />
+          </div>
+          <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
+            <JobActivityPanel
+              rows={jobStatus}
+              days={overviewDays}
+              onOpen={(phase) => openClusterJobs([phase])}
+              {...jobPanelState}
+            />
+            <UserSubmissionsPanel rows={userSubmissions} days={overviewDays} {...jobPanelState} />
+          </div>
+        </section>
         <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
-          <JobActivityPanel
-            rows={jobStatus}
-            days={overviewDays}
-            onDaysChange={setOverviewDays}
-            onOpen={(phase) => openClusterJobs([phase])}
-            {...jobPanelState}
-          />
-          <UserSubmissionsPanel rows={userSubmissions} days={overviewDays} {...jobPanelState} />
           <AcceleratorPanel
             rows={accelerators}
             summary={acceleratorSummary}

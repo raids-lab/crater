@@ -104,6 +104,7 @@ func (mgr *VolcanojobMgr) CreatePytorchJob(c *gin.Context) {
 		baseURL,
 		&req.CreateJobCommon,
 		waitingToleranceSeconds,
+		c.Request.UserAgent(),
 	)
 
 	// 4. Create the task spec
