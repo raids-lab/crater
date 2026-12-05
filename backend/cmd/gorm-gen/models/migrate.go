@@ -1634,6 +1634,7 @@ func main() {
 				return dropColumnIfPresent(tx, "users", &User{}, "BannedTimestamp")
 			},
 		},
+		servingUsageMigration(),
 		modelDownloadSubmissionMigration(),
 		storageQuotaMigration(),
 		{
@@ -1823,6 +1824,7 @@ func main() {
 		agentRunActionMigration(),
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
+		servingPriceChangeMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1859,6 +1861,8 @@ func main() {
 			&model.QueueQuotaLimit{},
 			&model.UserBanRecord{},
 			&model.UserSpaceSize{},
+			&model.ServingUsage{},
+			&model.ServingPriceChange{},
 			&model.UserLLMConfig{},
 			&model.AgentConversation{},
 			&model.AgentRun{},

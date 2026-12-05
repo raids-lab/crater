@@ -186,6 +186,7 @@ export default function DetailPage({
                       variant="ghost"
                       className="tabs-trigger-underline data-[state=active]:border-primary flex items-center gap-1 data-[state=active]:border-b-2"
                       data-state={tab === tabItem.key ? 'active' : 'inactive'}
+                      aria-label={tabItem.label}
                       onClick={() => setCurrentTab?.(tabItem.key)}
                     >
                       {tabItem.icon && <tabItem.icon className="size-4" />}
@@ -213,7 +214,12 @@ export default function DetailPage({
 
             // 普通选项卡
             return (
-              <TabsTrigger key={tabItem.key} className="tabs-trigger-underline" value={tabItem.key}>
+              <TabsTrigger
+                key={tabItem.key}
+                className="tabs-trigger-underline"
+                value={tabItem.key}
+                aria-label={tabItem.label}
+              >
                 {tabItem.icon && <tabItem.icon className="size-4" />}
                 <p className="hidden md:block">{tabItem.label}</p>
               </TabsTrigger>

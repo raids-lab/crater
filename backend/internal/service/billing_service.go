@@ -192,9 +192,12 @@ func (s *BillingService) applyStatusUpdateTx(
 	updates map[string]string,
 ) error {
 	if shouldPreSettleBeforeConfigUpdate {
-		if _, err := s.settleAllRunningJobsAtTx(ctx, tx, settleAt); err != nil {
+		if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 			return err
 		}
+	}
+	if shouldIssueOnActivation || (!currentFeatureEnabled && targetFeatureEnabled) {
+		updates[model.ConfigKeyServingBillingEpoch] = settleAt.UTC().Format(time.RFC3339Nano)
 	}
 	if err := applySystemConfigUpdates(ctx, tx, updates); err != nil {
 		return err
@@ -588,7 +591,7 @@ func (s *BillingService) issueAccountNowTx(
 	now time.Time,
 ) (int, error) {
 	if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
-		if _, err := settleRunningJobsForAccountAtTx(ctx, tx, accountID, now); err != nil {
+		if _, err := settleRunningJobsAtTx(ctx, tx, accountID, now); err != nil {
 			return 0, err
 		}
 	}
@@ -659,7 +662,7 @@ func (s *BillingService) runRunningSettlementTickOnce(ctx context.Context, settl
 	settledJobs := 0
 	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		settledJobs, err = s.settleAllRunningJobsAtTx(ctx, tx, settleAt)
+		settledJobs, err = settleRunningJobsAtTx(ctx, tx, 0, settleAt)
 		return err
 	})
 	if err == nil {
@@ -668,39 +671,8 @@ func (s *BillingService) runRunningSettlementTickOnce(ctx context.Context, settl
 	return settledJobs, err
 }
 
-func (s *BillingService) settleAllRunningJobsAtTx(ctx context.Context, tx *gorm.DB, settleAt time.Time) (int, error) {
-	txQuery := query.Use(tx)
-	priceMap, err := loadUnitPriceMapTx(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	jobQuery := txQuery.Job
-	foundJobs, err := jobQuery.WithContext(ctx).
-		Where(jobQuery.DeletedAt.IsNull(), jobQuery.Status.Eq(string(batch.Running))).
-		Find()
-	if err != nil {
-		return 0, err
-	}
-	runningJobs := make([]model.Job, 0, len(foundJobs))
-	for i := range foundJobs {
-		runningJobs = append(runningJobs, *foundJobs[i])
-	}
-	settledJobs := 0
-	for i := range runningJobs {
-		charged, err := settleOneJobTx(ctx, tx, runningJobs[i].ID, settleAt, priceMap)
-		if err != nil {
-			return 0, err
-		}
-		if charged > 0 {
-			settledJobs++
-		}
-	}
-	return settledJobs, nil
-}
-
 func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID uint, unitPrice int64) error {
-	settleAt := time.Now()
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
 		txQuery := query.Use(tx)
 		resourceQuery := txQuery.Resource
 		resource, err := resourceQuery.WithContext(ctx).
@@ -713,10 +685,16 @@ func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID
 		if resource.UnitPrice == unitPrice {
 			return nil
 		}
-		if s.IsFeatureEnabled(ctx) && s.IsActive(ctx) {
-			if _, err := s.settleAllRunningJobsAtTx(ctx, tx, settleAt); err != nil {
+		settleAt := time.Now()
+		if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingFeature) && getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
+			if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 				return err
 			}
+		}
+		change := model.ServingPriceChange{ResourceName: resource.ResourceName, EffectiveAt: settleAt,
+			PreviousPrice: resource.UnitPrice, UnitPrice: unitPrice}
+		if err := tx.Create(&change).Error; err != nil {
+			return err
 		}
 		_, err = resourceQuery.WithContext(ctx).
 			Where(resourceQuery.ID.Eq(resourceID), resourceQuery.DeletedAt.IsNull()).
@@ -757,6 +735,10 @@ func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.
 	if err != nil {
 		return 0, err
 	}
+	return settleLockedJob(ctx, tx, job, settleAt, priceMap)
+}
+
+func settleLockedJob(ctx context.Context, tx *gorm.DB, job *model.Job, settleAt time.Time, priceMap map[string]int64) (int64, error) {
 	if job == nil || job.RunningTimestamp.IsZero() {
 		return 0, nil
 	}
@@ -1120,28 +1102,31 @@ func computeSettlementDeductions(periodFreeBalance, extraBalance, jobCost int64)
 	return freeDeduct, extraDeduct, freeDebt
 }
 
-func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time) (int, error) {
+func settleRunningJobsAtTx(ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time) (int, error) {
 	txQuery := query.Use(tx)
+	// Final Pod settlement locks its usage row before a balance. Reserve those rows in
+	// the same order here, before training jobs can acquire any of the shared balances.
+	usages, err := unsettledServingUsages(tx, accountID)
+	if err != nil {
+		return 0, err
+	}
+	jobQuery := txQuery.Job
+	jobs := jobQuery.WithContext(ctx).Where(jobQuery.DeletedAt.IsNull(), jobQuery.Status.Eq(string(batch.Running)))
+	if accountID != 0 {
+		jobs = jobs.Where(jobQuery.AccountID.Eq(accountID))
+	}
+	foundJobs, err := jobs.Order(jobQuery.ID).Clauses(clause.Locking{Strength: "UPDATE"}).Find()
+	if err != nil {
+		return 0, err
+	}
+
 	priceMap, err := loadUnitPriceMapTx(ctx, tx)
 	if err != nil {
 		return 0, err
 	}
-
-	jobQuery := txQuery.Job
-	foundJobs, err := jobQuery.WithContext(ctx).
-		Where(
-			jobQuery.DeletedAt.IsNull(),
-			jobQuery.AccountID.Eq(accountID),
-			jobQuery.Status.Eq(string(batch.Running)),
-		).
-		Find()
-	if err != nil {
-		return 0, err
-	}
-
 	settledJobs := 0
 	for i := range foundJobs {
-		charged, settleErr := settleOneJobTx(ctx, tx, foundJobs[i].ID, settleAt, priceMap)
+		charged, settleErr := settleLockedJob(ctx, tx, foundJobs[i], settleAt, priceMap)
 		if settleErr != nil {
 			return 0, settleErr
 		}
@@ -1150,7 +1135,8 @@ func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID
 		}
 	}
 
-	return settledJobs, nil
+	servings, err := settleServingUsagesTx(ctx, tx, usages, priceMap)
+	return settledJobs + servings, err
 }
 
 func persistJobSettlementState(tx *gorm.DB, jobID uint, billedUntil time.Time, newTotalMicro int64) error {

@@ -72,7 +72,7 @@ interface ResourceFormFieldsProps<T extends FieldValues> {
   }
 }
 
-export function ResourceFormFields<T extends FieldValues>({
+export function ResourceFormPricePreview<T extends FieldValues>({
   form,
   cpuPath,
   memoryPath,
@@ -81,7 +81,6 @@ export function ResourceFormFields<T extends FieldValues>({
   rdmaPath,
   vgpuPath,
 }: ResourceFormFieldsProps<T>) {
-  const { t } = useTranslation()
   const gpuCount = form.watch(gpuCountPath)
   const cpu = form.watch(cpuPath)
   const memory = form.watch(memoryPath)
@@ -92,6 +91,43 @@ export function ResourceFormFields<T extends FieldValues>({
   const vgpuModels = (vgpuPath ? form.watch(vgpuPath.vgpuModels) : undefined) as
     | Array<{ label?: string; value?: number }>
     | undefined
+
+  const billingEntry = useMemo(() => {
+    const resourceList: Record<string, string> = {}
+    if (typeof cpu === 'number' && cpu > 0) {
+      resourceList.cpu = `${cpu}`
+    }
+    if (typeof memory === 'number' && memory > 0) {
+      resourceList.memory = `${memory}Gi`
+    }
+    if (typeof gpuCount === 'number' && gpuCount > 0 && typeof gpuModel === 'string' && gpuModel) {
+      resourceList[gpuModel] = `${gpuCount}`
+    }
+    if (rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
+      resourceList[rdmaLabel] = '1'
+    }
+    if (vgpuEnabled && Array.isArray(vgpuModels)) {
+      vgpuModels.forEach((model: { label?: string; value?: number }) => {
+        const label = model?.label
+        const value = model?.value
+        if (typeof label === 'string' && label && typeof value === 'number' && value > 0) {
+          resourceList[label] = `${value}`
+        }
+      })
+    }
+    return [{ resourceList }]
+  }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
+
+  return <BillingPricePreview entries={billingEntry} />
+}
+
+export function ResourceFormFields<T extends FieldValues>({
+  inlinePricePreview = true,
+  ...props
+}: ResourceFormFieldsProps<T> & { inlinePricePreview?: boolean }) {
+  const { form, cpuPath, memoryPath, gpuCountPath, gpuModelPath, rdmaPath, vgpuPath } = props
+  const { t } = useTranslation()
+  const gpuCount = form.watch(gpuCountPath)
   const grafanaOverview = useAtomValue(configGrafanaOverviewAtom)
   const registerNonNegativeIntegerInput = (path: FieldPath<T>) => {
     const registration = form.register(path, { valueAsNumber: true })
@@ -136,36 +172,6 @@ export function ResourceFormFields<T extends FieldValues>({
     },
   })
   const resourceOptions = resources ?? []
-
-  const billingEntry = useMemo(() => {
-    const resourceList: Record<string, string> = {}
-    if (typeof cpu === 'number' && cpu > 0) {
-      resourceList.cpu = `${cpu}`
-    }
-    if (typeof memory === 'number' && memory > 0) {
-      resourceList.memory = `${memory}Gi`
-    }
-    if (typeof gpuCount === 'number' && gpuCount > 0 && typeof gpuModel === 'string' && gpuModel) {
-      resourceList[gpuModel] = `${gpuCount}`
-    }
-    if (rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
-      resourceList[rdmaLabel] = '1'
-    }
-    if (vgpuEnabled && Array.isArray(vgpuModels)) {
-      vgpuModels.forEach((model: { label?: string; value?: number }) => {
-        const label = model?.label
-        const value = model?.value
-        if (typeof label === 'string' && label && typeof value === 'number' && value > 0) {
-          resourceList[label] = `${value}`
-        }
-      })
-    }
-    return [
-      {
-        resourceList,
-      },
-    ]
-  }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
 
   return (
     <>
@@ -296,7 +302,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </SheetContent>
         </Sheet>
       </div>
-      <BillingPricePreview entries={billingEntry} />
+      {inlinePricePreview && <ResourceFormPricePreview {...props} />}
     </>
   )
 }

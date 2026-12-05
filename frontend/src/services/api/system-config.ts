@@ -1,5 +1,12 @@
 // src/services/api/system-config.ts
-import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import {
+  apiClient,
+  apiRequest,
+  apiV1Delete,
+  apiV1Get,
+  apiV1Post,
+  apiV1Put,
+} from '@/services/client'
 
 import { IResponse } from '../types'
 
@@ -14,6 +21,10 @@ export interface IUpdateLLMConfigReq extends ILLMConfig {
 }
 
 export interface IGpuAnalysisStatus {
+  enabled: boolean
+}
+
+export interface IKthenaInferenceStatus {
   enabled: boolean
 }
 
@@ -117,6 +128,25 @@ export const apiAdminGetGpuAnalysisStatus = () =>
 /** 设置 GPU 分析开关状态 */
 export const apiAdminSetGpuAnalysisStatus = (enable: boolean) =>
   apiV1Put<IResponse<string>>('admin/system-config/gpu-analysis', { enable })
+
+/** 获取模型部署开关状态 */
+export const apiGetKthenaInferenceStatus = () =>
+  apiRequest(
+    () =>
+      apiClient
+        .get('v1/kthena/status')
+        .json<IResponse<IKthenaInferenceStatus & { hasDeployments: boolean }>>(),
+    undefined,
+    'caller'
+  )
+
+/** 管理员获取模型部署开关状态 */
+export const apiAdminGetKthenaInferenceStatus = () =>
+  apiV1Get<IResponse<IKthenaInferenceStatus>>('admin/system-config/kthena-inference')
+
+/** 管理员设置模型部署开关状态 */
+export const apiAdminSetKthenaInferenceStatus = (enabled: boolean) =>
+  apiV1Put<IResponse<string>>('admin/system-config/kthena-inference', { enabled })
 
 /** 获取调度插件配置 */
 export const apiAdminGetSchedulerExtenderConfig = () =>

@@ -42,6 +42,7 @@ var (
 	ResourceNetwork         *resourceNetwork
 	ResourceUsageDaily      *resourceUsageDaily
 	ResourceVGPU            *resourceVGPU
+	ServingUsage            *servingUsage
 	SystemConfig            *systemConfig
 	User                    *user
 	UserAccount             *userAccount
@@ -77,6 +78,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	ResourceNetwork = &Q.ResourceNetwork
 	ResourceUsageDaily = &Q.ResourceUsageDaily
 	ResourceVGPU = &Q.ResourceVGPU
+	ServingUsage = &Q.ServingUsage
 	SystemConfig = &Q.SystemConfig
 	User = &Q.User
 	UserAccount = &Q.UserAccount
@@ -113,6 +115,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		ResourceNetwork:         newResourceNetwork(db, opts...),
 		ResourceUsageDaily:      newResourceUsageDaily(db, opts...),
 		ResourceVGPU:            newResourceVGPU(db, opts...),
+		ServingUsage:            newServingUsage(db, opts...),
 		SystemConfig:            newSystemConfig(db, opts...),
 		User:                    newUser(db, opts...),
 		UserAccount:             newUserAccount(db, opts...),
@@ -150,6 +153,7 @@ type Query struct {
 	ResourceNetwork         resourceNetwork
 	ResourceUsageDaily      resourceUsageDaily
 	ResourceVGPU            resourceVGPU
+	ServingUsage            servingUsage
 	SystemConfig            systemConfig
 	User                    user
 	UserAccount             userAccount
@@ -188,6 +192,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		ResourceNetwork:         q.ResourceNetwork.clone(db),
 		ResourceUsageDaily:      q.ResourceUsageDaily.clone(db),
 		ResourceVGPU:            q.ResourceVGPU.clone(db),
+		ServingUsage:            q.ServingUsage.clone(db),
 		SystemConfig:            q.SystemConfig.clone(db),
 		User:                    q.User.clone(db),
 		UserAccount:             q.UserAccount.clone(db),
@@ -233,6 +238,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		ResourceNetwork:         q.ResourceNetwork.replaceDB(db),
 		ResourceUsageDaily:      q.ResourceUsageDaily.replaceDB(db),
 		ResourceVGPU:            q.ResourceVGPU.replaceDB(db),
+		ServingUsage:            q.ServingUsage.replaceDB(db),
 		SystemConfig:            q.SystemConfig.replaceDB(db),
 		User:                    q.User.replaceDB(db),
 		UserAccount:             q.UserAccount.replaceDB(db),
@@ -268,6 +274,7 @@ type queryCtx struct {
 	ResourceNetwork         IResourceNetworkDo
 	ResourceUsageDaily      IResourceUsageDailyDo
 	ResourceVGPU            IResourceVGPUDo
+	ServingUsage            IServingUsageDo
 	SystemConfig            ISystemConfigDo
 	User                    IUserDo
 	UserAccount             IUserAccountDo
@@ -303,6 +310,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		ResourceNetwork:         q.ResourceNetwork.WithContext(ctx),
 		ResourceUsageDaily:      q.ResourceUsageDaily.WithContext(ctx),
 		ResourceVGPU:            q.ResourceVGPU.WithContext(ctx),
+		ServingUsage:            q.ServingUsage.WithContext(ctx),
 		SystemConfig:            q.SystemConfig.WithContext(ctx),
 		User:                    q.User.WithContext(ctx),
 		UserAccount:             q.UserAccount.WithContext(ctx),

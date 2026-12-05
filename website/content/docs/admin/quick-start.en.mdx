@@ -77,6 +77,8 @@ If you want to learn the detailed meanings of the configurations, you can read [
 | Volcano             | Base job scheduling framework    |
 | StorageClass (NFS)  | Distributed storage backend      |
 
+Clusters that use model deployments also need Kthena. [Install or reuse Kthena](./deploy-on-cluster.mdx#29-kthena)
+
 ### IngressClass
 
 In a production cluster, it is common to use a load balancer (such as MetalLB) together with an Ingress controller. However, in the minimal deployment scenario, we only need a basic **Ingress-Nginx controller** to route external requests to internal cluster services. This avoids additional dependencies on underlying network plugins or load balancing features.
