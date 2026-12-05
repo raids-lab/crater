@@ -29,6 +29,7 @@ import NodeBadges from '@/components/badge/node-badges'
 import ResourceBadges from '@/components/badge/resource-badges'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { jobClientColumn } from '@/components/job/job-client-column'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
 import { getRemoteJobToolbarConfig } from '@/components/job/statuses'
@@ -65,6 +66,8 @@ export const getHeader = (key: string): string => {
       return t('jobs.headers.jobName')
     case 'jobType':
       return t('jobs.headers.jobType')
+    case 'clientInfo':
+      return t('jobs.clientType')
     case 'queue':
       return t('jobs.headers.queue')
     case 'owner':
@@ -151,6 +154,8 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
           return t('jobs.headers.jobName')
         case 'jobType':
           return t('jobs.headers.jobType')
+        case 'clientInfo':
+          return t('jobs.clientType')
         case 'queue':
           return t('jobs.headers.queue')
         case 'owner':
@@ -179,6 +184,7 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         ),
         cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
       },
+      jobClientColumn(),
       {
         accessorKey: 'jobName',
         header: ({ column }) => (

@@ -65,6 +65,15 @@ jobs:
           go test -count=1 ./internal/handler ./internal/handler/image ./internal/handler/operations \
             ./internal/pagination ./internal/resputil ./internal/service/jobtemplate ./internal/version
 
+      - name: Test client info parsing and upsert
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./internal/util
+          go test -count=1 -gcflags="all=-N -l" ./pkg/reconciler \
+            -run '^TestCreateOrUpdateJobRecordClientInfo$'
+
       - name: Test TensorBoard launcher
         run: make test-tensorboard-launcher
 
@@ -108,6 +117,13 @@ jobs:
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: make test-job-phases-postgres
+
+      - name: Test client info migration and persistence on PostgreSQL 16
+        env:
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
+        run: |
+          go test -count=1 ./cmd/gorm-gen/models \
+            -run 'TestJobClientInfo(Migration|Persistence)Postgres'
 
   backend-build-check:
     runs-on: ubuntu-latest

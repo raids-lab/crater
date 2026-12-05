@@ -18,8 +18,10 @@ on:
   pull_request:
     paths:
       - ".github/workflows/docs-build.yml"
+      - "charts/crater/Chart.yaml"
       - "website/src/**"
       - "website/content/**"
+      - "website/messages/**"
       - "website/package.json"
       - "website/pnpm-lock.yaml"
 

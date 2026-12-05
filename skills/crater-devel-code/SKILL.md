@@ -1,6 +1,6 @@
 ---
 name: crater-devel-code
-version: 1.1.1
+version: 1.1.2
 description: "Crater 代码开发：在 backend/、frontend/、cli/ 下开发 Go 后端、React 前端、CLI、API、作业模板、组件、表单、hooks、i18n 与测试。用户修改 backend/、frontend/、cli/ 代码或前后端/CLI 联动时使用；调用 crater 命令则用 cli/skills/crater-cli-*；开始前须应用 crater-devel-shared。"
 ---
 
@@ -12,7 +12,13 @@ description: "Crater 代码开发：在 backend/、frontend/、cli/ 下开发 Go
 
 若任务是教用户**调用** `crater` 命令，而不是修改 `cli/` 代码，应改用 `cli/skills/crater-cli-*`，不要用本 Skill。
 
-正式发版准备时，按根 `CONTRIBUTING.md` 根据上次正式发布以来的累计变化提升三段式发布版本，包括前后端接口新增功能或行为变化；具体提升哪一段由维护者决定。修改 Chart 模板、依赖或配置行为时，按 `charts/CONTRIBUTING.md` 在对应 PR 中同步提升 `version` / `appVersion`；CLI / 后端 API 兼容版本按下节规则随契约变化独立维护。
+正式发版准备时，按根 `CONTRIBUTING.md` 根据上次正式发布以来的累计变化提升三段式发布版本，包括前后端接口新增功能或行为变化；共享发布版本由维护团队统一管理，具体提升哪一段由团队决定；开发者须先与团队沟通并确认发布版本方案，Agent 不得自行升版。修改 Chart 模板、依赖或配置行为时，按 `charts/CONTRIBUTING.md` 同步 Chart 与 README，开发 PR 保持 `version` / `appVersion` 不变，values 等配置改动先累计，待维护团队统一发布，两者保持相同并在最后一个发布准备提交中统一提升，合入 main 后按根发布流程立即给准确提交打匹配 tag；CLI / 后端 API 兼容版本按下节规则随契约变化独立维护。
+
+## 镜像与正式 Chart 配置兼容
+
+按根 `CONTRIBUTING.md` 的「Image Compatibility With Released Charts」处理配置读取、默认值、启动依赖及需要新配置的功能改动。先确认当前已发布正式 Chart 的版本与源码 / 包，以其支持的 values（含用户覆盖配置）、渲染配置和部署清单为基线；不要只拿工作树 Chart 验证新镜像。
+
+优先在应用侧提供合理默认值或按需启用方式，检查旧配置下的启动、已有功能和缺少新字段时的新功能行为。按实际受影响路径选择验证，记录基线、证据与未验证项；Helm lint / 渲染成功不能代替应用行为验证，也不要求 Agent 为此自行部署真实集群。每个开发 PR 必须说明是否支持当前正式版本的配置文件，给出基线及依据；无运行时或配置影响时简述兼容性不受影响及原因。无法或决定不兼容时，优先解释设计目标、备选方案及取舍、为何选择不保留兼容，不能只解释实现限制或列举报错。与维护团队沟通确认该设计决定，再补充版本 / 功能影响和升级步骤，并纳入 PR 描述、相关管理员文档和发布说明；已有确认可沿用，未确认时明确标为待确认，不代替团队接受例外。
 
 ## CLI / 后端 API 兼容版本
 
