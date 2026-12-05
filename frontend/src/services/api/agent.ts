@@ -51,6 +51,10 @@ export interface AgentConversation {
   updatedAt: number
 }
 
+export type AgentChatMessage = UIMessage & {
+  run?: { id: string; status: 'completed' | 'failed' | 'canceled'; error?: string }
+}
+
 export interface AdminAgentConversation extends AgentConversation {
   userId: number
   username: string
@@ -117,7 +121,11 @@ export const apiGetAgentConversations = (identity: AgentIdentity) =>
   agentRequest<AgentConversation[]>('get', 'agent/conversations', identity)
 
 export const apiGetAgentConversationMessages = (identity: AgentIdentity, conversationID: string) =>
-  agentRequest<UIMessage[]>('get', `agent/conversations/${conversationID}/messages`, identity)
+  agentRequest<AgentChatMessage[]>(
+    'get',
+    `agent/conversations/${conversationID}/messages`,
+    identity
+  )
 
 export const apiCancelAgentConversationRun = (
   identity: AgentIdentity,

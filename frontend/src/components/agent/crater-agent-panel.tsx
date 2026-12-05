@@ -52,6 +52,7 @@ import {
   type AgentResponseOutcome,
   type AgentResponseProgress,
   getAgentResponseProgress,
+  getSavedAgentFailure,
 } from '@/components/agent/agent-response-progress'
 import {
   AgentToolCard,
@@ -1430,7 +1431,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     user={user}
                     busy={busy}
                     progress={
-                      responseProgress?.messageID === message.id ? responseProgress : undefined
+                      getSavedAgentFailure(message) ??
+                      (responseProgress?.messageID === message.id ? responseProgress : undefined)
                     }
                     editing={message.id === editingMessageID}
                     editingText={editingText}

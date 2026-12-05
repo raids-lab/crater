@@ -2057,6 +2057,15 @@ definitions:
     x-enum-varnames:
     - AgentIdentityUser
     - AgentIdentityAdmin
+  github_com_raids-lab_crater_internal_service.AgentMessageRun:
+    properties:
+      error:
+        type: string
+      id:
+        type: string
+      status:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentPageContext:
     properties:
       action:
@@ -2114,6 +2123,8 @@ definitions:
         type: array
       role:
         type: string
+      run:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun'
     type: object
   github_com_raids-lab_crater_internal_service.LLMConfigSource:
     enum:

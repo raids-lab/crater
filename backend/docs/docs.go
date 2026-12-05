@@ -16684,6 +16684,20 @@ const docTemplate = `{
                 "AgentIdentityAdmin"
             ]
         },
+        "github_com_raids-lab_crater_internal_service.AgentMessageRun": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentPageContext": {
             "type": "object",
             "properties": {
@@ -16770,6 +16784,9 @@ const docTemplate = `{
                 },
                 "role": {
                     "type": "string"
+                },
+                "run": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun"
                 }
             }
         },

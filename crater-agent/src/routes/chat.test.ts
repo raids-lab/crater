@@ -226,6 +226,18 @@ void test("query nodes before proposing both requested pages without form assist
   );
 });
 
+function modelStepResponse(delta: object, finishReason: "tool_calls" | "stop") {
+  const chunks = [
+    { choices: [{ index: 0, delta, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: finishReason }] },
+  ];
+  return new Response(
+    chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") +
+      "data: [DONE]\n\n",
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
 for (const scenario of [
   "empty answer",
   "preamble only",
@@ -246,17 +258,6 @@ for (const scenario of [
       message: UIMessage;
       error?: string;
     }[] = [];
-    const modelResponse = (delta: object, finishReason: string) => {
-      const chunks = [
-        { choices: [{ index: 0, delta, finish_reason: null }] },
-        { choices: [{ index: 0, delta: {}, finish_reason: finishReason }] },
-      ];
-      return new Response(
-        chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") +
-          "data: [DONE]\n\n",
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
-    };
     t.mock.method(
       globalThis,
       "fetch",
@@ -265,7 +266,7 @@ for (const scenario of [
         if (url.endsWith("/llm/chat/completions")) {
           if (modelCalls++ === 0) {
             return Promise.resolve(
-              modelResponse(
+              modelStepResponse(
                 {
                   ...(scenario === "preamble only"
                     ? { content: "我先查一下节点。" }
@@ -296,7 +297,7 @@ for (const scenario of [
           }
           if (scenario === "navigation card") {
             return Promise.resolve(
-              modelResponse(
+              modelStepResponse(
                 {
                   tool_calls: [
                     {
@@ -319,7 +320,7 @@ for (const scenario of [
               ),
             );
           }
-          return Promise.resolve(modelResponse({ content: "   " }, "stop"));
+          return Promise.resolve(modelStepResponse({ content: "   " }, "stop"));
         }
         if (url.endsWith("/api/agent/nodes")) {
           nodeQueries++;
@@ -384,6 +385,13 @@ for (const scenario of [
     );
     if (scenario === "navigation card") {
       assert.equal(completion.status, "completed");
+      assert.ok(
+        completion.message.parts.some(
+          (part) =>
+            part.type === "tool-navigate_to_page" &&
+            part.state === "input-available",
+        ),
+      );
       assert.match(stream, /"toolName":"navigate_to_page"/);
       assert.doesNotMatch(stream, /"type":"error"/);
     } else if (scenario === "canceled") {
@@ -396,6 +404,328 @@ for (const scenario of [
         stream,
         /"type":"error","errorText":"[^"]*未生成最终答复[^"]*重试/,
       );
+    }
+  });
+}
+
+function readReplyToolCall(id: string, name: string, input: object, index = 0) {
+  return {
+    index,
+    id,
+    type: "function",
+    function: { name, arguments: JSON.stringify(input) },
+  };
+}
+
+const readReplyScenarios = [
+  {
+    name: "dependent reads followed by a final answer",
+    mode: "jobs",
+    answer: "The queried job ran out of memory.",
+  },
+  {
+    name: "dependent reads with intermediate text and no final answer",
+    mode: "jobs",
+    failure: /^已取得查询结果/,
+  },
+  {
+    name: "second read fails after intermediate text and has no final answer",
+    mode: "jobs",
+    failedTools: ["job-diagnostics"],
+    failure: /^已取得查询结果/,
+  },
+  {
+    name: "parallel reads followed by a combined answer",
+    mode: "parallel",
+    answer: "Worker 1 is available and the cluster has capacity.",
+  },
+  {
+    name: "partially failed parallel reads followed by an answer",
+    mode: "parallel",
+    failedTools: ["capacity"],
+    answer: "Worker 1 is available. The capacity query failed.",
+  },
+  {
+    name: "all reads fail but the model explains the failure",
+    mode: "parallel",
+    failedTools: ["nodes", "capacity"],
+    answer: "Both platform queries failed. Please retry.",
+  },
+  {
+    name: "all reads fail and the model stops without an answer",
+    mode: "parallel",
+    failedTools: ["nodes", "capacity"],
+    failure: /^查询失败/,
+  },
+  {
+    name: "read followed by an invalid navigation card and no answer",
+    mode: "invalid-card",
+    failure: /^已取得查询结果/,
+  },
+  {
+    name: "cancellation during the second dependent read",
+    mode: "jobs",
+    cancel: true,
+  },
+] satisfies {
+  name: string;
+  mode: "jobs" | "parallel" | "invalid-card";
+  answer?: string;
+  failedTools?: string[];
+  failure?: RegExp;
+  cancel?: boolean;
+}[];
+
+for (const scenario of readReplyScenarios) {
+  void test(scenario.name, { timeout: 5_000 }, async (t) => {
+    const config = {
+      port: 8000,
+      backendInternalURL: "http://backend.invalid",
+      internalToken: "isolated-test-internal-token-value",
+    };
+    const abort = new AbortController();
+    const requests: string[] = [];
+    const completions: {
+      status: string;
+      message: UIMessage;
+      error?: string;
+    }[] = [];
+    let releaseParallelRequests: (() => void) | undefined;
+    const parallelRequests = new Promise<void>((resolve) => {
+      releaseParallelRequests = resolve;
+    });
+    let modelCalls = 0;
+    let queryCalls = 0;
+    let persistenceSucceeded = false;
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        const endpoint = url.pathname.split("/").at(-1) ?? "";
+        requests.push(endpoint);
+        if (endpoint === "completions") {
+          const step = modelCalls++;
+          if (step === 0) {
+            const tool_calls =
+              scenario.mode === "jobs"
+                ? [
+                    readReplyToolCall("jobs", "list_jobs", {
+                      statuses: ["Failed"],
+                    }),
+                  ]
+                : [readReplyToolCall("nodes", "list_nodes", {})];
+            if (scenario.mode === "parallel") {
+              tool_calls.push(
+                readReplyToolCall("capacity", "get_cluster_capacity", {}, 1),
+              );
+            }
+            return modelStepResponse({ tool_calls }, "tool_calls");
+          }
+          if (step === 1 && scenario.mode === "jobs") {
+            assert.ok(typeof init?.body === "string");
+            const { messages } = JSON.parse(init.body) as {
+              messages: { role: string; content: string }[];
+            };
+            const result = messages.findLast(
+              (message) => message.role === "tool",
+            );
+            assert.ok(result);
+            const { items } = JSON.parse(result.content) as {
+              items: { jobName: string }[];
+            };
+            return modelStepResponse(
+              {
+                content: "I found a failed job and will query its diagnostic.",
+                tool_calls: [
+                  readReplyToolCall(
+                    "diagnostics",
+                    "get_job_diagnostic_snapshots",
+                    {
+                      jobNames: items.map((job) => job.jobName),
+                    },
+                  ),
+                ],
+              },
+              "tool_calls",
+            );
+          }
+          if (step === 1 && scenario.mode === "invalid-card") {
+            return modelStepResponse(
+              {
+                tool_calls: [
+                  readReplyToolCall("navigation", "navigate_to_page", {
+                    path: "/admin/cluster/nodes",
+                    label: "Admin nodes",
+                    reason: "Show nodes",
+                  }),
+                ],
+              },
+              "tool_calls",
+            );
+          }
+          return modelStepResponse(
+            { content: scenario.answer ?? "   " },
+            "stop",
+          );
+        }
+        if (endpoint === "complete") {
+          assert.equal(init?.method, "POST");
+          assert.ok(typeof init.body === "string");
+          completions.push(
+            JSON.parse(init.body) as (typeof completions)[number],
+          );
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          persistenceSucceeded = true;
+          return Response.json({ code: 0 });
+        }
+        assert.ok(
+          ["jobs", "job-diagnostics", "nodes", "capacity"].includes(endpoint),
+          url.href,
+        );
+        queryCalls++;
+        if (scenario.mode === "parallel") {
+          if (queryCalls === 2) releaseParallelRequests?.();
+          await parallelRequests;
+        }
+        if (endpoint === "job-diagnostics") {
+          assert.deepEqual(url.searchParams.getAll("jobName"), ["queried-job"]);
+          if (scenario.cancel) {
+            assert.ok(init?.signal);
+            abort.abort();
+            init.signal.throwIfAborted();
+            assert.fail(
+              "the tool request did not receive the cancellation signal",
+            );
+          }
+        }
+        if (scenario.failedTools?.includes(endpoint)) {
+          return Response.json(
+            { code: 503, msg: "Fixture query failed" },
+            { status: 503 },
+          );
+        }
+        const data = {
+          jobs: { items: [{ jobName: "queried-job" }] },
+          "job-diagnostics": {
+            results: [{ jobName: "queried-job", reason: "OOMKilled" }],
+          },
+          nodes: [{ name: "worker-1" }],
+          capacity: { available: 8 },
+        };
+        return Response.json({
+          code: 0,
+          data: data[endpoint as keyof typeof data],
+        });
+      },
+    );
+
+    const response = await createChatRoutes(config).request("/chat", {
+      method: "POST",
+      signal: abort.signal,
+      headers: {
+        Authorization: `Bearer ${config.internalToken}`,
+        "X-Crater-Agent-Context": "signed-test-context",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        runId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+        messages: [
+          {
+            id: "question",
+            role: "user",
+            parts: [{ type: "text", text: "Run the requested queries" }],
+          },
+        ],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok(response.body);
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream())
+      .getReader();
+    let stream = "";
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      stream += next.value;
+      if (stream.includes('"type":"error"')) {
+        assert.ok(
+          persistenceSucceeded,
+          "failure reported before /complete succeeded",
+        );
+      }
+    }
+    assert.ok(persistenceSucceeded);
+    assert.equal(completions.length, 1);
+    const completion = completions[0];
+    assert.ok(completion);
+    assert.equal(
+      completion.status,
+      scenario.cancel ? "canceled" : scenario.failure ? "failed" : "completed",
+    );
+
+    const expectedRequests =
+      scenario.mode === "jobs"
+        ? [
+            "completions",
+            "jobs",
+            "completions",
+            "job-diagnostics",
+            ...(scenario.cancel ? [] : ["completions"]),
+            "complete",
+          ]
+        : scenario.mode === "parallel"
+          ? ["completions", "nodes", "capacity", "completions", "complete"]
+          : ["completions", "nodes", "completions", "completions", "complete"];
+    assert.deepEqual(requests, expectedRequests);
+
+    const savedTools = completion.message.parts.flatMap((part) =>
+      "toolCallId" in part &&
+      (part.state === "output-available" || part.state === "output-error")
+        ? [[part.toolCallId, part.state]]
+        : [],
+    );
+    const state = (endpoint: string) =>
+      scenario.failedTools?.includes(endpoint)
+        ? "output-error"
+        : "output-available";
+    const expectedTools =
+      scenario.mode === "jobs"
+        ? [
+            ["jobs", "output-available"],
+            ...(scenario.cancel
+              ? []
+              : [["diagnostics", state("job-diagnostics")]]),
+          ]
+        : scenario.mode === "parallel"
+          ? [
+              ["nodes", state("nodes")],
+              ["capacity", state("capacity")],
+            ]
+          : [
+              ["nodes", "output-available"],
+              ["navigation", "output-error"],
+            ];
+    assert.deepEqual(savedTools, expectedTools);
+    if (scenario.failure) {
+      assert.match(completion.error ?? "", scenario.failure);
+      assert.match(completion.error ?? "", /未生成最终答复.*重试/);
+      assert.ok(
+        stream.includes(
+          `"type":"error","errorText":${JSON.stringify(completion.error)}`,
+        ),
+      );
+    } else {
+      assert.doesNotMatch(stream, /"type":"error"/);
+      assert.equal(completion.error, undefined);
+      if (scenario.answer) {
+        assert.ok(
+          completion.message.parts.some(
+            (part) => part.type === "text" && part.text === scenario.answer,
+          ),
+        );
+      }
     }
   });
 }

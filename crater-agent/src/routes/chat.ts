@@ -9,6 +9,7 @@ import {
   safeValidateUIMessages,
   type UIMessage,
   type UIMessageChunk,
+  type UIMessageStreamOnEndCallback,
   toUIMessageStream,
 } from "ai";
 import { Hono } from "hono";
@@ -43,7 +44,13 @@ const totalTimeoutMs = 4 * 60 * 1_000;
 const stepTimeoutMs = 90 * 1_000;
 const runCompletionAttemptTimeoutMs = 5_000;
 const platformReadToolNames = new Set<string>(platformReadTools);
+const confirmationToolNames = new Set([
+  "navigate_to_page",
+  "navigate_to_job_detail",
+  "propose_form_patch",
+]);
 const missingReadOnlyAnswerMessage = "已取得查询结果，但未生成最终答复，请重试";
+const failedReadOnlyQueryMessage = "查询失败，未生成最终答复，请重试";
 const titleSystemPrompt = `你是 Crater 平台的会话标题生成器。
 根据用户首条消息概括其核心意图，生成一个可在历史列表中快速识别的标题。
 中文标题建议 6至16个字；英文标题建议 3至10个单词。
@@ -127,6 +134,15 @@ export function createChatRoutes(config: AgentConfig) {
         400,
       );
     }
+    const previousPartCount = messages.at(-1)?.parts.length ?? 0;
+    const onEnd: UIMessageStreamOnEndCallback<UIMessage> = (event) =>
+      completeStreamRun(
+        config,
+        contextToken,
+        parsed.data.runId,
+        event,
+        event.isContinuation ? previousPartCount : 0,
+      );
     const form = parsed.data.pageContext?.form;
     if (
       form &&
@@ -174,13 +190,7 @@ export function createChatRoutes(config: AgentConfig) {
             },
           });
         },
-        onEnd: async (event) =>
-          persistRunCompletion(
-            config,
-            contextToken,
-            parsed.data.runId,
-            completionFromStreamEvent(event),
-          ),
+        onEnd,
       });
       return createUIMessageStreamResponse({
         stream: withStreamErrorMessages(stream),
@@ -215,13 +225,7 @@ export function createChatRoutes(config: AgentConfig) {
           originalMessages: messages,
           onError: (error) => publicErrorMessage(error),
           generateMessageId: generateId,
-          onEnd: async (event) =>
-            persistRunCompletion(
-              config,
-              contextToken,
-              parsed.data.runId,
-              completionFromStreamEvent(event),
-            ),
+          onEnd,
         }),
       ),
     });
@@ -429,51 +433,85 @@ export function boundRunCompletion(completion: RunCompletion): RunCompletion {
   };
 }
 
-function missingReadOnlyAnswer(parts: UIMessage["parts"]): boolean {
-  const tools = parts.filter(isToolUIPart);
+class MissingReadOnlyAnswerError extends Error {}
+
+function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
+  const lastRead = parts.findLastIndex(
+    (part) =>
+      isToolUIPart(part) && platformReadToolNames.has(getToolName(part)),
+  );
   if (
-    !tools.some((tool) => tool.state === "output-available") ||
-    tools.some((tool) => !platformReadToolNames.has(getToolName(tool)))
+    lastRead === -1 ||
+    parts.some(
+      (part) =>
+        isToolUIPart(part) &&
+        part.state === "input-available" &&
+        confirmationToolNames.has(getToolName(part)),
+    )
   ) {
-    return false;
+    return undefined;
   }
 
-  // Text in the tool call's step is not a reply to its result.
-  const lastTool = parts.findLastIndex(isToolUIPart);
+  // Only a later model step can answer the results of the final read step.
   const answerStep = parts.findIndex(
-    (part, index) => index > lastTool && part.type === "step-start",
+    (part, index) => index > lastRead && part.type === "step-start",
   );
-  return (
-    answerStep === -1 ||
-    !parts
+  if (
+    answerStep !== -1 &&
+    parts
       .slice(answerStep + 1)
       .some((part) => part.type === "text" && part.text.trim().length > 0)
-  );
+  ) {
+    return undefined;
+  }
+  return parts.some(
+    (part) =>
+      isToolUIPart(part) &&
+      platformReadToolNames.has(getToolName(part)) &&
+      part.state === "output-available",
+  )
+    ? missingReadOnlyAnswerMessage
+    : failedReadOnlyQueryMessage;
 }
 
-function completionFromStreamEvent(event: {
-  isAborted: boolean;
-  outcome: { status: string; error?: unknown };
-  responseMessage: UIMessage;
-}): RunCompletion {
+async function completeStreamRun(
+  config: AgentConfig,
+  contextToken: string,
+  runId: string,
+  event: {
+    isAborted: boolean;
+    outcome: { status: string; error?: unknown };
+    responseMessage: UIMessage;
+  },
+  previousPartCount: number,
+) {
+  const message = event.responseMessage;
   if (event.isAborted || event.outcome.status === "aborted") {
-    return { status: "canceled", message: event.responseMessage };
+    return persistRunCompletion(config, contextToken, runId, {
+      status: "canceled",
+      message,
+    });
   }
   if (event.outcome.status === "failed") {
-    return {
+    return persistRunCompletion(config, contextToken, runId, {
       status: "failed",
-      message: event.responseMessage,
+      message,
       error: publicErrorMessage(event.outcome.error),
-    };
+    });
   }
-  if (missingReadOnlyAnswer(event.responseMessage.parts)) {
-    return {
+  const error = readOnlyAnswerError(message.parts.slice(previousPartCount));
+  if (error) {
+    await persistRunCompletion(config, contextToken, runId, {
       status: "failed",
-      message: event.responseMessage,
-      error: missingReadOnlyAnswerMessage,
-    };
+      message,
+      error,
+    });
+    throw new MissingReadOnlyAnswerError(error);
   }
-  return { status: "completed", message: event.responseMessage };
+  return persistRunCompletion(config, contextToken, runId, {
+    status: "completed",
+    message,
+  });
 }
 
 async function persistRunCompletion(
@@ -523,9 +561,6 @@ async function persistRunCompletion(
     throw new Error(
       "Agent response exceeds the message storage limit; request a shorter answer.",
     );
-  }
-  if (bounded.error === missingReadOnlyAnswerMessage) {
-    throw new Error(missingReadOnlyAnswerMessage);
   }
 }
 
@@ -601,11 +636,8 @@ function fallbackConversationTitle(firstMessage: string): string {
 }
 
 function publicErrorMessage(error: unknown): string {
-  if (
-    error instanceof Error &&
-    error.message === missingReadOnlyAnswerMessage
-  ) {
-    return missingReadOnlyAnswerMessage;
+  if (error instanceof MissingReadOnlyAnswerError) {
+    return error.message;
   }
   if (
     error instanceof Error &&
