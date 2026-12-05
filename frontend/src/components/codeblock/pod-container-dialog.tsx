@@ -16,8 +16,10 @@
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
 import { BoxIcon } from 'lucide-react'
 import { Fragment, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Select,
@@ -228,6 +230,36 @@ export const TableCellForm = ({
   )
 }
 
+export function PodContainerLoadState({
+  className,
+  isError,
+  isFetching,
+  onRefresh,
+}: {
+  className?: string
+  isError: boolean
+  isFetching: boolean
+  onRefresh?: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className={cn('flex w-full flex-col items-center justify-center gap-3', className)}>
+      {isError ? (
+        <p role="alert" className="text-muted-foreground text-sm">
+          {t('jobs.logs.containerLoadError')}
+        </p>
+      ) : (
+        <LoadingCircleIcon />
+      )}
+      {onRefresh && (
+        <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={onRefresh}>
+          {t(isError ? 'dataList.retry' : 'jobs.logs.refreshContainers')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 function Content({
   namespacedName,
   ActionComponent,
@@ -241,18 +273,18 @@ function Content({
   }>
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const { containers, selectedContainer, setSelectedContainer } = usePodContainerSelection(
-    namespace,
-    podName,
-    pollUntilReady
-  )
+  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName, pollUntilReady)
 
   return (
     <>
       {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-190px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
+        <PodContainerLoadState
+          className="h-[calc(100vh_-190px)]"
+          isError={isError}
+          isFetching={isFetching}
+          onRefresh={namespace && podName ? () => void refetch() : undefined}
+        />
       ) : (
         <div className="grid h-[calc(100vh_-190px)] w-full min-w-0 gap-6 md:grid-cols-3 xl:grid-cols-4">
           {namespacedName && selectedContainer && (

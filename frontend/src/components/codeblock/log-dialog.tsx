@@ -38,8 +38,6 @@ import { apiClient } from '@/services/client'
 
 import { logger } from '@/utils/loglevel'
 
-import { REFETCH_INTERVAL } from '@/lib/constants'
-
 import TooltipButton from '../button/tooltip-button'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
 import { ButtonGroup } from '../ui-custom/button-group'
@@ -48,7 +46,7 @@ import {
   PodContainerDialogProps,
   PodNamespacedName,
 } from './pod-container-dialog'
-import { podContainersQueryKey } from './use-pod-container-selection'
+import { podContainersQueryOptions, podLogQueryKey, podLogQueryOptions } from './pod-log-query'
 
 const DEFAULT_TAIL_LINES = 500
 
@@ -96,44 +94,18 @@ export function LogCard({
   const [streamedLogs, setStreamedLogs] = useState<string[]>([]) // 新增：存储流式日志
   const streamAbortController = useRef<AbortController | null>(null) // 新增：用于取消 fetch 请求
 
-  const logQueryKey = [
-    'logtext',
-    namespacedName.namespace,
-    namespacedName.name,
-    selectedContainer.name,
-  ] as const
-
   const {
     data: logText,
     isPending,
     isError,
     refetch,
   } = useQuery({
-    queryKey: [...logQueryKey, tailLines, timestamps] as const,
-    queryFn: ({ queryKey: [, namespace, podName, containerName, lines, showTimestamps] }) =>
-      apiGetPodContainerLog(namespace, podName, containerName, {
-        tailLines: lines,
-        timestamps: showTimestamps,
-        follow: false,
-        previous: false,
-      }),
-    select: (res) => {
-      // 使用改进的方法解码base64字符串为UTF-8文本
-      return decodeBase64ToUtf8(res.data)
-    },
-    enabled:
-      !selectedContainer.state.waiting &&
-      !!namespacedName.namespace &&
-      !!namespacedName.name &&
-      !!selectedContainer?.name &&
-      !!tailLines,
-    refetchInterval: (query) =>
-      !streaming &&
-      selectedContainer.state.running &&
-      query.state.status === 'success' &&
-      !query.state.data?.data
-        ? REFETCH_INTERVAL
-        : false,
+    ...podLogQueryOptions(queryClient, namespacedName, selectedContainer, {
+      tailLines,
+      timestamps,
+      streaming,
+    }),
+    select: decodeBase64ToUtf8,
   })
 
   let emptyLogMessage = t('jobs.logs.empty')
@@ -191,14 +163,26 @@ export function LogCard({
   }
 
   const handleRefresh = async () => {
+    const { namespace, name } = namespacedName
+    const refreshContainers = queryClient.invalidateQueries(
+      { queryKey: podContainersQueryOptions(namespace, name).queryKey, exact: true },
+      { cancelRefetch: false }
+    )
     setTailLines(DEFAULT_TAIL_LINES)
     setCopied(false)
     setTimestamps(false)
-    await queryClient.invalidateQueries({
-      queryKey: podContainersQueryKey(namespacedName.namespace, namespacedName.name),
-      exact: true,
-    })
-    await queryClient.invalidateQueries({ queryKey: logQueryKey })
+    await refreshContainers
+    await queryClient.invalidateQueries(
+      {
+        queryKey: [
+          ...podLogQueryKey(namespacedName, selectedContainer.name),
+          DEFAULT_TAIL_LINES,
+          false,
+        ],
+        exact: true,
+      },
+      { cancelRefetch: false }
+    )
   }
 
   // scroll to bottom when init
