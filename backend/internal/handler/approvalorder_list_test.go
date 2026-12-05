@@ -98,7 +98,7 @@ func TestApprovalOrderListPreservesOptionalReviewer(t *testing.T) {
 	}
 }
 
-func TestApprovalOrderPriorityBeforePagination(t *testing.T) {
+func TestApprovalOrderSortBeforePagination(t *testing.T) {
 	router := newLegacyDatabaseListsRouter(t)
 	const route = "/v1/approvalorder"
 	(&ApprovalOrderMgr{}).RegisterProtected(router.Group(route))
@@ -114,6 +114,9 @@ func TestApprovalOrderPriorityBeforePagination(t *testing.T) {
 		if index == 2 {
 			stamp = created.Add(time.Hour)
 		}
+		if status == model.ApprovalOrderStatusRejected {
+			stamp = created.Add(8 * time.Hour)
+		}
 		requireListSuccess(t, db.Create(&model.ApprovalOrder{
 			Model: gorm.Model{ID: []uint{901, 902, 903, 904, 905, 906, 907}[index], CreatedAt: stamp},
 			Name:  "priority-fixture", CreatorID: 1, Status: status,
@@ -124,7 +127,7 @@ func TestApprovalOrderPriorityBeforePagination(t *testing.T) {
 		sort string
 		want []uint
 	}{
-		{"", []uint{903, 902, 901, 904, 905, 906, 907}},
+		{"", []uint{905, 907, 906, 904, 903, 902, 901}},
 		{"status,-createdAt", []uint{903, 902, 901, 904, 905, 906, 907}},
 		{"-status,createdAt", []uint{907, 906, 905, 904, 901, 903, 902}},
 	} {
@@ -151,7 +154,7 @@ func TestApprovalOrderPriorityBeforePagination(t *testing.T) {
 	var response resputil.Response[resputil.Page[ApprovalOrderResp]]
 	requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	requireListField(t, "len(response.Data.Items)", len(response.Data.Items), 1)
-	requireListField(t, "response.Data.Items[0].ID", response.Data.Items[0].ID, 907)
+	requireListField(t, "response.Data.Items[0].ID", response.Data.Items[0].ID, 905)
 
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, route+"?search=priority-fixture", http.NoBody))
@@ -162,10 +165,10 @@ func TestApprovalOrderPriorityBeforePagination(t *testing.T) {
 		got = append(got, row.ID)
 	}
 	requireListField(t, "recorder.Code", recorder.Code, http.StatusOK)
-	requireListSlice(t, got, []uint{903, 902, 901, 904, 905, 906, 907})
+	requireListSlice(t, got, []uint{905, 907, 906, 904, 903, 902, 901})
 }
 
-func TestAdminApprovalOrderDefaultPriorityBeforePagination(t *testing.T) {
+func TestAdminApprovalOrderDefaultSortBeforePagination(t *testing.T) {
 	router := newLegacyDatabaseListsRouter(t)
 	db := compatibilityFixtureDB(t)
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -188,9 +191,9 @@ func TestAdminApprovalOrderDefaultPriorityBeforePagination(t *testing.T) {
 		query, want string
 		total       int64
 	}{
-		{"page=1", "[101 100]", 8},
-		{"page=2", "[104 103]", 8},
-		{"page=4", "[107 106]", 8},
+		{"page=1", "[107 106]", 8},
+		{"page=2", "[105 104]", 8},
+		{"page=4", "[101 100]", 8},
 		{"page=1&sort=-createdAt", "[107 106]", 8},
 		{"page=1&status=Approved&type=job", "[104 103]", 3},
 	} {
@@ -285,15 +288,15 @@ func TestAdminApprovalOrderProductionSort(t *testing.T) {
 	approvedAndPending := search + "&status=Pending&status=Approved"
 
 	t.Run("ten newer approvals can fill a chronological first page", func(t *testing.T) {
-		assertPage(t, approvedAndPending+"&page=1", 1, 10, 13, []uint{103, 102, 101, 210, 209, 208, 207, 206, 205, 204})
-		assertPage(t, approvedAndPending+"&page=2", 2, 10, 13, []uint{203, 202, 201})
+		assertPage(t, approvedAndPending+"&page=1", 1, 10, 13, []uint{210, 209, 208, 207, 206, 205, 204, 203, 202, 201})
+		assertPage(t, approvedAndPending+"&page=2", 2, 10, 13, []uint{103, 102, 101})
 	})
 	t.Run("explicit descending creation sort", func(t *testing.T) {
 		assertPage(t, approvedAndPending+"&page=1&sort=-createdAt", 1, 10, 13, []uint{210, 209, 208, 207, 206, 205, 204, 203, 202, 201})
 		assertPage(t, approvedAndPending+"&page=2&sort=-createdAt", 2, 10, 13, []uint{103, 102, 101})
 	})
-	t.Run("status groups and equal timestamps stay ordered across pages", func(t *testing.T) {
-		want := []uint{103, 102, 101, 210, 209, 208, 207, 206, 205, 204, 203, 202, 201, 301, 303, 302}
+	t.Run("mixed statuses and equal timestamps stay ordered across pages", func(t *testing.T) {
+		want := []uint{303, 302, 301, 210, 209, 208, 207, 206, 205, 204, 203, 202, 201, 103, 102, 101}
 		for _, size := range []int{1, 2, 10} {
 			for offset := 0; offset < len(want); offset += size {
 				page := offset/size + 1
@@ -305,7 +308,7 @@ func TestAdminApprovalOrderProductionSort(t *testing.T) {
 	})
 	t.Run("page size alone, type filtering, and explicit sorts", func(t *testing.T) {
 		filter := approvedAndPending + "&type=job&page_size=10"
-		assertPage(t, filter, 1, 10, 7, []uint{103, 101, 210, 208, 206, 204, 202})
+		assertPage(t, filter, 1, 10, 7, []uint{210, 208, 206, 204, 202, 103, 101})
 		assertPage(t, filter+"&sort=createdAt", 1, 10, 7, []uint{101, 103, 202, 204, 206, 208, 210})
 		assertPage(t, filter+"&sort=status,-createdAt", 1, 10, 7, []uint{210, 208, 206, 204, 202, 103, 101})
 	})

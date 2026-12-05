@@ -116,9 +116,10 @@ func TestReleasedCLICompatibility(t *testing.T) {
 		}{
 			{binary: binaries[0], api: 4, wantTooOld: true},
 			{binary: binaries[1], api: version.APIVersion},
-			{binary: releasedCompatibilityCLI{"v8", os.Getenv("V8_CLI_BIN")}, api: 8},
-			{binary: releasedCompatibilityCLI{"v9", os.Getenv("V9_CLI_BIN")}, api: 9},
-			{binary: releasedCompatibilityCLI{"v10", os.Getenv("V10_CLI_BIN")}, api: 10},
+			{binary: releasedCompatibilityCLI{"v8", os.Getenv("V8_CLI_BIN")}, api: 8, wantTooOld: true},
+			{binary: releasedCompatibilityCLI{"v9", os.Getenv("V9_CLI_BIN")}, api: 9, wantTooOld: true},
+			{binary: releasedCompatibilityCLI{"v10", os.Getenv("V10_CLI_BIN")}, api: 10, wantTooOld: true},
+			{binary: releasedCompatibilityCLI{"v11", os.Getenv("V11_CLI_BIN")}, api: 11, wantTooOld: true},
 		}
 		for _, tc := range checks {
 			t.Run(tc.binary.name, func(t *testing.T) {
