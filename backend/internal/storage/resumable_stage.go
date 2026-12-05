@@ -213,18 +213,10 @@ func verifyAndPublishResumableUpload(ctx context.Context, tx *gorm.DB, session *
 	if err := file.Chmod(uploadFileMode); err != nil {
 		return bizerr.Internal.FileSystemError.Wrap(err, "set uploaded file permissions")
 	}
-	checkQuota := func() error {
-		// CephFS can allow a hard link from outside the personal quota domain.
-		available, err := uploadQuotaAvailable(tx, session.UserID)
-		if err != nil {
-			return err
-		}
-		if available >= 0 && available < session.SizeBytes {
-			return syscall.EDQUOT
-		}
-		return nil
+	quotaAvailable := func() (int64, error) {
+		return uploadQuotaAvailable(tx, session.UserID)
 	}
-	if err := publishResumableFile(ctx, stage, parent, file, info, target, session, checkQuota); err != nil {
+	if err := publishResumableFile(ctx, stage, parent, file, info, target, session, quotaAvailable); err != nil {
 		return resumableTargetError(err)
 	}
 	return nil
@@ -256,7 +248,7 @@ func publishResumableFile(
 	info os.FileInfo,
 	name string,
 	session *model.FileUploadSession,
-	checkQuota func() error,
+	quotaAvailable func() (int64, error),
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -266,17 +258,24 @@ func publishResumableFile(
 	}
 	err := validateUploadTarget(parent, name, false)
 	if err == nil {
-		if err := checkQuota(); err != nil {
-			return err
+		available, quotaErr := quotaAvailable()
+		if quotaErr != nil {
+			return quotaErr
 		}
-		err = publishUploadNoClobber(stage, parent, name)
-	}
-	if errors.Is(err, syscall.EXDEV) {
-		// Some mounts and quota domains require a staged copy within the destination filesystem.
-		if _, err := source.Seek(0, io.SeekStart); err != nil {
-			return err
+		if available >= 0 && available < session.SizeBytes {
+			return syscall.EDQUOT
 		}
-		err = copyAndPublishResumableFile(&resumableUploadReader{ctx: ctx, source: source}, parent, name, session)
+		if available < 0 {
+			err = publishUploadNoClobber(stage, parent, name)
+		}
+		// Writing into the quota domain lets CephFS enforce the limit during
+		// the copy. A hard link from the private staging area can bypass it.
+		if available >= 0 || errors.Is(err, syscall.EXDEV) {
+			if _, err := source.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+			err = copyAndPublishResumableFile(&resumableUploadReader{ctx: ctx, source: source}, parent, name, session)
+		}
 	}
 	if !os.IsExist(err) && !errors.Is(err, errUploadTargetExists) {
 		return err

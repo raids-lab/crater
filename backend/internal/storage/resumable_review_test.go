@@ -346,6 +346,9 @@ func TestResumableCephFSQuota(t *testing.T) {
 
 	checkUploadTest(t, parent.Remove("filler"))
 	assertCephDirectoryBytes(t, userDir, 0)
+	stagedFile := filepath.Join(root, resumableStageDirectory, resumableStageName(&a), uploadStagePayload)
+	stagedInfo, err := os.Stat(stagedFile)
+	checkUploadTest(t, err)
 	verifyCephQuotaUpload(t, db, a.ID, a.UserID)
 	var completed model.FileUploadSession
 	checkUploadTest(t, db.First(&completed, a.ID).Error)
@@ -354,9 +357,12 @@ func TestResumableCephFSQuota(t *testing.T) {
 	}
 	file, err := parent.Open(filepath.Base(a.TargetPath))
 	checkUploadTest(t, err)
-	_, err = verifyResumableFile(t.Context(), file, &a)
+	publishedInfo, err := verifyResumableFile(t.Context(), file, &a)
 	_ = file.Close()
 	checkUploadTest(t, err)
+	if os.SameFile(stagedInfo, publishedInfo) {
+		t.Fatal("published file shares its staging inode outside the personal quota domain")
+	}
 	assertCephDirectoryBytes(t, userDir, a.SizeBytes)
 	usage, err = storagequota.PersonalUsage(db, a.UserID, a.SizeBytes)
 	checkUploadTest(t, err)

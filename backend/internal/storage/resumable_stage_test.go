@@ -102,7 +102,7 @@ func TestResumableCrossFilesystemPublishRetry(t *testing.T) {
 	checkUploadTest(t, err)
 	var quotaErr error
 	publish := func(name string) error {
-		return publishResumableFile(t.Context(), stage, parent, file, info, name, session, func() error { return quotaErr })
+		return publishResumableFile(t.Context(), stage, parent, file, info, name, session, func() (int64, error) { return -1, quotaErr })
 	}
 	checkUploadTest(t, publish("published"))
 	first, err := parent.Stat("published")
@@ -201,7 +201,7 @@ func TestResumableInterruptedPublishRecoversStage(t *testing.T) {
 	defer file.Close()
 	info, err := verifyResumableFile(t.Context(), file, session)
 	checkUploadTest(t, err)
-	checkUploadTest(t, publishResumableFile(t.Context(), source, parent, file, info, "published", session, func() error { return nil }))
+	checkUploadTest(t, publishResumableFile(t.Context(), source, parent, file, info, "published", session, func() (int64, error) { return -1, nil }))
 	assertNoUploadStage(t, parent, resumablePublishStageName(session))
 	_, err = parent.Stat(other)
 	checkUploadTest(t, err)
