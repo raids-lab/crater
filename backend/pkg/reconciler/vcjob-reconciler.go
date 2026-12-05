@@ -309,6 +309,7 @@ func (r *VcJobReconciler) createOrUpdateJobRecord(ctx context.Context, record *m
 			"user_id",
 			"account_id",
 			"job_type",
+			"client_info",
 			"waiting_tolerance_seconds",
 			"status",
 			"pod_group_phase",
@@ -393,7 +394,7 @@ func (r *VcJobReconciler) generateCreateJobModel(ctx context.Context, job *batch
 	}
 	started, ended := observedVCJobTimestamps(job)
 	started = resolveJobRunningTimestamp(started, time.Time{}, terminatedContainerStates(pods))
-	attributes := keepVCJobProfilePods(key, job, job, pods)
+	attributes := observedVCJobSnapshot(key, job, job, pods)
 
 	return &model.Job{
 		Name:                    job.Annotations[vcjob.AnnotationKeyTaskName],
@@ -401,6 +402,7 @@ func (r *VcJobReconciler) generateCreateJobModel(ctx context.Context, job *batch
 		UserID:                  user.ID,
 		AccountID:               queue.ID,
 		JobType:                 model.JobType(job.Labels[crclient.LabelKeyTaskType]),
+		ClientInfo:              vcjobservice.ResolveClientInfo(job.Annotations),
 		WaitingToleranceSeconds: waitingToleranceSeconds,
 		Status:                  job.Status.State.Phase,
 		PodGroupPhase:           podGroupPhase,
@@ -431,6 +433,7 @@ func (r *VcJobReconciler) generateUpdateJobModel(
 		return nil, err
 	}
 	record := r.buildUpdateJobModel(ctx, job, oldRecord, pods)
+	vcjobservice.ApplyClientInfoToRecord(record, job)
 	// Updates skips the zero value, so a missing PodGroup leaves the last observed phase in place.
 	record.PodGroupPhase = podGroupPhase
 	return record, nil
@@ -465,11 +468,7 @@ func (r *VcJobReconciler) buildUpdateJobModel(
 	}
 
 	saved := oldRecord.Attributes.Data()
-	base := saved
-	if base == nil {
-		base = job
-	}
-	attributes := keepVCJobProfilePods(client.ObjectKeyFromObject(job), base, job, pods)
+	attributes := observedVCJobSnapshot(client.ObjectKeyFromObject(job), saved, job, pods)
 	if attributes != saved {
 		record.Attributes = datatypes.NewJSONType(attributes)
 	}

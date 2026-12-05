@@ -28,8 +28,10 @@ import ResourceBadges from '@/components/badge/resource-badges'
 import DocsButton from '@/components/button/docs-button'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { jobClientColumn } from '@/components/job/job-client-column'
 import JobResourceSummary from '@/components/job/job-resource-summary'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
+import { QueueShortcut } from '@/components/job/queue/navigation'
 import { getHeader, getRemoteJobToolbarConfig } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
@@ -117,6 +119,7 @@ const VolcanoOverview = () => {
         ),
         cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
       },
+      jobClientColumn(),
       {
         accessorKey: 'name',
         header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('name')} />,
@@ -246,6 +249,7 @@ const VolcanoOverview = () => {
       ]}
     >
       <div className="flex flex-row gap-3">
+        <QueueShortcut />
         <AgentActionButton
           context={{
             action: 'choose-job-type',

@@ -116,6 +116,7 @@ func (mgr *VolcanojobMgr) CreateJupyterJob(c *gin.Context) {
 		baseURL,
 		&req.CreateJobCommon,
 		waitingToleranceSeconds,
+		c.Request.UserAgent(),
 	)
 
 	// 5. Create the pod spec

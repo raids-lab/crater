@@ -154,6 +154,13 @@ type Config struct {
 	// Storage contains persistent volume claim and path prefix configurations.
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
+		Reclaim struct {
+			Enabled          bool   `json:"enabled,omitempty"`
+			StorageKey       string `json:"storageKey,omitempty"`
+			StorageServerURL string `json:"storageServerURL,omitempty"`
+		} `json:"reclaim,omitempty"`
+		// BlockedPublicPaths adds exact logical roots excluded from user resource selection.
+		BlockedPublicPaths []string `json:"blockedPublicPaths,omitempty"`
 		// Quota configures how CephFS directory quotas are read and written.
 		Quota struct {
 			// Enabled explicitly enables CephFS usage and quota management.

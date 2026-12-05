@@ -93,6 +93,7 @@ func (mgr *VolcanojobMgr) CreateTrainingJob(c *gin.Context) {
 		baseURL,
 		&req.CreateJobCommon,
 		waitingToleranceSeconds,
+		c.Request.UserAgent(),
 	)
 
 	// 5. Create the pod spec
@@ -166,7 +167,7 @@ func GenerateCustomPodSpec(
 
 	baseAffinity := GenerateNodeAffinity(custom.Selectors, custom.Resource)
 	affinity := GenerateArchitectureNodeAffinity(custom.Image, baseAffinity)
-	tolerations := GenerateTaintTolerationsForAccount(token)
+	tolerations := util.AccountTolerations(token)
 	envs := GenerateEnvs(ctx, token, jobName, custom.Envs)
 
 	imagePullSecrets := []v1.LocalObjectReference{}

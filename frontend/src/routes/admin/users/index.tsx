@@ -344,7 +344,7 @@ function UserList() {
                       setDialog({ kind: 'adjust', user })
                     }}
                   >
-                    {t('userTable.adjustBalance.action', { defaultValue: '调整额外点数' })}
+                    {t('userTable.adjustBalance.action')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSub>

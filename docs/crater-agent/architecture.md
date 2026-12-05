@@ -95,8 +95,10 @@ required.
 
 Pull requests validate TypeScript and the container image; chart changes are
 validated by the repository's Helm chart workflow.
-After a change is merged, GitHub Actions publishes the multi-architecture Agent
-image and the Crater Helm chart to GHCR. The repository deliberately does not
+After a relevant change is merged into `main`, GitHub Actions publishes the
+multi-architecture Agent development image to GHCR. The Crater Helm chart is
+published only when an exact `vX.Y.Z` tag is pushed and its version matches
+`Chart.yaml`. The repository deliberately does not
 hold production cluster credentials. Production environments should consume the
 published chart through a pull-based GitOps controller such as Argo CD and pin
 images by immutable version or commit digest.

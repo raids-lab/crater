@@ -25,6 +25,7 @@ import { DataTableFacetedFilter, DataTableFacetedFilterOption } from './faceted-
 import { DataTableViewOptions } from './view-options'
 
 export type DataTableToolbarConfig = {
+  actions?: React.ReactNode
   filterOptions: readonly {
     key: string
     title: string
@@ -53,7 +54,7 @@ interface DataTableToolbarProps<TData> extends React.HTMLAttributes<HTMLDivEleme
 
 export function DataTableToolbar<TData>({
   table,
-  config: { filterInput, filterOptions, getHeader, globalSearch },
+  config: { actions, filterInput, filterOptions, getHeader, globalSearch },
   isLoading,
   children,
 }: DataTableToolbarProps<TData>) {
@@ -123,7 +124,8 @@ export function DataTableToolbar<TData>({
           </Button>
         )}
       </div>
-      <div className="shrink-0 self-start sm:self-auto">
+      <div className="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+        {actions}
         <DataTableViewOptions table={table} getHeader={getHeader} />
       </div>
     </div>

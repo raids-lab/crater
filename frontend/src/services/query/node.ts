@@ -16,11 +16,22 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { NodeRole, apiGetNodes } from '@/services/api/cluster'
+import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
 
-export const queryNodes = (onlyWorker?: boolean) => {
+export const queryNodes = (
+  onlyWorker?: boolean,
+  account?: { scope?: string; isCurrentScope: () => boolean }
+) => {
+  const key = ['overview', 'nodes']
+  const request = account
+    ? accountListQueryOptions(
+        accountListQueryKey(key, account.scope ?? ''),
+        account.isCurrentScope,
+        apiGetNodes
+      )
+    : { queryKey: key, queryFn: ({ signal }: { signal: AbortSignal }) => apiGetNodes(signal) }
   return queryOptions({
-    queryKey: ['overview', 'nodes'],
-    queryFn: apiGetNodes,
+    ...request,
     select: (res) =>
       res.data
         .sort((a, b) => a.name.localeCompare(b.name))

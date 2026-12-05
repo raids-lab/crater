@@ -19,8 +19,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/docs-deploy.yml"
+      - "charts/crater/Chart.yaml"
       - "website/src/**"
       - "website/content/**"
+      - "website/messages/**"
       - "website/public/**"
       - "website/package.json"
 
