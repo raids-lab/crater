@@ -1,14 +1,13 @@
 package handler
 
 import (
-	"context"
 	"fmt"
+
+	"github.com/raids-lab/crater/internal/service/inference"
 
 	"github.com/gin-gonic/gin"
 	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -23,34 +22,25 @@ func init() {
 	Registers = append(Registers, NewKthenaMgr)
 }
 
-type KthenaMgr struct {
-	name          string
-	client        client.Client
-	apiReader     client.Reader
-	db            *query.Query
-	kubeClient    kubernetes.Interface
-	configService *service.ConfigService
-	admissionBans *service.UserBanService
-	withAdmission func(context.Context, uint, uint, func() error) error
-	billing       *service.BillingService
-	quota         *service.QueueQuotaService
-	namespace     string
-}
+type KthenaMgr struct{ deployments *inference.Service }
 
 func NewKthenaMgr(conf *RegisterConfig) Manager {
-	return &KthenaMgr{
-		name:          "kthena",
-		client:        conf.Client,
-		apiReader:     conf.APIReader,
-		db:            query.Q,
-		kubeClient:    conf.KubeClient,
-		configService: conf.ConfigService, admissionBans: conf.UserBanService, billing: conf.BillingService, quota: conf.QueueQuotaService,
-		withAdmission: service.WithWorkloadAdmission,
-		namespace:     config.GetConfig().Namespaces.Job,
-	}
+	return &KthenaMgr{deployments: newInferenceService(conf)}
 }
-
-func (mgr *KthenaMgr) GetName() string { return mgr.name }
+func NewKthenaReconciler(conf *RegisterConfig) *inference.KthenaReconciler {
+	return inference.NewReconciler(newInferenceService(conf))
+}
+func newInferenceService(conf *RegisterConfig) *inference.Service {
+	return inference.New(&inference.Options{
+		Client:        conf.Client,
+		APIReader:     conf.APIReader,
+		DB:            query.Q,
+		KubeClient:    conf.KubeClient,
+		ConfigService: conf.ConfigService, AdmissionBans: conf.UserBanService, Billing: conf.BillingService, Quota: conf.QueueQuotaService,
+		WithAdmission: service.WithWorkloadAdmission,
+		Namespace:     config.GetConfig().Namespaces.Job})
+}
+func (mgr *KthenaMgr) GetName() string { return "kthena" }
 
 func (mgr *KthenaMgr) RegisterPublic(_ *gin.RouterGroup) {}
 
@@ -59,21 +49,21 @@ func (mgr *KthenaMgr) RegisterProtected(g *gin.RouterGroup) {
 	services := g.Group("inference-services")
 	services.POST("", mgr.requireKthenaInferenceEnabled, mgr.UserCreateKthenaService)
 	services.GET("", mgr.UserListKthenaServices)
-	services.GET(":name", mgr.UserGetKthenaService)
-	services.POST(":name/openai/v1/chat/completions", mgr.UserProxyKthenaService)
-	services.POST(":name/stop", mgr.UserStopKthenaService)
-	services.DELETE(":name", mgr.UserDeleteKthenaService)
+	services.GET(":id", mgr.UserGetKthenaService)
+	services.POST(":id/openai/v1/chat/completions", mgr.UserProxyKthenaService)
+	services.POST(":id/stop", mgr.UserStopKthenaService)
+	services.DELETE(":id", mgr.UserDeleteKthenaService)
 }
 
 func (mgr *KthenaMgr) RegisterAdmin(g *gin.RouterGroup) {
 	services := g.Group("inference-services")
 	services.GET("", mgr.AdminListKthenaServices)
-	services.GET(":name", mgr.AdminGetKthenaService)
-	services.DELETE(":name", mgr.AdminDeleteKthenaService)
+	services.GET(":id", mgr.AdminGetKthenaService)
+	services.DELETE(":id", mgr.AdminDeleteKthenaService)
 }
 
 func (mgr *KthenaMgr) requireKthenaInferenceEnabled(c *gin.Context) {
-	if mgr.configService == nil || !mgr.configService.IsKthenaInferenceEnabled(c.Request.Context()) {
+	if !mgr.deployments.Enabled(c.Request.Context()) {
 		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("Kthena inference feature is disabled"))
 		c.Abort()
 		return
@@ -90,7 +80,7 @@ func (mgr *KthenaMgr) requireKthenaInferenceEnabled(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			request	body		SingleNodeServingRequest	true	"Create inference service request"
-//	@Success		200		{object}	resputil.Response[ServingCreation]
+//	@Success		200		{object}	resputil.Response[inference.ServingCreation]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		409		{object}	resputil.Response[any]	"Creation disabled, prerequisites unavailable, or name already in use"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
@@ -102,23 +92,12 @@ func (mgr *KthenaMgr) UserCreateKthenaService(c *gin.Context) {
 		return
 	}
 	token := util.GetToken(c)
-	req, err := mgr.singleNodeServingSpec(c.Request.Context(), input, token)
+	created, err := mgr.deployments.Create(c.Request.Context(), inference.SingleNodeInput(input), token)
 	if err != nil {
-		resputil.HandleError(c, err)
+		resputil.HandleError(c, kthenaCreationError(input.Name, err))
 		return
 	}
-	if err := checkServingAPIs(c.Request.Context(), mgr.client, mgr.kubeClient, mgr.namespace); err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-	obj, err := mgr.createNativeKthenaService(c.Request.Context(), req, token)
-	if err != nil {
-		resputil.HandleError(c, kthenaCreationError(req.Name, err))
-		return
-	}
-
-	// The write succeeded even if status observation is temporarily unavailable.
-	resputil.Success(c, ServingCreation{Name: obj.GetName()})
+	resputil.Success(c, created)
 }
 
 // UserListKthenaServices godoc
@@ -129,12 +108,12 @@ func (mgr *KthenaMgr) UserCreateKthenaService(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[[]KthenaServiceResp]
+//	@Success		200	{object}	resputil.Response[[]inference.KthenaServiceResp]
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/kthena/inference-services [get]
 func (mgr *KthenaMgr) UserListKthenaServices(c *gin.Context) {
 	token := util.GetToken(c)
-	services, err := mgr.listKthenaServices(c.Request.Context(), servingOwnerLabels(token))
+	services, err := mgr.deployments.List(c.Request.Context(), &token)
 	if err != nil {
 		klog.Errorf("list inference services failed: %v", err)
 		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "list inference services failed"))
@@ -151,14 +130,11 @@ func (mgr *KthenaMgr) UserListKthenaServices(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[[]KthenaServiceResp]
+//	@Success		200	{object}	resputil.Response[[]inference.KthenaServiceResp]
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/admin/kthena/inference-services [get]
 func (mgr *KthenaMgr) AdminListKthenaServices(c *gin.Context) {
-	services, err := mgr.listKthenaServices(
-		c.Request.Context(),
-		client.MatchingLabels{inferenceServiceLabelManagedBy: inferenceServiceManagedByValue},
-	)
+	services, err := mgr.deployments.List(c.Request.Context(), nil)
 	if err != nil {
 		klog.Errorf("admin list inference services failed: %v", err)
 		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "list inference services failed"))
@@ -175,11 +151,11 @@ func (mgr *KthenaMgr) AdminListKthenaServices(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			name	path		string	true	"Inference service name"
-//	@Success		200		{object}	resputil.Response[KthenaServiceResp]
+//	@Param			id	path		string	true	"Deployment UUID"
+//	@Success		200		{object}	resputil.Response[inference.KthenaServiceResp]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/kthena/inference-services/{name} [get]
+//	@Router			/v1/kthena/inference-services/{id} [get]
 func (mgr *KthenaMgr) UserGetKthenaService(c *gin.Context) {
 	mgr.getKthenaService(c, false)
 }
@@ -192,11 +168,11 @@ func (mgr *KthenaMgr) UserGetKthenaService(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			name	path		string	true	"Inference service name"
-//	@Success		200		{object}	resputil.Response[KthenaServiceResp]
+//	@Param			id	path		string	true	"Deployment UUID"
+//	@Success		200		{object}	resputil.Response[inference.KthenaServiceResp]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/admin/kthena/inference-services/{name} [get]
+//	@Router			/v1/admin/kthena/inference-services/{id} [get]
 func (mgr *KthenaMgr) AdminGetKthenaService(c *gin.Context) {
 	mgr.getKthenaService(c, true)
 }
@@ -208,18 +184,18 @@ func (mgr *KthenaMgr) AdminGetKthenaService(c *gin.Context) {
 //	@Tags			kthena
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			name	path		string	true	"Inference service name"
+//	@Param			id	path		string	true	"Deployment UUID"
 //	@Success		200		{object}	resputil.Response[string]
 //	@Failure		404		{object}	resputil.Response[any]	"Deployment not found"
 //	@Failure		409		{object}	resputil.Response[any]	"Deployment changed or cannot be stopped"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/kthena/inference-services/{name}/stop [post]
+//	@Router			/v1/kthena/inference-services/{id}/stop [post]
 func (mgr *KthenaMgr) UserStopKthenaService(c *gin.Context) {
 	obj, ok := mgr.loadKthenaService(c, false)
 	if !ok {
 		return
 	}
-	if err := mgr.stopNativeKthenaService(c.Request.Context(), obj); err != nil {
+	if err := mgr.deployments.Stop(c.Request.Context(), obj); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
@@ -234,11 +210,11 @@ func (mgr *KthenaMgr) UserStopKthenaService(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			name	path		string	true	"Inference service name"
+//	@Param			id	path		string	true	"Deployment UUID"
 //	@Success		200		{object}	resputil.Response[string]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/kthena/inference-services/{name} [delete]
+//	@Router			/v1/kthena/inference-services/{id} [delete]
 func (mgr *KthenaMgr) UserDeleteKthenaService(c *gin.Context) {
 	mgr.deleteKthenaService(c, false)
 }
@@ -251,11 +227,11 @@ func (mgr *KthenaMgr) UserDeleteKthenaService(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			name	path		string	true	"Inference service name"
+//	@Param			id	path		string	true	"Deployment UUID"
 //	@Success		200		{object}	resputil.Response[string]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/admin/kthena/inference-services/{name} [delete]
+//	@Router			/v1/admin/kthena/inference-services/{id} [delete]
 func (mgr *KthenaMgr) AdminDeleteKthenaService(c *gin.Context) {
 	mgr.deleteKthenaService(c, true)
 }
@@ -268,4 +244,20 @@ func kthenaCreationError(name string, err error) error {
 		return err
 	}
 	return bizerr.Internal.K8sServiceError.Wrap(err, "create inference service failed")
+}
+
+// UserKthenaStatus godoc
+// @Summary Get serving availability and existing deployment visibility
+// @Tags kthena
+// @Security Bearer
+// @Produce json
+// @Success 200 {object} resputil.Response[inference.ServingStatus]
+// @Router /v1/kthena/status [get]
+func (mgr *KthenaMgr) UserKthenaStatus(c *gin.Context) {
+	status, err := mgr.deployments.Status(c.Request.Context(), util.GetToken(c))
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, status)
 }

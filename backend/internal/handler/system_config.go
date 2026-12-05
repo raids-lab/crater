@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raids-lab/crater/internal/service/inference"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -90,7 +92,7 @@ type LLMConfigResp struct {
 }
 
 type UpdateLLMConfigReq struct {
-	BaseURL   string `json:"baseUrl" binding:"required"`
+	BaseURL   string `json:"baseUrl"   binding:"required"`
 	APIKey    string `json:"apiKey"`
 	ModelName string `json:"modelName" binding:"required"`
 	Validate  bool   `json:"validate"` // 是否立即校验连接
@@ -119,8 +121,8 @@ type SchedulerExtenderConfigResp struct {
 }
 
 type UpdateSchedulerExtenderConfigReq struct {
-	SchedulerExtenderEnabled   *bool  `json:"schedulerExtenderEnabled" binding:"required"`
-	QueueQuotaEnabled          *bool  `json:"queueQuotaEnabled" binding:"required"`
+	SchedulerExtenderEnabled   *bool  `json:"schedulerExtenderEnabled"   binding:"required"`
+	QueueQuotaEnabled          *bool  `json:"queueQuotaEnabled"          binding:"required"`
 	JobWaitingToleranceSeconds *int64 `json:"jobWaitingToleranceSeconds" binding:"required,gt=0"`
 }
 
@@ -141,9 +143,9 @@ type AdminModelDownloadLimitConfigResp struct {
 }
 
 type UpdateModelDownloadLimitConfigReq struct {
-	Enabled                *bool  `json:"enabled" binding:"required"`
-	MaxConcurrent          *int64 `json:"maxConcurrent" binding:"required,gt=0"`
-	WindowHours            *int64 `json:"windowHours" binding:"required,gt=0"`
+	Enabled                *bool  `json:"enabled"                binding:"required"`
+	MaxConcurrent          *int64 `json:"maxConcurrent"          binding:"required,gt=0"`
+	WindowHours            *int64 `json:"windowHours"            binding:"required,gt=0"`
 	MaxSuccessfulDownloads *int64 `json:"maxSuccessfulDownloads" binding:"required,gt=0"`
 	WhitelistUserIDs       []uint `json:"whitelistUserIds"`
 }
@@ -158,10 +160,10 @@ type PodBandwidthConfigResp struct {
 }
 
 type UpdatePodBandwidthConfigReq struct {
-	Enabled                *bool  `json:"enabled" binding:"required"`
+	Enabled                *bool  `json:"enabled"                binding:"required"`
 	ModelDownloadBandwidth string `json:"modelDownloadBandwidth" binding:"required"`
-	JobIngressBandwidth    string `json:"jobIngressBandwidth" binding:"required"`
-	JobEgressBandwidth     string `json:"jobEgressBandwidth" binding:"required"`
+	JobIngressBandwidth    string `json:"jobIngressBandwidth"    binding:"required"`
+	JobEgressBandwidth     string `json:"jobEgressBandwidth"     binding:"required"`
 }
 
 type BillingStatusResp struct {
@@ -197,7 +199,7 @@ type ResetAllBillingBalancesResp struct {
 }
 
 type GrantAllUsersExtraBalanceReq struct {
-	Delta  service.BillingAmountInput `json:"delta" binding:"required"`
+	Delta  service.BillingAmountInput `json:"delta"  binding:"required"`
 	Reason string                     `json:"reason"`
 }
 
@@ -379,11 +381,7 @@ func (mgr *SystemConfigMgr) SetKthenaInferenceStatus(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	if *req.Enabled {
-		if _, err := servingRuntimeImage(); err != nil {
-			resputil.HandleError(c, err)
-			return
-		}
-		if err := checkServingAPIs(ctx, mgr.client, mgr.kubeClient, config.GetConfig().Namespaces.Job); err != nil {
+		if err := inference.CheckAPIs(ctx, mgr.client, mgr.kubeClient, config.GetConfig().Namespaces.Job); err != nil {
 			resputil.HandleError(c, err)
 			return
 		}

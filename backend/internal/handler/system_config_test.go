@@ -22,6 +22,16 @@ import (
 	"slices"
 	"testing"
 
+	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+
+	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/pkg/config"
+
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
+	"github.com/raids-lab/crater/internal/service/inference"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -134,8 +144,10 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	configService := service.NewConfigService(query.Use(db))
-	mgr := &SystemConfigMgr{service: configService, client: nativeTestClient(), kubeClient: fake.NewClientset()}
-	deploymentMgr := &KthenaMgr{configService: configService, client: mgr.client, apiReader: mgr.client, namespace: "workspace"}
+	mgr := &SystemConfigMgr{service: configService, client: kthenatest.Client(), kubeClient: fake.NewClientset()}
+	deploymentMgr := testInferenceHandler(
+		&inference.Options{ConfigService: configService, Client: mgr.client, APIReader: mgr.client, Namespace: "workspace"},
+	)
 	router := gin.New()
 	role := model.RoleUser
 	router.Use(func(c *gin.Context) {
@@ -154,7 +166,7 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	assertKthenaInferenceStatus(t, router, adminStatus, false)
 	setKthenaInferenceStatus(t, router, true, http.StatusConflict)
 	assertKthenaInferenceStatus(t, router, adminStatus, false)
-	mgr.kubeClient = fake.NewClientset(servingRouterFixture())
+	mgr.kubeClient = fake.NewClientset(servingPrerequisites(config.GetConfig().Namespaces.Job)...)
 	setKthenaInferenceStatus(t, router, true, http.StatusOK)
 	assertKthenaInferenceStatus(t, router, adminStatus, true)
 
@@ -171,9 +183,44 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	assertKthenaInferenceCreationGate(t, router, http.StatusConflict)
 }
 
+func servingPrerequisites(namespace string) []runtime.Object {
+	return []runtime.Object{servingRouterFixture(),
+		inferencePolicy(
+			inference.RouterNamespace,
+			inference.RouterPolicy,
+			"app.kubernetes.io/component",
+			inference.RouterService,
+			"crater",
+			"app",
+			"crater-backend",
+		),
+		inferencePolicy(
+			namespace,
+			inference.EnginePolicy,
+			kthena.ManagedByLabel,
+			kthena.ManagedByValue,
+			inference.RouterNamespace,
+			"app.kubernetes.io/component",
+			inference.RouterService,
+		)}
+}
+func inferencePolicy(ns, name, selectedKey, selected, sourceNS, sourceKey, source string) *networkingv1.NetworkPolicy {
+	httpPort := intstr.FromString("http")
+	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: networkingv1.NetworkPolicySpec{
+		PodSelector: metav1.LabelSelector{
+			MatchLabels: map[string]string{selectedKey: selected},
+		}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+		Ingress: []networkingv1.NetworkPolicyIngressRule{
+			{Ports: []networkingv1.NetworkPolicyPort{{Port: &httpPort}}, From: []networkingv1.NetworkPolicyPeer{{
+				PodSelector: &metav1.LabelSelector{
+					MatchLabels: map[string]string{sourceKey: source},
+				}, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": sourceNS}},
+			}}},
+		}}}
+}
 func servingRouterFixture() *corev1.Service {
 	return &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: kthenaRouterService, Namespace: kthenaNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: inference.RouterService, Namespace: inference.RouterNamespace},
 		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
 	}
 }

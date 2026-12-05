@@ -4,6 +4,8 @@ import (
 	"maps"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -12,12 +14,11 @@ import (
 // Reconstruct the rates at the beginning of the billable window, then apply changes in time order.
 // A Pod first observed after a price change can have run on both sides of that boundary.
 func servingChargeAtRates(
-	tx *gorm.DB, job *model.Job, prices map[string]int64, end time.Time, duration time.Duration,
+	tx *gorm.DB, resources corev1.ResourceList, billed int64, prices map[string]int64, end time.Time, duration time.Duration,
 ) (total, cost int64, err error) {
 	start := end.Add(-duration)
-	resources := job.Resources.Data()
 	if duration == 0 || len(resources) == 0 {
-		return job.BilledPointsTotal, 0, nil
+		return billed, 0, nil
 	}
 	names := make([]string, 0, len(resources))
 	for name := range resources {
@@ -28,23 +29,23 @@ func servingChargeAtRates(
 		return 0, 0, err
 	}
 	if len(changes) == 0 {
-		total, cost := calcSettlementCharge(job, prices, duration)
+		total, cost := calcSettlementCharge(resources, billed, prices, duration)
 		return total, cost, nil
 	}
 	rates := maps.Clone(prices)
 	for i := len(changes) - 1; i >= 0; i-- {
 		rates[changes[i].ResourceName] = changes[i].PreviousPrice
 	}
-	window := *job
+	subtotal := billed
 	for i := range changes {
 		change := &changes[i]
 		if !change.EffectiveAt.Before(end) {
 			break
 		}
-		window.BilledPointsTotal, _ = calcSettlementCharge(&window, rates, change.EffectiveAt.Sub(start))
+		subtotal, _ = calcSettlementCharge(resources, subtotal, rates, change.EffectiveAt.Sub(start))
 		rates[change.ResourceName] = change.UnitPrice
 		start = change.EffectiveAt
 	}
-	total, _ = calcSettlementCharge(&window, rates, end.Sub(start))
-	return total, total - job.BilledPointsTotal, nil
+	total, _ = calcSettlementCharge(resources, subtotal, rates, end.Sub(start))
+	return total, total - billed, nil
 }

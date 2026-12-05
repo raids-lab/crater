@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"gorm.io/datatypes"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -14,6 +14,47 @@ import (
 	"github.com/raids-lab/crater/pkg/utils"
 )
 
+// WorkloadReservation records the resources held by an admitted or allocated workload.
+type WorkloadReservation struct {
+	ID, Kind, Queue            string
+	UserID, AccountID          uint
+	Resources                  corev1.ResourceList
+	Occupied, Running, Inqueue bool
+}
+
+func trainingReservation(
+	name, queue string,
+	user, account uint,
+	phase batch.JobPhase,
+	group scheduling.PodGroupPhase,
+	resources corev1.ResourceList,
+) WorkloadReservation {
+	admitted := utils.IsJobInqueue(phase, group)
+	return WorkloadReservation{
+		ID:        name,
+		Kind:      "Job",
+		Queue:     queue,
+		UserID:    user,
+		AccountID: account,
+		Resources: resources,
+		Running:   phase == batch.Running,
+		Inqueue:   admitted,
+		Occupied:  admitted || slices.Contains(QueueQuotaOccupiedJobPhases(), string(phase)),
+	}
+}
+func trainingReservations(jobs []*model.Job) []WorkloadReservation {
+	result := make([]WorkloadReservation, 0, len(jobs))
+	for _, j := range jobs {
+		if j != nil {
+			result = append(
+				result,
+				trainingReservation(j.JobName, j.Queue, j.UserID, j.AccountID, j.Status, j.PodGroupPhase, j.Resources.Data()),
+			)
+		}
+	}
+	return result
+}
+
 // Include accepted Volcano Jobs before the asynchronous DB observer sees them.
 // The uncached API reader makes a successful submission an immediate quota
 // reservation; existing DB records are retained to cover deletion/observer lag.
@@ -22,9 +63,10 @@ func (s *QueueQuotaService) liveJobReservations(
 	userID, accountID uint,
 	records []*model.Job,
 	includeWaiting bool,
-) ([]*model.Job, error) {
+) ([]WorkloadReservation, error) {
+	result := trainingReservations(records)
 	if s.servingClient == nil {
-		return records, nil
+		return result, nil
 	}
 	var list batch.JobList
 	if err := s.servingClient.List(ctx, &list, client.InNamespace(s.servingNamespace)); err != nil {
@@ -38,8 +80,8 @@ func (s *QueueQuotaService) liveJobReservations(
 	}
 	phases := livePodGroupPhases(groups)
 	known := map[string]bool{}
-	for _, r := range records {
-		known[r.JobName] = true
+	for _, r := range result {
+		known[r.ID] = true
 	}
 	for i := range list.Items {
 		job := &list.Items[i]
@@ -54,20 +96,20 @@ func (s *QueueQuotaService) liveJobReservations(
 		if utils.IsJobPhaseTerminal(job.Status.State.Phase) {
 			continue
 		}
-		records = append(
-			records,
-			&model.Job{
-				UserID:        userID,
-				AccountID:     accountID,
-				JobName:       job.Name,
-				Queue:         job.Spec.Queue,
-				Status:        job.Status.State.Phase,
-				PodGroupPhase: phase,
-				Resources:     datatypes.NewJSONType(vcjobservice.CalculateJobResources(job)),
-			},
+		result = append(
+			result,
+			trainingReservation(
+				job.Name,
+				job.Spec.Queue,
+				userID,
+				accountID,
+				job.Status.State.Phase,
+				phase,
+				vcjobservice.CalculateJobResources(job),
+			),
 		)
 	}
-	return records, nil
+	return result, nil
 }
 
 func livePodGroupPhases(groups *scheduling.PodGroupList) map[string]scheduling.PodGroupPhase {

@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
+	"github.com/raids-lab/crater/internal/service/inference"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -17,7 +20,6 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	kubetest "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	controllerfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -27,80 +29,6 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 )
-
-const (
-	kthenaInferenceTestServiceName = "qwen-demo"
-	kthenaInferenceTestImage       = "example.com/vllm:latest"
-)
-
-func TestKthenaServiceOwnerUsesCreatorAnnotation(t *testing.T) {
-	t.Parallel()
-
-	obj := &unstructured.Unstructured{}
-	obj.SetAnnotations(map[string]string{
-		inferenceServiceAnnotationUsername: "  " + testServingUsername + "  ",
-	})
-
-	owner, userInfo := kthenaServiceOwner(obj)
-	if owner != testServingUsername {
-		t.Fatalf("owner = %q, want %q", owner, testServingUsername)
-	}
-	if userInfo.Username != testServingUsername {
-		t.Fatalf("userInfo.username = %q, want %q", userInfo.Username, testServingUsername)
-	}
-	if userInfo.Nickname != "" {
-		t.Fatalf("userInfo.nickname = %q, want empty", userInfo.Nickname)
-	}
-}
-
-func TestKthenaServiceToRespIncludesOwnerUserInfo(t *testing.T) {
-	t.Parallel()
-
-	req := nativeTestRequest(t)
-	obj, err := buildModelServing(
-		req,
-		util.JWTMessage{Username: testServingUsername},
-		"crater-workspace",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mgr := &KthenaMgr{client: controllerfake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build()}
-
-	resp, err := mgr.inferenceServiceToResp(context.Background(), obj)
-	if err != nil {
-		t.Fatalf("inferenceServiceToResp() error = %v", err)
-	}
-	if resp.Owner != testServingUsername {
-		t.Fatalf("response owner = %q, want "+testServingUsername+"", resp.Owner)
-	}
-	if resp.UserInfo.Username != testServingUsername {
-		t.Fatalf("response userInfo.username = %q, want "+testServingUsername+"", resp.UserInfo.Username)
-	}
-}
-
-func TestServingObservationPreservesPausedAndQueuedStateWithoutRouting(t *testing.T) {
-	t.Parallel()
-
-	for _, test := range []struct {
-		phase, want string
-		pods        []KthenaRuntimePod
-		warnRouting bool
-	}{
-		{phase: kthenaPhaseSuspended, want: kthenaPhaseSuspended},
-		{phase: kthenaPhaseSuspended, want: kthenaPhaseStopping, pods: []KthenaRuntimePod{{Stage: runtimePodTerminating}}},
-		{phase: "Prequeue", want: "Prequeue", warnRouting: true},
-		{phase: kthenaPhaseReady, want: kthenaPhaseProgressing, warnRouting: true},
-	} {
-		t.Run(test.want, func(t *testing.T) {
-			response := &KthenaServiceResp{Phase: test.phase, RuntimePods: test.pods}
-			applyServingObservation(response)
-			if response.Phase != test.want || (len(response.Diagnostics) > 0) != test.warnRouting {
-				t.Fatalf("phase = %q, diagnostics = %v", response.Phase, response.Diagnostics)
-			}
-		})
-	}
-}
 
 func TestKthenaCreationPreservesBusinessErrors(t *testing.T) {
 	for _, test := range []struct {
@@ -126,9 +54,10 @@ func TestKthenaCreationPreservesBusinessErrors(t *testing.T) {
 }
 
 func TestKthenaDisabledOnlyRestrictsCreation(t *testing.T) {
-	req := nativeTestRequest(t)
-	root := nativeTestServing(t, req)
-	manager := &KthenaMgr{client: nativeTestClient(root), namespace: root.GetNamespace()}
+	req := kthenatest.Request(t)
+	root := kthenatest.Root(t, req)
+	kube := kthenatest.Client(root)
+	manager := testInferenceHandler(&inference.Options{Client: kube, Namespace: root.GetNamespace()})
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: 2})
@@ -142,9 +71,9 @@ func TestKthenaDisabledOnlyRestrictsCreation(t *testing.T) {
 		{http.MethodGet, "/status", http.StatusOK, "hasDeployments\":true"},
 		{http.MethodPost, "/inference-services", http.StatusConflict, "feature is disabled"},
 		{http.MethodGet, "/inference-services", http.StatusOK, req.Name},
-		{http.MethodGet, "/inference-services/" + req.Name, http.StatusOK, req.Name},
-		{http.MethodPost, "/inference-services/" + req.Name + "/openai/v1/chat/completions", http.StatusConflict, "route is not ready"},
-		{http.MethodDelete, "/inference-services/" + req.Name, http.StatusOK, "deletion requested"},
+		{http.MethodGet, "/inference-services/" + root.GetLabels()[kthena.PodDeploymentLabel], http.StatusOK, req.Name},
+		{http.MethodPost, "/inference-services/" + root.GetLabels()[kthena.PodDeploymentLabel] + "/openai/v1/chat/completions", http.StatusConflict, "route is not ready"},
+		{http.MethodDelete, "/inference-services/" + root.GetLabels()[kthena.PodDeploymentLabel], http.StatusOK, "deletion requested"},
 		{http.MethodGet, "/status", http.StatusOK, "hasDeployments\":false"},
 	} {
 		record := httptest.NewRecorder()
@@ -159,7 +88,7 @@ func TestKthenaStopDeployment(t *testing.T) {
 	for _, state := range []string{"active", "queued"} {
 		t.Run(state, func(t *testing.T) {
 			ctx := t.Context()
-			root := nativeTestServing(t, nativeTestRequest(t))
+			root := kthenatest.Root(t, kthenatest.Request(t))
 			if state == "queued" {
 				annotations := root.GetAnnotations()
 				annotations[kthena.QueuedReplicasAnnotation] = "1"
@@ -168,9 +97,10 @@ func TestKthenaStopDeployment(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			manager := &KthenaMgr{client: nativeTestClient(root), namespace: root.GetNamespace()}
+			kube := kthenatest.Client(root)
+			manager := testInferenceHandler(&inference.Options{Client: kube, Namespace: root.GetNamespace()})
 			key := client.ObjectKeyFromObject(root)
-			before, err := kthena.GetDeployment(ctx, manager.client, key)
+			before, err := kthena.GetDeployment(ctx, kube, key)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +110,7 @@ func TestKthenaStopDeployment(t *testing.T) {
 				util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: accountID})
 			})
 			manager.RegisterProtected(router.Group("/v1/kthena"))
-			path := "/v1/kthena/inference-services/" + root.GetName()
+			path := "/v1/kthena/inference-services/" + root.GetLabels()[kthena.PodDeploymentLabel]
 			request := func(method, suffix string, status int) {
 				t.Helper()
 				response := httptest.NewRecorder()
@@ -195,13 +125,13 @@ func TestKthenaStopDeployment(t *testing.T) {
 			request(http.MethodPost, "/stop", http.StatusOK)
 			request(http.MethodPost, "/openai/v1/chat/completions", http.StatusConflict)
 
-			stopped, err := kthena.GetDeployment(ctx, manager.client, key)
+			stopped, err := kthena.GetDeployment(ctx, kube, key)
 			if err != nil {
 				t.Fatal(err)
 			}
 			replicas, _, _ := unstructured.NestedInt64(stopped.Object, "spec", "replicas")
-			if stopped.GetUID() != root.GetUID() || replicas != 0 || queuedServingReplicaCount(stopped) != 0 ||
-				desiredServingReplicas(stopped) != 1 || kthena.Phase(stopped) != kthenaPhaseSuspended {
+			if stopped.GetUID() != root.GetUID() || replicas != 0 || stopped.GetAnnotations()[kthena.QueuedReplicasAnnotation] != "" ||
+				stopped.GetAnnotations()[kthena.PausedReplicasAnnotation] != "1" || kthena.Phase(stopped) != "Suspended" {
 				t.Fatalf("stop did not retain the deployment and clear its replicas: %+v", stopped.Object)
 			}
 			if state == "queued" {
@@ -209,7 +139,7 @@ func TestKthenaStopDeployment(t *testing.T) {
 				if err := unstructured.SetNestedField(before.Object, int64(1), "spec", "replicas"); err != nil {
 					t.Fatal(err)
 				}
-				if err := manager.client.Update(ctx, before); !apierrors.IsConflict(err) {
+				if err := kube.Update(ctx, before); !apierrors.IsConflict(err) {
 					t.Fatalf("stale admission update: got %v, want resource version conflict", err)
 				}
 			}
@@ -245,7 +175,7 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootCreates := 0
-	k8s := interceptor.NewClient(nativeTestClient(), interceptor.Funcs{
+	k8s := interceptor.NewClient(kthenatest.Client(), interceptor.Funcs{
 		Create: func(ctx context.Context, writer client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if obj.GetObjectKind().GroupVersionKind() == kthena.ServingGVK {
 				rootCreates++
@@ -254,19 +184,22 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 			return writer.Create(ctx, obj, opts...)
 		},
 	})
-	kube := kubefake.NewClientset(servingRouterFixture())
+	kube := kubefake.NewClientset(servingPrerequisites("jobs")...)
 	kube.PrependReactor("list", "pods", func(_ kubetest.Action) (bool, runtime.Object, error) {
 		return true, nil, bizerr.Internal.K8sServiceError.New("status observation unavailable")
 	})
-	manager := &KthenaMgr{db: query.Use(db), client: k8s, kubeClient: kube, namespace: testServingNamespace,
-		withAdmission: func(_ context.Context, userID, accountID uint, submit func() error) error {
+	manager := testInferenceHandler(&inference.Options{DB: query.Use(db), Client: k8s, KubeClient: kube, Namespace: "jobs",
+		WithAdmission: func(_ context.Context, userID, accountID uint, submit func() error) error {
 			if userID != 1 || accountID != 2 {
 				t.Fatalf("unexpected admission owner %d/%d", userID, accountID)
 			}
 			return submit()
 		},
-	}
-	body := fmt.Sprintf(`{"name":"ack-demo","platformModelId":%d,"cpu":4,"memoryGiB":16,"gpuCount":2,"gpuModel":"nvidia.com/gpu"}`, modelEntry.ID)
+	})
+	body := fmt.Sprintf(
+		`{"name":"ack-demo","platformModelId":%d,"cpu":4,"memoryGiB":16,"gpuCount":2,"gpuModel":"nvidia.com/gpu"}`,
+		modelEntry.ID,
+	)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: 2})
@@ -278,11 +211,15 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/deployments", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		router.ServeHTTP(record, request)
-		if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"data":{"name":"ack-demo"}`) {
+		if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"name":"ack-demo"`) {
 			t.Fatalf("create returned %d %s", record.Code, record.Body.String())
 		}
 	}
 	if rootCreates != 1 {
 		t.Fatalf("create was submitted %d times", rootCreates)
 	}
+}
+
+func testInferenceHandler(options *inference.Options) *KthenaMgr {
+	return &KthenaMgr{deployments: inference.New(options)}
 }

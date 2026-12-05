@@ -1,4 +1,4 @@
-package handler
+package inference
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
-func (mgr *KthenaMgr) validateServingQuota(
+func (mgr *Service) validateServingQuota(
 	ctx context.Context,
 	serving *unstructured.Unstructured,
 	token util.JWTMessage,

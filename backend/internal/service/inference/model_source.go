@@ -1,9 +1,8 @@
-package handler
+package inference
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"gorm.io/gorm"
@@ -14,7 +13,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 )
 
-func (mgr *KthenaMgr) loadAccessibleModelDataset(ctx context.Context, datasetID uint, token util.JWTMessage) (*model.Dataset, error) {
+func (mgr *Service) loadAccessibleModelDataset(ctx context.Context, datasetID uint, token util.JWTMessage) (*model.Dataset, error) {
 	d := mgr.db.Dataset
 	dataset, err := d.WithContext(ctx).Where(d.ID.Eq(datasetID), d.Type.Eq(string(model.DataTypeModel))).First()
 	if err != nil {
@@ -64,13 +63,6 @@ func datasetModelCacheMountPath() string {
 		return ""
 	}
 	return "/" + strings.Trim(pvcName, "/")
-}
-
-func stringValue(value any) string {
-	if value == nil {
-		return ""
-	}
-	return fmt.Sprint(value)
 }
 
 func nonEmpty(value, fallback string) string {

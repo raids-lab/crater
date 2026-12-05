@@ -14,3 +14,5 @@ If billing is enabled, resource usage is metered as it is for jobs.
 5. Select **Delete** to remove the deployment record and its routes. You can also delete a stopped deployment.
 
 Administrators can disable new deployments. Existing deployments remain available in the portal.
+
+Each deployment has a permanent ID. The details URL and invocation endpoint use that ID. Deleting and recreating the same display name produces a new endpoint. The model library ID continues to identify the model, and each call receives an `X-Request-ID` response header.

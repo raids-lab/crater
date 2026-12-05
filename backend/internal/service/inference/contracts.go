@@ -1,9 +1,9 @@
-package handler
+package inference
 
 import (
 	"time"
 
-	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/internal/serving"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -11,21 +11,9 @@ import (
 )
 
 const (
-	kthenaChatCompletionsPath      = "v1/chat/completions"
-	inferenceServiceLabelManagedBy = "crater.raids.io/managed-by"
-	inferenceServiceLabelUserID    = "crater.raids.io/user-id"
-	inferenceServiceLabelAccountID = "crater.raids.io/account-id"
-	inferenceServiceManagedByValue = "inference-service"
-
-	inferenceServiceAnnotationUsername = "crater.raids.io/user"
-	inferenceServiceAnnotationAccount  = "crater.raids.io/account"
-	inferenceServiceAnnotationSource   = "crater.raids.io/model-source"
-	inferenceServiceAnnotationModelID  = "crater.raids.io/platform-model-id"
-
-	kthenaRouterService = "kthena-router"
-	kthenaNamespace     = "kthena-system"
-	kthenaProxyPrefix   = "openai"
-	kthenaSchedulerName = "volcano"
+	RouterService     = "kthena-router"
+	RouterNamespace   = "kthena-system"
+	kthenaProxyPrefix = "openai"
 
 	kthenaKindModelRoute = "ModelRoute"
 
@@ -43,24 +31,9 @@ const (
 	inferenceModelSourcePlatform = "platform"
 )
 
-type CreateKthenaReq struct {
-	Name            string            `json:"name"            binding:"required"`
-	ModelSource     string            `json:"modelSource"`
-	PlatformModelID uint              `json:"platformModelId"`
-	ModelURI        string            `json:"modelURI"`
-	ServedModel     string            `json:"servedModel"`
-	BackendType     string            `json:"backendType"`
-	CacheURI        string            `json:"cacheURI"`
-	Replicas        int64             `json:"replicas"`
-	Layout          string            `json:"layout"`
-	Port            int64             `json:"port"`
-	Roles           []kthena.RoleSpec `json:"roles"           binding:"required"`
-	ModelSubPath    string            `json:"-"`
-	ModelPVC        string            `json:"-"`
-	BillingGate     bool              `json:"-"`
-}
-
 type KthenaServiceResp struct {
+	ID                string              `json:"id"`
+	PlatformModelID   uint                `json:"platformModelId"`
 	Name              string              `json:"name"`
 	Namespace         string              `json:"namespace"`
 	Owner             string              `json:"owner"`
@@ -76,13 +49,8 @@ type KthenaServiceResp struct {
 	CreationTimestamp time.Time           `json:"createdAt"`
 
 	Replicas    int64              `json:"-"`
-	Roles       []kthena.RoleSpec  `json:"-"`
+	Roles       []serving.RoleSpec `json:"-"`
 	RuntimePods []KthenaRuntimePod `json:"-"`
-}
-
-type KthenaResource struct {
-	Kind string
-	Name string
 }
 
 type KthenaRuntimePod struct {
@@ -120,6 +88,7 @@ type KthenaRuntimeInstance struct {
 }
 
 type KthenaAccess struct {
+	RouteID      string `json:"routeId"`
 	ModelName    string `json:"modelName"`
 	ProxyBaseURL string `json:"proxyBaseURL"`
 	RouteName    string `json:"routeName,omitempty"`

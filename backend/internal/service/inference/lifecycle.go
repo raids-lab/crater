@@ -1,10 +1,17 @@
-package handler
+package inference
 
 import (
 	"context"
 	"errors"
 	"strconv"
 	"time"
+
+	klabels "k8s.io/apimachinery/pkg/labels"
+
+	"github.com/raids-lab/crater/internal/reclaim"
+	domain "github.com/raids-lab/crater/internal/serving"
+	"github.com/raids-lab/crater/pkg/config"
+	"github.com/raids-lab/crater/pkg/vcqueue"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -21,8 +28,8 @@ import (
 // Create the workload first so networking owner references contain its actual
 // UID. On failure, delete only this new workload; never adopt/overwrite a
 // conflicting resource.
-func (mgr *KthenaMgr) createNativeKthenaService(
-	ctx context.Context, req *CreateKthenaReq, token util.JWTMessage,
+func (mgr *Service) createNativeKthenaService(
+	ctx context.Context, req *domain.DeploymentSpec, token util.JWTMessage,
 ) (*unstructured.Unstructured, error) {
 	var result *unstructured.Unstructured
 	err := mgr.withAdmission(ctx, token.UserID, token.AccountID, func() error {
@@ -33,20 +40,21 @@ func (mgr *KthenaMgr) createNativeKthenaService(
 	return result, err
 }
 
-func (mgr *KthenaMgr) createNativeKthenaServiceLocked(
+func (mgr *Service) createNativeKthenaServiceLocked(
 	ctx context.Context,
-	req *CreateKthenaReq,
+	req *domain.DeploymentSpec,
 	token util.JWTMessage,
 ) (*unstructured.Unstructured, error) {
 	hash, err := kthenaRequestHash(req)
 	if err != nil {
 		return nil, err
 	}
-	key := client.ObjectKey{Namespace: mgr.namespace, Name: req.Name}
-	if existing, err := kthena.GetDeployment(ctx, mgr.client, key); err == nil {
-		return mgr.existingServingSubmission(ctx, existing, hash, token)
-	} else if !apierrors.IsNotFound(err) {
+	existing, err := mgr.findSubmission(ctx, req.Name, token)
+	if err != nil {
 		return nil, err
+	}
+	if existing != nil {
+		return mgr.existingServingSubmission(ctx, existing, hash, token)
 	}
 	if mgr.configService != nil {
 		if err := service.CheckWorkloadSubmission(ctx, mgr.admissionBans, mgr.billing, mgr.quota, token.UserID, token.AccountID); err != nil {
@@ -58,7 +66,7 @@ func (mgr *KthenaMgr) createNativeKthenaServiceLocked(
 	}
 
 	req.BillingGate = mgr.billing != nil && mgr.billing.IsFeatureEnabled(ctx)
-	serving, err := buildModelServing(req, token, mgr.namespace)
+	serving, err := kthena.BuildModelServing(req, placement(token), mgr.namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -77,10 +85,10 @@ func (mgr *KthenaMgr) createNativeKthenaServiceLocked(
 		return nil, err
 	}
 	serving.SetAnnotations(annotations)
-	if err := mgr.client.Create(ctx, serving); err != nil {
+	if err := mgr.submitWithStorage(ctx, serving, req); err != nil {
 		return nil, err
 	}
-	for _, obj := range buildKthenaNetworking(serving, req) {
+	for _, obj := range kthena.BuildNetworking(serving, req) {
 		if err := mgr.client.Create(ctx, obj); err != nil {
 			return nil, mgr.rollbackKthenaCreation(ctx, serving, err)
 		}
@@ -89,7 +97,7 @@ func (mgr *KthenaMgr) createNativeKthenaServiceLocked(
 	return serving, nil
 }
 
-func (mgr *KthenaMgr) rollbackKthenaCreation(ctx context.Context, serving *unstructured.Unstructured, cause error) error {
+func (mgr *Service) rollbackKthenaCreation(ctx context.Context, serving *unstructured.Unstructured, cause error) error {
 	const cleanupTimeout = 10 * time.Second
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
@@ -102,14 +110,17 @@ func (mgr *KthenaMgr) rollbackKthenaCreation(ctx context.Context, serving *unstr
 	return cause
 }
 
-func (mgr *KthenaMgr) existingServingSubmission(
+func (mgr *Service) existingServingSubmission(
 	ctx context.Context, existing *unstructured.Unstructured, hash string, token util.JWTMessage,
 ) (*unstructured.Unstructured, error) {
 	labels := existing.GetLabels()
 	if existing.GetAnnotations()[kthenaRequestHashAnnotation] != hash ||
-		labels[inferenceServiceLabelUserID] != strconv.FormatUint(uint64(token.UserID), 10) ||
-		labels[inferenceServiceLabelAccountID] != strconv.FormatUint(uint64(token.AccountID), 10) {
-		return nil, apierrors.NewAlreadyExists(kthena.ServingGVK.GroupVersion().WithResource("modelservings").GroupResource(), existing.GetName())
+		labels[kthena.UserIDLabel] != strconv.FormatUint(uint64(token.UserID), 10) ||
+		labels[kthena.AccountIDLabel] != strconv.FormatUint(uint64(token.AccountID), 10) {
+		return nil, apierrors.NewAlreadyExists(
+			kthena.ServingGVK.GroupVersion().WithResource("modelservings").GroupResource(),
+			existing.GetName(),
+		)
 	}
 	if err := mgr.reconcileKthenaNetworking(ctx, existing); err != nil {
 		return nil, err
@@ -117,7 +128,7 @@ func (mgr *KthenaMgr) existingServingSubmission(
 	return existing, nil
 }
 
-func (mgr *KthenaMgr) stopNativeKthenaService(ctx context.Context, serving *unstructured.Unstructured) error {
+func (mgr *Service) Stop(ctx context.Context, serving *unstructured.Unstructured) error {
 	if !serving.GetDeletionTimestamp().IsZero() {
 		return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
 	}
@@ -151,4 +162,50 @@ func (mgr *KthenaMgr) stopNativeKthenaService(ctx context.Context, serving *unst
 	default:
 		return bizerr.Internal.K8sServiceError.Wrap(err, "stop inference service failed")
 	}
+}
+
+func placement(token util.JWTMessage) *kthena.Placement {
+	return &kthena.Placement{
+		UserID:      token.UserID,
+		AccountID:   token.AccountID,
+		Username:    token.Username,
+		AccountName: token.AccountName,
+		Queue:       vcqueue.ResolveJobQueueName(token),
+		PullSecret:  config.GetConfig().Secrets.ImagePullSecretName,
+	}
+}
+
+func (mgr *Service) findSubmission(ctx context.Context, name string, token util.JWTMessage) (*unstructured.Unstructured, error) {
+	reader := mgr.apiReader
+	if reader == nil {
+		reader = mgr.client
+	}
+	key := client.ObjectKey{Namespace: mgr.namespace, Name: kthena.NativeName(name, token.UserID, token.AccountID)}
+	if existing, err := kthena.GetDeployment(ctx, reader, key); err == nil {
+		return existing, nil
+	} else if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	// A root created with the original API still reserves its owner's display name.
+	legacy, legacyErr := kthena.GetDeployment(ctx, reader, client.ObjectKey{Namespace: mgr.namespace, Name: name})
+	if legacyErr == nil && legacy.GetAnnotations()[kthena.DisplayNameAnnotation] == "" &&
+		klabels.Set(servingOwnerLabels(token)).AsSelector().Matches(klabels.Set(legacy.GetLabels())) {
+		return nil, apierrors.NewAlreadyExists(kthena.ServingGVK.GroupVersion().WithResource("modelservings").GroupResource(), name)
+	}
+	if legacyErr != nil && !apierrors.IsNotFound(legacyErr) {
+		return nil, legacyErr
+	}
+	return nil, nil
+}
+
+// Register the actual final mount before submitting the root to Kubernetes.
+func (mgr *Service) submitWithStorage(ctx context.Context, serving *unstructured.Unstructured, req *domain.DeploymentSpec) error {
+	reservation, err := reclaim.BeginModelServing(ctx, serving, req.ModelPVC, req.ModelSubPath)
+	if err != nil {
+		return err
+	}
+	reservation.BindSubmission(serving)
+	err = mgr.client.Create(ctx, serving)
+	reservation.CompleteSubmission(err)
+	return err
 }

@@ -4,16 +4,13 @@ import (
 	"context"
 	"strconv"
 
-	"gorm.io/datatypes"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
-	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/pkg/utils"
 )
@@ -61,7 +58,7 @@ type servingReservation struct {
 // as replacements for new replicas.
 // Pods survive asynchronous scale-down and owner deletion; their allocation must
 // remain visible to admission until Kubernetes has actually released it.
-func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID uint) ([]*model.Job, error) {
+func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID uint) ([]WorkloadReservation, error) {
 	if s.servingClient == nil {
 		return nil, nil
 	}
@@ -87,7 +84,7 @@ func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID 
 
 // BuildServingQuotaReservations merges admitted serving groups and allocated Pods without double counting.
 func BuildServingQuotaReservations(ctx context.Context, objects []unstructured.Unstructured, pods *corev1.PodList,
-	groups *scheduling.PodGroupList) ([]*model.Job, error) {
+	groups *scheduling.PodGroupList) ([]WorkloadReservation, error) {
 	reservations, live := liveServingReservations(pods)
 	for i := range objects {
 		obj := &objects[i]
@@ -114,7 +111,7 @@ func BuildServingQuotaReservations(ctx context.Context, objects []unstructured.U
 			resources: desired,
 		}
 	}
-	return servingReservationJobs(ctx, reservations, live), nil
+	return mergeServingReservations(ctx, reservations, live), nil
 }
 
 func servingReservationKey(namespace string, labels map[string]string, fallback string) string {
@@ -157,14 +154,14 @@ func liveServingReservations(pods *corev1.PodList) (reservations map[string]*ser
 	return reservations, live
 }
 
-func servingReservationJobs(
+func mergeServingReservations(
 	ctx context.Context,
 	reservations map[string]*servingReservation,
 	live map[string]*servingPodUsage,
-) []*model.Job {
+) []WorkloadReservation {
 	excluded, _ := ctx.Value(servingExclusionKey{}).(string)
 	requested, _ := ctx.Value(servingReplacementKey{}).(corev1.ResourceList)
-	jobs := make([]*model.Job, 0, len(reservations))
+	jobs := make([]WorkloadReservation, 0, len(reservations))
 	for key, reservation := range reservations {
 		resources := reservation.resources
 		if resources == nil || (excluded != "" && reservation.uid == excluded) {
@@ -190,9 +187,11 @@ func servingReservationJobs(
 		if !hasServingResources(resources) {
 			continue
 		}
-		jobs = append(jobs, &model.Job{JobName: reservation.uid, UserID: reservation.userID, AccountID: reservation.accountID,
-			Queue: reservation.queue, Status: batch.Pending, PodGroupPhase: scheduling.PodGroupInqueue,
-			Resources: datatypes.NewJSONType(resources)})
+		allocated := len(pods.active)+len(pods.terminating) > 0
+		jobs = append(jobs, WorkloadReservation{
+			ID: key, Kind: kthena.ServingKind, UserID: reservation.userID, AccountID: reservation.accountID,
+			Queue: reservation.queue, Occupied: true, Running: allocated, Inqueue: !allocated, Resources: resources,
+		})
 	}
 	return jobs
 }

@@ -68,6 +68,12 @@ func (s *Server) decide(ctx context.Context, req *requestJobInfo) vote {
 		return vote{status: voteReject, fields: []any{"job", jobName, "cause", "vcjob not in cache yet"}}
 	}
 
+	if snap.uncertainUsage(candidate) {
+		return vote{
+			status: voteReject,
+			fields: []any{"job", jobName, "cause", "inference resource usage unavailable", "queue", candidate.queue},
+		}
+	}
 	if result := snap.quotaVerdict(candidate, s.accumulator); result != nil && result.Exceeded {
 		quota := formatQuotaDetails(result.Details)
 		s.warnHeld(candidate, ReasonQueueQuotaExceeded, "per-user queue quota would be exceeded")
@@ -213,4 +219,9 @@ func formatQuotaDetails(details []service.ResourceLimitDetail) string {
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "; ")
+}
+
+func (snap *snapshot) uncertainUsage(candidate *jobView) bool {
+	incomplete := snap.servingUsageUnavailable || snap.uncertainServingOwners[ownerKey{userID: candidate.userID, queue: candidate.queue}]
+	return incomplete && candidate.userID != 0 && snap.quotas.Resolve(candidate.queue).Enabled
 }

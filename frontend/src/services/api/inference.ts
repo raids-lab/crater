@@ -2,6 +2,8 @@ import { apiV1Delete, apiV1Get, apiV1Post } from '../client'
 import { IResponse } from '../types'
 
 export interface KthenaService {
+  id: string
+  platformModelId: number
   name: string
   servedModel: string
   phase: string
@@ -10,7 +12,7 @@ export interface KthenaService {
   readyReplicas?: number
   totalResources: Record<string, string>
   queue: string
-  access?: { modelName: string; proxyBaseURL: string }
+  access?: { modelName: string; routeId: string; proxyBaseURL: string }
   diagnostics?: { reason: string; message: string }[]
 }
 
@@ -27,14 +29,14 @@ const deployments = 'kthena/inference-services'
 
 export const apiListKthenaServices = () => apiV1Get<IResponse<KthenaService[]>>(deployments)
 
-export const apiGetKthenaService = (name: string) =>
-  apiV1Get<IResponse<KthenaService>>(deployments + '/' + encodeURIComponent(name))
+export const apiGetKthenaService = (id: string) =>
+  apiV1Get<IResponse<KthenaService>>(deployments + '/' + encodeURIComponent(id))
 
 export const apiCreateKthenaService = (request: SingleNodeServingRequest) =>
-  apiV1Post<IResponse<{ name: string }>>(deployments, request)
+  apiV1Post<IResponse<{ id: string; name: string }>>(deployments, request)
 
-export const apiStopKthenaService = (name: string) =>
-  apiV1Post<IResponse<string>>(deployments + '/' + encodeURIComponent(name) + '/stop')
+export const apiStopKthenaService = (id: string) =>
+  apiV1Post<IResponse<string>>(deployments + '/' + encodeURIComponent(id) + '/stop')
 
-export const apiDeleteKthenaService = (name: string) =>
-  apiV1Delete<IResponse<string>>(deployments + '/' + encodeURIComponent(name))
+export const apiDeleteKthenaService = (id: string) =>
+  apiV1Delete<IResponse<string>>(deployments + '/' + encodeURIComponent(id))

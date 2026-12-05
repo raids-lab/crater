@@ -2870,7 +2870,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
                         }
                     },
                     "500": {
@@ -2882,7 +2882,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/admin/kthena/inference-services/{name}": {
+        "/v1/admin/kthena/inference-services/{id}": {
             "get": {
                 "security": [
                     {
@@ -2903,8 +2903,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
@@ -2913,7 +2913,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
                         }
                     },
                     "400": {
@@ -2950,8 +2950,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
@@ -9409,7 +9409,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
                         }
                     },
                     "500": {
@@ -9452,7 +9452,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingCreation"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation"
                         }
                     },
                     "400": {
@@ -9476,7 +9476,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/kthena/inference-services/{name}": {
+        "/v1/kthena/inference-services/{id}": {
             "get": {
                 "security": [
                     {
@@ -9497,8 +9497,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
@@ -9507,7 +9507,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
                         }
                     },
                     "400": {
@@ -9544,8 +9544,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
@@ -9572,7 +9572,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/kthena/inference-services/{name}/openai/v1/chat/completions": {
+        "/v1/kthena/inference-services/{id}/openai/v1/chat/completions": {
             "post": {
                 "security": [
                     {
@@ -9593,8 +9593,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     },
@@ -9639,7 +9639,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/kthena/inference-services/{name}/stop": {
+        "/v1/kthena/inference-services/{id}/stop": {
             "post": {
                 "security": [
                     {
@@ -9657,8 +9657,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Inference service name",
-                        "name": "name",
+                        "description": "Deployment UUID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
@@ -9709,7 +9709,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingStatus"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus"
                         }
                     }
                 }
@@ -15747,6 +15747,24 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod": {
             "type": "object",
             "properties": {
@@ -15812,24 +15830,6 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/internal_handler.GpuAnalysisWithJobInfo"
-                    }
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_KthenaServiceResp": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/internal_handler.KthenaServiceResp"
                     }
                 },
                 "msg": {
@@ -16230,6 +16230,51 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingCreation"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingStatus"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_util_PublicPathPolicy": {
             "type": "object",
             "properties": {
@@ -16485,21 +16530,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaServiceResp": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/internal_handler.KthenaServiceResp"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LLMConfigResp": {
             "type": "object",
             "properties": {
@@ -16689,36 +16719,6 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.SchedulerExtenderConfigResp"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingCreation": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/internal_handler.ServingCreation"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ServingStatus": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/internal_handler.ServingStatus"
                 },
                 "msg": {
                     "type": "string"
@@ -17426,6 +17426,115 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "containerSysAdminEnabled": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaAccess": {
+            "type": "object",
+            "properties": {
+                "modelName": {
+                    "type": "string"
+                },
+                "proxyBaseURL": {
+                    "type": "string"
+                },
+                "routeId": {
+                    "type": "string"
+                },
+                "routeName": {
+                    "type": "string"
+                },
+                "serverName": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaAccess"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "desiredReplicas": {
+                    "type": "integer"
+                },
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "platformModelId": {
+                    "type": "integer"
+                },
+                "queue": {
+                    "type": "string"
+                },
+                "readyReplicas": {
+                    "type": "integer"
+                },
+                "servedModel": {
+                    "type": "string"
+                },
+                "totalResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "userInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.ServingCreation": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.ServingStatus": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "hasDeployments": {
                     "type": "boolean"
                 }
             }
@@ -18719,89 +18828,11 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.KthenaAccess": {
-            "type": "object",
-            "properties": {
-                "modelName": {
-                    "type": "string"
-                },
-                "proxyBaseURL": {
-                    "type": "string"
-                },
-                "routeName": {
-                    "type": "string"
-                },
-                "serverName": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_handler.KthenaDiagnostic": {
-            "type": "object",
-            "properties": {
-                "level": {
-                    "type": "string"
-                },
-                "message": {
-                    "type": "string"
-                },
-                "reason": {
-                    "type": "string"
-                }
-            }
-        },
         "internal_handler.KthenaInferenceStatusResp": {
             "type": "object",
             "properties": {
                 "enabled": {
                     "type": "boolean"
-                }
-            }
-        },
-        "internal_handler.KthenaServiceResp": {
-            "type": "object",
-            "properties": {
-                "access": {
-                    "$ref": "#/definitions/internal_handler.KthenaAccess"
-                },
-                "createdAt": {
-                    "type": "string"
-                },
-                "desiredReplicas": {
-                    "type": "integer"
-                },
-                "diagnostics": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/internal_handler.KthenaDiagnostic"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                },
-                "namespace": {
-                    "type": "string"
-                },
-                "owner": {
-                    "type": "string"
-                },
-                "phase": {
-                    "type": "string"
-                },
-                "queue": {
-                    "type": "string"
-                },
-                "readyReplicas": {
-                    "type": "integer"
-                },
-                "servedModel": {
-                    "type": "string"
-                },
-                "totalResources": {
-                    "$ref": "#/definitions/v1.ResourceList"
-                },
-                "userInfo": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                 }
             }
         },
@@ -19327,25 +19358,6 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "schedulerExtenderEnabled": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "internal_handler.ServingCreation": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_handler.ServingStatus": {
-            "type": "object",
-            "properties": {
-                "enabled": {
-                    "type": "boolean"
-                },
-                "hasDeployments": {
                     "type": "boolean"
                 }
             }

@@ -15,9 +15,13 @@
 package extender
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"testing"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	. "github.com/bytedance/mockey"
 	v1 "k8s.io/api/core/v1"
@@ -34,7 +38,7 @@ import (
 	"github.com/raids-lab/crater/internal/kthena"
 )
 
-func servingFixture(t *testing.T, objects ...client.Object) (*unstructured.Unstructured, client.Client) {
+func servingFixture(t *testing.T) (*unstructured.Unstructured, client.Client) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := v1.AddToScheme(scheme); err != nil {
@@ -47,7 +51,9 @@ func servingFixture(t *testing.T, objects ...client.Object) (*unstructured.Unstr
 		"spec": map[string]any{"replicas": int64(2), "template": map[string]any{"roles": []any{map[string]any{
 			"name": "server", "replicas": int64(1),
 			"entryTemplate": map[string]any{
-				"metadata": map[string]any{"annotations": map[string]any{kthena.RoleConfigAnnotation: `{"execution":"single","gpuModel":"nvidia.com/gpu"}`}},
+				"metadata": map[string]any{
+					"annotations": map[string]any{kthena.RoleConfigAnnotation: `{"execution":"single","gpuModel":"nvidia.com/gpu"}`},
+				},
 				"spec": map[string]any{"containers": []any{map[string]any{"name": kthena.EngineContainer,
 					"resources": map[string]any{"requests": map[string]any{"cpu": "1", "memory": "1Gi"}}}}},
 			},
@@ -60,7 +66,7 @@ func servingFixture(t *testing.T, objects ...client.Object) (*unstructured.Unstr
 		kthena.LayoutLabel: kthena.NativeLayout, kthena.PodDeploymentLabel: "deployment-id",
 		"crater.raids.io/user-id": "7", "crater.raids.io/account-id": "1"})
 	serving.SetAnnotations(map[string]string{scheduling.QueueNameAnnotationKey: publicQueue})
-	return serving, fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+	return serving, fake.NewClientBuilder().WithScheme(scheme).Build()
 }
 
 func TestConcurrentWorkloadsCannotOversubscribeQuota(t *testing.T) {
@@ -130,9 +136,7 @@ func TestServingPodGroupsShareQuotaWithJobs(t *testing.T) {
 		snap := newSnapshot(newView(jobA, rl("cpu", "1"), admitted), newView(jobB, rl("cpu", "1")))
 		s := seededServer(snap)
 		s.reader = reader
-		if err := s.addServingViews(t.Context(), snap, groups, testNamespace); err != nil {
-			t.Fatal(err)
-		}
+		s.addServingViews(t.Context(), snap, groups, testNamespace)
 		if got := s.decide(t.Context(), servingRequest(&groups.Items[0])); got.status != voteAbstain {
 			t.Fatalf("first serving group vote = %+v, want one available CPU admitted", got)
 		}
@@ -233,9 +237,7 @@ func TestServingSnapshotRetainsAllocatedPods(t *testing.T) {
 			snap := newSnapshot()
 			s := seededServer(snap)
 			s.reader = reader
-			if err := s.addServingViews(t.Context(), snap, &scheduling.PodGroupList{Items: []scheduling.PodGroup{*group}}, testNamespace); err != nil {
-				t.Fatal(err)
-			}
+			s.addServingViews(t.Context(), snap, &scheduling.PodGroupList{Items: []scheduling.PodGroup{*group}}, testNamespace)
 			if got := cpuOf(snap.usageByOwner[ownerKey{userID: testUserID, queue: publicQueue}]); got != test.wantCPU {
 				t.Fatalf("reserved CPU = %s, want %s", got, test.wantCPU)
 			}
@@ -244,4 +246,73 @@ func TestServingSnapshotRetainsAllocatedPods(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMalformedServingOnlyBlocksAffectedQuota(t *testing.T) {
+	PatchConvey("bad deployment cannot disable training checks", t, func() {
+		stubJobNamespace()
+		stubQuota(map[string]string{"cpu": "2"})
+		broken, reader := servingFixture(t)
+		if err := unstructured.SetNestedField(broken.Object, "bad", "spec", "template", "roles"); err != nil {
+			t.Fatal(err)
+		}
+		if err := reader.Create(t.Context(), broken); err != nil {
+			t.Fatal(err)
+		}
+		foreign := func(j *jobView) { j.userID = 42 }
+		snap := newSnapshot(
+			newView(jobA, rl("cpu", "1")),
+			newView(jobB, rl("cpu", "1"), foreign),
+			newView("large", rl("cpu", "3"), foreign),
+		)
+		s := seededServer(snap)
+		s.reader = reader
+		s.addServingViews(t.Context(), snap, &scheduling.PodGroupList{}, testNamespace)
+		for _, tc := range []struct {
+			name string
+			want int
+		}{{jobA, voteReject}, {jobB, voteAbstain}, {"large", voteReject}} {
+			if got := s.decide(t.Context(), vcjobRequest(tc.name)); got.status != tc.want {
+				t.Fatalf("training job %s: %+v", tc.name, got)
+			}
+		}
+	})
+}
+
+func TestServingAPIFailuresKeepTrainingQuota(t *testing.T) {
+	PatchConvey("optional CRD and uncertain usage", t, func() {
+		stubJobNamespace()
+		stubQuota(map[string]string{"cpu": "2"})
+		for _, scenario := range []struct {
+			name     string
+			failPods bool
+			want     int
+		}{{"no Kthena", false, voteAbstain}, {"cannot list serving Pods", true, voteReject}} {
+			scheme := runtime.NewScheme()
+			if err := v1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
+			reader := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+				List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, ok := list.(*unstructured.UnstructuredList); ok {
+						return apierrors.NewNotFound(kthena.ServingGVK.GroupVersion().WithResource("modelservings").GroupResource(), "")
+					}
+					if scenario.failPods {
+						return apierrors.NewServiceUnavailable("pods unavailable")
+					}
+					return c.List(ctx, list, opts...)
+				},
+			}).Build()
+			snap := newSnapshot(newView(jobA, rl("cpu", "1")), newView(jobB, rl("cpu", "3")))
+			s := seededServer(snap)
+			s.reader = reader
+			s.addServingViews(t.Context(), snap, &scheduling.PodGroupList{}, testNamespace)
+			if got := s.decide(t.Context(), vcjobRequest(jobA)); got.status != scenario.want {
+				t.Errorf("%s: %+v", scenario.name, got)
+			}
+			if got := s.decide(t.Context(), vcjobRequest(jobB)); got.status != voteReject {
+				t.Errorf("%s: oversized training job admitted", scenario.name)
+			}
+		}
+	})
 }

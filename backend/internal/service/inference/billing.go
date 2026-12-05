@@ -1,4 +1,4 @@
-package handler
+package inference
 
 import (
 	"context"
@@ -18,7 +18,6 @@ import (
 )
 
 const servingBillingFinalizer = "crater.raids.io/serving-billing"
-const servingBillingGate = "crater.raids.io/serving-meter"
 
 // Run independently of the serving feature switch: disabling the UI must not
 // stop accounting or strand deleting Pods with billing finalizers.
@@ -43,7 +42,7 @@ func (r *KthenaReconciler) reconcileBilling(ctx context.Context) error {
 
 func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Pod) error {
 	protected := controllerutil.ContainsFinalizer(pod, servingBillingFinalizer) ||
-		slices.ContainsFunc(pod.Spec.SchedulingGates, func(g corev1.PodSchedulingGate) bool { return g.Name == servingBillingGate })
+		slices.ContainsFunc(pod.Spec.SchedulingGates, func(g corev1.PodSchedulingGate) bool { return g.Name == kthena.BillingGate })
 	if !protected && (r.mgr.billing == nil || !r.mgr.billing.IsFeatureEnabled(ctx)) {
 		return nil
 	}
@@ -51,7 +50,7 @@ func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Po
 		base := pod.DeepCopy()
 		controllerutil.AddFinalizer(pod, servingBillingFinalizer)
 		pod.Spec.SchedulingGates = slices.DeleteFunc(pod.Spec.SchedulingGates, func(gate corev1.PodSchedulingGate) bool {
-			return gate.Name == servingBillingGate
+			return gate.Name == kthena.BillingGate
 		})
 		if len(base.Finalizers) != len(pod.Finalizers) || len(base.Spec.SchedulingGates) != len(pod.Spec.SchedulingGates) {
 			// Atomically protect the Pod before permitting Volcano to schedule it.
@@ -80,11 +79,11 @@ func servingPodUsage(pod *corev1.Pod, now time.Time) (*model.ServingUsage, error
 	if pod.Spec.NodeName == "" || pod.Status.StartTime == nil {
 		return nil, nil
 	}
-	userID, err := strconv.ParseUint(pod.Labels[inferenceServiceLabelUserID], 10, 64)
+	userID, err := strconv.ParseUint(pod.Labels[kthena.UserIDLabel], 10, 64)
 	if err != nil {
 		return nil, err
 	}
-	accountID, err := strconv.ParseUint(pod.Labels[inferenceServiceLabelAccountID], 10, 64)
+	accountID, err := strconv.ParseUint(pod.Labels[kthena.AccountIDLabel], 10, 64)
 	if err != nil {
 		return nil, err
 	}

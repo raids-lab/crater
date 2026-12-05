@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -153,12 +152,6 @@ func QueueQuotaOccupiedJobPhases() []string {
 	}
 }
 
-// queueQuotaOccupied reports whether a job currently holds queue resources.
-func queueQuotaOccupied(job *model.Job) bool {
-	return slices.Contains(QueueQuotaOccupiedJobPhases(), string(job.Status)) ||
-		utils.IsJobInqueue(job.Status, job.PodGroupPhase)
-}
-
 func isSupportedQueueResource(resourceName string) bool {
 	return resourceName == string(v1.ResourceCPU) ||
 		resourceName == string(v1.ResourceMemory) ||
@@ -243,7 +236,7 @@ func applyLimitQuantity(metric *resourceUsageMetric, quantity apiresource.Quanti
 
 func buildUserResourceUsageSummary(
 	resolved *ResolvedQueueQuota,
-	jobs []*model.Job,
+	jobs []WorkloadReservation,
 ) *UserResourceUsageSummary {
 	if resolved == nil {
 		resolved = &ResolvedQueueQuota{}
@@ -255,27 +248,24 @@ func buildUserResourceUsageSummary(
 	pendingJobs := 0
 
 	for _, job := range jobs {
-		if job == nil {
-			continue
-		}
 		queueName := resolveQueueQuotaName(job.Queue, job.AccountID, job.UserID)
 		if queueName != resolved.Name {
 			continue
 		}
-		if !queueQuotaOccupied(job) {
+		if !job.Occupied {
 			continue
 		}
-		inqueue := utils.IsJobInqueue(job.Status, job.PodGroupPhase)
-		if job.Status == batch.Running {
+		inqueue := job.Inqueue
+		if job.Running {
 			runningJobs++
 		}
 		if inqueue {
 			pendingJobs++
 		}
-		for name, quantity := range job.Resources.Data() {
+		for name, quantity := range job.Resources {
 			metric := ensureResourceUsageMetric(metrics, string(name))
 			applyUsedQuantity(metric, quantity)
-			if job.Status == batch.Running {
+			if job.Running {
 				applyRunningQuantity(metric, quantity)
 			}
 			if inqueue {
@@ -523,7 +513,7 @@ func (s *QueueQuotaService) listUserQueueOccupiedJobs(
 	ctx context.Context,
 	userID,
 	accountID uint,
-) ([]*model.Job, error) {
+) ([]WorkloadReservation, error) {
 	j := s.q.Job
 	jobs, err := j.WithContext(ctx).Where(
 		j.UserID.Eq(userID),
@@ -541,7 +531,7 @@ func (s *QueueQuotaService) listUserQueueOccupiedJobs(
 		return nil, fmt.Errorf("failed to query jobs: %w", err)
 	}
 
-	jobs, err = s.liveJobReservations(ctx, userID, accountID, jobs, false)
+	reservations, err := s.liveJobReservations(ctx, userID, accountID, jobs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -549,14 +539,12 @@ func (s *QueueQuotaService) listUserQueueOccupiedJobs(
 	if err != nil {
 		return nil, err
 	}
-	jobs = append(jobs, serving...)
-
-	return jobs, nil
+	return append(reservations, serving...), nil
 }
 
 func buildResourceLimitCheckResult(
 	resolved *ResolvedQueueQuota,
-	jobs []*model.Job,
+	jobs []WorkloadReservation,
 	requestedResources map[string]string,
 ) *ResourceLimitCheckResult {
 	if resolved == nil || !resolved.Enabled || len(resolved.Quota) == 0 {

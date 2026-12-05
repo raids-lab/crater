@@ -1,4 +1,4 @@
-package handler
+package inference
 
 import (
 	"context"
@@ -17,11 +17,9 @@ import (
 
 // KthenaReconciler repairs routing and admits queued servings. It runs under the
 // controller manager's leader election and shuts down with its context.
-type KthenaReconciler struct{ mgr *KthenaMgr }
+type KthenaReconciler struct{ mgr *Service }
 
-func NewKthenaReconciler(conf *RegisterConfig) *KthenaReconciler {
-	return &KthenaReconciler{mgr: NewKthenaMgr(conf).(*KthenaMgr)}
-}
+func NewReconciler(s *Service) *KthenaReconciler   { return &KthenaReconciler{mgr: s} }
 func (*KthenaReconciler) NeedLeaderElection() bool { return true }
 func (r *KthenaReconciler) Start(ctx context.Context) error {
 	const reconcileInterval = 15 * time.Second
@@ -48,7 +46,7 @@ func (r *KthenaReconciler) reconcile(ctx context.Context, allowQueued bool) erro
 		r.mgr.client,
 		r.mgr.namespace,
 		client.MatchingLabels{kthena.ManagedByLabel: kthena.ManagedByValue})
-	if servingAPIAbsent(err) {
+	if kthena.APIAbsent(err) {
 		return nil
 	}
 	if err != nil {
@@ -77,24 +75,24 @@ func (r *KthenaReconciler) reconcile(ctx context.Context, allowQueued bool) erro
 	return nil
 }
 func (r *KthenaReconciler) admit(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
-	user, _ := strconv.ParseUint(obj.GetLabels()[inferenceServiceLabelUserID], 10, 64)
-	account, _ := strconv.ParseUint(obj.GetLabels()[inferenceServiceLabelAccountID], 10, 64)
+	user, _ := strconv.ParseUint(obj.GetLabels()[kthena.UserIDLabel], 10, 64)
+	account, _ := strconv.ParseUint(obj.GetLabels()[kthena.AccountIDLabel], 10, 64)
 	return r.mgr.withAdmission(ctx, uint(user), uint(account), func() error { return r.admitLocked(ctx, obj, desired) })
 }
 func (r *KthenaReconciler) admitLocked(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
 	labels, annotations := obj.GetLabels(), obj.GetAnnotations()
-	userID, err := strconv.ParseUint(labels[inferenceServiceLabelUserID], 10, 64)
+	userID, err := strconv.ParseUint(labels[kthena.UserIDLabel], 10, 64)
 	if err != nil {
 		return err
 	}
-	accountID, err := strconv.ParseUint(labels[inferenceServiceLabelAccountID], 10, 64)
+	accountID, err := strconv.ParseUint(labels[kthena.AccountIDLabel], 10, 64)
 	if err != nil {
 		return err
 	}
 	token := util.JWTMessage{UserID: uint(userID),
 		AccountID:   uint(accountID),
-		Username:    annotations[inferenceServiceAnnotationUsername],
-		AccountName: annotations[inferenceServiceAnnotationAccount]}
+		Username:    annotations[kthena.UsernameAnnotation],
+		AccountName: annotations[kthena.AccountAnnotation]}
 	if err := service.CheckWorkloadSubmission(ctx,
 		r.mgr.admissionBans,
 		r.mgr.billing,

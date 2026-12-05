@@ -1,7 +1,11 @@
-package handler
+package inference
 
 import (
 	"testing"
+
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
+
+	domain "github.com/raids-lab/crater/internal/serving"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -12,7 +16,7 @@ import (
 )
 
 func TestServingReadinessRequiresCompleteTopology(t *testing.T) {
-	roles := []kthena.RoleSpec{
+	roles := []domain.RoleSpec{
 		{Name: "prefill", Instances: 1, NodesPerInstance: 2},
 		{Name: "decode", Instances: 1, NodesPerInstance: 1},
 	}
@@ -67,10 +71,10 @@ func TestServingReadinessRequiresCompleteTopology(t *testing.T) {
 }
 
 func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
-	req := nativeTestRequest(t)
-	req.Replicas = 1
-	req.Roles[0].Instances = 1
-	serving := nativeTestServing(t, req)
+	req := kthenatest.Request(t)
+	req.Topology.Replicas = 1
+	req.Topology.Roles[0].Instances = 1
+	serving := kthenatest.Root(t, req)
 	serving.SetGeneration(1)
 	serving.Object["status"] = map[string]any{"observedGeneration": int64(1), "availableReplicas": int64(1)}
 
@@ -90,10 +94,10 @@ func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "current-pod", Namespace: serving.GetNamespace(),
 					Labels: map[string]string{
-						kthenaServingNameLabel:            serving.GetName(),
+						kthena.ServingNameLabel:           serving.GetName(),
 						kthena.PodDeploymentLabel:         serving.GetLabels()[kthena.PodDeploymentLabel],
 						kthena.GroupLabel:                 "group-0",
-						kthena.RoleLabel:                  req.Roles[0].Name,
+						kthena.RoleLabel:                  req.Topology.Roles[0].Name,
 						kthena.EntryLabel:                 kthena.EntryValue,
 						"modelserving.volcano.sh/role-id": "server-0",
 					},
@@ -108,15 +112,15 @@ func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
 			oldPod.Labels[kthena.GroupLabel] = "old-group"
 			oldPod.Status.Phase = corev1.PodRunning
 			objects := []client.Object{serving}
-			children := buildKthenaNetworking(serving, req)
+			children := kthena.BuildNetworking(serving, req)
 			if !tc.routing {
 				children[1].SetOwnerReferences(nil)
 			}
 			objects = append(objects, children[0], children[1])
-			mgr := &KthenaMgr{client: nativeTestClient(objects...), namespace: serving.GetNamespace(),
+			mgr := &Service{client: kthenatest.Client(objects...), namespace: serving.GetNamespace(),
 				kubeClient: kubefake.NewClientset(pod, oldPod)}
 			services, err := mgr.listKthenaServices(t.Context(), client.MatchingLabels{
-				inferenceServiceLabelManagedBy: inferenceServiceManagedByValue,
+				kthena.ManagedByLabel: kthena.ManagedByValue,
 			})
 			if err != nil || len(services) != 1 {
 				t.Fatalf("list returned %d services, error = %v", len(services), err)
@@ -126,7 +130,7 @@ func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
 				t.Fatalf("list returned ready=%v, phase=%s, want ready=%d, phase=%s",
 					got.ReadyReplicas, got.Phase, tc.wantReady, tc.wantPhase)
 			}
-			detail, err := mgr.inferenceServiceToResp(t.Context(), serving)
+			detail, err := mgr.Detail(t.Context(), serving)
 			if err != nil || detail.Phase != got.Phase || detail.Access.RouteName != got.Access.RouteName ||
 				detail.ReadyReplicas == nil || *detail.ReadyReplicas != tc.wantReady {
 				t.Fatalf("detail returned %+v, %v; want the same phase, ready count and route as list", detail, err)
@@ -139,7 +143,8 @@ func TestServingRuntimeDistinguishesSchedulingStartingAndBlockedPods(t *testing.
 	pod := &corev1.Pod{Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{
 		Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "no free GPU",
 	}}}}
-	if got := kthenaRuntimePodFromPod(pod); got.Stage != runtimePodScheduling || got.Reason != "Unschedulable" || got.Message != "no free GPU" {
+	if got := kthenaRuntimePodFromPod(pod); got.Stage != runtimePodScheduling || got.Reason != "Unschedulable" ||
+		got.Message != "no free GPU" {
 		t.Fatalf("unscheduled pod = %+v", got)
 	}
 	pod.Spec.NodeName = "gpu-worker"
@@ -156,11 +161,14 @@ func TestServingRuntimeDistinguishesSchedulingStartingAndBlockedPods(t *testing.
 }
 
 func TestKthenaInvalidDeploymentKeepsResourceMapInList(t *testing.T) {
-	healthy := nativeTestServing(t, nativeTestRequest(t))
+	healthy := kthenatest.Root(t, kthenatest.Request(t))
 	invalid := healthy.DeepCopy()
 	invalid.SetName("invalid-deployment")
+	annotations := invalid.GetAnnotations()
+	annotations[kthena.DisplayNameAnnotation] = invalid.GetName()
+	invalid.SetAnnotations(annotations)
 	delete(invalid.Object, "spec")
-	mgr := &KthenaMgr{client: nativeTestClient(healthy, invalid), namespace: healthy.GetNamespace()}
+	mgr := &Service{client: kthenatest.Client(healthy, invalid), namespace: healthy.GetNamespace()}
 	rows, err := mgr.listKthenaServices(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

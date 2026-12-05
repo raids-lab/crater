@@ -15,6 +15,9 @@ import (
 // a Pod's billing finalizer can be released. No Kubernetes I/O runs in this transaction.
 func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *model.ServingUsage) error {
 	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
+		if err := lockServingBillingTimeline(tx, false); err != nil {
+			return err
+		}
 		initial := *observed
 		initial.EndedAt = nil
 		initial.ObservedUntil = initial.StartedAt
@@ -40,13 +43,11 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 		}).Error; err != nil {
 			return err
 		}
-		enabled := getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingFeature) &&
-			getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive)
-		if !enabled {
-			// Disabled billing does not accumulate debt to be charged on reactivation.
-			return tx.Model(&current).Update("last_settled_at", current.ObservedUntil).Error
+		enabled, err := servingBillingEnabled(ctx, tx)
+		if err != nil {
+			return err
 		}
-		if current.EndedAt == nil {
+		if current.EndedAt == nil && enabled {
 			return nil
 		}
 		prices, err := loadUnitPriceMapTx(ctx, tx)
@@ -84,9 +85,7 @@ func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, usages []model.Serv
 }
 
 func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.ServingUsage, prices map[string]int64) (int64, error) {
-	// Reuse arithmetic and balance order without storing a synthetic Job row.
-	job := &model.Job{UserID: usage.UserID, AccountID: usage.AccountID, Resources: usage.Resources,
-		RunningTimestamp: usage.StartedAt, LastSettledAt: usage.LastSettledAt, BilledPointsTotal: usage.BilledPointsTotal}
+	cursor := usage.LastSettledAt
 	var epoch model.SystemConfig
 	if err := tx.WithContext(ctx).Where("key = ?", model.ConfigKeyServingBillingEpoch).Limit(1).Find(&epoch).Error; err != nil {
 		return 0, err
@@ -96,25 +95,27 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 		if err != nil {
 			return 0, err
 		}
-		if job.LastSettledAt == nil || job.LastSettledAt.Before(activated) {
-			job.LastSettledAt = &activated
+		if cursor == nil || cursor.Before(activated) {
+			cursor = &activated
 		}
 	}
 	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
-	duration, until, ok := computeSettlementWindow(job, usage.ObservedUntil, freeMinutes)
+	duration, until, ok := computeSettlementWindow(usage.StartedAt, cursor, usage.ObservedUntil, freeMinutes)
 	if !ok {
 		return 0, nil
 	}
-	total, cost, err := servingChargeAtRates(tx, job, prices, until, duration)
+	cost, err := chargeEnabledServingIntervals(ctx, tx, usage, prices, until.Add(-duration), until)
 	if err != nil {
 		return 0, err
 	}
-	if _, _, _, err := deductSettlementCost(tx, job, cost); errors.Is(err, gorm.ErrRecordNotFound) {
-		// Keep the final interval unpaid and retryable when the owner or membership was deleted.
-		return 0, nil
-	} else if err != nil {
-		return 0, err
+	if cost > 0 {
+		if _, _, _, err := deductSettlementCost(tx, usage.UserID, usage.AccountID, cost); errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		} else if err != nil {
+			return 0, err
+		}
 	}
+	total := usage.BilledPointsTotal + cost
 	err = tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "updated_at": time.Now()}).Error
 	return cost, err
 }

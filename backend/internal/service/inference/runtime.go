@@ -1,8 +1,10 @@
-package handler
+package inference
 
 import (
 	"maps"
 	"slices"
+
+	"github.com/raids-lab/crater/internal/serving"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -139,7 +141,7 @@ func currentServingStartupPhase(phase string, pods []KthenaRuntimePod) string {
 
 type runtimeRolePods map[string][]*KthenaRuntimePod // instance name to Pods
 
-func servingRuntimeGroups(roles []kthena.RoleSpec, pods []KthenaRuntimePod) (groups []KthenaRuntimeGroup, ready, active int64) {
+func servingRuntimeGroups(roles []serving.RoleSpec, pods []KthenaRuntimePod) (groups []KthenaRuntimeGroup, ready, active int64) {
 	groupPods := make(map[string]map[string]runtimeRolePods)
 	for i := range pods {
 		pod := &pods[i]
@@ -167,7 +169,7 @@ func servingRuntimeGroups(roles []kthena.RoleSpec, pods []KthenaRuntimePod) (gro
 	return groups, ready, active
 }
 
-func runtimeGroup(name string, roles []kthena.RoleSpec, pods map[string]runtimeRolePods) (KthenaRuntimeGroup, bool) {
+func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtimeRolePods) (KthenaRuntimeGroup, bool) {
 	group := KthenaRuntimeGroup{Name: name, Ready: name != "" && len(roles) > 0}
 	var active bool
 	for i := range roles {

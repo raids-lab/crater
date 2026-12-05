@@ -1825,6 +1825,7 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		servingPriceChangeMigration(),
+		servingBillingChangeMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1863,6 +1864,7 @@ func main() {
 			&model.UserSpaceSize{},
 			&model.ServingUsage{},
 			&model.ServingPriceChange{},
+			&model.ServingBillingChange{},
 			&model.UserLLMConfig{},
 			&model.AgentConversation{},
 			&model.AgentRun{},

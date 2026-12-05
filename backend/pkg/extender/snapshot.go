@@ -46,12 +46,14 @@ type ownerKey struct {
 }
 
 type snapshot struct {
-	views        []*jobView
-	byName       map[string]*jobView
-	queues       map[string]*scheduling.Queue
-	quotas       *service.QueueQuotaSet
-	usageByOwner map[ownerKey]v1.ResourceList
-	now          time.Time
+	uncertainServingOwners  map[ownerKey]bool
+	servingUsageUnavailable bool
+	views                   []*jobView
+	byName                  map[string]*jobView
+	queues                  map[string]*scheduling.Queue
+	quotas                  *service.QueueQuotaSet
+	usageByOwner            map[ownerKey]v1.ResourceList
+	now                     time.Time
 }
 
 func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapshot, error) {
@@ -94,9 +96,7 @@ func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapsho
 			snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], view.resources)
 		}
 	}
-	if err := s.addServingViews(ctx, snap, &groups, namespace); err != nil {
-		return nil, err
-	}
+	s.addServingViews(ctx, snap, &groups, namespace)
 	// Oldest first, so blockerFor names the longest-waiting blocker.
 	sort.Slice(snap.views, func(i, j int) bool {
 		a, b := snap.views[i], snap.views[j]

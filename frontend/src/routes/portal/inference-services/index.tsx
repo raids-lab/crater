@@ -44,8 +44,8 @@ function DeploymentsPage() {
         cell: ({ row }) => (
           <Link
             className="font-medium hover:underline"
-            to="/portal/inference-services/$name"
-            params={{ name: row.original.name }}
+            to="/portal/inference-services/$id"
+            params={{ id: row.original.id }}
           >
             {row.original.name}
           </Link>

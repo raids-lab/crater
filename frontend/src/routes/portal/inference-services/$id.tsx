@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useAtomValue } from 'jotai'
 import {
   ActivityIcon,
   BoxIcon,
@@ -19,8 +18,8 @@ import { Card, CardContent } from '@/components/ui/card'
 
 import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
-import { CopyableCommand } from '@/components/codeblock/copyable-command'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { DeploymentInvocation } from '@/components/inference/deployment-invocation'
 import DetailPage, {
   detailLinkOptions,
   detailValidateSearch,
@@ -46,40 +45,38 @@ import {
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
-import { configAPIBaseAtom } from '@/utils/store/config'
 import { showErrorToast } from '@/utils/toast'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-export const Route = createFileRoute('/portal/inference-services/$name')({
+export const Route = createFileRoute('/portal/inference-services/$id')({
   component: DeploymentDetail,
-  loader: ({ params }) => ({ crumb: params.name }),
+
   validateSearch: detailValidateSearch,
 })
 
 function DeploymentDetail() {
-  const { name } = Route.useParams()
+  const { id } = Route.useParams()
   const { tab } = Route.useSearch()
   const { t } = useTranslation()
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
   const keys = useInferenceKeys()
-  const apiBase = useAtomValue(configAPIBaseAtom)
   const [action, setAction] = useState<'stop' | 'delete' | null>(null)
   const query = useQuery({
-    queryKey: keys.detail(name),
-    queryFn: async () => (await apiGetKthenaService(name)).data,
+    queryKey: keys.detail(id),
+    queryFn: async () => (await apiGetKthenaService(id)).data,
     refetchInterval: REFETCH_INTERVAL,
   })
   const deploymentAction = useMutation({
     mutationFn: (requested: 'stop' | 'delete') =>
-      requested === 'stop' ? apiStopKthenaService(name) : apiDeleteKthenaService(name),
+      requested === 'stop' ? apiStopKthenaService(id) : apiDeleteKthenaService(id),
     onSuccess: async (_, requested) => {
       setAction(null)
       if (requested === 'stop') {
         toast.success(t('kthena.stop.requested'))
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.detail(name), exact: true }),
+          queryClient.invalidateQueries({ queryKey: keys.detail(id), exact: true }),
           queryClient.invalidateQueries({ queryKey: keys.scope, exact: true }),
         ])
         return
@@ -97,7 +94,7 @@ function DeploymentDetail() {
   if (query.isPending) return <Loading />
   if (!query.data) {
     return (
-      <PageTitle title={name} description={query.error?.message}>
+      <PageTitle title={id} description={query.error?.message}>
         <Button variant="outline" onClick={() => void query.refetch()}>
           {t('common.refresh')}
         </Button>
@@ -109,25 +106,6 @@ function DeploymentDetail() {
   const stopped = service.phase === 'Suspended'
   const deleting = service.phase === 'Deleting'
   const stopAction = action === 'stop'
-  const ready = (service.phase === 'Ready' || service.phase === 'Active') && !!service.access
-  const base = apiBase?.replace(/\/+$/, '') ?? ''
-  const url =
-    ready && service.access
-      ? new URL(
-          base + '/api' + service.access.proxyBaseURL + '/chat/completions',
-          window.location.origin
-        ).href
-      : ''
-  const body = JSON.stringify({
-    model: service.access?.modelName ?? name,
-    messages: [{ role: 'user', content: t('kthena.singleNode.examplePrompt') }],
-  }).replace(/'/g, "'\\''")
-  const command = [
-    'curl ' + JSON.stringify(url) + ' \\',
-    "  -H 'Authorization: Bearer <CRATER_TOKEN>' \\",
-    "  -H 'Content-Type: application/json' \\",
-    "  -d '" + body + "'",
-  ].join('\n')
 
   return (
     <>
@@ -136,7 +114,7 @@ function DeploymentDetail() {
         setCurrentTab={(value) => void navigate(detailLinkOptions(value))}
         infoLayout="stacked"
         header={
-          <PageTitle title={name} description={t('kthena.detail.description')}>
+          <PageTitle title={service.name} description={t('kthena.detail.description')}>
             <Button variant="outline" asChild>
               <Link to="/portal/inference-services">{t('kthena.actions.back')}</Link>
             </Button>
@@ -232,29 +210,7 @@ function DeploymentDetail() {
             icon: TerminalIcon,
             label: t('kthena.detail.tabs.invoke'),
             scrollable: true,
-            children: (
-              <Card>
-                <CardContent className="space-y-3">
-                  {ready ? (
-                    <>
-                      <p className="text-muted-foreground text-sm">
-                        {t('kthena.singleNode.authHint')}
-                      </p>
-                      <CopyableCommand label={t('kthena.singleNode.endpoint')} command={url} />
-                      <CopyableCommand label="curl" command={command} />
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground text-sm">
-                      {t(
-                        stopping || stopped
-                          ? 'kthena.stop.invokeUnavailable'
-                          : 'kthena.singleNode.waitingForServing'
-                      )}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            ),
+            children: <DeploymentInvocation service={service} />,
           },
         ]}
       />

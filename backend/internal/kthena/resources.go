@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	domain "github.com/raids-lab/crater/internal/serving"
+
 	resourcehelper "k8s.io/component-helpers/resource"
 
 	corev1 "k8s.io/api/core/v1"
@@ -82,7 +84,7 @@ func ListDeployments(
 type Deployment struct {
 	ModelURI, ModelRevision, CacheURI, Scheduler, Engine, Layout, ServedModel string
 	Replicas, Port                                                            int64
-	Roles                                                                     []RoleSpec
+	Roles                                                                     []domain.RoleSpec
 	Pods                                                                      []RolePods
 }
 
@@ -124,7 +126,7 @@ func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
 		if err != nil {
 			return nil, err
 		}
-		role := RoleSpec{Name: name, Instances: count, NodesPerInstance: workers + 1, Entry: profile}
+		role := domain.RoleSpec{Name: name, Instances: count, NodesPerInstance: workers + 1, Entry: profile}
 		if err := json.Unmarshal([]byte(meta), &role); err != nil {
 			return nil, fmt.Errorf("role %s runtime metadata: %w", name, err)
 		}
@@ -147,8 +149,12 @@ func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
 	return d, nil
 }
 
-func readPodProfile(role map[string]any, key string) (pod corev1.PodSpec, profile PodProfile, meta string, port int64, err error) {
-	profile = PodProfile{SecretEnv: map[string]SecretKeyRef{}, Env: map[string]string{}, ExtendedResources: map[string]string{}}
+func readPodProfile(role map[string]any, key string) (pod corev1.PodSpec, profile domain.PodProfile, meta string, port int64, err error) {
+	profile = domain.PodProfile{
+		SecretEnv:         map[string]domain.SecretKeyRef{},
+		Env:               map[string]string{},
+		ExtendedResources: map[string]string{},
+	}
 	raw, _, err := unstructured.NestedMap(role, key, "spec")
 	if err != nil {
 		return pod, profile, "", 0, err
@@ -287,7 +293,7 @@ func effectiveRequests(resources corev1.ResourceRequirements) corev1.ResourceLis
 	return requests
 }
 
-func readEngineProfile(c *corev1.Container, profile *PodProfile) int64 {
+func readEngineProfile(c *corev1.Container, profile *domain.PodProfile) int64 {
 	var port int64
 	profile.Image = c.Image
 	for k, v := range effectiveRequests(c.Resources) {
@@ -308,7 +314,7 @@ func readEngineProfile(c *corev1.Container, profile *PodProfile) int64 {
 		if e.ValueFrom == nil {
 			profile.Env[e.Name] = e.Value
 		} else if ref := e.ValueFrom.SecretKeyRef; ref != nil {
-			profile.SecretEnv[e.Name] = SecretKeyRef{Name: ref.Name, Key: ref.Key}
+			profile.SecretEnv[e.Name] = domain.SecretKeyRef{Name: ref.Name, Key: ref.Key}
 		}
 	}
 	for _, p := range c.Ports {
@@ -318,7 +324,7 @@ func readEngineProfile(c *corev1.Container, profile *PodProfile) int64 {
 	}
 	return port
 }
-func readProfileScheduling(pod *corev1.PodSpec, profile *PodProfile) error {
+func readProfileScheduling(pod *corev1.PodSpec, profile *domain.PodProfile) error {
 	for _, t := range pod.Tolerations {
 		if t.Key != "crater.raids.io/account" {
 			profile.Tolerations = append(profile.Tolerations, t)

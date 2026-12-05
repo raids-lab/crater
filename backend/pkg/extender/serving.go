@@ -17,6 +17,9 @@ package extender
 import (
 	"context"
 	"fmt"
+	"strconv"
+
+	"k8s.io/klog/v2"
 
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -62,22 +65,54 @@ func (s *Server) workloadName(ctx context.Context, req *requestJobInfo) (string,
 	return "", nil
 }
 
-func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *scheduling.PodGroupList, namespace string) error {
+func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *scheduling.PodGroupList, namespace string) {
 	labels := client.MatchingLabels{kthena.ManagedByLabel: kthena.ManagedByValue}
 	servings, err := kthena.ListDeployments(ctx, s.reader, namespace, labels)
 	if err != nil && !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) && !runtime.IsNotRegisteredError(err) {
-		return err
+		snap.servingUsageUnavailable = true
+		klog.Warningf("list inference deployments for quota: %v", err)
 	}
 	pods := &v1.PodList{}
 	if err := s.reader.List(ctx, pods, client.InNamespace(namespace), labels); err != nil {
-		return err
+		snap.servingUsageUnavailable = true
+		klog.Warningf("list inference pods for quota: %v", err)
 	}
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if p.Spec.NodeName != "" && (p.Labels[kthena.UserIDLabel] == "" || p.Annotations[scheduling.QueueNameAnnotationKey] == "") {
+			snap.servingUsageUnavailable = true
+		}
+	}
+	valid := snap.addServingGroups(servings, groups)
+	reservations, err := service.BuildServingQuotaReservations(ctx, valid, pods, groups)
+	if err != nil {
+		snap.servingUsageUnavailable = true
+		klog.Warningf("inference quota reservation unavailable: %v", err)
+		return
+	}
+	for _, reservation := range reservations {
+		key := ownerKey{userID: reservation.UserID, queue: reservation.Queue}
+		snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], reservation.Resources)
+	}
+}
+
+func (snap *snapshot) addServingGroups(servings []unstructured.Unstructured, groups *scheduling.PodGroupList) []unstructured.Unstructured {
+	valid := make([]unstructured.Unstructured, 0, len(servings))
+	snap.uncertainServingOwners = map[ownerKey]bool{}
 	for i := range servings {
 		serving := &servings[i]
 		deployment, err := kthena.ReadDeployment(serving)
-		if err != nil {
-			return fmt.Errorf("read serving group resources: %w", err)
+		owner := servingOwner(serving)
+		if err != nil || owner.userID == 0 || owner.queue == "" {
+			if owner.userID == 0 || owner.queue == "" {
+				snap.servingUsageUnavailable = true
+			} else {
+				snap.uncertainServingOwners[owner] = true
+			}
+			klog.Warningf("invalid inference deployment %s/%s: %v", serving.GetNamespace(), serving.GetName(), err)
+			continue
 		}
+		valid = append(valid, *serving)
 		for i := range groups.Items {
 			group := &groups.Items[i]
 			if !kthena.IsDesiredPodGroup(serving, group) {
@@ -88,15 +123,7 @@ func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *sc
 			snap.byName[view.name] = view
 		}
 	}
-	reservations, err := service.BuildServingQuotaReservations(ctx, servings, pods, groups)
-	if err != nil {
-		return err
-	}
-	for _, reservation := range reservations {
-		key := ownerKey{userID: reservation.UserID, queue: reservation.Queue}
-		snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], reservation.Resources.Data())
-	}
-	return nil
+	return valid
 }
 
 func servingGroupView(serving *unstructured.Unstructured, deployment *kthena.Deployment, group *scheduling.PodGroup) *jobView {
@@ -111,7 +138,7 @@ func servingGroupView(serving *unstructured.Unstructured, deployment *kthena.Dep
 	resources := deployment.GroupResources()
 	return &jobView{
 		name:      servingGroupPrefix + group.Name,
-		userID:    annotationUserID(serving.GetLabels()),
+		userID:    servingOwner(serving).userID,
 		queue:     group.Spec.Queue,
 		resources: resources, minimum: resources,
 		resourceDomain: utils.GetResourceDomain(resources),
@@ -119,4 +146,9 @@ func servingGroupView(serving *unstructured.Unstructured, deployment *kthena.Dep
 		jobPhase:       batch.Pending, podGroupPhase: group.Status.Phase,
 		createdAt: group.CreationTimestamp.Time, tolerance: annotationTolerance(serving.GetAnnotations()),
 	}
+}
+
+func servingOwner(obj *unstructured.Unstructured) ownerKey {
+	user, _ := strconv.ParseUint(obj.GetLabels()[kthena.UserIDLabel], 10, 64)
+	return ownerKey{userID: uint(user), queue: obj.GetAnnotations()[scheduling.QueueNameAnnotationKey]}
 }

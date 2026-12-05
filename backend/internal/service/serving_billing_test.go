@@ -31,7 +31,7 @@ func servingBillingFixture(t *testing.T) (*BillingService, *gorm.DB) {
 
 func seedServingBilling(t *testing.T, db *gorm.DB) *BillingService {
 	t.Helper()
-	if err := db.AutoMigrate(&model.ServingUsage{}, &model.ServingPriceChange{}, &model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.Resource{}); err != nil {
+	if err := db.AutoMigrate(&model.ServingUsage{}, &model.ServingBillingChange{}, &model.ServingPriceChange{}, &model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.Resource{}); err != nil {
 		t.Fatal(err)
 	}
 	// User and Job declare the same legacy index name. This fixture exercises billing, not user status lookups.

@@ -131,9 +131,12 @@ func (s *BillingService) UpdateStatus(ctx context.Context, req BillingUpdate) er
 		targets.targetFeatureEnabled,
 		targets.targetActive,
 	)
-	settleAt := time.Now()
 	updates := buildBillingStatusConfigUpdates(req, targets)
 	err = query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockServingBillingTimeline(tx, true); err != nil {
+			return err
+		}
+		settleAt := time.Now().UTC()
 		return s.applyStatusUpdateTx(
 			ctx,
 			tx,
@@ -191,16 +194,26 @@ func (s *BillingService) applyStatusUpdateTx(
 	settleAt time.Time,
 	updates map[string]string,
 ) error {
+	before, err := servingBillingEnabled(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if shouldPreSettleBeforeConfigUpdate {
 		if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 			return err
 		}
 	}
-	if shouldIssueOnActivation || (!currentFeatureEnabled && targetFeatureEnabled) {
-		updates[model.ConfigKeyServingBillingEpoch] = settleAt.UTC().Format(time.RFC3339Nano)
-	}
 	if err := applySystemConfigUpdates(ctx, tx, updates); err != nil {
 		return err
+	}
+	after, err := servingBillingEnabled(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if before != after {
+		if err := tx.Create(&model.ServingBillingChange{EffectiveAt: settleAt, PreviousEnabled: before, Enabled: after}).Error; err != nil {
+			return err
+		}
 	}
 	if err := s.bootstrapOnFirstFeatureEnable(ctx, tx, req, currentFeatureEnabled); err != nil {
 		return err
@@ -686,7 +699,8 @@ func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID
 			return nil
 		}
 		settleAt := time.Now()
-		if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingFeature) && getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
+		if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingFeature) &&
+			getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
 			if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 				return err
 			}
@@ -746,12 +760,12 @@ func settleLockedJob(ctx context.Context, tx *gorm.DB, job *model.Job, settleAt 
 	if jobFreeMinutes < 0 {
 		jobFreeMinutes = defaultBillingJobFreeMinutes
 	}
-	billableDuration, billedUntil, ok := computeSettlementWindow(job, settleAt, jobFreeMinutes)
+	billableDuration, billedUntil, ok := computeSettlementWindow(job.RunningTimestamp, job.LastSettledAt, settleAt, jobFreeMinutes)
 	if !ok {
 		return 0, nil
 	}
-	newTotalMicro, jobCost := calcSettlementCharge(job, priceMap, billableDuration)
-	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(tx, job, jobCost)
+	newTotalMicro, jobCost := calcSettlementCharge(job.Resources.Data(), job.BilledPointsTotal, priceMap, billableDuration)
+	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(tx, job.UserID, job.AccountID, jobCost)
 	if err != nil {
 		return 0, err
 	}
@@ -983,18 +997,17 @@ func loadJobForSettlementTx(tx *gorm.DB, jobID uint) (*model.Job, error) {
 }
 
 func computeSettlementWindow(
-	job *model.Job,
+	startAt time.Time, previous *time.Time,
 	settleAt time.Time,
 	freeMinutes int,
 ) (billableDuration time.Duration, billedUntil time.Time, ok bool) {
-	startAt := job.RunningTimestamp
 	if startAt.IsZero() || !settleAt.After(startAt) {
 		return 0, time.Time{}, false
 	}
 
 	lastSettledAt := startAt
-	if job.LastSettledAt != nil && job.LastSettledAt.After(startAt) {
-		lastSettledAt = *job.LastSettledAt
+	if previous != nil && previous.After(startAt) {
+		lastSettledAt = *previous
 	}
 	if !settleAt.After(lastSettledAt) {
 		return 0, time.Time{}, false
@@ -1007,8 +1020,8 @@ func computeSettlementWindow(
 	}
 
 	consumedFree := time.Duration(0)
-	if job.LastSettledAt != nil && job.LastSettledAt.After(job.RunningTimestamp) {
-		consumedFree = job.LastSettledAt.Sub(job.RunningTimestamp)
+	if previous != nil && previous.After(startAt) {
+		consumedFree = previous.Sub(startAt)
 		if consumedFree > freeBudget {
 			consumedFree = freeBudget
 		}
@@ -1024,20 +1037,25 @@ func computeSettlementWindow(
 	return elapsed - remainingFree, settleAt, true
 }
 
-func calcSettlementCharge(job *model.Job, priceMap map[string]int64, billableDuration time.Duration) (newTotalMicro, jobCost int64) {
-	windowCostMicro := calcJobCostMicroPoints(job.Resources.Data(), priceMap, billableDuration)
+func calcSettlementCharge(
+	resources v1.ResourceList,
+	billed int64,
+	priceMap map[string]int64,
+	billableDuration time.Duration,
+) (newTotalMicro, jobCost int64) {
+	windowCostMicro := calcJobCostMicroPoints(resources, priceMap, billableDuration)
 	if windowCostMicro < 0 {
 		windowCostMicro = 0
 	}
-	newTotalMicro = job.BilledPointsTotal + windowCostMicro
-	if newTotalMicro < job.BilledPointsTotal {
-		newTotalMicro = job.BilledPointsTotal
+	newTotalMicro = billed + windowCostMicro
+	if newTotalMicro < billed {
+		newTotalMicro = billed
 	}
-	jobCost = newTotalMicro - job.BilledPointsTotal
+	jobCost = newTotalMicro - billed
 	return newTotalMicro, jobCost
 }
 
-func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduct, extraDeduct, freeDebt int64, err error) {
+func deductSettlementCost(tx *gorm.DB, userID, accountID uint, jobCost int64) (freeDeduct, extraDeduct, freeDebt int64, err error) {
 	if jobCost <= 0 {
 		return 0, 0, 0, nil
 	}
@@ -1045,7 +1063,7 @@ func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduc
 	uaQuery := txQuery.UserAccount
 	ua, err := uaQuery.WithContext(tx.Statement.Context).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where(uaQuery.UserID.Eq(job.UserID), uaQuery.AccountID.Eq(job.AccountID), uaQuery.DeletedAt.IsNull()).
+		Where(uaQuery.UserID.Eq(userID), uaQuery.AccountID.Eq(accountID), uaQuery.DeletedAt.IsNull()).
 		First()
 	if err != nil {
 		return 0, 0, 0, err
@@ -1053,7 +1071,7 @@ func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduc
 	userQuery := txQuery.User
 	user, err := userQuery.WithContext(tx.Statement.Context).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where(userQuery.ID.Eq(job.UserID), userQuery.DeletedAt.IsNull()).
+		Where(userQuery.ID.Eq(userID), userQuery.DeletedAt.IsNull()).
 		First()
 	if err != nil {
 		return 0, 0, 0, err

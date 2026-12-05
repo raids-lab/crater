@@ -1,8 +1,12 @@
-package handler
+package inference
 
 import (
 	"context"
 	"testing"
+
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
+
+	"github.com/raids-lab/crater/internal/kthena"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,12 +45,12 @@ func TestKthenaUsesSameVolcanoQueueAsOtherJobs(t *testing.T) {
 				queues = append(queues, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: leaf.Spec.Parent}})
 			}
 			c := schedulingTestClient(t, queues...)
-			mgr := &KthenaMgr{client: c, apiReader: c, namespace: testServingNamespace}
+			mgr := &Service{client: c, apiReader: c, namespace: testServingNamespace}
 			if err := mgr.prepareKthenaScheduling(t.Context(), token); err != nil {
 				t.Fatal(err)
 			}
-			req := nativeTestRequest(t)
-			serving, err := buildModelServing(req, token, mgr.namespace)
+			req := kthenatest.Request(t)
+			serving, err := kthena.BuildModelServing(req, placement(token), mgr.namespace)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,11 +58,11 @@ func TestKthenaUsesSameVolcanoQueueAsOtherJobs(t *testing.T) {
 				t.Fatal("inference queue differs from job queue")
 			}
 			scheduler, _, _ := unstructured.NestedString(serving.Object, "spec", "schedulerName")
-			if scheduler != kthenaSchedulerName {
+			if scheduler != kthena.SchedulerName {
 				t.Fatalf("scheduler = %s", scheduler)
 			}
 			minimum, _, _ := unstructured.NestedInt64(serving.Object, "spec", "template", "gangPolicy", "minRoleReplicas", "server")
-			if minimum != req.Roles[0].Instances {
+			if minimum != req.Topology.Roles[0].Instances {
 				t.Fatalf("gang minimum = %d", minimum)
 			}
 			roles, _, _ := unstructured.NestedSlice(serving.Object, "spec", "template", "roles")
@@ -78,7 +82,7 @@ func TestKthenaRejectsMissingVolcanoPodGroupAPI(t *testing.T) {
 			...client.ListOption) error {
 			return apierrors.NewNotFound(schema.GroupResource{Group: scheduling.SchemeGroupVersion.Group, Resource: "podgroups"}, "")
 		}})
-	mgr := &KthenaMgr{client: c, apiReader: c, namespace: testServingNamespace}
+	mgr := &Service{client: c, apiReader: c, namespace: testServingNamespace}
 	if err := mgr.prepareKthenaScheduling(t.Context(),
 		util.JWTMessage{UserID: 1,
 			AccountID:   model.DefaultAccountID,
@@ -101,7 +105,7 @@ func TestKthenaRejectsClosedOrForeignUserQueue(t *testing.T) {
 				Spec:   scheduling.QueueSpec{Parent: test.parent},
 				Status: scheduling.QueueStatus{State: test.state}}
 			c := schedulingTestClient(t, queue, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: parent}})
-			mgr := &KthenaMgr{client: c, apiReader: c, namespace: testServingNamespace}
+			mgr := &Service{client: c, apiReader: c, namespace: testServingNamespace}
 			if err := mgr.prepareKthenaScheduling(t.Context(), token); err == nil {
 				t.Fatal("invalid inference queue accepted")
 			}
@@ -112,7 +116,7 @@ func TestKthenaRejectsClosedOrForeignUserQueue(t *testing.T) {
 func TestServingPreflightQueueChecksDoNotProvision(t *testing.T) {
 	token := util.JWTMessage{UserID: 7, AccountID: 9}
 	c := schedulingTestClient(t)
-	mgr := &KthenaMgr{client: c, apiReader: c, namespace: "jobs"}
+	mgr := &Service{client: c, apiReader: c, namespace: "jobs"}
 	if err := mgr.checkKthenaScheduling(t.Context(), token, true); err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +144,14 @@ func TestServingPreflightQueueChecksDoNotProvision(t *testing.T) {
 func TestServingQueueValidationReadsPastInformerLag(t *testing.T) {
 	token := util.JWTMessage{UserID: 7, AccountID: 9}
 	parent := vcqueue.GetAccountLogicQueueName(token.AccountID)
-	queue := &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: vcqueue.ResolveJobQueueName(token)}, Spec: scheduling.QueueSpec{Parent: parent}}
-	mgr := &KthenaMgr{client: schedulingTestClient(t), apiReader: schedulingTestClient(t, queue, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: parent}})}
+	queue := &scheduling.Queue{
+		ObjectMeta: metav1.ObjectMeta{Name: vcqueue.ResolveJobQueueName(token)},
+		Spec:       scheduling.QueueSpec{Parent: parent},
+	}
+	mgr := &Service{
+		client:    schedulingTestClient(t),
+		apiReader: schedulingTestClient(t, queue, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: parent}}),
+	}
 	if err := mgr.prepareKthenaScheduling(t.Context(), token); err != nil {
 		t.Fatal(err)
 	}

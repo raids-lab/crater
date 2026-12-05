@@ -51,7 +51,7 @@ import { Route as PortalMoreUserRouteImport } from './routes/portal/more/user'
 import { Route as PortalMonitorNetworkRouteImport } from './routes/portal/monitor/network'
 import { Route as PortalMonitorIdleRouteImport } from './routes/portal/monitor/idle'
 import { Route as PortalMonitorGpuRouteImport } from './routes/portal/monitor/gpu'
-import { Route as PortalInferenceServicesNameRouteImport } from './routes/portal/inference-services/$name'
+import { Route as PortalInferenceServicesIdRouteImport } from './routes/portal/inference-services/$id'
 import { Route as PortalFilesSplatRouteImport } from './routes/portal/files/$'
 import { Route as PortalAccountStatisticsRouteImport } from './routes/portal/account/statistics'
 import { Route as PortalAccountMemberRouteImport } from './routes/portal/account/member'
@@ -328,10 +328,10 @@ const PortalMonitorGpuRoute = PortalMonitorGpuRouteImport.update({
   path: '/monitor/gpu',
   getParentRoute: () => PortalRouteRoute,
 } as any)
-const PortalInferenceServicesNameRoute =
-  PortalInferenceServicesNameRouteImport.update({
-    id: '/$name',
-    path: '/$name',
+const PortalInferenceServicesIdRoute =
+  PortalInferenceServicesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
     getParentRoute: () => PortalInferenceServicesRouteRoute,
   } as any)
 const PortalFilesSplatRoute = PortalFilesSplatRouteImport.update({
@@ -708,7 +708,7 @@ export interface FileRoutesByFullPath {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
-  '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -793,7 +793,7 @@ export interface FileRoutesByTo {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
-  '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -902,7 +902,7 @@ export interface FileRoutesById {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
-  '/portal/inference-services/$name': typeof PortalInferenceServicesNameRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -1012,7 +1012,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
-    | '/portal/inference-services/$name'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1097,7 +1097,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
-    | '/portal/inference-services/$name'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1205,7 +1205,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
-    | '/portal/inference-services/$name'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1573,11 +1573,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalMonitorGpuRouteImport
       parentRoute: typeof PortalRouteRoute
     }
-    '/portal/inference-services/$name': {
-      id: '/portal/inference-services/$name'
-      path: '/$name'
-      fullPath: '/portal/inference-services/$name'
-      preLoaderRoute: typeof PortalInferenceServicesNameRouteImport
+    '/portal/inference-services/$id': {
+      id: '/portal/inference-services/$id'
+      path: '/$id'
+      fullPath: '/portal/inference-services/$id'
+      preLoaderRoute: typeof PortalInferenceServicesIdRouteImport
       parentRoute: typeof PortalInferenceServicesRouteRoute
     }
     '/portal/files/$': {
@@ -2242,14 +2242,14 @@ const PortalAccountRouteRouteWithChildren =
   PortalAccountRouteRoute._addFileChildren(PortalAccountRouteRouteChildren)
 
 interface PortalInferenceServicesRouteRouteChildren {
-  PortalInferenceServicesNameRoute: typeof PortalInferenceServicesNameRoute
+  PortalInferenceServicesIdRoute: typeof PortalInferenceServicesIdRoute
   PortalInferenceServicesIndexRoute: typeof PortalInferenceServicesIndexRoute
   PortalInferenceServicesActionsNewRoute: typeof PortalInferenceServicesActionsNewRoute
 }
 
 const PortalInferenceServicesRouteRouteChildren: PortalInferenceServicesRouteRouteChildren =
   {
-    PortalInferenceServicesNameRoute: PortalInferenceServicesNameRoute,
+    PortalInferenceServicesIdRoute: PortalInferenceServicesIdRoute,
     PortalInferenceServicesIndexRoute: PortalInferenceServicesIndexRoute,
     PortalInferenceServicesActionsNewRoute:
       PortalInferenceServicesActionsNewRoute,

@@ -1,4 +1,4 @@
-package handler
+package inference
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // Kthena creates a PodGroup per serving group and copies this queue annotation
 // into PodGroup.spec.queue. Reuse the same queues as ordinary Volcano jobs.
-func (mgr *KthenaMgr) prepareKthenaScheduling(ctx context.Context, token util.JWTMessage) error {
+func (mgr *Service) prepareKthenaScheduling(ctx context.Context, token util.JWTMessage) error {
 	queueName := strings.TrimSpace(vcqueue.ResolveJobQueueName(token))
 	if err := mgr.checkKthenaScheduling(ctx, token, true); err != nil {
 		return err
@@ -28,7 +28,7 @@ func (mgr *KthenaMgr) prepareKthenaScheduling(ctx context.Context, token util.JW
 	return mgr.checkServingQueues(ctx, token, false)
 }
 
-func (mgr *KthenaMgr) checkKthenaScheduling(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
+func (mgr *Service) checkKthenaScheduling(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
 	queueName := strings.TrimSpace(vcqueue.ResolveJobQueueName(token))
 	if token.UserID == 0 || token.AccountID == 0 || queueName == "" {
 		return bizerr.BadRequest.ParameterError.New("current user and account queue are required")
@@ -39,7 +39,7 @@ func (mgr *KthenaMgr) checkKthenaScheduling(ctx context.Context, token util.JWTM
 	return mgr.checkServingQueues(ctx, token, allowMissing)
 }
 
-func (mgr *KthenaMgr) checkServingQueues(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
+func (mgr *Service) checkServingQueues(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
 	queueName := vcqueue.ResolveJobQueueName(token)
 	names := []string{queueName}
 	if token.AccountID != model.DefaultAccountID {
@@ -53,7 +53,7 @@ func (mgr *KthenaMgr) checkServingQueues(ctx context.Context, token util.JWTMess
 	return nil
 }
 
-func (mgr *KthenaMgr) checkServingQueue(ctx context.Context, token util.JWTMessage, queueName string, allowMissing bool) error {
+func (mgr *Service) checkServingQueue(ctx context.Context, token util.JWTMessage, queueName string, allowMissing bool) error {
 	queue, err := vcqueue.GetQueue(ctx, mgr.apiReader, queueName)
 	if apierrors.IsNotFound(err) && allowMissing && token.AccountID != model.DefaultAccountID {
 		return nil
@@ -71,7 +71,7 @@ func (mgr *KthenaMgr) checkServingQueue(ctx context.Context, token util.JWTMessa
 	return nil
 }
 
-func (mgr *KthenaMgr) ensureKthenaAccountQueues(ctx context.Context, token util.JWTMessage, queueName string) error {
+func (mgr *Service) ensureKthenaAccountQueues(ctx context.Context, token util.JWTMessage, queueName string) error {
 	if token.AccountID == model.DefaultAccountID {
 		return nil
 	}

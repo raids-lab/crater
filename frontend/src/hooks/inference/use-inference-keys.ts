@@ -9,7 +9,7 @@ export const useInferenceKeys = () => {
   const user = useAtomValue(atomUserInfo)
   const account = useAtomValue(atomUserContext)
   const scope = ['kthena/inference-services', user?.id, account?.queue] as const
-  return { scope, detail: (name?: string) => [...scope, name] as const }
+  return { scope, detail: (id?: string) => [...scope, id] as const }
 }
 
 export function useInferenceStatus() {

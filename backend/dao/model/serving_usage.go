@@ -33,3 +33,11 @@ type ServingPriceChange struct {
 	PreviousPrice int64     `gorm:"not null"`
 	UnitPrice     int64     `gorm:"not null"`
 }
+
+// ServingBillingChange preserves enablement on both sides of an effective billing change.
+type ServingBillingChange struct {
+	ID              uint      `gorm:"primaryKey"`
+	EffectiveAt     time.Time `gorm:"not null;index"`
+	PreviousEnabled bool      `gorm:"not null"`
+	Enabled         bool      `gorm:"not null"`
+}

@@ -57,7 +57,7 @@ func TestKthenaServingUsageIncludesAdmittedReplicasAndScopesAccount(t *testing.T
 	if len(jobs) != 1 {
 		t.Fatalf("account usage includes queued or foreign deployment: %d", len(jobs))
 	}
-	resources := jobs[0].Resources.Data()
+	resources := jobs[0].Resources
 	if resources.Cpu().String() != "3" || resources.Memory().String() != "6Gi" {
 		t.Fatalf("resources=%v", resources)
 	}
@@ -65,7 +65,7 @@ func TestKthenaServingUsageIncludesAdmittedReplicasAndScopesAccount(t *testing.T
 	if gpu.Value() != 6 {
 		t.Fatalf("GPU=%v", gpu)
 	}
-	if !queueQuotaOccupied(jobs[0]) {
+	if !jobs[0].Occupied {
 		t.Fatal("allocated serving groups must contribute to queue usage summaries")
 	}
 	count, err := svc.servingSubmissionCount(t.Context(), 1, 2)
@@ -151,7 +151,11 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 										"name":     "server",
 										"replicas": int64(1),
 										"entryTemplate": map[string]any{
-											"metadata": map[string]any{"annotations": map[string]any{kthena.RoleConfigAnnotation: `{ "execution":"single", "gpuModel":"nvidia.com/gpu" }`}},
+											"metadata": map[string]any{
+												"annotations": map[string]any{
+													kthena.RoleConfigAnnotation: `{ "execution":"single", "gpuModel":"nvidia.com/gpu" }`,
+												},
+											},
 											"spec": map[string]any{
 												"containers": []any{
 													map[string]any{
@@ -188,7 +192,7 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 			}
 			total := resource.MustParse("0")
 			for _, job := range jobs {
-				resources := job.Resources.Data()
+				resources := job.Resources
 				total.Add(*resources.Cpu())
 			}
 			if total.Cmp(resource.MustParse(test.want)) != 0 {

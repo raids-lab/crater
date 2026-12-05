@@ -6,10 +6,18 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bytedance/mockey"
+
+	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
+	"github.com/raids-lab/crater/internal/reclaim"
+	"github.com/raids-lab/crater/pkg/config"
 
 	"gorm.io/datatypes"
 	"gorm.io/driver/postgres"
@@ -40,7 +48,10 @@ func servingPostgres(t *testing.T) *gorm.DB {
 	} else {
 		dsn += " search_path=" + schema
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{IgnoreRelationshipsWhenMigrating: true, DisableForeignKeyConstraintWhenMigrating: true})
+	db, err := gorm.Open(
+		postgres.Open(dsn),
+		&gorm.Config{IgnoreRelationshipsWhenMigrating: true, DisableForeignKeyConstraintWhenMigrating: true},
+	)
 	must(t, err)
 	pool, err := db.DB()
 	must(t, err)
@@ -110,7 +121,15 @@ func TestPostgresTrainingAndServingSettleTogether(t *testing.T) {
 	resources := datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")})
 	job := model.Job{JobName: "training", UserID: 1, AccountID: 2, Status: batch.Running, RunningTimestamp: start, Resources: resources}
 	must(t, db.Create(&job).Error)
-	usage := model.ServingUsage{PodUID: "pod", DeploymentID: "serving", UserID: 1, AccountID: 2, StartedAt: start, ObservedUntil: half, Resources: resources}
+	usage := model.ServingUsage{
+		PodUID:        "pod",
+		DeploymentID:  "serving",
+		UserID:        1,
+		AccountID:     2,
+		StartedAt:     start,
+		ObservedUntil: half,
+		Resources:     resources,
+	}
 	must(t, svc.ObserveServingUsage(t.Context(), &usage))
 
 	// Pause the batch at its first balance write. Another connection must already be unable to lock this Pod.
@@ -158,5 +177,103 @@ func TestPostgresTrainingAndServingSettleTogether(t *testing.T) {
 	must(t, db.First(&account).Error)
 	if account.PeriodFreeBalance != 10*BillingPointScale {
 		t.Fatalf("balance = %d after half an hour of training and one hour of serving", account.PeriodFreeBalance)
+	}
+}
+
+func TestPostgresServingBillingSwitchDuringObservationGap(t *testing.T) {
+	db := servingPostgres(t)
+	svc := seedServingBilling(t, db)
+	must(t, db.AutoMigrate(&model.CronJobConfig{}))
+	ctx := t.Context()
+	start := time.Now().UTC().Truncate(time.Second).Add(-3 * time.Hour)
+	usage := model.ServingUsage{
+		PodUID:        "toggle-pod",
+		DeploymentID:  "deployment",
+		UserID:        1,
+		AccountID:     2,
+		StartedAt:     start,
+		ObservedUntil: start.Add(5 * time.Minute),
+		Resources:     datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}),
+	}
+	must(t, svc.ObserveServingUsage(ctx, &usage))
+	toggle := func(at time.Time, state bool) {
+		t.Helper()
+		must(t, db.Transaction(func(tx *gorm.DB) error {
+			return svc.applyStatusUpdateTx(
+				ctx,
+				tx,
+				BillingUpdate{},
+				true,
+				true,
+				false,
+				false,
+				at,
+				map[string]string{model.ConfigKeyEnableBillingActive: strconv.FormatBool(state)},
+			)
+		}))
+	}
+	toggle(start.Add(30*time.Minute), false)
+	usage.ObservedUntil = start.Add(45 * time.Minute)
+	must(t, svc.ObserveServingUsage(ctx, &usage))
+	var row model.ServingUsage
+	must(t, db.First(&row, "pod_uid = ?", usage.PodUID).Error)
+	if row.BilledPointsTotal != 30*BillingPointScale {
+		t.Fatalf("unobserved active time before disable: billed %d", row.BilledPointsTotal)
+	}
+	toggle(start.Add(90*time.Minute), true)
+	end := start.Add(2 * time.Hour)
+	usage.EndedAt = &end
+	usage.ObservedUntil = end
+	for range 2 {
+		must(t, svc.ObserveServingUsage(ctx, &usage))
+	}
+	must(t, db.First(&row, "pod_uid = ?", usage.PodUID).Error)
+	if row.BilledPointsTotal != 60*BillingPointScale || row.LastSettledAt == nil || !row.LastSettledAt.Equal(end) {
+		t.Fatalf("final settlement: %+v", row)
+	}
+}
+
+func TestPostgresServingReclaimSerializesCreation(t *testing.T) {
+	db := servingPostgres(t)
+	must(t, db.AutoMigrate(&model.Dataset{}))
+	mock := mockey.Mock(query.GetDB).Return(db).Build()
+	defer mock.UnPatch()
+	cfg := &config.Config{}
+	cfg.Storage.Reclaim.StorageKey = "fixture"
+	cfg.Storage.Prefix.Public = "shared"
+	cfg.Storage.PVC.ReadWriteMany = "models"
+	reclaim.Configure(cfg)
+	defer reclaim.Configure(nil)
+	spec := kthenatest.Request(t)
+	spec.ModelSubPath = "shared/Models/test"
+	root := kthenatest.Root(t, spec)
+	modelRow := model.Dataset{Name: "test", Type: model.DataTypeModel, URL: spec.ModelSubPath}
+	must(t, db.Create(&modelRow).Error)
+	reserve := func(ctx context.Context) (reclaim.Reservation, error) {
+		return reclaim.BeginModelServing(ctx, root, spec.ModelPVC, spec.ModelSubPath)
+	}
+	lease, err := reserve(t.Context())
+	must(t, err)
+	lease.BindSubmission(root)
+	lease.CompleteSubmission(nil)
+	must(t, db.First(&modelRow, modelRow.ID).Error)
+	info := modelRow.ReclaimInfo.Data()
+	if len(info.Uses) != 1 || !info.Uses[0].Confirmed || info.Uses[0].Kind != "ModelServing" {
+		t.Fatalf("registration was not persisted: %+v", info.Uses)
+	}
+	tx := db.Begin()
+	defer tx.Rollback()
+	must(t, tx.Error)
+	info.Uses = nil
+	info.Operation = &model.DataReclaimOperation{Path: spec.ModelSubPath, State: model.DataReclaimDeleting, StorageKey: "fixture"}
+	must(t, tx.Model(&modelRow).Update("reclaim_info", datatypes.NewJSONType(info)).Error)
+	during, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := reserve(during); err == nil || during.Err() == nil {
+		t.Fatalf("creation did not wait for reclaim row lock: %v", err)
+	}
+	must(t, tx.Commit().Error)
+	if _, err := reserve(t.Context()); err == nil {
+		t.Fatal("serving submission accepted a path being reclaimed")
 	}
 }
