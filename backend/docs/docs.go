@@ -7740,6 +7740,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
+                    "409": {
+                        "description": "Dataset registration conflicts with storage reclaim or a concurrent update",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
                     "500": {
                         "description": "Other errors",
                         "schema": {
@@ -18865,8 +18871,7 @@ const docTemplate = `{
             "required": [
                 "datasetID",
                 "describe",
-                "name",
-                "url"
+                "name"
             ],
             "properties": {
                 "datasetID": {
@@ -18878,6 +18883,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "selectedUrl": {
+                    "description": "Set this field to change the registered path within the caller's logical storage space.",
+                    "type": "string"
+                },
                 "tags": {
                     "type": "array",
                     "items": {
@@ -18885,6 +18894,7 @@ const docTemplate = `{
                     }
                 },
                 "url": {
+                    "description": "Deprecated: accepted and ignored. Use selectedUrl to change the storage path.",
                     "type": "string"
                 },
                 "weburl": {
