@@ -4,6 +4,8 @@ import {
   createUIMessageStreamResponse,
   generateId,
   generateText,
+  getToolName,
+  isToolUIPart,
   safeValidateUIMessages,
   type UIMessage,
   type UIMessageChunk,
@@ -23,6 +25,7 @@ import {
   type AgentIdentity,
 } from "../page-context.js";
 import { selectSkill } from "../skills/select.js";
+import { platformReadTools } from "../skills/types.js";
 
 const chatBodySchema = z.object({
   runId: z.uuid(),
@@ -39,6 +42,8 @@ const titleBodySchema = z.object({
 const totalTimeoutMs = 4 * 60 * 1_000;
 const stepTimeoutMs = 90 * 1_000;
 const runCompletionAttemptTimeoutMs = 5_000;
+const platformReadToolNames = new Set<string>(platformReadTools);
+const missingReadOnlyAnswerMessage = "已取得查询结果，但未生成最终答复，请重试";
 const titleSystemPrompt = `你是 Crater 平台的会话标题生成器。
 根据用户首条消息概括其核心意图，生成一个可在历史列表中快速识别的标题。
 中文标题建议 6至16个字；英文标题建议 3至10个单词。
@@ -424,6 +429,28 @@ export function boundRunCompletion(completion: RunCompletion): RunCompletion {
   };
 }
 
+function missingReadOnlyAnswer(parts: UIMessage["parts"]): boolean {
+  const tools = parts.filter(isToolUIPart);
+  if (
+    !tools.some((tool) => tool.state === "output-available") ||
+    tools.some((tool) => !platformReadToolNames.has(getToolName(tool)))
+  ) {
+    return false;
+  }
+
+  // Text in the tool call's step is not a reply to its result.
+  const lastTool = parts.findLastIndex(isToolUIPart);
+  const answerStep = parts.findIndex(
+    (part, index) => index > lastTool && part.type === "step-start",
+  );
+  return (
+    answerStep === -1 ||
+    !parts
+      .slice(answerStep + 1)
+      .some((part) => part.type === "text" && part.text.trim().length > 0)
+  );
+}
+
 function completionFromStreamEvent(event: {
   isAborted: boolean;
   outcome: { status: string; error?: unknown };
@@ -437,6 +464,13 @@ function completionFromStreamEvent(event: {
       status: "failed",
       message: event.responseMessage,
       error: publicErrorMessage(event.outcome.error),
+    };
+  }
+  if (missingReadOnlyAnswer(event.responseMessage.parts)) {
+    return {
+      status: "failed",
+      message: event.responseMessage,
+      error: missingReadOnlyAnswerMessage,
     };
   }
   return { status: "completed", message: event.responseMessage };
@@ -489,6 +523,9 @@ async function persistRunCompletion(
     throw new Error(
       "Agent response exceeds the message storage limit; request a shorter answer.",
     );
+  }
+  if (bounded.error === missingReadOnlyAnswerMessage) {
+    throw new Error(missingReadOnlyAnswerMessage);
   }
 }
 
@@ -564,6 +601,12 @@ function fallbackConversationTitle(firstMessage: string): string {
 }
 
 function publicErrorMessage(error: unknown): string {
+  if (
+    error instanceof Error &&
+    error.message === missingReadOnlyAnswerMessage
+  ) {
+    return missingReadOnlyAnswerMessage;
+  }
   if (
     error instanceof Error &&
     error.message.includes("message storage limit")
