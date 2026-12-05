@@ -19,6 +19,8 @@ on:
     branches: [main]
     paths:
       - "backend/internal/storage/**"
+      - "backend/dao/model/fileupload.go"
+      - "backend/pkg/storagequota/**"
       - "backend/cmd/storage-server/**"
       - "backend/storage-server.Dockerfile"
       - "backend/go.mod"
@@ -62,6 +64,36 @@ jobs:
 
       - name: Run make lint
         run: make lint
+
+  resumable-upload-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: crater_upload_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d crater_upload_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Run upload lifecycle and concurrency tests
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+          CRATER_TEST_SECOND_FS: /dev/shm
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_upload_test sslmode=disable
+        run: go test -count=1 ./internal/storage -run 'Test(Resumable|Worker)'
 
   storage-build-check:
     runs-on: ubuntu-latest

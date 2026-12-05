@@ -210,3 +210,42 @@ func TestStorageQuotaMigrationAndRollback(t *testing.T) {
 		t.Fatal("user_space_sizes remains after rollback")
 	}
 }
+
+func TestUploadRecoveryMigrationPreservesExistingStagedBytes(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE approval_orders (id integer primary key, creator_id integer, created_at datetime, deleted_at datetime, type text)",
+		"CREATE TABLE file_upload_sessions (id integer primary key, status text, confirmed_bytes integer, updated_at datetime)",
+		"INSERT INTO file_upload_sessions VALUES (1,'Waiting',19,'2026-12-01'),(2,'Completed',41,'2026-12-01')",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := uploadRecoveryMigration()
+	for range 2 {
+		if err := m.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var reserved []int64
+	if err := db.Model(&model.FileUploadSession{}).Order("id").Pluck("stage_reserved_bytes", &reserved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(reserved) != 2 || reserved[0] != 19 || reserved[1] != 0 {
+		t.Fatalf("migrated reservations = %v", reserved)
+	}
+	var matched int64
+	if err := db.Model(&model.FileUploadSession{}).Where("id=1 AND last_progress_at=updated_at").Count(&matched).Error; err != nil || matched != 1 {
+		t.Fatalf("existing retention clock lost: %d, %v", matched, err)
+	}
+	if err := m.Rollback(db); err != nil {
+		t.Fatal(err)
+	}
+	if db.Migrator().HasColumn(&model.FileUploadSession{}, "LastProgressAt") {
+		t.Fatal("rollback retained the progress field")
+	}
+}
