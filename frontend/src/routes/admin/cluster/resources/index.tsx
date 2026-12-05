@@ -62,8 +62,8 @@ import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
 import {
   BillingPriceResource,
+  apiAdminBillingPriceList,
   apiAdminUpdateResourceUnitPrice,
-  apiBillingPriceList,
 } from '@/services/api/billing'
 import {
   Resource,
@@ -167,7 +167,7 @@ const UnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
     mutationFn: (next: number) => apiAdminUpdateResourceUnitPrice(resourceId, next),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ['resources', 'billing-prices'],
+        queryKey: ['admin', 'resources', 'billing-prices'],
       })
       toast.success(
         t('resources.unitPrice.updateSuccess', {
@@ -349,8 +349,8 @@ function Resources() {
   })
   const billingEnabled = billingStatus?.featureEnabled ?? false
   const billingPricesQuery = useQuery({
-    queryKey: ['resources', 'billing-prices'],
-    queryFn: () => apiBillingPriceList(),
+    queryKey: ['admin', 'resources', 'billing-prices'],
+    queryFn: () => apiAdminBillingPriceList(),
     select: (res) =>
       res.data.reduce<Record<number, BillingPriceResource>>((acc, item) => {
         acc[item.id] = item
