@@ -13,12 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery } from '@tanstack/react-query'
+import { UseQueryResult } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
 import { EthernetPort, GaugeIcon, LogsIcon, SquareTerminalIcon, TerminalIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
 import NodeBadges from '@/components/badge/node-badges'
@@ -36,14 +38,14 @@ import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
-import { PodDetail, apiJobGetPods } from '@/services/api/vcjob'
+import { PodDetail } from '@/services/api/vcjob'
 
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
 import PodIngressDialog from './ingress'
 
 interface PodTableProps {
-  jobName: string
+  query: UseQueryResult<PodDetail[]>
   userName: string
   jobType?: string
 }
@@ -151,20 +153,14 @@ const PodInfo = ({
   )
 }
 
-export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
+export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
+  const { t } = useTranslation()
   const [showLog, setShowLog] = useState<NamespacedName>()
   const [showTerminal, setShowTerminal] = useState<NamespacedName>()
   const [showIngress, setShowIngress] = useState<NamespacedName>()
   const [showMonitor, setShowMonitor] = useState(false)
   const grafanaJob = useAtomValue(configGrafanaJobAtom)
   const [grafanaUrl, setGrafanaUrl] = useState<string>('')
-
-  const query = useQuery({
-    queryKey: ['job', 'detail', jobName, 'pods'],
-    queryFn: () => apiJobGetPods(jobName),
-    select: (res) => res.data.sort((a, b) => a.name.localeCompare(b.name)),
-    enabled: !!jobName,
-  })
 
   const columns: ColumnDef<PodDetail>[] = useMemo(
     () => [
@@ -307,6 +303,21 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
   }
 
   if (!query.data || query.data.length === 0) {
+    if (query.isError) {
+      return (
+        <div className="text-muted-foreground flex min-h-48 flex-col items-center justify-center gap-3 text-sm">
+          <p role="alert">{t('dataList.loadError')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {t('dataList.retry')}
+          </Button>
+        </div>
+      )
+    }
     return <Nothing title="暂无作业信息，可查看作业事件" />
   }
 
