@@ -3871,50 +3871,42 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/admin/resources/link": {
-            "post": {
+        "/v1/admin/resources/billing/prices": {
+            "get": {
                 "security": [
                     {
                         "Bearer": []
                     }
                 ],
-                "description": "This API will create a relationship between a GPU resource and an RDMA resource.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Requires a platform administrator. Returns saved unit prices in points per resource unit per hour.\nSaved prices are returned even when billing is disabled or inactive.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Link a GPU resource to an RDMA resource",
-                "parameters": [
-                    {
-                        "description": "GPU and RDMA IDs to link",
-                        "name": "linkRequest",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/internal_handler.LinkResourceReq"
-                        }
-                    }
-                ],
+                "summary": "List configured resource billing prices",
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Configured resource billing prices",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Database operation failed",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -3929,32 +3921,35 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will get the allocatable resources from the Kubernetes cluster",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Requires a platform administrator. Sums node allocatable resources and records the largest per-node quantities.\nCreates new resource records, restores returning resources, and soft-deletes resources absent from the cluster.\nExisting labels, classifications, and billing unit prices are preserved.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Get allocatable resources from the Kubernetes cluster and update the database",
+                "summary": "Synchronize cluster resource quantities",
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Resources synchronized; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to list nodes or synchronize resources",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -3969,7 +3964,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will update the label or type of a resource based on the specified ID.",
+                "description": "Requires a platform administrator. Updates the supplied label or classification; at least one field is required.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3979,7 +3974,7 @@ const docTemplate = `{
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Update a resource's attributes",
+                "summary": "Update resource metadata",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3989,7 +3984,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Resource attributes to update",
+                        "description": "Resource metadata to update",
                         "name": "resource",
                         "in": "body",
                         "required": true,
@@ -4000,19 +3995,31 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Resource updated; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
-                        "description": "Request parameter error",
+                        "description": "Invalid resource ID or no metadata fields supplied",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Database operation failed",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4025,10 +4032,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will delete a resource based on the specified ID.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Requires a platform administrator. Soft-deletes the resource record identified by id.",
                 "produces": [
                     "application/json"
                 ],
@@ -4047,19 +4051,221 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Resource deleted; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
-                        "description": "Request parameter error",
+                        "description": "Invalid resource ID",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Database operation failed",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/resources/{id}/billing/unit-price": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Requires a platform administrator and the billing feature to be enabled.\nAccepts a nonnegative price in points per resource unit per hour with at most two decimal places.\nWhen billing is active, running jobs are settled at the previous prices before the new price is saved.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resource"
+                ],
+                "summary": "Update a resource billing unit price",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Resource ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Resource unit price",
+                        "name": "price",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpdateResourceUnitPriceReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Unit price saved; data is null",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid resource ID or unit price",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Billing is disabled or the unit price could not be saved",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/resources/{id}/networks": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns RDMA resource records linked to the GPU resource. The admin route requires a platform administrator.\nReturns an empty list for an invalid or unavailable GPU, or when no network links can be loaded.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resource"
+                ],
+                "summary": "List RDMA resources linked to a GPU resource",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "GPU resource ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Linked RDMA resources",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform access denied",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Failed to load linked RDMA resource records",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Requires a platform administrator. Links the GPU identified by id to the RDMA resource identified by rdmaId.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resource"
+                ],
+                "summary": "Link a GPU resource to an RDMA resource",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "GPU resource ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "RDMA resource to link",
+                        "name": "linkRequest",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.LinkResourceReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Resource link created; data is null",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid input or resource classification",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Failed to load resources or create the link",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4074,28 +4280,25 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will delete the link between a GPU resource and an RDMA resource based on the specified IDs.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Requires a platform administrator. Removes the link from GPU id to RDMA resource networkId.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Delete the link between a GPU resource and an RDMA resource",
+                "summary": "Delete a GPU-RDMA resource link",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
+                        "description": "GPU resource ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "RDMA Resource ID",
+                        "description": "RDMA resource ID",
                         "name": "networkId",
                         "in": "path",
                         "required": true
@@ -4103,19 +4306,31 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Resource link deleted; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
-                        "description": "Request parameter error",
+                        "description": "Invalid resource IDs or GPU classification",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to load the GPU or delete the link",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4130,21 +4345,18 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will return all VGPU resources linked to the specified GPU resource.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Returns active GPU-VGPU link records with their VGPU resource details, excluding retired VGPU resources.\nReturns an empty list for an invalid, unavailable, or non-GPU resource.\nThe admin route requires a platform administrator.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Get all VGPU resources linked to a GPU resource",
+                "summary": "List VGPU links for a GPU resource",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
+                        "description": "GPU resource ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4152,19 +4364,25 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Active GPU-VGPU links",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "403": {
+                        "description": "Platform access denied",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to load GPU-VGPU links",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4177,7 +4395,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will create a one-to-one relationship between a GPU resource and a VGPU resource.",
+                "description": "Requires a platform administrator. Creates a link to the specified VGPU resource and returns the link record.\nThe GPU-VGPU resource pair must be unique. If min and max are both supplied, min must not exceed max.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4191,13 +4409,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
+                        "description": "GPU resource ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "VGPU resource configuration",
+                        "description": "VGPU resource and optional range and description",
                         "name": "vgpuRequest",
                         "in": "body",
                         "required": true,
@@ -4208,19 +4426,31 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Created GPU-VGPU link",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_dao_model_ResourceVGPU"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid input, range, resource classification, or duplicate link",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to load resources or create the link",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4235,7 +4465,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will update the relationship between a GPU resource and a VGPU resource.",
+                "description": "Requires a platform administrator. Updates the link record vgpuId belonging to GPU resource id.\nAccepts a replacement VGPU resource, min, max, or description; at least one field must update the link.\nIf min and max are both supplied, min must not exceed max.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4245,24 +4475,24 @@ const docTemplate = `{
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Update a GPU-VGPU resource relationship",
+                "summary": "Update a GPU-VGPU resource link",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
+                        "description": "GPU resource ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "VGPU Link ID",
+                        "description": "GPU-VGPU link record ID",
                         "name": "vgpuId",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "VGPU resource configuration to update",
+                        "description": "GPU-VGPU link fields to update",
                         "name": "vgpuRequest",
                         "in": "body",
                         "required": true,
@@ -4273,19 +4503,31 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "GPU-VGPU link updated; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
-                        "description": "Request parameter error",
+                        "description": "Invalid input, range, VGPU classification, or no fields to update",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to load the VGPU resource or update the link",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -4298,28 +4540,25 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "This API will delete the relationship between a GPU resource and a VGPU resource.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Requires a platform administrator. Deletes link record vgpuId belonging to GPU resource id.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Delete a GPU-VGPU resource relationship",
+                "summary": "Delete a GPU-VGPU resource link",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
+                        "description": "GPU resource ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "VGPU Link ID",
+                        "description": "GPU-VGPU link record ID",
                         "name": "vgpuId",
                         "in": "path",
                         "required": true
@@ -4327,19 +4566,31 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "GPU-VGPU link deleted; data is null",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
-                        "description": "Request parameter error",
+                        "description": "Invalid GPU resource ID or VGPU link ID",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform administrator permission required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Database operation failed",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -11119,40 +11370,56 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "If the vendorDomain parameter is provided, the API will return a list of resources that match the specified vendor domain.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Returns active resources ordered by descending priority.\nwithVendorDomain=true selects resources classified as GPU; domainPrefix is a reserved hostname-formatted parameter.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Get a list of resources based on the specified parameters",
+                "summary": "List cluster resources",
                 "parameters": [
                     {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Select GPU resources only",
+                        "name": "withVendorDomain",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
-                        "description": "Vendor domain of the resource (For example: 'nvidia.com'\t)",
-                        "name": "vendorDomain",
+                        "description": "Reserved domain prefix; must be a valid hostname",
+                        "name": "domainPrefix",
                         "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Resource metadata and allocatable quantities",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query parameters",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform access denied",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Database operation failed",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -11160,48 +11427,146 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/resources/gpu/{gpuId}/networks": {
+        "/v1/resources/billing/prices": {
             "get": {
                 "security": [
                     {
                         "Bearer": []
                     }
                 ],
-                "description": "This API will return all RDMA resources linked to the specified GPU resource.",
-                "consumes": [
-                    "application/json"
-                ],
+                "description": "Returns resource unit prices in points per resource unit per hour.\nPrices are zero unless billing is enabled and active.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Resource"
                 ],
-                "summary": "Get all RDMA resources linked to a GPU resource",
+                "summary": "List effective resource billing prices",
+                "responses": {
+                    "200": {
+                        "description": "Effective resource billing prices",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform access denied",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Database operation failed",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/resources/{id}/networks": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns RDMA resource records linked to the GPU resource. The admin route requires a platform administrator.\nReturns an empty list for an invalid or unavailable GPU, or when no network links can be loaded.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resource"
+                ],
+                "summary": "List RDMA resources linked to a GPU resource",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "GPU Resource ID",
-                        "name": "gpuId",
+                        "description": "GPU resource ID",
+                        "name": "id",
                         "in": "path",
                         "required": true
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Linked RDMA resources",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
-                    "400": {
-                        "description": "Request parameter error",
+                    "403": {
+                        "description": "Platform access denied",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "500": {
-                        "description": "Other errors",
+                        "description": "Failed to load linked RDMA resource records",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/resources/{id}/vgpu": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns active GPU-VGPU link records with their VGPU resource details, excluding retired VGPU resources.\nReturns an empty list for an invalid, unavailable, or non-GPU resource.\nThe admin route requires a platform administrator.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resource"
+                ],
+                "summary": "List VGPU links for a GPU resource",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "GPU resource ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Active GPU-VGPU links",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Platform access denied",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Failed to load GPU-VGPU links",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -14176,6 +14541,112 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_dao_model.Resource": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "Resource quantity",
+                    "type": "integer"
+                },
+                "amountSingleMax": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "deletedAt": {
+                    "$ref": "#/definitions/gorm.DeletedAt"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Resource name",
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Resource"
+                    }
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "resourceType": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Resource relationship",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                        }
+                    ]
+                },
+                "unitPrice": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "vendorDomain": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_dao_model.ResourceVGPU": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "deletedAt": {
+                    "$ref": "#/definitions/gorm.DeletedAt"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "gpuResource": {
+                    "description": "Foreign key relationships",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Resource"
+                        }
+                    ]
+                },
+                "gpuResourceId": {
+                    "description": "GPU resource ID (nvidia.com/gpu)",
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "max": {
+                    "type": "integer"
+                },
+                "min": {
+                    "description": "Configuration range",
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "vgpuResource": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Resource"
+                },
+                "vgpuResourceId": {
+                    "description": "VGPU resource ID (nvidia.com/gpucores or nvidia.com/gpumem)",
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_raids-lab_crater_dao_model.ReviewStatus": {
             "type": "integer",
             "format": "int32",
@@ -15167,6 +15638,42 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Resource"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_payload_TensorboardInfo": {
             "type": "object",
             "properties": {
@@ -15293,6 +15800,42 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.ResourceBillingPriceResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.ResourceResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp": {
             "type": "object",
             "properties": {
@@ -15335,6 +15878,21 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.GpuAnalysis"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_dao_model_ResourceVGPU": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU"
                 },
                 "msg": {
                     "type": "string"
@@ -18602,6 +19160,24 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.ResourceBillingPriceResp": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "unitPrice": {
+                    "type": "number",
+                    "example": 2.5
+                }
+            }
+        },
         "internal_handler.ResourceLimitCheckReq": {
             "type": "object",
             "properties": {
@@ -18610,6 +19186,47 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "internal_handler.ResourceResp": {
+            "type": "object",
+            "properties": {
+                "ID": {
+                    "type": "integer"
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "amountSingleMax": {
+                    "type": "integer"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Resource"
+                    }
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "resourceType": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                },
+                "vendorDomain": {
+                    "type": "string"
                 }
             }
         },
@@ -19016,6 +19633,16 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                }
+            }
+        },
+        "internal_handler.UpdateResourceUnitPriceReq": {
+            "type": "object",
+            "properties": {
+                "unitPrice": {
+                    "type": "number",
+                    "minimum": 0,
+                    "example": 2.5
                 }
             }
         },
