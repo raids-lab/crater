@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 // i18n-processed-v1.1.0
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMatch, useRouter } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
 import {
@@ -45,7 +45,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -84,6 +84,12 @@ import {
   cancelSharedUserResp,
 } from '@/services/api/dataset'
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
+import { queryAdminDataByID, queryDataByID } from '@/services/query/data'
+import {
+  invalidateDatasetDetails,
+  shouldRetryDatasetDetail,
+} from '@/services/query/dataset-detail-cache'
+import { type DatasetDirectory, datasetFilesLocation } from '@/services/query/dataset-files'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
@@ -92,12 +98,14 @@ import useIsAdmin from '@/hooks/use-admin'
 import { formatFileSize } from '@/utils/file-size'
 import { formatParameterCount } from '@/utils/model-metadata'
 import { atomUserInfo } from '@/utils/store'
+import { showErrorToast } from '@/utils/toast'
 
 import TooltipButton from '../button/tooltip-button'
 import { TimeDistance } from '../custom/time-distance'
 import DetailTitle from '../layout/detail-title'
 import { DataTableColumnHeader } from '../query-table/column-header'
 import { DatasetUpdateForm } from './data-update-form'
+import { followDatasetDetailRead, loadDatasetEditValues } from './dataset-edit-values'
 import { FileSizeComponent } from './file-size'
 
 interface SharedResourceTableProps extends DetailPageCoreProps {
@@ -134,7 +142,7 @@ function MetadataItem({
 
 export function SharedResourceTable({
   resourceType,
-  data,
+  data: loadedDataset,
   apiShareDatasetwithUser,
   apiShareDatasetwithQueue,
   apiCancelDatasetSharewithUser,
@@ -142,11 +150,52 @@ export function SharedResourceTable({
   apiDatasetDelete,
   ...props
 }: SharedResourceTableProps) {
-  const datasetId = data?.id || 0
+  const datasetId = loadedDataset?.id ?? 0
   const { t } = useTranslation()
   const router = useRouter()
+  const matchId = useMatch({ strict: false, select: (match) => match.id })
   const user = useAtomValue(atomUserInfo)
   const isAdminMode = useIsAdmin()
+  const queryClient = useQueryClient()
+  // A save can still be pending when navigation mounts a new editor for the same dataset.
+  const updateMutationKey = ['data', 'update', datasetId] as const
+  const isSaving = useIsMutating({ mutationKey: updateMutationKey, exact: true }) > 0
+  const detailOptions = isAdminMode
+    ? queryAdminDataByID(datasetId, 'caller')
+    : queryDataByID(datasetId, 'caller')
+  const detail = useQuery({
+    ...detailOptions,
+    enabled: loadedDataset !== undefined,
+    retry: shouldRetryDatasetDetail,
+  })
+  const data = detail.data?.[0]
+  const editReadErrors = useRef(new WeakSet<Error>())
+  const loadEditValues = () => {
+    const query = queryClient
+      .getQueryCache()
+      .find<IResponse<IDataset[]>>({ queryKey: detailOptions.queryKey, exact: true })
+    return loadDatasetEditValues(
+      (options) =>
+        followDatasetDetailRead(detail.refetch(options), () => query?.promise).catch(
+          (error: unknown) => {
+            if (error instanceof Error) editReadErrors.current.add(error)
+            throw error
+          }
+        ),
+      resourceType
+    )
+  }
+  useEffect(() => {
+    // The editor owns the errors from its latest-data request, even after it closes.
+    if (detail.error && !editReadErrors.current.has(detail.error)) showErrorToast(detail.error)
+  }, [detail.error])
+  useEffect(() => {
+    // The breadcrumb uses the route loader's name. A description edit only needs the query.
+    if (detail.isSuccess && data?.name !== loadedDataset?.name) {
+      void router.invalidate({ filter: (match) => match.id === matchId })
+    }
+  }, [data?.name, detail.isSuccess, loadedDataset?.name, matchId, router])
+
   const dataTypeLabel = (() => {
     switch (resourceType) {
       case 'dataset':
@@ -172,12 +221,17 @@ export function SharedResourceTable({
     select: (res) => res.data,
     enabled: activeTab === 'accountshare',
   })
-  const queryClient = useQueryClient()
-  const [pathname, setPathname] = useState<string>('')
   const baseStoragePath = data?.url?.replace(/\/+$/, '') ?? ''
+  const [directory, setDirectory] = useState<DatasetDirectory>()
+  const { pathname, queryKey } = datasetFilesLocation(
+    datasetId,
+    baseStoragePath,
+    data?.updatedAt,
+    directory
+  )
   useEffect(() => {
-    setPathname('')
-  }, [activeTab, datasetId, data?.url])
+    setDirectory(undefined)
+  }, [activeTab, datasetId, baseStoragePath])
   const currentStoragePath = useMemo(() => {
     const relativePath = pathname.replace(/^\/+/, '')
     return relativePath ? `${baseStoragePath}/${relativePath}` : baseStoragePath
@@ -203,17 +257,11 @@ export function SharedResourceTable({
   }, [currentStoragePath, isAdminMode, t])
 
   const handleBackClick = () => {
-    if (pathname) {
-      const pathParts = pathname.split('/').filter(Boolean) // 分割路径并过滤空字符串
-
-      if (pathParts.length > 1) {
-        pathParts.pop() // 移除最后一部分
-        const newPath = '/' + pathParts.join('/') // 重新拼接路径
-        setPathname(newPath) // 更新当前路径
-      } else {
-        setPathname('') // 如果路径是根目录，清空路径
-      }
-    }
+    setDirectory({
+      id: datasetId,
+      root: baseStoragePath,
+      path: pathname.slice(0, pathname.lastIndexOf('/')),
+    })
   }
 
   const handleCopyStoragePath = () => {
@@ -225,19 +273,19 @@ export function SharedResourceTable({
   }
 
   const queryDataset = useQuery({
-    queryKey: ['datasetfiles', pathname, datasetId],
-    queryFn: async () => {
-      const response = await apiGetDatasetFiles(datasetId, pathname)
+    queryKey,
+    queryFn: async ({ queryKey: [, id, root, path], signal }) => {
+      const response = await apiGetDatasetFiles(id, path, signal)
 
       // Older storage-server versions return the resource directory itself for
       // a root request, then list its contents only after the same directory
       // name is appended to the URL. Keep compatibility with those deployments
       // without exposing a duplicated breadcrumb to users.
-      if (pathname === '') {
-        const rootName = baseStoragePath.split('/').filter(Boolean).at(-1)
+      if (path === '') {
+        const rootName = root.split('/').filter(Boolean).at(-1)
         const [onlyEntry] = response.data ?? []
         if (response.data?.length === 1 && onlyEntry?.isdir && onlyEntry.name === rootName) {
-          return apiGetDatasetFiles(datasetId, `/${rootName}`)
+          return apiGetDatasetFiles(id, `/${rootName}`, signal)
         }
       }
 
@@ -266,7 +314,7 @@ export function SharedResourceTable({
           }) ?? []
       )
     },
-    enabled: activeTab === 'datasetFiles',
+    enabled: activeTab === 'datasetFiles' && data !== undefined,
   })
 
   const { mutate: cancelShareWithUser } = useMutation({
@@ -308,12 +356,6 @@ export function SharedResourceTable({
       toast.success(t('sharedResource.shareCanceled'))
     },
   })
-
-  const formattedTags = useMemo(() => {
-    const tags = data?.extra.tag
-    if (!tags || !Array.isArray(tags)) return []
-    return tags.map((tag) => ({ value: tag }))
-  }, [data?.extra.tag])
 
   const sourceAccess = useMemo(() => {
     if (data?.sourcePrivate) return t('sharedResource.access.private')
@@ -476,9 +518,10 @@ export function SharedResourceTable({
                 <Folder className="mr-2 size-5 text-yellow-600 dark:text-yellow-400" />
                 <Button
                   onClick={() => {
-                    setPathname((prevPath) => {
-                      const cleanPrev = prevPath.replace(/\/+$/, '')
-                      return `${cleanPrev}/${row.original.name}`
+                    setDirectory({
+                      id: datasetId,
+                      root: baseStoragePath,
+                      path: `${pathname}/${row.original.name}`,
                     })
                   }}
                   variant={'link'}
@@ -519,7 +562,7 @@ export function SharedResourceTable({
         },
       },
     ]
-  }, [t])
+  }, [baseStoragePath, datasetId, pathname, t])
 
   return (
     <DetailPage
@@ -546,22 +589,14 @@ export function SharedResourceTable({
           {(user?.name === data?.userInfo.username || isAdminMode) && (
             <div className="flex flex-row space-x-1">
               <DatasetUpdateForm
+                key={datasetId}
                 type={resourceType}
-                initialData={{
-                  datasetId: datasetId,
-                  datasetName: data?.name || '',
-                  describe: data?.describe || '',
-                  url: data?.url || '',
-                  type: resourceType,
-                  tags: formattedTags,
-                  weburl: data?.extra.weburl || '',
-                  ispublic: true,
-                  readOnly: !data?.extra.editable,
-                }}
+                datasetId={datasetId}
+                mutationKey={updateMutationKey}
+                isSaving={isSaving}
+                loadValues={loadEditValues}
                 onSuccess={() => {
-                  queryClient.invalidateQueries({
-                    queryKey: ['data', 'datasetByID', datasetId],
-                  })
+                  void invalidateDatasetDetails(queryClient, datasetId)
                 }}
               />
               <Dialog>

@@ -1,0 +1,308 @@
+import { MutationObserver, QueryClient, useIsMutating } from '@tanstack/react-query'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import * as jsx from 'react/jsx-runtime'
+import ts from 'typescript'
+import { z } from 'zod'
+
+function compileComponent(name) {
+  const source = readFileSync(
+    new URL(`../src/components/file/${name}.tsx`, import.meta.url),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  })
+  return (imports) => {
+    const exports = {}
+    new Function('exports', 'require', outputText)(exports, (name) => imports[name] ?? {})
+    return exports
+  }
+}
+
+const loadForm = compileComponent('data-update-form')
+const loadDetail = compileComponent('data-detail')
+
+function findElement(node, match) {
+  if (!node?.props) return
+  if (match(node)) return node
+  for (const child of [node.props.children].flat()) {
+    const result = findElement(child, match)
+    if (result) return result
+  }
+}
+
+function mountEditor(loadValues, getProps = () => ({ datasetId: 7 })) {
+  const hooks = []
+  const resets = []
+  const errors = []
+  const writes = []
+  const focusCalls = []
+  const form = {
+    reset: (values) => resets.push(values),
+    handleSubmit: (submit) => submit,
+    setFocus: (...args) => focusCalls.push(args),
+  }
+  let mutationKey
+  let hookIndex = 0
+  const imports = {
+    'react/jsx-runtime': jsx,
+    zod: { z },
+    react: {
+      useState: (initial) => {
+        const state = (hooks[hookIndex++] ??= { value: initial })
+        return [state.value, (value) => (state.value = value)]
+      },
+      useRef: (initial) => (hooks[hookIndex++] ??= { current: initial }),
+      useEffect: (effect, deps) => {
+        const index = hookIndex++
+        const previous = hooks[index]
+        if (!previous || deps.some((dep, i) => !Object.is(dep, previous.deps[i]))) {
+          previous?.cleanup?.()
+          hooks[index] = { deps, cleanup: effect() }
+        }
+      },
+    },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    'react-hook-form': {
+      useForm: () => form,
+    },
+    '@hookform/resolvers/zod': { zodResolver: () => () => {} },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({}),
+      useMutation: (options) => {
+        mutationKey = options.mutationKey
+        return { mutate: (values) => writes.push(values), isPending: false }
+      },
+    },
+    '@/components/file/data-create-form': { dataFormSchema: z.object({}) },
+    '@/components/ui/dialog': { DialogContent: 'dialog-content' },
+    sonner: { toast: { error: (error) => errors.push(error) } },
+    '@/utils/toast': { showErrorToast: (error) => errors.push(error) },
+  }
+  const { DatasetUpdateForm } = loadForm(imports)
+  return {
+    render: () => {
+      hookIndex = 0
+      return DatasetUpdateForm({ ...getProps(), loadValues })
+    },
+    unmount: () => {
+      for (const hook of hooks) hook.cleanup?.()
+    },
+    resets,
+    errors,
+    writes,
+    focusCalls,
+    mutationKey: () => mutationKey,
+  }
+}
+
+for (const focusTarget of ['dialog', 'body', 'close button']) {
+  test(`when loading ends, the editor respects focus on the ${focusTarget}`, async () => {
+    const read = Promise.withResolvers()
+    const editor = mountEditor(() => read.promise)
+    const opening = editor.render().props.onOpenChange(true)
+    const loading = editor.render()
+    const ownerDocument = { body: {} }
+    const dialog = { ownerDocument }
+    const content = findElement(loading, (node) => node.type === 'dialog-content')
+    if (content.props.ref) content.props.ref.current = dialog
+
+    // Removing the focused loading button can leave focus on the body or the dialog.
+    const targets = { body: ownerDocument.body, dialog, 'close button': {} }
+    ownerDocument.activeElement = targets[focusTarget]
+    read.resolve({ datasetName: 'Images' })
+    await opening
+    assert.deepEqual(editor.focusCalls, [])
+    editor.render()
+    const expected = focusTarget === 'close button' ? [] : [['datasetName', { shouldSelect: true }]]
+    assert.deepEqual(editor.focusCalls, expected)
+  })
+}
+
+function detailEditorProps(client, datasetId) {
+  const { SharedResourceTable } = loadDetail({
+    react: React,
+    'react/jsx-runtime': jsx,
+    '@tanstack/react-query': {
+      useIsMutating: (filters) => useIsMutating(filters, client),
+      useQueryClient: () => client,
+      useQuery: () => ({}),
+      useMutation: () => ({}),
+    },
+    '@tanstack/react-router': { useRouter: () => ({}), useMatch: () => String(datasetId) },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    jotai: { useAtomValue: () => undefined },
+    '@/hooks/use-admin': { default: () => true },
+    '@/services/query/data': { queryAdminDataByID: () => ({}) },
+    '@/services/query/dataset-files': { datasetFilesLocation: () => ({ pathname: '' }) },
+  })
+  let props
+  function DetailPage() {
+    const page = SharedResourceTable({ resourceType: 'dataset', data: { id: datasetId } })
+    props = findElement(
+      page.props.header,
+      (node) => typeof node.props.loadValues === 'function'
+    ).props
+    return null
+  }
+  renderToStaticMarkup(jsx.jsx(DetailPage, {}))
+  return props
+}
+
+for (const saveFails of [false, true]) {
+  test(`reopening waits only for the same dataset's save to ${saveFails ? 'fail' : 'succeed'}`, async (t) => {
+    const client = new QueryClient()
+    t.after(() => client.clear())
+    const pending = Promise.withResolvers()
+    let description = 'Original description'
+    const getProps = () => detailEditorProps(client, 7)
+    const read = t.mock.fn(async () => ({ datasetName: 'Images', describe: description }))
+    const first = mountEditor(read, getProps)
+    first.render()
+    const observer = new MutationObserver(client, {
+      mutationKey: first.mutationKey(),
+      mutationFn: async () => {
+        await pending.promise
+        description = 'Saved description'
+      },
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    const saving = observer.mutate()
+    unsubscribe()
+    first.unmount()
+
+    const same = mountEditor(read, getProps)
+    const other = mountEditor(read, () => detailEditorProps(client, 8))
+    const editTrigger = (editor) =>
+      findElement(editor.render(), (node) => node.props.title === 'dataset.form.editTitle').props
+    assert.equal(editTrigger(same)['aria-disabled'], true)
+    assert.equal(editTrigger(other)['aria-disabled'], false)
+    await same.render().props.onOpenChange(true)
+    assert.equal(read.mock.callCount(), 0)
+    assert.deepEqual(same.resets, [])
+    await other.render().props.onOpenChange(true)
+    assert.equal(other.resets.length, 1)
+
+    if (saveFails) {
+      pending.reject(new Error('Save failed'))
+      await assert.rejects(saving, /Save failed/)
+    } else {
+      pending.resolve()
+      await saving
+    }
+    assert.equal(editTrigger(same)['aria-disabled'], false)
+    await same.render().props.onOpenChange(true)
+    const [values] = same.resets
+    assert.equal(values.describe, saveFails ? 'Original description' : 'Saved description')
+    const form = findElement(same.render(), (node) => node.type === 'form')
+    await form.props.onSubmit({ ...values, datasetName: 'Renamed images' })
+    assert.deepEqual(same.writes, [{ datasetName: 'Renamed images', describe: values.describe }])
+  })
+}
+
+test('closing during a save leaves the edit trigger focusable without reopening the dialog', async (t) => {
+  let isSaving = false
+  const read = t.mock.fn(async () => ({ datasetName: 'Images' }))
+  const editor = mountEditor(read, () => ({ datasetId: 7, isSaving }))
+  await editor.render().props.onOpenChange(true)
+  isSaving = true
+  await editor.render().props.onOpenChange(false)
+
+  const closed = editor.render()
+  assert.equal(closed.props.open, false)
+  const trigger = findElement(closed, (node) => node.props.title === 'dataset.form.editTitle')
+  assert.equal(trigger.props['aria-disabled'], true)
+  assert.ok(!trigger.props.disabled && (trigger.props.tabIndex ?? 0) >= 0)
+  await closed.props.onOpenChange(true)
+  assert.equal(editor.render().props.open, false)
+  assert.equal(read.mock.callCount(), 1)
+})
+
+test('edit claims the dialog while loading and a cancelled read cannot reopen it', async () => {
+  const read = Promise.withResolvers()
+  const editor = mountEditor(() => read.promise)
+  const opening = editor.render().props.onOpenChange(true)
+
+  const loading = editor.render()
+  assert.equal(loading.props.open, true)
+  assert.ok(findElement(loading, (node) => node.props.role === 'status'))
+  const form = findElement(loading, (node) => node.type === 'form')
+  assert.equal(form.props.hidden, true)
+  await form.props.onSubmit({ datasetName: 'Incomplete' })
+  assert.deepEqual(editor.writes, [])
+
+  findElement(loading, (node) => node.props.children === 'common.cancel').props.onClick()
+  assert.equal(editor.render().props.open, false)
+  read.resolve({ datasetName: 'Late dataset' })
+  await opening
+  assert.equal(editor.render().props.open, false)
+  assert.deepEqual(editor.resets, [])
+  assert.deepEqual(editor.errors, [])
+})
+
+test('a superseded error cannot close the reopened editor or show a toast', async () => {
+  const oldRead = Promise.withResolvers()
+  const currentRead = Promise.withResolvers()
+  const reads = [oldRead, currentRead]
+  const editor = mountEditor(() => reads.shift().promise)
+  const firstOpening = editor.render().props.onOpenChange(true)
+  await editor.render().props.onOpenChange(false)
+  const currentOpening = editor.render().props.onOpenChange(true)
+
+  oldRead.reject(new Error('Cancelled read failed'))
+  await firstOpening
+  assert.deepEqual(editor.errors, [])
+  assert.equal(editor.render().props.open, true)
+  assert.ok(findElement(editor.render(), (node) => node.props.role === 'status'))
+
+  const values = { datasetName: 'Fresh dataset' }
+  currentRead.resolve(values)
+  await currentOpening
+  const ready = editor.render()
+  assert.equal(ready.props.open, true)
+  assert.equal(
+    findElement(ready, (node) => node.props.role === 'status'),
+    undefined
+  )
+  const form = findElement(ready, (node) => node.type === 'form')
+  assert.equal(form.props.hidden, false)
+  await form.props.onSubmit(values)
+  assert.deepEqual(editor.resets, [values])
+  assert.deepEqual(editor.writes, [values])
+})
+
+test('current failures close the loader and still allow retry', async () => {
+  const failure = new Error('Current read failed')
+  const values = { datasetName: 'Recovered dataset' }
+  const reads = [
+    () => Promise.reject(failure),
+    () => Promise.resolve(),
+    () => Promise.resolve(values),
+  ]
+  const editor = mountEditor(() => reads.shift()())
+
+  await editor.render().props.onOpenChange(true)
+  assert.equal(editor.render().props.open, false)
+  await editor.render().props.onOpenChange(true)
+  assert.equal(editor.render().props.open, false)
+  assert.deepEqual(editor.errors, [failure, 'dataset.toast.detailUnavailable'])
+
+  await editor.render().props.onOpenChange(true)
+  assert.equal(editor.render().props.open, true)
+  assert.deepEqual(editor.resets, [values])
+})
+
+test('an unmounted editor ignores late read errors', async () => {
+  const read = Promise.withResolvers()
+  const editor = mountEditor(() => read.promise)
+  const opening = editor.render().props.onOpenChange(true)
+  editor.unmount()
+  read.reject(new Error('Read failed after navigation'))
+  await opening
+  assert.deepEqual(editor.resets, [])
+  assert.deepEqual(editor.errors, [])
+})

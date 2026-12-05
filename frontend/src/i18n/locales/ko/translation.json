@@ -799,6 +799,7 @@
   "dataset.form.weburlLabel": "{{type}} 저장소 주소",
   "dataset.tags.description": "{{type}}에 태그를 추가하여 분류 및 검색이 가능합니다",
   "dataset.tags.label": "{{type}} 태그",
+  "dataset.toast.detailUnavailable": "최신 정보를 불러올 수 없습니다. 네트워크 연결과 목록에 리소스가 있는지 확인한 후 다시 시도하세요.",
   "dataset.toast.failure": "업데이트 실패, 네트워크 또는 데이터 형식을 확인하세요",
   "dataset.toast.success": "{{name}} 업데이트 성공",
   "dataset.type.dataset": "데이터셋",
