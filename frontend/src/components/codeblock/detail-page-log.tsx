@@ -15,9 +15,13 @@
  */
 import { cn } from '@/lib/utils'
 
-import LoadingCircleIcon from '../icon/loading-circle-icon'
 import { LogCard } from './log-dialog'
-import { ContainerSelect, PodNamespacedName, TableCellForm } from './pod-container-dialog'
+import {
+  ContainerSelect,
+  PodContainerLoadState,
+  PodNamespacedName,
+  TableCellForm,
+} from './pod-container-dialog'
 import { usePodContainerSelection } from './use-pod-container-selection'
 
 export default function DetailPageLog({
@@ -33,17 +37,18 @@ export default function DetailPageLog({
   }[]
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const { containers, selectedContainer, setSelectedContainer } = usePodContainerSelection(
-    namespace,
-    podName
-  )
+  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName)
 
   return (
     <>
       {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-_300px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
+        <PodContainerLoadState
+          className="h-[calc(100vh_-_300px)]"
+          isError={isError}
+          isFetching={isFetching}
+          onRefresh={namespace && podName ? () => void refetch() : undefined}
+        />
       ) : (
         <div className="grid h-[calc(100vh_-_300px)] w-full gap-6 md:grid-cols-3 xl:grid-cols-4">
           {namespacedName && selectedContainer && (

@@ -16,12 +16,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
+import { ContainerInfo } from '@/services/api/tool'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-export const podContainersQueryKey = (namespace?: string, podName?: string) =>
-  ['log', 'containers', namespace, podName] as const
+import { podContainersQueryOptions } from './pod-log-query'
 
 function findSelectedContainer(containers: ContainerInfo[] | undefined, name?: string) {
   return (
@@ -45,20 +44,27 @@ export function usePodContainerSelection(
       ? selection?.name
       : undefined
 
-  const { data: containers } = useQuery({
-    queryKey: podContainersQueryKey(namespace, podName),
-    queryFn: () => apiGetPodContainers(namespace, podName),
+  const {
+    data: containers,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery({
+    ...podContainersQueryOptions(namespace, podName),
     select: (response) => response.data.containers.filter((container) => container.name),
     enabled: !!namespace && !!podName,
     refetchInterval: (query) => {
-      if (!pollUntilReady || query.state.status === 'error') return false
       const container = findSelectedContainer(query.state.data?.data.containers, name)
-      return !container || container.state.waiting ? REFETCH_INTERVAL : false
+      if (!pollUntilReady || container?.state.terminated) return false
+      return !container?.state.running || query.state.status === 'error' ? REFETCH_INTERVAL : false
     },
   })
 
   return {
     containers,
+    isError,
+    isFetching,
+    refetch,
     selectedContainer: findSelectedContainer(containers, name),
     setSelectedContainer: (container: ContainerInfo) =>
       setSelection({ namespace, podName, name: container.name }),

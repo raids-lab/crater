@@ -672,8 +672,8 @@ export const apiJobLock = (params: JobLockDuration & { name: string }) =>
 export const apiJobGetDetail = (jobName: string) =>
   apiV1Get<IResponse<IJupyterDetail>>(`${JOB_URL}/${jobName}/detail`)
 
-export const apiJobGetPods = (jobName: string) =>
-  apiV1Get<IResponse<PodDetail[]>>(`${JOB_URL}/${jobName}/pods`)
+export const apiJobGetPods = (jobName: string, signal?: AbortSignal) =>
+  apiV1Get<IResponse<PodDetail[]>>(`${JOB_URL}/${jobName}/pods`, { signal })
 
 export const apiJobGetYaml = (jobName: string) =>
   apiV1Get<IResponse<string>>(`${JOB_URL}/${jobName}/yaml`)
