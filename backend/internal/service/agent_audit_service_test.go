@@ -145,7 +145,7 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 			detail, err := s.GetAuditForAdmin(ctx, id)
 			mustAgentTestNoError(t, err)
 			mustAgentTestLength(t, len(detail.Runs), 1)
-			assertAuditNavigationSucceeded(t, &detail.Runs[0])
+			assertAuditNavigationSucceeded(t, &detail.Runs[0], agentActionOptionsError)
 
 			failed, err := s.PrepareRun(ctx, 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 			mustAgentTestNoError(t, err)
@@ -155,7 +155,7 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 			detail, err = s.GetAuditForAdmin(ctx, id)
 			mustAgentTestNoError(t, err)
 			mustAgentTestLength(t, len(detail.Runs), 2)
-			assertAuditNavigationSucceeded(t, &detail.Runs[0])
+			assertAuditNavigationSucceeded(t, &detail.Runs[0], "")
 			if run := detail.Runs[1]; run.ID != failed.RunID || !run.FormAssistance ||
 				run.Status != AgentRunStatusFailed || run.FailureReason != "timeout" || len(run.Tools) != 0 {
 				t.Fatalf("unexpected failed assistance run: %+v", run)
@@ -174,7 +174,7 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 			detail, err = s.GetAuditForAdmin(ctx, id)
 			mustAgentTestNoError(t, err)
 			mustAgentTestLength(t, len(detail.Runs), 2+len(wantProposals))
-			assertAuditNavigationSucceeded(t, &detail.Runs[0])
+			assertAuditNavigationSucceeded(t, &detail.Runs[0], "")
 			for index, want := range wantProposals {
 				run := detail.Runs[index+2]
 				if run.ID != want.id || !run.FormAssistance || run.Status != AgentRunStatusCompleted {
@@ -185,6 +185,63 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 			}
 			mustAgentTestLength(t, len(detail.Messages[1].Tools), 0)
 			mustAgentTestLength(t, len(detail.UnattributedTools), 0)
+		})
+	}
+}
+
+func TestAdminAgentAuditPreRunAssistanceUsesAllowlistAndTrigger(t *testing.T) {
+	t.Parallel()
+	const syntheticDetail = "synthetic-form-option-detail"
+	for _, tc := range []struct {
+		name, raw, want string
+		assistForm      bool
+		triggerMessage  string
+		triggerTool     string
+	}{
+		{name: "waiting", raw: agentActionWaiting, want: agentActionWaiting, assistForm: true},
+		{name: "options failed", raw: agentActionOptionsError, want: agentActionOptionsError, assistForm: true},
+		{name: "skipped", raw: agentActionSkipped, want: agentActionSkipped, assistForm: true},
+		{name: "unknown status", raw: syntheticDetail, assistForm: true},
+		{name: "navigation only", raw: agentActionOptionsError},
+		{name: "a different action ran", raw: agentActionWaiting, want: agentActionWaiting,
+			assistForm: true, triggerMessage: "answer", triggerTool: "other"},
+		{name: "same tool ID from another message", raw: agentActionOptionsError, want: agentActionOptionsError,
+			assistForm: true, triggerMessage: "earlier-answer", triggerTool: "navigate"},
+		{name: "matching run supersedes stale preparation", raw: agentActionOptionsError,
+			assistForm: true, triggerMessage: "answer", triggerTool: "navigate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := []model.AgentRun{{ID: "chat", Status: AgentRunStatusCompleted, TriggerMessageID: "question"}}
+			if tc.triggerTool != "" {
+				runs = append(runs, model.AgentRun{
+					ID: "continuation", Status: AgentRunStatusCompleted,
+					TriggerMessageID: tc.triggerMessage, TriggerToolCallID: tc.triggerTool,
+				})
+			}
+			parts, err := json.Marshal([]map[string]any{{
+				"type": agentToolNavigate, "toolCallId": "navigate", "state": agentToolStateAvailable,
+				"input": map[string]any{"assistForm": tc.assistForm, "private": syntheticDetail},
+				"output": map[string]string{
+					"status": agentActionAccepted, "assistanceStatus": tc.raw, "error": syntheticDetail,
+				},
+			}})
+			mustAgentTestNoError(t, err)
+			messages := []model.AgentMessage{{ID: "answer", Role: agentRoleAssistant, RunID: &runs[0].ID, Parts: parts}}
+			detail := buildAdminAgentAudit(runs, messages, time.Now())
+			mustAgentTestLength(t, len(detail.Runs), len(runs))
+			mustAgentTestLength(t, len(detail.Runs[0].Tools), 1)
+			assertAdminAuditTool(t, detail.Runs[0].Tools[0], AdminAgentAuditTool{
+				Name: "navigate_to_page", Status: "success", AssistanceStatus: tc.want,
+			})
+			payload, err := json.Marshal(detail)
+			mustAgentTestNoError(t, err)
+			body := string(payload)
+			if strings.Contains(body, syntheticDetail) {
+				t.Fatalf("audit leaked form option diagnostics: %s", body)
+			}
+			if tc.want == "" && strings.Contains(body, "assistanceStatus") {
+				t.Fatalf("unexpected preparation status in audit: %s", body)
+			}
 		})
 	}
 }
@@ -220,13 +277,15 @@ func persistAuditTestProposal(
 	return run.RunID
 }
 
-func assertAuditNavigationSucceeded(t *testing.T, run *AdminAgentAuditRun) {
+func assertAuditNavigationSucceeded(t *testing.T, run *AdminAgentAuditRun, assistanceStatus string) {
 	t.Helper()
 	if run.FormAssistance || run.Status != AgentRunStatusCompleted {
 		t.Fatalf("navigation's original run changed: %+v", run)
 	}
 	mustAgentTestLength(t, len(run.Tools), 3)
-	assertAdminAuditTool(t, run.Tools[1], AdminAgentAuditTool{Name: "navigate_to_page", Status: "success"})
+	assertAdminAuditTool(t, run.Tools[1], AdminAgentAuditTool{
+		Name: "navigate_to_page", Status: "success", AssistanceStatus: assistanceStatus,
+	})
 }
 
 func TestAdminAgentAuditShowsOverdueRunWithoutCompletingIt(t *testing.T) {

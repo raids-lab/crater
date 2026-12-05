@@ -17738,6 +17738,15 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AdminAgentAuditTool": {
             "type": "object",
             "properties": {
+                "assistanceStatus": {
+                    "description": "AssistanceStatus summarizes the form preparation step before a continuation exists.",
+                    "type": "string",
+                    "enum": [
+                        "waiting",
+                        "options-error",
+                        "skipped"
+                    ]
+                },
                 "name": {
                     "type": "string"
                 },

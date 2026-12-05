@@ -2284,6 +2284,14 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentAuditTool:
     properties:
+      assistanceStatus:
+        description: AssistanceStatus summarizes the form preparation step before
+          a continuation exists.
+        enum:
+        - waiting
+        - options-error
+        - skipped
+        type: string
       name:
         type: string
       status:

@@ -203,6 +203,7 @@ export interface AdminAgentAuditTool {
     | 'superseded'
     | 'awaitingConfirmation'
     | 'unknown'
+  assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
 }
 
 export interface AdminAgentAuditMessage {

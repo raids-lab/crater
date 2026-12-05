@@ -48,29 +48,38 @@ type AdminAgentAuditRun struct {
 type AdminAgentAuditTool struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	// AssistanceStatus summarizes the form preparation step before a continuation exists.
+	AssistanceStatus string `json:"assistanceStatus,omitempty" enums:"waiting,options-error,skipped"`
 }
 
 type auditMessagePart struct {
-	Kind          string            `json:"type"`
-	State         string            `json:"state"`
-	Text          string            `json:"text"`
-	ProposalRunID string            `json:"proposalRunId"`
-	Input         json.RawMessage   `json:"input"`
-	OutputStatus  auditOutputStatus `json:"output"`
+	Kind          string          `json:"type"`
+	ToolCallID    string          `json:"toolCallId"`
+	State         string          `json:"state"`
+	Text          string          `json:"text"`
+	ProposalRunID string          `json:"proposalRunId"`
+	Input         json.RawMessage `json:"input"`
+	Output        auditToolOutput `json:"output"`
 }
 
-// auditOutputStatus reads the status of object results without retaining tool evidence.
-type auditOutputStatus string
+// auditToolOutput reads only status fields from object results.
+type auditToolOutput struct {
+	Status           string `json:"status"`
+	AssistanceStatus string `json:"assistanceStatus"`
+}
 
-func (status *auditOutputStatus) UnmarshalJSON(raw []byte) error {
-	var output struct {
-		Status string `json:"status"`
-	}
+func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
+	type fields auditToolOutput
+	*output = auditToolOutput{}
 	if len(raw) > 0 && raw[0] == '{' {
-		_ = json.Unmarshal(raw, &output)
+		_ = json.Unmarshal(raw, (*fields)(output))
 	}
-	*status = auditOutputStatus(output.Status)
 	return nil
+}
+
+type auditActionKey struct {
+	messageID  string
+	toolCallID string
 }
 
 func (s *AgentConversationService) GetAuditForAdmin(ctx context.Context, conversationID string) (*AdminAgentAuditDetail, error) {
@@ -106,6 +115,7 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 		Messages: make([]AdminAgentAuditMessage, 0, len(messages)),
 	}
 	runIndexes := make(map[string]int, len(runs))
+	continuedActions := make(map[auditActionKey]struct{})
 	for index := range runs {
 		run := &runs[index]
 		auditRun := AdminAgentAuditRun{
@@ -124,10 +134,13 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 		}
 		detail.Runs[index] = auditRun
 		runIndexes[run.ID] = index
+		if run.TriggerToolCallID != "" {
+			continuedActions[auditActionKey{run.TriggerMessageID, run.TriggerToolCallID}] = struct{}{}
+		}
 	}
 	for index := range messages {
 		message := &messages[index]
-		auditMessage := summarizeAuditMessage(message, runs, detail.Runs, runIndexes)
+		auditMessage := summarizeAuditMessage(message, runs, detail.Runs, runIndexes, continuedActions)
 		if message.SupersededAt == nil {
 			detail.Messages = append(detail.Messages, auditMessage)
 		} else {
@@ -138,7 +151,8 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 }
 
 func summarizeAuditMessage(
-	message *model.AgentMessage, runs []model.AgentRun, auditRuns []AdminAgentAuditRun, runIndexes map[string]int,
+	message *model.AgentMessage, runs []model.AgentRun, auditRuns []AdminAgentAuditRun,
+	runIndexes map[string]int, continuedActions map[auditActionKey]struct{},
 ) AdminAgentAuditMessage {
 	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role}
 	var parts []auditMessagePart
@@ -153,8 +167,9 @@ func summarizeAuditMessage(
 			continue
 		}
 		tool := AdminAgentAuditTool{
-			Name:   auditToolName(part.Kind),
-			Status: auditToolStatus(part.Kind, part.State, string(part.OutputStatus)),
+			Name:             auditToolName(part.Kind),
+			Status:           auditToolStatus(part.Kind, part.State, part.Output.Status),
+			AssistanceStatus: auditFormAssistanceStatus(part, message.ID, continuedActions),
 		}
 		if runIndex, ok := auditToolRunIndex(part, message, runs, runIndexes); ok {
 			auditRuns[runIndex].Tools = append(auditRuns[runIndex].Tools, tool)
@@ -164,6 +179,27 @@ func summarizeAuditMessage(
 	}
 	auditMessage.Text = text.String()
 	return auditMessage
+}
+
+func auditFormAssistanceStatus(part *auditMessagePart, messageID string, continuedActions map[auditActionKey]struct{}) string {
+	if part.Kind != agentToolNavigate || part.ToolCallID == "" ||
+		part.State != agentToolStateAvailable || part.Output.Status != agentActionAccepted {
+		return ""
+	}
+	// A persisted Run is authoritative even if an older tool result still has a preparation status.
+	if _, started := continuedActions[auditActionKey{messageID, part.ToolCallID}]; started {
+		return ""
+	}
+	switch part.Output.AssistanceStatus {
+	case agentActionWaiting, agentActionOptionsError, agentActionSkipped:
+		var input struct {
+			AssistForm bool `json:"assistForm"`
+		}
+		if json.Unmarshal(part.Input, &input) == nil && input.AssistForm {
+			return part.Output.AssistanceStatus
+		}
+	}
+	return ""
 }
 
 func auditToolRunIndex(

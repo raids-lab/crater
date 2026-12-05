@@ -38,7 +38,7 @@ function AuditTools({
       )}
       <ul className="flex flex-wrap gap-2" aria-label={t('agentAudit.tools')}>
         {tools.map((tool, index) => (
-          <li key={index}>
+          <li key={index} className="flex flex-wrap gap-2">
             <Badge variant={tool.status === 'error' ? 'destructive' : 'outline'}>
               {tool.name === 'unknown'
                 ? t('agentAudit.unknownTool')
@@ -50,6 +50,16 @@ function AuditTools({
                     `craterAgent.toolStatus.${tool.status === 'canceled' ? 'cancelled' : tool.status}`
                   )}
             </Badge>
+            {tool.assistanceStatus && (
+              <Badge
+                variant={tool.assistanceStatus === 'options-error' ? 'destructive' : 'outline'}
+                className="max-w-full whitespace-normal"
+              >
+                {t('agentAudit.assistance.label')}
+                <span aria-hidden="true">·</span>
+                {t(`agentAudit.assistance.${tool.assistanceStatus}`)}
+              </Badge>
+            )}
           </li>
         ))}
       </ul>
