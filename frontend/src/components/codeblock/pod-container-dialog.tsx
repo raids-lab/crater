@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Select,
@@ -28,7 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
+import { ContainerInfo } from '@/services/api/tool'
 
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
@@ -41,6 +42,7 @@ import ResourceBadges from '../badge/resource-badges'
 import TipBadge from '../badge/tip-badge'
 import { TimeDistance } from '../custom/time-distance'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
+import { usePodContainerSelection } from './use-pod-container-selection'
 
 export interface PodNamespacedName {
   namespace: string
@@ -72,7 +74,7 @@ export function ContainerSelect({
 }) {
   return (
     <Select
-      defaultValue={currentContainer.name}
+      value={currentContainer.name}
       onValueChange={(name) => {
         const container = containers.find((container) => container.name === name)
         if (container) {
@@ -228,46 +230,61 @@ export const TableCellForm = ({
   )
 }
 
+export function PodContainerLoadState({
+  className,
+  isError,
+  isFetching,
+  onRefresh,
+}: {
+  className?: string
+  isError: boolean
+  isFetching: boolean
+  onRefresh?: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className={cn('flex w-full flex-col items-center justify-center gap-3', className)}>
+      {isError ? (
+        <p role="alert" className="text-muted-foreground text-sm">
+          {t('jobs.logs.containerLoadError')}
+        </p>
+      ) : (
+        <LoadingCircleIcon />
+      )}
+      {onRefresh && (
+        <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={onRefresh}>
+          {t(isError ? 'dataList.retry' : 'jobs.logs.refreshContainers')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 function Content({
   namespacedName,
   ActionComponent,
+  pollUntilReady,
 }: {
   namespacedName?: PodNamespacedName
+  pollUntilReady: boolean
   ActionComponent: React.ComponentType<{
     namespacedName: PodNamespacedName
     selectedContainer: ContainerInfo
   }>
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
-
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName, pollUntilReady)
 
   return (
     <>
       {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-190px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
+        <PodContainerLoadState
+          className="h-[calc(100vh_-190px)]"
+          isError={isError}
+          isFetching={isFetching}
+          onRefresh={namespace && podName ? () => void refetch() : undefined}
+        />
       ) : (
         <div className="grid h-[calc(100vh_-190px)] w-full min-w-0 gap-6 md:grid-cols-3 xl:grid-cols-4">
           {namespacedName && selectedContainer && (
@@ -339,7 +356,11 @@ export function PodContainerDialog({
             <TipBadge title={type} className="uppercase" />
           </DialogTitle>
         </DialogHeader>
-        <Content namespacedName={namespacedName} ActionComponent={ActionComponent} />
+        <Content
+          namespacedName={namespacedName}
+          ActionComponent={ActionComponent}
+          pollUntilReady={type === 'log'}
+        />
       </DialogContent>
     </Dialog>
   )

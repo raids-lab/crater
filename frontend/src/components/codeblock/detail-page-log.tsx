@@ -13,16 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
-
-import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
-
 import { cn } from '@/lib/utils'
 
-import LoadingCircleIcon from '../icon/loading-circle-icon'
 import { LogCard } from './log-dialog'
-import { ContainerSelect, PodNamespacedName, TableCellForm } from './pod-container-dialog'
+import {
+  ContainerSelect,
+  PodContainerLoadState,
+  PodNamespacedName,
+  TableCellForm,
+} from './pod-container-dialog'
+import { usePodContainerSelection } from './use-pod-container-selection'
 
 export default function DetailPageLog({
   namespacedName,
@@ -37,35 +37,18 @@ export default function DetailPageLog({
   }[]
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
-
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName)
 
   return (
     <>
       {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-_300px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
+        <PodContainerLoadState
+          className="h-[calc(100vh_-_300px)]"
+          isError={isError}
+          isFetching={isFetching}
+          onRefresh={namespace && podName ? () => void refetch() : undefined}
+        />
       ) : (
         <div className="grid h-[calc(100vh_-_300px)] w-full gap-6 md:grid-cols-3 xl:grid-cols-4">
           {namespacedName && selectedContainer && (

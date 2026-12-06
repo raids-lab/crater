@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Pause, Play, PlayCircle, Square } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useResizeObserver } from 'usehooks-ts'
 import { useCopyToClipboard } from 'usehooks-ts'
@@ -45,6 +46,7 @@ import {
   PodContainerDialogProps,
   PodNamespacedName,
 } from './pod-container-dialog'
+import { podContainersQueryOptions, podLogQueryKey, podLogQueryOptions } from './pod-log-query'
 
 const DEFAULT_TAIL_LINES = 500
 
@@ -74,6 +76,7 @@ export function LogCard({
   namespacedName: PodNamespacedName
   selectedContainer: ContainerInfo
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
   const [timestamps, setTimestamps] = useState(false)
@@ -91,34 +94,28 @@ export function LogCard({
   const [streamedLogs, setStreamedLogs] = useState<string[]>([]) // 新增：存储流式日志
   const streamAbortController = useRef<AbortController | null>(null) // 新增：用于取消 fetch 请求
 
-  const { data: logText, refetch } = useQuery({
-    queryKey: [
-      'logtext',
-      namespacedName.namespace,
-      namespacedName.name,
-      selectedContainer.name,
-      'log',
+  const {
+    data: logText,
+    isPending,
+    isError,
+    refetch,
+  } = useQuery({
+    ...podLogQueryOptions(queryClient, namespacedName, selectedContainer, {
       tailLines,
       timestamps,
-    ],
-    queryFn: () =>
-      apiGetPodContainerLog(namespacedName.namespace, namespacedName.name, selectedContainer.name, {
-        tailLines: tailLines,
-        timestamps: timestamps,
-        follow: false,
-        previous: false,
-      }),
-    select: (res) => {
-      // 使用改进的方法解码base64字符串为UTF-8文本
-      return decodeBase64ToUtf8(res.data)
-    },
-    enabled:
-      !selectedContainer.state.waiting &&
-      !!namespacedName.namespace &&
-      !!namespacedName.name &&
-      !!selectedContainer?.name &&
-      !!tailLines,
+      streaming,
+    }),
+    select: decodeBase64ToUtf8,
   })
+
+  let emptyLogMessage = t('jobs.logs.empty')
+  if (selectedContainer.state.waiting) {
+    emptyLogMessage = t('jobs.logs.waiting')
+  } else if (isPending) {
+    emptyLogMessage = t('jobs.logs.loading')
+  } else if (isError) {
+    emptyLogMessage = t('jobs.logs.loadError')
+  }
 
   const { mutate: downloadAllLog } = useMutation({
     mutationFn: () =>
@@ -165,11 +162,27 @@ export function LogCard({
     downloadAllLog()
   }
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
+    const { namespace, name } = namespacedName
+    const refreshContainers = queryClient.invalidateQueries(
+      { queryKey: podContainersQueryOptions(namespace, name).queryKey, exact: true },
+      { cancelRefetch: false }
+    )
     setTailLines(DEFAULT_TAIL_LINES)
     setCopied(false)
     setTimestamps(false)
-    void queryClient.invalidateQueries({ queryKey: ['logtext'] })
+    await refreshContainers
+    await queryClient.invalidateQueries(
+      {
+        queryKey: [
+          ...podLogQueryKey(namespacedName, selectedContainer.name),
+          DEFAULT_TAIL_LINES,
+          false,
+        ],
+        exact: true,
+      },
+      { cancelRefetch: false }
+    )
   }
 
   // scroll to bottom when init
@@ -337,20 +350,27 @@ export function LogCard({
                   </Button>
                 </div>
               )}
-              <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
-                {streaming ? streamedLogs.join('') : logText}
-              </pre>
+              {streaming || logText ? (
+                <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
+                  {streaming ? streamedLogs.join('') : logText}
+                </pre>
+              ) : (
+                <p className="text-muted-foreground px-3 py-3 text-sm" role="status">
+                  {emptyLogMessage}
+                </p>
+              )}
             </div>
             <ScrollBar orientation="horizontal" />
           </ScrollArea>
           <ButtonGroup className="border-input bg-background text-foreground absolute top-5 right-5 rounded-md border">
             <TooltipButton
-              tooltipContent="刷新"
+              tooltipContent={t('jobs.logs.refresh')}
               onClick={handleRefresh}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              title="刷新"
+              title={t('jobs.logs.refresh')}
+              aria-label={t('jobs.logs.refresh')}
             >
               <RefreshCcw className="size-4" />
             </TooltipButton>
