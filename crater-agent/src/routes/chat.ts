@@ -4,9 +4,12 @@ import {
   createUIMessageStreamResponse,
   generateId,
   generateText,
+  getToolName,
+  isToolUIPart,
   safeValidateUIMessages,
   type UIMessage,
   type UIMessageChunk,
+  type UIMessageStreamOnEndCallback,
   toUIMessageStream,
 } from "ai";
 import { Hono } from "hono";
@@ -23,6 +26,7 @@ import {
   type AgentIdentity,
 } from "../page-context.js";
 import { selectSkill } from "../skills/select.js";
+import { platformReadTools } from "../skills/types.js";
 
 const chatBodySchema = z.object({
   runId: z.uuid(),
@@ -39,6 +43,15 @@ const titleBodySchema = z.object({
 const totalTimeoutMs = 4 * 60 * 1_000;
 const stepTimeoutMs = 90 * 1_000;
 const runCompletionAttemptTimeoutMs = 5_000;
+const platformReadToolNames = new Set<string>(platformReadTools);
+const confirmationToolNames = new Set([
+  "navigate_to_page",
+  "navigate_to_job_detail",
+  "propose_form_patch",
+]);
+const missingReadOnlyAnswerMessage = "已取得查询结果，但未生成最终答复，请重试";
+const failedReadOnlyQueryMessage = "查询失败，未生成最终答复，请重试";
+const failedConfirmationMessage = "后续操作失败，未收到进一步说明，请重试";
 const titleSystemPrompt = `你是 Crater 平台的会话标题生成器。
 根据用户首条消息概括其核心意图，生成一个可在历史列表中快速识别的标题。
 中文标题建议 6至16个字；英文标题建议 3至10个单词。
@@ -122,6 +135,15 @@ export function createChatRoutes(config: AgentConfig) {
         400,
       );
     }
+    const previousPartCount = messages.at(-1)?.parts.length ?? 0;
+    const onEnd: UIMessageStreamOnEndCallback<UIMessage> = (event) =>
+      completeStreamRun(
+        config,
+        contextToken,
+        parsed.data.runId,
+        event,
+        event.isContinuation ? previousPartCount : 0,
+      );
     const form = parsed.data.pageContext?.form;
     if (
       form &&
@@ -169,13 +191,7 @@ export function createChatRoutes(config: AgentConfig) {
             },
           });
         },
-        onEnd: async (event) =>
-          persistRunCompletion(
-            config,
-            contextToken,
-            parsed.data.runId,
-            completionFromStreamEvent(event),
-          ),
+        onEnd,
       });
       return createUIMessageStreamResponse({
         stream: withStreamErrorMessages(stream),
@@ -210,13 +226,7 @@ export function createChatRoutes(config: AgentConfig) {
           originalMessages: messages,
           onError: (error) => publicErrorMessage(error),
           generateMessageId: generateId,
-          onEnd: async (event) =>
-            persistRunCompletion(
-              config,
-              contextToken,
-              parsed.data.runId,
-              completionFromStreamEvent(event),
-            ),
+          onEnd,
         }),
       ),
     });
@@ -424,22 +434,99 @@ export function boundRunCompletion(completion: RunCompletion): RunCompletion {
   };
 }
 
-function completionFromStreamEvent(event: {
-  isAborted: boolean;
-  outcome: { status: string; error?: unknown };
-  responseMessage: UIMessage;
-}): RunCompletion {
+class MissingReadOnlyAnswerError extends Error {}
+
+function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
+  const lastRead = parts.findLastIndex(
+    (part) =>
+      isToolUIPart(part) && platformReadToolNames.has(getToolName(part)),
+  );
+  if (
+    lastRead === -1 ||
+    parts.some(
+      (part) =>
+        isToolUIPart(part) &&
+        part.state === "input-available" &&
+        confirmationToolNames.has(getToolName(part)),
+    )
+  ) {
+    return undefined;
+  }
+
+  // A tool-using step can contain a preamble or a useful partial answer.
+  // Keep its text, but only a later model step can close the turn.
+  const lastTool = parts.findLastIndex(isToolUIPart);
+  const answerStep = parts.findIndex(
+    (part, index) => index > lastTool && part.type === "step-start",
+  );
+  if (
+    answerStep !== -1 &&
+    parts
+      .slice(answerStep + 1)
+      .some((part) => part.type === "text" && part.text.trim().length > 0)
+  ) {
+    return undefined;
+  }
+  if (
+    parts
+      .slice(lastRead + 1)
+      .some(
+        (part) =>
+          isToolUIPart(part) &&
+          part.state === "output-error" &&
+          confirmationToolNames.has(getToolName(part)),
+      )
+  ) {
+    return failedConfirmationMessage;
+  }
+  return parts.some(
+    (part) =>
+      isToolUIPart(part) &&
+      platformReadToolNames.has(getToolName(part)) &&
+      part.state === "output-available",
+  )
+    ? missingReadOnlyAnswerMessage
+    : failedReadOnlyQueryMessage;
+}
+
+async function completeStreamRun(
+  config: AgentConfig,
+  contextToken: string,
+  runId: string,
+  event: {
+    isAborted: boolean;
+    outcome: { status: string; error?: unknown };
+    responseMessage: UIMessage;
+  },
+  previousPartCount: number,
+) {
+  const message = event.responseMessage;
   if (event.isAborted || event.outcome.status === "aborted") {
-    return { status: "canceled", message: event.responseMessage };
+    return persistRunCompletion(config, contextToken, runId, {
+      status: "canceled",
+      message,
+    });
   }
   if (event.outcome.status === "failed") {
-    return {
+    return persistRunCompletion(config, contextToken, runId, {
       status: "failed",
-      message: event.responseMessage,
+      message,
       error: publicErrorMessage(event.outcome.error),
-    };
+    });
   }
-  return { status: "completed", message: event.responseMessage };
+  const error = readOnlyAnswerError(message.parts.slice(previousPartCount));
+  if (error) {
+    await persistRunCompletion(config, contextToken, runId, {
+      status: "failed",
+      message,
+      error,
+    });
+    throw new MissingReadOnlyAnswerError(error);
+  }
+  return persistRunCompletion(config, contextToken, runId, {
+    status: "completed",
+    message,
+  });
 }
 
 async function persistRunCompletion(
@@ -564,6 +651,9 @@ function fallbackConversationTitle(firstMessage: string): string {
 }
 
 function publicErrorMessage(error: unknown): string {
+  if (error instanceof MissingReadOnlyAnswerError) {
+    return error.message;
+  }
   if (
     error instanceof Error &&
     error.message.includes("message storage limit")
