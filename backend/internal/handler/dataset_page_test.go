@@ -38,6 +38,7 @@ import (
 	"github.com/raids-lab/crater/internal/middleware"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 func newDatasetPageTestRouter(t *testing.T, visibleIDs []uint) *gin.Engine {
@@ -196,6 +197,10 @@ func TestDatasetReadScopeAndHistoricalPaths(t *testing.T) {
 
 func TestDatasetSharedUsersReturnsCompleteArray(t *testing.T) {
 	router := newDatasetPageTestRouter(t, []uint{1})
+	cfg := config.GetConfig()
+	previousFields := cfg.UserFields
+	t.Cleanup(func() { cfg.UserFields = previousFields })
+	cfg.UserFields = map[string]config.UserFieldConfig{"nickname": {ShowToAll: true}}
 	db := query.User.WithContext(t.Context()).UnderlyingDB().Session(&gorm.Session{NewDB: true})
 	for id := uint(2); id <= 14; id++ {
 		if id > 2 {
@@ -217,6 +222,10 @@ func TestDatasetSharedUsersReturnsCompleteArray(t *testing.T) {
 		assertDatasetSharedUsers(t, recorder, suffix)
 	}
 
+	// Private nicknames must fall back even when the caller owns the dataset.
+	cfg.UserFields["nickname"] = config.UserFieldConfig{}
+	assertDatasetSharedUsersPrivate(t, router)
+
 	// The unshared dataset must return an empty array, not null or other datasets' users.
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/dataset/3/usersIn", http.NoBody))
@@ -226,6 +235,25 @@ func TestDatasetSharedUsersReturnsCompleteArray(t *testing.T) {
 	}
 	if recorder.Code != http.StatusOK || empty.Code != resputil.OK || empty.Data == nil || len(empty.Data) != 0 {
 		t.Fatalf("unexpected empty shared-user list: %s", recorder.Body.String())
+	}
+}
+
+func assertDatasetSharedUsersPrivate(t *testing.T, router *gin.Engine) {
+	t.Helper()
+	privateRecorder := httptest.NewRecorder()
+	router.ServeHTTP(privateRecorder, httptest.NewRequest(http.MethodGet, "/v1/dataset/1/usersIn", http.NoBody))
+	var private resputil.Response[[]UserOfDatasetResp]
+	if err := json.Unmarshal(privateRecorder.Body.Bytes(), &private); err != nil {
+		t.Fatal(err)
+	}
+	if privateRecorder.Code != http.StatusOK || private.Code != resputil.OK || len(private.Data) != 14 {
+		t.Fatalf("unexpected private shared-user list: %s", privateRecorder.Body.String())
+	}
+	for i := range private.Data {
+		row := &private.Data[i]
+		if row.UserInfo.Data().Nickname != row.Name {
+			t.Fatalf("private nickname disclosed: %+v", row)
+		}
 	}
 }
 
