@@ -85,6 +85,13 @@ func TestAdminAgentAuditPostgresReadsOneSnapshot(t *testing.T) {
 	mustAgentTestEqual(t, latest.Messages[1].ID, reply.ID)
 }
 
+func TestAdminAgentAuditPostgresFormPreparationRetries(t *testing.T) {
+	testAdminAgentAuditFormPreparationRetries(t, func(t *testing.T) *AgentConversationService {
+		db, _ := newAgentAuditPostgresDB(t)
+		return NewAgentConversationService(db)
+	})
+}
+
 func BenchmarkAdminAgentAuditLongConversation(b *testing.B) {
 	db, _ := newAgentAuditPostgresDB(b)
 	s := NewAgentConversationService(db)

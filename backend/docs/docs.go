@@ -17739,7 +17739,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "assistanceStatus": {
-                    "description": "AssistanceStatus summarizes the form preparation step before a continuation exists.",
+                    "description": "AssistanceStatus summarizes the current preparation before its continuation exists.",
                     "type": "string",
                     "enum": [
                         "waiting",

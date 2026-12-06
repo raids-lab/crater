@@ -49,7 +49,7 @@ type AdminAgentAuditTool struct {
 	Name   string `json:"name"`
 	Status string `json:"status" enums:"waiting,success,error,canceled,superseded,awaitingConfirmation,skipped,partial,unavailable,unknown"`
 	Reused bool   `json:"reused,omitempty"`
-	// AssistanceStatus summarizes the form preparation step before a continuation exists.
+	// AssistanceStatus summarizes the current preparation before its continuation exists.
 	AssistanceStatus string `json:"assistanceStatus,omitempty" enums:"waiting,options-error,skipped"`
 }
 
@@ -65,10 +65,11 @@ type auditMessagePart struct {
 
 // auditToolOutput reads only status fields from object results.
 type auditToolOutput struct {
-	Status           string `json:"status"`
-	AssistanceStatus string `json:"assistanceStatus"`
-	ExecutionStatus  string `json:"executionStatus"`
-	DataAvailability string `json:"dataAvailability"`
+	Status                string `json:"status"`
+	AssistanceStatus      string `json:"assistanceStatus"`
+	PreparationAfterRunID string `json:"preparationAfterRunId"`
+	ExecutionStatus       string `json:"executionStatus"`
+	DataAvailability      string `json:"dataAvailability"`
 }
 
 func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
@@ -118,7 +119,7 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 		Messages: make([]AdminAgentAuditMessage, 0, len(messages)),
 	}
 	runIndexes := make(map[string]int, len(runs))
-	continuedActions := make(map[auditActionKey]struct{})
+	actionRuns := make(map[auditActionKey]*model.AgentRun)
 	for index := range runs {
 		run := &runs[index]
 		auditRun := AdminAgentAuditRun{
@@ -138,12 +139,16 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 		detail.Runs[index] = auditRun
 		runIndexes[run.ID] = index
 		if run.TriggerToolCallID != "" {
-			continuedActions[auditActionKey{run.TriggerMessageID, run.TriggerToolCallID}] = struct{}{}
+			key := auditActionKey{run.TriggerMessageID, run.TriggerToolCallID}
+			// Runs are ordered by start time. An active continuation owns the action.
+			if previous := actionRuns[key]; previous == nil || previous.Status != AgentRunStatusRunning {
+				actionRuns[key] = run
+			}
 		}
 	}
 	for index := range messages {
 		message := &messages[index]
-		auditMessage := summarizeAuditMessage(message, runs, detail.Runs, runIndexes, continuedActions)
+		auditMessage := summarizeAuditMessage(message, runs, detail.Runs, runIndexes, actionRuns)
 		if message.SupersededAt == nil {
 			detail.Messages = append(detail.Messages, auditMessage)
 		} else {
@@ -155,7 +160,7 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 
 func summarizeAuditMessage(
 	message *model.AgentMessage, runs []model.AgentRun, auditRuns []AdminAgentAuditRun,
-	runIndexes map[string]int, continuedActions map[auditActionKey]struct{},
+	runIndexes map[string]int, actionRuns map[auditActionKey]*model.AgentRun,
 ) AdminAgentAuditMessage {
 	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role}
 	var parts []auditMessagePart
@@ -173,7 +178,7 @@ func summarizeAuditMessage(
 			Name:             auditToolName(part.Kind),
 			Status:           auditToolStatus(part.Kind, part.State, &part.Output),
 			Reused:           part.State == agentToolStateAvailable && part.Output.ExecutionStatus == "reused",
-			AssistanceStatus: auditFormAssistanceStatus(part, message.ID, continuedActions),
+			AssistanceStatus: auditFormAssistanceStatus(part, message.ID, actionRuns),
 		}
 		if runIndex, ok := auditToolRunIndex(part, message, runs, runIndexes); ok {
 			auditRuns[runIndex].Tools = append(auditRuns[runIndex].Tools, tool)
@@ -185,13 +190,14 @@ func summarizeAuditMessage(
 	return auditMessage
 }
 
-func auditFormAssistanceStatus(part *auditMessagePart, messageID string, continuedActions map[auditActionKey]struct{}) string {
+func auditFormAssistanceStatus(part *auditMessagePart, messageID string, actionRuns map[auditActionKey]*model.AgentRun) string {
 	if part.Kind != agentToolNavigate || part.ToolCallID == "" ||
 		part.State != agentToolStateAvailable || part.Output.Status != agentActionAccepted {
 		return ""
 	}
-	// A persisted Run is authoritative even if an older tool result still has a preparation status.
-	if _, started := continuedActions[auditActionKey{messageID, part.ToolCallID}]; started {
+	// Only preparation saved after the latest finished continuation can belong to a new attempt.
+	if run := actionRuns[auditActionKey{messageID, part.ToolCallID}]; run != nil &&
+		(!isTerminalRunStatus(run.Status) || part.Output.PreparationAfterRunID != run.ID) {
 		return ""
 	}
 	switch part.Output.AssistanceStatus {

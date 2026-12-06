@@ -18,6 +18,7 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 		{"type":"tool-get_job_logs","state":"output-available","input":{"key":"test-secret"},
 			"output":{"executionStatus":"failed","reason":"test-secret"}},
 		{"type":"tool-get_resource_prices","state":"output-available","output":{"executionStatus":"skipped"}},
+		{"type":"tool-get_account_queue","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"complete"}},
 		{"type":"tool-find_job_by_pod","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"complete"}},
 		{"type":"tool-get_job_detail","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"partial","data":"test-secret"}},
 		{"type":"tool-get_node_health","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"unavailable"}},
@@ -31,6 +32,7 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 	want := []AdminAgentAuditTool{
 		{Name: "get_job_logs", Status: auditToolError},
 		{Name: "get_resource_prices", Status: "skipped"},
+		{Name: "get_account_queue", Status: "success"},
 		{Name: "find_job_by_pod", Status: "success"},
 		{Name: "get_job_detail", Status: "partial"},
 		{Name: "get_node_health", Status: "unavailable"},
@@ -228,6 +230,78 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 	}
 }
 
+func TestAdminAgentAuditFormPreparationRetries(t *testing.T) {
+	testAdminAgentAuditFormPreparationRetries(t, func(t *testing.T) *AgentConversationService {
+		return NewAgentConversationService(newAgentConversationTestDB(t))
+	})
+}
+
+func testAdminAgentAuditFormPreparationRetries(t *testing.T, serviceFor func(*testing.T) *AgentConversationService) {
+	t.Helper()
+	const optionError = `{"status":"accepted","path":"/portal/jobs/new/jupyter-job","assistanceStatus":"options-error"}`
+	for _, tc := range []struct {
+		name, statusA, preparation, output string
+		completeB                          bool
+	}{
+		{"failed A, retry error, then B", AgentRunStatusFailed, agentActionOptionsError, optionError, true},
+		{"canceled A, retry error", AgentRunStatusCanceled, agentActionOptionsError, optionError, false},
+		{"failed A, skip preparation", AgentRunStatusFailed, agentActionSkipped,
+			`{"status":"accepted","path":"/portal/jobs/new/jupyter-job","assistanceStatus":"skipped"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := serviceFor(t)
+			id, scope := prepareAgentActionFixture(t, s)
+			ctx := t.Context()
+			answer := saveAgentActionTest(t, s, id, scope.ToolCallID, scope, optionError)
+			readAudit := func(count int, preparation string) *AdminAgentAuditDetail {
+				t.Helper()
+				detail, err := s.GetAuditForAdmin(ctx, id)
+				mustAgentTestNoError(t, err)
+				mustAgentTestLength(t, len(detail.Runs), count)
+				assertAuditNavigationSucceeded(t, &detail.Runs[0], preparation)
+				return detail
+			}
+			readAudit(1, agentActionOptionsError)
+
+			runA, err := s.PrepareRun(ctx, 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+			mustAgentTestNoError(t, err)
+			assertAuditAssistanceRun(t, &readAudit(2, "").Runs[1], runA.RunID, answer.ID, AgentRunStatusRunning)
+			mustAgentTestNoError(t, s.CompleteRun(ctx, 1, AgentIdentityUser, runA.RunID, AgentRunCompletion{Status: tc.statusA}))
+			assertAuditAssistanceRun(t, &readAudit(2, "").Runs[1], runA.RunID, answer.ID, tc.statusA)
+
+			answer = saveAgentActionTest(t, s, id, scope.ToolCallID, scope, tc.output)
+			assertAuditAssistanceRun(t, &readAudit(2, tc.preparation).Runs[1], runA.RunID, answer.ID, tc.statusA)
+			if !tc.completeB {
+				return
+			}
+
+			runB, err := s.PrepareRun(ctx, 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
+			mustAgentTestNoError(t, err)
+			// A delayed preparation result cannot replace an active continuation.
+			saveAgentActionTest(t, s, id, scope.ToolCallID, scope, optionError)
+			running := readAudit(3, "")
+			assertAuditAssistanceRun(t, &running.Runs[1], runA.RunID, answer.ID, tc.statusA)
+			assertAuditAssistanceRun(t, &running.Runs[2], runB.RunID, answer.ID, AgentRunStatusRunning)
+			completeAuditTestProposal(t, s, answer, scope, "proposal-b", runB)
+			completed := readAudit(3, "")
+			assertAuditAssistanceRun(t, &completed.Runs[1], runA.RunID, answer.ID, tc.statusA)
+			assertAuditAssistanceRun(t, &completed.Runs[2], runB.RunID, answer.ID, AgentRunStatusCompleted)
+			mustAgentTestLength(t, len(completed.Runs[1].Tools), 0)
+			mustAgentTestLength(t, len(completed.Runs[2].Tools), 1)
+			assertAdminAuditTool(t, completed.Runs[2].Tools[0], AdminAgentAuditTool{
+				Name: "propose_form_patch", Status: "awaitingConfirmation",
+			})
+		})
+	}
+}
+
+func assertAuditAssistanceRun(t *testing.T, run *AdminAgentAuditRun, id, trigger, status string) {
+	t.Helper()
+	if run.ID != id || !run.FormAssistance || run.TriggerMessageID != trigger || run.Status != status {
+		t.Fatalf("got assistance run %+v, want %s with trigger %s and status %s", run, id, trigger, status)
+	}
+}
+
 func TestAdminAgentAuditPreRunAssistanceUsesAllowlistAndTrigger(t *testing.T) {
 	t.Parallel()
 	const syntheticDetail = "synthetic-form-option-detail"
@@ -292,6 +366,14 @@ func persistAuditTestProposal(
 	ctx := t.Context()
 	run, err := s.PrepareRun(ctx, 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 	mustAgentTestNoError(t, err)
+	completeAuditTestProposal(t, s, answer, scope, proposalID, run)
+	return run.RunID
+}
+
+func completeAuditTestProposal(
+	t *testing.T, s *AgentConversationService, answer *AgentUIMessage, scope AgentRunScope, proposalID string, run *PreparedAgentRun,
+) {
+	t.Helper()
 	parts, err := decodeAgentActions(run.Messages[len(run.Messages)-1].Parts)
 	mustAgentTestNoError(t, err)
 	form := scope.PageContext.Form
@@ -310,10 +392,9 @@ func persistAuditTestProposal(
 	reply := *answer
 	reply.Parts, err = json.Marshal(parts)
 	mustAgentTestNoError(t, err)
-	mustAgentTestNoError(t, s.CompleteRun(ctx, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
+	mustAgentTestNoError(t, s.CompleteRun(t.Context(), 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
 		Status: AgentRunStatusCompleted, Message: &reply,
 	}))
-	return run.RunID
 }
 
 func assertAuditNavigationSucceeded(t *testing.T, run *AdminAgentAuditRun, assistanceStatus string) {
