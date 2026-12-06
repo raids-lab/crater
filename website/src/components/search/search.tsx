@@ -16,13 +16,8 @@ import { cn } from '@/lib/utils'; // 假设你有这个工具函数，如果没�
 import { Hash } from 'lucide-react'; // 可选：引入图标增强视觉
 import { usePagefindSearch } from './use-pagefind'; // 你的 hook 路径
 import { useLocale, useTranslations } from 'next-intl';
-
-export default function CustomSearchDialog(props: SharedProps) {
-  const [search, setSearch] = useState('');
-  const locale = useLocale();
-  const t = useTranslations('PagefindSearch');
-
-  const query = usePagefindSearch(search, { lang: locale });
+import { usePathname } from 'next/navigation';
+import { versionFromPath } from '@/lib/docs-version';
 
   // 模拟原生风格的键盘按键样式
 function Shortcut({ children }: { children: React.ReactNode }) {
@@ -46,6 +41,16 @@ function PagefindIcon({ className }: { className?: string }) {
     </svg>
   );
 }
+
+
+export default function CustomSearchDialog(props: SharedProps) {
+  const [search, setSearch] = useState('');
+  const locale = useLocale();
+  const t = useTranslations('PagefindSearch');
+  const tv = useTranslations('DocsVersion');
+  const version = versionFromPath(usePathname());
+
+  const query = usePagefindSearch(search, { lang: locale, version });
 
   // --- 关键步骤：转换数据以支持高亮 ---
   const items = useMemo(() => {
@@ -71,12 +76,14 @@ function PagefindIcon({ className }: { className?: string }) {
       search={search}
       onSearchChange={setSearch}
       isLoading={query.isLoading}
+      error={query.error}
     >
-      <SearchDialogOverlay />
-      <SearchDialogContent>
-        <SearchDialogHeader>
+      <SearchDialogOverlay className="bg-transparent md:backdrop-blur-none" />
+      <SearchDialogContent className="w-[calc(100%-2*var(--spacing))] rounded-2xl bg-fd-popover/60 backdrop-blur-xl shadow-black/40">
+        <SearchDialogHeader className="pb-2">
           <SearchDialogInput />
         </SearchDialogHeader>
+        <p className="px-4 py-2 text-xs text-fd-muted-foreground">{tv('searchScope', { version })}</p>
         
     
     <SearchDialogList 
@@ -91,7 +98,8 @@ function PagefindIcon({ className }: { className?: string }) {
             // 根据类型调整样式
             className={cn(
               // 基础样式调整
-              "gap-2", 
+              "flex flex-row items-center gap-2 p-2 text-start",
+              item.type === 'page' && "font-medium",
               
               // === 针对 Heading (锚点 #) 的样式 ===
               // 稍微缩进，加粗
@@ -114,7 +122,7 @@ function PagefindIcon({ className }: { className?: string }) {
             )}
             
             <div className="flex-1 truncate">
-               {item.content}
+               {item.type === 'action' ? item.node : item.content}
             </div>
           </SearchDialogListItem>
         );

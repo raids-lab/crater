@@ -256,5 +256,15 @@
   "EmbeddedDocsNotice": {
     "description": "当前为随本系统部署的文档。最新在线文档可能包含更新内容，但可能与当前系统版本不同。",
     "viewLatest": "查看最新在线文档"
+  },
+  "DocsVersion": {
+    "stable": "稳定版",
+    "archived": "历史版本",
+    "development": "开发版",
+    "developmentNotice": "开发版文档随 main 更新，可能包含尚未发布的功能。",
+    "releaseNotice": "本文档适用于 Crater {version}。",
+    "missingPage": "目标版本没有对应页面，已打开该版本的文档首页。",
+    "latest": "查看最新正式版",
+    "searchScope": "搜索 {version} 文档"
   }
 }

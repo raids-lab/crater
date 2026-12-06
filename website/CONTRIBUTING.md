@@ -16,6 +16,36 @@ Start every documentation change by deciding who the reader is.
 
 If a document is in the wrong place, move it rather than duplicating competing explanations.
 
+## Versioned Documentation
+
+Product documentation under `website/content/docs/` is organized by Crater version and configured in [`website/docs-versions.json`](docs-versions.json):
+
+- **Manifest (`website/docs-versions.json`)**: Lists `defaultVersion` (initially `v1.4.5`) and `versions` (initially `v1.4.5`, `v1.4.4`, and `latest`). Formal release entries record the software tag (`id`, `ref`), release `commit`, `chartVersion`, and `appVersion`, plus the initial documentation source (`docsRef`, `docsCommit`); `latest` tracks `main`.
+- **Development vs. release snapshots**: `website/content/docs/latest/` holds the continuously maintained documentation for `main` (marked as development in the UI). Each `website/content/docs/vX.Y.Z/` directory documents software release `vX.Y.Z`. Its initial content can come from the release tag or a reviewed later documentation commit. Corrections and clarifications in published snapshots are allowed, provided they preserve the software behavior of that release; subsequent revisions are tracked in Git history.
+- **Automatic maintenance**: The translation workflow processes `latest` and shared UI files. Review corrections to release snapshots explicitly, including their translations.
+- **Locale and root metadata conventions**: Keep the four-language file suffix convention in every version directory (no suffix for Chinese, `.en` for English, `.jp` for Japanese, `.ko` for Korean). Each version's root `meta*.json` files must keep `"root": "version"`.
+- **Section navigation**: Use Fumadocs `DocsLayout`, with `root: "version"` for versions and `root: true` for user/admin sections. Keep `index` in each section’s `pages` so the framework identifies section overview routes. A compact section switch in the sidebar banner links to the current language and version; the native tree shows only the selected section’s chapters. Only version roots enter the native dropdown. The version overview omits a duplicate sidebar tree. Snapshot generation applies these metadata conventions and preserves existing icons. Navigation styling lives in `src/components/docs/sidebar.css`.
+- **Assets**: Keep doc-embedded screenshots and diagrams inside the version directory (`content/docs/<version>/...`) so they travel with the snapshot. Shared files under `website/public/` (outside `public/docs-assets/`) are copied to `website/public/docs-assets/<tag>/` when a release snapshot is created.
+
+### Adding a Release Snapshot
+
+1. Fetch the release tag locally and verify it matches `version` and `appVersion` in that tag's `charts/crater/Chart.yaml`:
+
+   ```bash
+   git fetch origin tag vX.Y.Z
+   ```
+
+2. Run the snapshot command in `website/`:
+
+   ```bash
+   cd website
+   pnpm docs:snapshot vX.Y.Z
+   ```
+
+   By default, the script extracts docs and `website/public/` assets from the tag commit. If documentation was completed after the software release, use `pnpm docs:snapshot vX.Y.Z --docs-ref <reviewed-commit>` instead. Review that commit's `content/docs/latest/` for applicability to the release before selecting it. Both docs and assets come from the selected documentation commit; Chart metadata always comes from the software tag. The script records both source commits, sets `"root": "version"` on the snapshot's root `meta*.json`, updates `content/docs/meta.json` and `docs-versions.json`, and refuses to overwrite an existing version.
+3. Creating a snapshot does not switch the site's default version. When a new release should become the default, update `defaultVersion` explicitly in [`website/docs-versions.json`](docs-versions.json).
+4. To supplement an existing release's docs, edit `content/docs/vX.Y.Z/` and its versioned assets directly, review the relevant translations, and rebuild the site. Keep the software tag and initial source metadata unchanged; Git history records these later edits. Apply corrections relevant to ongoing development to `latest` as well.
+
 ## Running The Website Locally
 
 For `website/` changes:
@@ -29,20 +59,29 @@ make install
 make run
 ```
 
-Common targets:
+Common commands:
 
 | Command | Purpose |
 |---------|---------|
 | `make install` | Install dependencies with the configured Node.js version |
 | `make run` | Start the local docs site |
-| `make build` | Build the docs site |
-| `make pre-commit-check` | Run docs checks before submitting |
+| `make build` / `pnpm build` | Build all listed versions into `out/` and generate search index and legacy redirects |
+| `pnpm search:local` | Build the local Pagefind search index under `public/pagefind` |
+| `pnpm docs:snapshot vX.Y.Z [--docs-ref <reviewed-commit>]` | Create release docs from the tag or a reviewed documentation commit |
+| `pnpm test:docs` | Test snapshot provenance, overwrite protection, and legacy redirects |
+| `pnpm lint` | Run ESLint on `website/` |
+| `pnpm tsc` | Run TypeScript type checking on `website/` |
+| `make pre-commit-check` | Run docs checks (WebP images and Chart version placeholders) before submitting |
+
+All versions listed in `docs-versions.json` are built together in a single `pnpm build`, with `defaultVersion` serving as the default latest formal release and `latest` marked as development. At the end of the build, static redirect pages are generated for legacy unversioned doc URLs (preserving query strings and hashes) and marked so Pagefind does not index the redirect stubs.
 
 ## Writing Rules
 
-- Keep docs accurate to current code and chart behavior.
+- Keep docs accurate to the target version's code and chart behavior.
 - Write for the target reader. Platform users need operational steps and observable behavior; contributors need source paths, architecture, and maintenance context.
 - Integrate changes into the surrounding document structure. Do not append isolated patch notes just because a new rule or detail is needed; reorganize nearby paragraphs, lists, or headings so the final document reads as one coherent guide with a clear flow.
+- Prefer relative document paths for internal links within docs so navigation stays within the active version and language. Switching languages preserves the current version, and search is scoped to the active language and version.
+- Keep page screenshots and images inside the version's doc directory so snapshots remain self-contained.
 - Prefer clear procedures over broad descriptions. Include prerequisites, expected results, and rollback/troubleshooting notes when useful.
 - Avoid leaking secrets, internal-only endpoints, private cluster names, or credentials.
 - Documentation changes must be read and checked manually by the developer before commit or push, as required by the root CONTRIBUTING.
@@ -58,7 +97,7 @@ Use Crater terms consistently:
 
 For `website/` Helm deployment/install/upgrade commands involving `oci://ghcr.io/raids-lab/crater`, never hardcode chart versions.
 
-- Put `<CraterChartVersionNotice />` near deployment commands that require a chart version. The notice and badge display the Chart version from `Chart.yaml`. Keep the text concise and synchronize all translations.
+- Put `<CraterChartVersionNotice />` near deployment commands that require a chart version. For formal release versions (`vX.Y.Z`), the notice, badge, and `<chart-version>` substitution read `chartVersion` from the snapshot metadata in `website/docs-versions.json`; for `latest`, they read from the current `charts/crater/Chart.yaml`. In both cases, the `Chart.yaml` source link points to the corresponding version (`ref` tag or `main`). Keep the text concise and synchronize all translations.
 - Use `<chart-version>` inside bash/yaml examples.
 - Do not write literal examples such as `--version 1.2.3`.
 - Chart configuration detail pages should use `<ChartBadge />`.
@@ -67,8 +106,8 @@ For `website/` Helm deployment/install/upgrade commands involving `oci://ghcr.io
 
 ## Before Submitting Documentation Changes
 
-- Confirm the document is in the right place for its reader.
-- Run `make pre-commit-check` in `website/` when touching the docs site.
+- Confirm the document is in the right place and right version directory (`content/docs/latest/` vs. a release snapshot) for its reader.
+- Run `make pre-commit-check`, `pnpm lint`, and `pnpm tsc` in `website/` when touching the docs site.
 - Check links, examples, terminology, and chart version placeholders.
 - Ask the developer to manually read the changed docs and judge whether key context, steps, and operational details are complete.
 - If frontend/UI docs changed, include screenshots in the PR when relevant to the user-visible behavior.

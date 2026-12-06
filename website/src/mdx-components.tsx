@@ -19,14 +19,29 @@ import { CraterChartVersionNotice } from "@/components/mdx/crater-chart-version-
 import { ChartBadge } from "@/components/mdx/chart-badge";
 import { Mermaid } from "@/components/mdx/mermaid";
 import type { MDXComponents } from "mdx/types";
+import { chartSourceUrl, chartVersionFor, versionedAssetHref, versionedDocHref, type DocsVersion } from '@/lib/docs-version';
 
 // use this function to get MDX components, you will need it for rendering MDX
-export function getMDXComponents(components?: MDXComponents): MDXComponents {
+export function getMDXComponents(
+  version: DocsVersion,
+  lang: string,
+  resolveHref: (href: string) => string,
+): MDXComponents {
+  const chartVersion = chartVersionFor(version);
+  function link(href: string | undefined) {
+    if (!href) return href;
+    const resolved = resolveHref(versionedDocHref(href, lang, version.id));
+    return /^\/(?:crater\/)?[^?#]+\.(?:webp|png|jpe?g|gif|svg|pdf)(?:[?#]|$)/i.test(resolved)
+      ? versionedAssetHref(resolved, version.id)
+      : resolved;
+  }
   return {
     ...defaultMdxComponents,
-    CraterChartVersionNotice,
-    ChartBadge,
+    CraterChartVersionNotice: () => <CraterChartVersionNotice version={chartVersion} sourceUrl={chartSourceUrl(version)} />,
+    ChartBadge: () => <ChartBadge version={chartVersion} />,
     Mermaid,
-    ...components,
+    a: ({ href, ...props }) => <defaultMdxComponents.a {...props} href={link(href)} />,
+    Card: ({ href, ...props }) => <defaultMdxComponents.Card {...props} href={link(href)} />,
+    img: ({ src, ...props }) => <defaultMdxComponents.img {...props} src={typeof src === 'string' ? versionedAssetHref(src, version.id) : src} />,
   };
 }
