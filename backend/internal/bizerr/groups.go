@@ -57,6 +57,8 @@ type forbiddenGroup struct {
 	RegistrationDisabled BizCode `code:"40306"`
 	// NoProjectAccess: 账号没有可用项目或所选项目的访问资格已失效
 	NoProjectAccess BizCode `code:"40307"`
+	// UserPendingApproval: 新用户等待管理员审核
+	UserPendingApproval BizCode `code:"40308"`
 }
 
 // notFoundGroup 404xx - 资源不存在
