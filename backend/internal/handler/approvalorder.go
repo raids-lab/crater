@@ -198,6 +198,7 @@ type ApprovalOrderResp struct {
 	Type          model.ApprovalOrderType    `json:"type"`
 	Status        model.ApprovalOrderStatus  `json:"status"`
 	Withdrawn     bool                       `json:"withdrawn,omitempty"`
+	Editable      *bool                      `json:"editable,omitempty"`
 	Content       model.ApprovalOrderContent `json:"content"`
 	UploadSession *FileUploadSessionResp     `json:"uploadSession,omitempty"`
 	ReviewNotes   string                     `json:"reviewNotes"`
@@ -323,6 +324,19 @@ var errApprovalOrderJobInactive = bizerr.BadRequest.ParameterError.New("cannot c
 func (mgr *ApprovalOrderMgr) checkApprovalOrderJob(
 	ctx context.Context, q *query.Query, userID, accountID uint, name string, lock bool,
 ) error {
+	job, err := loadOwnedApprovalJob(ctx, q, userID, accountID, name, lock)
+	if err != nil {
+		return err
+	}
+	if !mgr.isJobRunning(job.Status) {
+		return errApprovalOrderJobInactive
+	}
+	return nil
+}
+
+func loadOwnedApprovalJob(
+	ctx context.Context, q *query.Query, userID, accountID uint, name string, lock bool,
+) (*model.Job, error) {
 	j := q.Job
 	target := j.WithContext(ctx).Where(j.JobName.Eq(name), j.UserID.Eq(userID), j.AccountID.Eq(accountID))
 	if lock {
@@ -330,15 +344,12 @@ func (mgr *ApprovalOrderMgr) checkApprovalOrderJob(
 	}
 	job, err := target.First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return bizerr.NotFound.DataBaseNotFound.Wrap(err, "job not found in the active account")
+		return nil, bizerr.NotFound.DataBaseNotFound.Wrap(err, "job not found in the active account")
 	}
 	if err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load target job")
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load target job")
 	}
-	if !mgr.isJobRunning(job.Status) {
-		return errApprovalOrderJobInactive
-	}
-	return nil
+	return job, nil
 }
 
 func (mgr *ApprovalOrderMgr) createApprovalOrder(
@@ -473,7 +484,8 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 	}
 
 	info, err := ao.WithContext(c.Request.Context()).
-		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
+		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending)),
+			ao.Name.Eq(existingOrder.Name), ao.Type.Eq(string(existingOrder.Type))).
 		Updates(&order)
 	if err != nil {
 		klog.Errorf("failed to update approval order, userID: %d, err: %v", token.UserID, err)
@@ -481,7 +493,7 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 		return
 	}
 	if info.RowsAffected == 0 {
-		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("only pending approval orders can be updated"))
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("approval order changed while editing"))
 		return
 	}
 	order.ID = orderID.ID
@@ -502,11 +514,28 @@ func (mgr *ApprovalOrderMgr) checkApprovalOrderEdit(
 		return bizerr.BadRequest.ParameterError.New("submit a new large file upload order to change its details")
 	case req.Status != "" && req.Status != model.ApprovalOrderStatusPending:
 		return bizerr.Forbidden.PermissionDenied.New("permission denied to review approval orders")
-	case req.Type == model.ApprovalOrderTypeJob && (order.Type != req.Type || order.Name != req.Name):
-		return mgr.checkApprovalOrderJob(ctx, query.Q, token.UserID, token.AccountID, req.Name, false)
-	default:
-		return nil
 	}
+	if order.Type == model.ApprovalOrderTypeJob {
+		if _, err := loadOwnedApprovalJob(ctx, query.Q, token.UserID, token.AccountID, order.Name, false); err != nil {
+			return err
+		}
+	}
+	if req.Type == model.ApprovalOrderTypeJob && (order.Type != req.Type || order.Name != req.Name) {
+		return mgr.checkApprovalOrderJob(ctx, query.Q, token.UserID, token.AccountID, req.Name, false)
+	}
+	return nil
+}
+
+func approvalOrderEditable(ctx context.Context, userID, accountID uint, order *model.ApprovalOrder) bool {
+	if order.CreatorID != userID || approvalOrderDisplayStatus(order) != model.ApprovalOrderStatusPending ||
+		order.Type == model.ApprovalOrderTypeLargeFileUpload {
+		return false
+	}
+	if order.Type == model.ApprovalOrderTypeJob {
+		_, err := loadOwnedApprovalJob(ctx, query.Q, userID, accountID, order.Name, false)
+		return err == nil
+	}
+	return true
 }
 
 // swagger
@@ -707,14 +736,18 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 
 	// 3. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c.Request.Context()).
+	ctx := c.Request.Context()
+	order, err := approvalOrderRetainedVisibility(ao.WithContext(ctx).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID)).
-		First()
+		Where(ao.ID.Eq(orderID.ID)), nil).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("approval order not found"))
+		return
+	}
 	if err != nil {
 		klog.Errorf("failed to query approval order, userID: %d, orderID: %d, err: %v", token.UserID, orderID, err)
-		resputil.Error(c, "approval order not found", resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to load approval order"))
 		return
 	}
 
@@ -727,7 +760,8 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	respondApprovalOrderDetail(c, order)
+	edit := approvalOrderEditable(ctx, token.UserID, token.AccountID, order)
+	respondApprovalOrderDetail(c, order, &edit)
 }
 
 // swagger
@@ -770,11 +804,10 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 
 	// 4. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c.Request.Context()).Unscoped().
+	order, err := approvalOrderRetainedVisibility(ao.WithContext(c.Request.Context()).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID), field.Or(ao.DeletedAt.IsNull(), ao.Type.Eq(string(model.ApprovalOrderTypeJob)))).
-		First()
+		Where(ao.ID.Eq(orderID.ID)), nil).First()
 	if err != nil {
 		klog.Errorf("admin failed to query approval order, orderID: %d, err: %v", orderID.ID, err)
 		resputil.Error(c, "approval order not found", resputil.NotSpecified)
@@ -782,7 +815,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	respondApprovalOrderDetail(c, order)
+	respondApprovalOrderDetail(c, order, nil)
 }
 
 // 新增辅助函数：将单个 ApprovalOrder 转换为 ApprovalOrderResp

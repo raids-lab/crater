@@ -979,7 +979,7 @@ void test("empty form proposals succeed; navigation-only confirmations do not fo
           prompt: "Help",
           form: {
             instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-            capabilityId: "jupyter",
+            capabilityId: "job.jupyter",
             schemaVersion: 1,
             title: "Jupyter",
             fields: [
@@ -1518,7 +1518,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
         prompt: "填写表单",
         form: {
           instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-          capabilityId: "jupyter",
+          capabilityId: "job.jupyter",
           schemaVersion: 1,
           title: "Jupyter",
           fields: [

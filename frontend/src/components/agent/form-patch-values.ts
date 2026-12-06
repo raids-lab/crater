@@ -4,6 +4,8 @@ export function matchesValueType(value: unknown, valueType: AgentFormFieldDescri
   switch (valueType) {
     case 'string':
       return typeof value === 'string'
+    case 'script':
+      return typeof value === 'string' && !containsCredential(value)
     case 'number':
       return typeof value === 'number' && Number.isFinite(value)
     case 'boolean':
@@ -16,7 +18,71 @@ export function matchesValueType(value: unknown, valueType: AgentFormFieldDescri
       return Array.isArray(value) && value.every(isAgentVolumeMount)
     case 'forward-array':
       return Array.isArray(value) && value.every(isAgentForward)
+    case 'env-array':
+      return (
+        Array.isArray(value) &&
+        value.length <= 32 &&
+        value.every(isAgentEnvironmentVariable) &&
+        new Set(value.map((item) => item.name)).size === value.length
+      )
+    case 'tensorboard-source-array':
+      return (
+        Array.isArray(value) &&
+        value.length <= 10 &&
+        value.every(isAgentTensorboardSource) &&
+        new Set(value.map((item) => item.jobName)).size === value.length
+      )
   }
+}
+
+const credentialText =
+  /(?:\b(?:sk-|ghp_|github_pat_)[\w-]{10,}|\beyJ[\w-]{10,}\.[\w-]+\.[\w-]+|\bbearer\s+[\w.-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|secret|token|api[_ -]?key|access[_ -]?key|authorization)\s*[:=]\s*['"]?(?!\$)[^\s'"]+)/i
+
+function containsCredential(value: string) {
+  return credentialText.test(value)
+}
+
+function isAgentEnvironmentVariable(value: unknown): value is { name: string; value: string } {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value.name) &&
+    !/(?:^|_)(?:PASSWORD|PASSWD|TOKEN|SECRET|CREDENTIALS?|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTHORIZATION)(?:_|$)/i.test(
+      value.name
+    ) &&
+    typeof value.value === 'string' &&
+    value.value.length <= 1_024 &&
+    !containsCredential(value.value)
+  )
+}
+
+function isAgentTensorboardSource(value: unknown): value is { jobName: string; logDir?: string } {
+  return (
+    isRecord(value) &&
+    typeof value.jobName === 'string' &&
+    value.jobName.length <= 253 &&
+    /^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$/.test(value.jobName) &&
+    (value.logDir === undefined ||
+      (typeof value.logDir === 'string' &&
+        value.logDir.length <= 1_024 &&
+        value.logDir.startsWith('/') &&
+        !/\p{Cc}/u.test(value.logDir)))
+  )
+}
+
+export function mergeAgentEnvironment(
+  current: unknown,
+  updates: { name: string; value: string }[]
+) {
+  const values = new Map<string, { name: string; value: string }>()
+  if (Array.isArray(current)) {
+    for (const value of current) {
+      if (isRecord(value) && typeof value.name === 'string' && typeof value.value === 'string')
+        values.set(value.name, { name: value.name, value: value.value })
+    }
+  }
+  for (const { name, value } of updates) values.set(name, { name, value })
+  return [...values.values()]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

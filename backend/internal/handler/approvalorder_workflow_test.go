@@ -48,6 +48,13 @@ func TestApprovalOrderJobTargetUsesOwnerAndActiveAccount(t *testing.T) {
 	path := "/orders/" + strconv.FormatUint(uint64(order.ID), 10)
 	retarget := strings.Replace(initial, "test-job", "foreign-job", 1)
 	approvalWorkflowRequest(t, router, http.MethodPut, path, retarget, http.StatusNotFound)
+	revision := strings.Replace(initial, "draft", "edited reason", 1)
+	actor.AccountID = 2
+	approvalWorkflowRequest(t, router, http.MethodPut, path, revision, http.StatusNotFound)
+	assertApprovalOrderDetail(t, router, path, model.ApprovalOrderStatusPending, false, false, "draft")
+	actor.AccountID = 1
+	approvalWorkflowRequest(t, router, http.MethodPut, path, revision, http.StatusOK)
+	assertApprovalOrderDetail(t, router, path, model.ApprovalOrderStatusPending, false, true, "edited reason")
 	actor.UserID = 2
 	approvalWorkflowRequest(t, router, http.MethodGet, path, "", http.StatusForbidden)
 	approvalWorkflowRequest(t, router, http.MethodPut, path, initial, http.StatusForbidden)
@@ -56,7 +63,7 @@ func TestApprovalOrderJobTargetUsesOwnerAndActiveAccount(t *testing.T) {
 
 func TestApprovalOrderWithdrawalAndAuditRemainVisibleToAdmin(t *testing.T) {
 	db := newApprovalOrderTestDB(t, batch.Running)
-	router, _ := approvalWorkflowRouter(t, db)
+	router, actor := approvalWorkflowRouter(t, db)
 	create := `{"name":"test-job","type":"job","approvalOrderExtensionHours":24,"approvalOrderReason":"private-draft"}`
 	approvalWorkflowRequest(t, router, http.MethodPost, "/orders", create, http.StatusOK)
 	var order model.ApprovalOrder
@@ -67,6 +74,10 @@ func TestApprovalOrderWithdrawalAndAuditRemainVisibleToAdmin(t *testing.T) {
 	revision := `{"name":"test-job","type":"job","approvalOrderExtensionHours":36,"approvalOrderReason":"private-revision"}`
 	approvalWorkflowRequest(t, router, http.MethodPut, path, revision, http.StatusOK)
 	approvalWorkflowRequest(t, router, http.MethodDelete, path, "", http.StatusOK)
+	assertApprovalOrderDetail(t, router, path, model.ApprovalOrderStatusCancelled, true, false, "private-revision")
+	actor.UserID = 2
+	approvalWorkflowRequest(t, router, http.MethodGet, path, "", http.StatusForbidden)
+	actor.UserID = 1
 	approvalWorkflowRequest(t, router, http.MethodPut, path, revision, http.StatusNotFound)
 	approvalWorkflowRequest(t, router, http.MethodDelete, path, "", http.StatusNotFound)
 	for _, tc := range []struct {
@@ -102,6 +113,20 @@ func TestApprovalOrderWithdrawalAndAuditRemainVisibleToAdmin(t *testing.T) {
 		if entry.OperationType != want[i] || entry.Target != "test-job" || strings.Contains(string(entry.Details), "private-") {
 			t.Fatalf("unexpected audit entry %+v", entry)
 		}
+	}
+}
+
+func assertApprovalOrderDetail(
+	t *testing.T, router *gin.Engine, path string, status model.ApprovalOrderStatus, withdrawn, editable bool, reason string,
+) {
+	t.Helper()
+	reply := approvalWorkflowRequest(t, router, http.MethodGet, path, "", http.StatusOK)
+	var response resputil.Response[ApprovalOrderResp]
+	err := json.Unmarshal(reply, &response)
+	detail := response.Data
+	if err != nil || detail.Status != status || detail.Withdrawn != withdrawn || detail.Editable == nil ||
+		*detail.Editable != editable || detail.Content.ApprovalOrderReason != reason {
+		t.Fatalf("unexpected order detail: %+v err=%v", detail, err)
 	}
 }
 

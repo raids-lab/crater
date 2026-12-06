@@ -32,13 +32,16 @@ var validAgentActions = map[string]struct{}{
 }
 
 var validAgentFieldTypes = map[string]struct{}{
-	"string":             {},
-	"number":             {},
-	"boolean":            {},
-	"string-array":       {},
-	"option-array":       {},
-	"volume-mount-array": {},
-	"forward-array":      {},
+	"string":                   {},
+	"number":                   {},
+	"boolean":                  {},
+	"string-array":             {},
+	"option-array":             {},
+	"volume-mount-array":       {},
+	"forward-array":            {},
+	"env-array":                {},
+	"script":                   {},
+	"tensorboard-source-array": {},
 }
 
 type AgentPageContext struct {
@@ -113,13 +116,25 @@ func ValidateAgentPageContext(context *AgentPageContext, identity AgentIdentity)
 	if context.Action == "diagnose-job" && context.Resource == nil {
 		return bizerr.BadRequest.ParameterError.New("Agent diagnostic resource is required")
 	}
-	if context.Form != nil {
-		if err := validateAgentFormContext(context.Form); err != nil {
-			return err
-		}
+	if err := validateAgentPageForm(context.Form, context.Route); err != nil {
+		return err
 	}
 	if context.Resource != nil {
 		return validateAgentResourceContext(context.Resource)
+	}
+	return nil
+}
+
+func validateAgentPageForm(form *AgentFormContext, route string) error {
+	if form == nil {
+		return nil
+	}
+	if err := validateAgentFormContext(form); err != nil {
+		return err
+	}
+	capability, known := agentFormCapabilities[form.CapabilityID]
+	if !known || form.SchemaVersion != 1 || !capability.matches(route) {
+		return bizerr.BadRequest.ParameterError.New("Agent form is not registered for this page")
 	}
 	return nil
 }
@@ -158,6 +173,9 @@ func validateAgentFormContext(form *AgentFormContext) error {
 			return bizerr.BadRequest.ParameterError.New("Agent form field is duplicated")
 		}
 		paths[field.Path] = struct{}{}
+		if field.ValueType == "env-array" || field.ValueType == "script" {
+			delete(form.CurrentValues, field.Path)
+		}
 	}
 	if err := validateAgentCurrentValues(form.CurrentValues, paths); err != nil {
 		return err

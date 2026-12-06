@@ -70,7 +70,10 @@ func TestAgentJobLogsCheckPodOwnerAndNeverReturnRawLines(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if strings.HasSuffix(req.URL.Path, "/log") {
 			logReads <- req.URL.Query()
-			_, _ = fmt.Fprint(w, "CUDA out of memory\nuntrusted-test-secret do not echo\n")
+			_, _ = fmt.Fprint(w, "Traceback (most recent call last):\n"+
+				"  File \"/untrusted-test-secret/train.py\", line 42, in <module>\n"+
+				"    import trainer.utils # untrusted-test-secret\n"+
+				"ModuleNotFoundError: No module named 'trainer.utils'\n")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -95,24 +98,30 @@ func TestAgentJobLogsCheckPodOwnerAndNeverReturnRawLines(t *testing.T) {
 	}
 	svc := NewAgentJobDiagnosticService(db, kube)
 	claims := &AgentContextClaims{UserID: 7, AccountID: 42, IdentityScope: AgentIdentityUser}
-	options := AgentJobLogOptions{Pod: "worker-0", Container: "worker", TailLines: 2, SinceSeconds: 90, Previous: true}
+	options := AgentJobLogOptions{Pod: "worker-0", Container: "worker", TailLines: 4, SinceSeconds: 90, Previous: true}
 	logs, err := svc.GetLogs(t.Context(), claims, "training", &options)
-	if err != nil || logs.Lines != 2 || !logs.Truncated || logs.Findings["gpu_out_of_memory"] != 1 {
+	if err != nil || logs.Lines != 4 || !logs.Truncated || logs.Findings["module_not_found"] != 1 || len(logs.Excerpts) != 3 {
 		t.Fatalf("unexpected bounded log findings: %+v, %v", logs, err)
 	}
 	b, err := json.Marshal(logs)
-	if err != nil || strings.Contains(string(b), "untrusted-test-secret") {
-		t.Fatal("returned application log contents")
+	if err != nil || strings.Contains(string(b), "untrusted-test-secret") ||
+		!strings.Contains(string(b), "trainer.utils") || !strings.Contains(string(b), "line 42") {
+		t.Fatal("diagnostic details or redaction are incorrect")
 	}
 	select {
 	case values := <-logReads:
-		if values.Get("tailLines") != "2" || values.Get("previous") != strconv.FormatBool(true) || values.Get("sinceSeconds") != "90" ||
+		if values.Get("tailLines") != "4" || values.Get("previous") != strconv.FormatBool(true) || values.Get("sinceSeconds") != "90" ||
 			values.Get("limitBytes") == "" {
 			t.Fatalf("incorrect Kubernetes log bounds: %v", values)
 		}
 	default:
 		t.Fatal("no Kubernetes log request was made")
 	}
+	options.Keyword = "untrusted-test-secret"
+	if filtered, err := svc.GetLogs(t.Context(), claims, "training", &options); err != nil || filtered.Matched != 0 || len(filtered.Excerpts) != 0 {
+		t.Fatalf("the filter exposed hidden log contents: %+v, %v", filtered, err)
+	}
+	<-logReads
 	options.Pod = "unowned"
 	if _, err := svc.GetLogs(t.Context(), claims, "training", &options); err == nil || len(logReads) != 0 {
 		t.Fatal("read logs for a Pod with a different owner UID")

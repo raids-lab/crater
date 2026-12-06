@@ -183,6 +183,8 @@ type AgentJobDiagnosticResult struct {
 	Error   string                      `json:"error,omitempty"`
 }
 
+const agentDiagnosticItemError = "error"
+
 type AgentJobDiagnosticBatch struct {
 	Status    string                     `json:"status"`
 	Requested int                        `json:"requested"`
@@ -220,7 +222,7 @@ func (s *AgentJobDiagnosticService) GetSnapshots(
 		item := AgentJobDiagnosticResult{JobName: name, Status: "success"}
 		job, err := s.getAuthorizedJob(ctx, userID, accountID, identity, name)
 		if err != nil {
-			item.Status = "error"
+			item.Status = agentDiagnosticItemError
 			item.Error = "job diagnostic data is unavailable or access is denied"
 			result.Failed++
 		} else {

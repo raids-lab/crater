@@ -110,6 +110,7 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     imagesRef: { current: [] },
     resourceErrorRef: { current: false },
     imageErrorRef: { current: false },
+    adapterRef: { current: undefined },
     matchesValueType,
     resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
   })

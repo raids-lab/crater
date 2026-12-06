@@ -249,8 +249,12 @@ func (s *AgentConfigService) getPersonalConfig(
 	userID uint,
 ) (*LLMConfig, bool, error) {
 	record, found, err := s.getPersonalConfigRecord(ctx, userID)
-	if err != nil || !found || strings.TrimSpace(record.EncryptedAPIKey) == "" {
+	if err != nil || !found {
 		return nil, false, err
+	}
+	config := &LLMConfig{BaseURL: record.BaseURL, ModelName: record.ModelName}
+	if strings.TrimSpace(record.EncryptedAPIKey) == "" {
+		return config, true, nil
 	}
 	keys, err := s.agentDecryptionKeys()
 	if err != nil {
@@ -263,7 +267,8 @@ func (s *AgentConfigService) getPersonalConfig(
 	if err != nil {
 		return nil, false, bizerr.Internal.ServiceError.Wrap(err, "failed to decrypt personal API key")
 	}
-	return &LLMConfig{BaseURL: record.BaseURL, APIKey: apiKey, ModelName: record.ModelName}, true, nil
+	config.APIKey = apiKey
+	return config, true, nil
 }
 
 func validatePersonalLLMConfig(cfg *LLMConfig) error {

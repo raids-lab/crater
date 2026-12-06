@@ -1134,6 +1134,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
       const orderInput = part.input as { approvalOrderId?: unknown; editApprovalOrder?: unknown }
+      const boardID = (part.input as { tensorboardId?: unknown }).tensorboardId
       const orderID = orderInput.approvalOrderId
       if (typeof orderID === 'number' && Number.isSafeInteger(orderID) && orderID > 0) {
         if (path === '/admin/more/orders' && identity === 'admin') {
@@ -1159,6 +1160,12 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         return
       }
       if (
+        path === '/portal/jobs/tensorboard' &&
+        typeof boardID === 'string' &&
+        /^[a-f0-9]{8}$/.test(boardID)
+      ) {
+        await navigate({ to: '/portal/jobs/tensorboard', search: { panel: boardID } })
+      } else if (
         path === '/portal/more/orders' &&
         agentNavigationFormTarget(part.input, path) === 'approval.job-request'
       ) {

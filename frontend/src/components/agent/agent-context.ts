@@ -14,6 +14,9 @@ export type AgentFieldValueType =
   | 'option-array'
   | 'volume-mount-array'
   | 'forward-array'
+  | 'env-array'
+  | 'script'
+  | 'tensorboard-source-array'
 
 export interface AgentFormFieldDescriptor {
   path: string

@@ -52,11 +52,21 @@ func TestAgentConfigServiceBackupMetadataFollowsActualSelection(t *testing.T) {
 	mustAgentTestNoError(t, config.SavePersonalConfig(ctx, userID, &LLMConfig{
 		BaseURL: "https://personal.example/v1", ModelName: "personal-model", APIKey: "fixture-personal-key",
 	}, false))
-	mustAgentTestNoError(t, db.Model(&model.UserLLMConfig{}).Where("user_id = ?", userID).Update("model_name", "").Error)
-	fallback, err := config.ResolveEffectiveConfig(ctx, userID)
+	personal, err := config.ResolveEffectiveConfig(ctx, userID)
 	mustAgentTestNoError(t, err)
-	if metadata := fallback.PublicMetadata(); metadata.Source != agentBackupModelSource || !metadata.Degraded ||
-		fallback.Source != LLMConfigSourcePlatform || metadata.Name != defaultRoute.ModelName {
-		t.Fatalf("metadata disagrees with the actual backup route: %+v", metadata)
+	if metadata := personal.PublicMetadata(); metadata.Source != "personal" || metadata.Degraded {
+		t.Fatalf("complete personal route marked as degraded: %+v", metadata)
+	}
+	for _, column := range []string{"model_name", "encrypted_api_key"} {
+		t.Run(column, func(t *testing.T) {
+			mustAgentTestNoError(t, db.Model(&model.UserLLMConfig{}).Where("user_id = ?", userID).
+				Updates(map[string]any{"model_name": "personal-model", column: ""}).Error)
+			fallback, err := config.ResolveEffectiveConfig(t.Context(), userID)
+			mustAgentTestNoError(t, err)
+			if metadata := fallback.PublicMetadata(); metadata.Source != agentBackupModelSource || !metadata.Degraded ||
+				fallback.Source != LLMConfigSourcePlatform || metadata.Name != defaultRoute.ModelName {
+				t.Fatalf("metadata disagrees with the actual backup route: %+v", metadata)
+			}
+		})
 	}
 }

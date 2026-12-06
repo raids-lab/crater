@@ -8,7 +8,7 @@ export function createMonitoringTools(executor: ToolExecutor): ToolSet {
   return {
     get_gpu_utilization: read("get_gpu_utilization", {
       description:
-        "Read the latest real DCGM compute utilization and used GPU memory samples for up to eight named nodes. Sample times can differ. Missing values are unknown, not zero. Associated job names are returned only when authorized. Narrow to a GPU index when useful.",
+        "Read at most one DCGM reading per node and GPU index, with the latest valid sample and timestamp for each metric in the requested window. Workload is a separately timestamped authorized association from the latest sample; it may differ from the workload measured by older samples. Missing samples or associations do not establish current idleness or capacity.",
       inputSchema: z.object({
         nodes: z.array(resourceNameSchema).min(1).max(8),
         device: z
@@ -43,7 +43,7 @@ export function createMonitoringTools(executor: ToolExecutor): ToolSet {
     }),
     get_job_logs: read("get_job_logs", {
       description:
-        "Read bounded diagnostic categories for one authorized job Pod and container. Use previous=true for the last terminated container instance after a restart. Select either relative sinceSeconds or RFC3339 since and optional until. Keyword is a case-insensitive literal within the retrieved window. Returns counts and coverage without raw lines; correlate categories with events and exit status.",
+        "Read bounded redacted diagnostic excerpts for one authorized job Pod and container, including recognized Python dependency names, file names and traceback locations. Use previous=true for the last terminated container instance after a restart. Select relative sinceSeconds or RFC3339 since and optional until. Keyword matches only visible diagnostic text or categories. Correlate with events and exit status; arbitrary log messages are excluded.",
       inputSchema: z.object({
         jobName: resourceNameSchema,
         pod: resourceNameSchema.optional(),

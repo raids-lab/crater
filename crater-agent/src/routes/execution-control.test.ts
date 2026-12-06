@@ -241,6 +241,51 @@ void test("real SSE: equivalent concurrent inputs coalesce and a repeat-only loo
   assert.equal(env.requests.length, 4);
 });
 
+void test("real SSE: empty and partial evidence advance the run while fully omitted data does not", async (t) => {
+  const env = await fixture(
+    t,
+    (step, request) => {
+      const history = JSON.stringify(request.messages);
+      const latestToolMessage = request.messages.findLast(
+        ({ role }) => role === "tool",
+      );
+      const evidence =
+        latestToolMessage && typeof latestToolMessage.content === "string"
+          ? (JSON.parse(latestToolMessage.content) as {
+              dataAvailability: string;
+              data: unknown;
+            })
+          : undefined;
+      if (step === 1) return [["list_nodes", {}]];
+      if (step === 2) {
+        assert.equal(evidence?.dataAvailability, "complete");
+        assert.deepEqual(evidence.data, []);
+        return [["get_node_capacity", { nodeName: "partial" }]];
+      }
+      if (step === 3) {
+        assert.equal(evidence?.dataAvailability, "partial");
+        return [["get_node_capacity", { nodeName: "omitted" }]];
+      }
+      assertNoTools(request);
+      assert.equal(evidence?.dataAvailability, "unavailable");
+      assert.match(history, /no_progress/);
+      return "Empty and partial evidence retained";
+    },
+    {
+      toolReply: (path) =>
+        path.includes("omitted")
+          ? { tooLarge: "x".repeat(50_000) }
+          : path.includes("partial")
+            ? { items: [{ name: "visible" }], truncated: true }
+            : [],
+    },
+  );
+  const stream = await (await env.chat({ maxRepeatedToolCalls: 1 })).text();
+  assert.match(stream, /Empty and partial evidence retained/);
+  assert.equal(env.backend.length, 3);
+  assert.equal(env.requests.length, 4);
+});
+
 void test("real SSE: explicit refresh is limited and a different run executes again", async (t) => {
   const env = await fixture(t, (step, request) => {
     switch ((step - 1) % 4) {

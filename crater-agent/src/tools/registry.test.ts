@@ -10,6 +10,20 @@ import { boundToolResult, selectSkillTools } from "./registry.js";
 import { formPatchesSchema } from "../form-patches.js";
 import { boundRunCompletion } from "../routes/chat.js";
 
+void test("frontend, Go backend, and runtime use the same navigation form contract", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const catalog = await readFile(
+    new URL("../form-capabilities.json", import.meta.url),
+    "utf8",
+  );
+  for (const path of [
+    "frontend/src/components/agent/form-capabilities.json",
+    "backend/internal/service/agent_form_capabilities.json",
+  ]) {
+    assert.equal(await readFile(new URL(path, root), "utf8"), catalog, path);
+  }
+});
+
 const config = {
   port: 8000,
   backendInternalURL: "http://backend.invalid",
@@ -111,7 +125,10 @@ void test("all entry points share read tools; navigation stays role scoped", asy
     admin.activeTools.filter(
       (name) => !["list_admin_accounts", "list_admin_users"].includes(name),
     ),
-    user.activeTools,
+    user.activeTools.filter(
+      (name) =>
+        !["list_tensorboards", "get_tensorboard_source_config"].includes(name),
+    ),
   );
   const context = pageContextSchema.parse({
     route: "/portal/jobs/new/jupyter-job",
@@ -120,7 +137,7 @@ void test("all entry points share read tools; navigation stays role scoped", asy
     prompt: "Help",
     form: {
       instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-      capabilityId: "jupyter",
+      capabilityId: "job.jupyter",
       schemaVersion: 1,
       title: "Jupyter",
       fields: [{ path: "jobName", label: "Name", valueType: "string" }],
@@ -269,7 +286,7 @@ void test("bounded batch queries preserve partial errors and stop on cancellatio
     "first",
     "missing",
   ]);
-  assert.deepEqual((result as { failed: number }).failed, 1);
+  assert.deepEqual((result as { data: { failed: number } }).data.failed, 1);
   calls.length = 0;
   controller.abort();
   await assert.rejects(async () => {

@@ -93,6 +93,9 @@ const toolNameKeys: Record<string, string> = {
   get_platform_info: 'craterAgent.toolName.platformInfo',
   list_approval_orders: 'craterAgent.toolName.approvalOrders',
   get_approval_order: 'craterAgent.toolName.approvalOrder',
+  get_platform_policies: 'craterAgent.toolName.platformPolicies',
+  list_tensorboards: 'craterAgent.toolName.tensorboards',
+  get_tensorboard_source_config: 'craterAgent.toolName.tensorboardSource',
   navigate_to_page: 'craterAgent.toolName.navigate',
   navigate_to_job_detail: 'craterAgent.toolName.navigateJobDetail',
   propose_form_patch: 'craterAgent.toolName.formPatch',
@@ -540,13 +543,14 @@ function resolveToolStatus(
   if (['waiting', 'running', 'proposed'].includes(String(output.assistanceStatus))) return 'waiting'
   if (part.state !== 'output-available') return 'waiting'
   if (output.executionStatus === 'skipped') return 'skipped'
-  if (output.executionStatus === 'reused') return 'reused'
   if (
     output.executionStatus === 'failed' ||
+    output.dataAvailability === 'unavailable' ||
     ['error', 'partial-error', 'unavailable'].includes(String(output.status))
   ) {
     return 'error'
   }
+  if (output.executionStatus === 'reused') return 'reused'
   return ['rejected', 'superseded'].includes(String(output.status)) ? 'cancelled' : 'success'
 }
 

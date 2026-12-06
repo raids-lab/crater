@@ -24,6 +24,8 @@ const enabled: ToolAccess = {
   monitoring: true,
   storage: true,
   fileMetadata: true,
+  tensorboard: true,
+  platformPolicies: true,
 };
 
 void test("scenario prerequisites are registered and welcome entries use exactly the contract's permitted tools", async () => {
@@ -68,6 +70,8 @@ void test("scenario prerequisites are registered and welcome entries use exactly
     assert.equal(IDs.includes("billing"), identity === "admin");
     assert.equal(IDs.includes("accountStats"), identity === "admin");
     assert.ok(IDs.includes("approvals"));
+    assert.equal(IDs.includes("tensorboard"), identity === "user");
+    assert.ok(IDs.includes("platformPolicies"));
     assert.ok(!IDs.includes("forms"));
     assert.ok(
       expected.every(
@@ -120,6 +124,7 @@ void test("permission- and feature-disabled tools cannot advertise or execute in
     fileMetadata: false,
     monitoring: false,
     billing: false,
+    tensorboard: false,
   };
   const selected = resolveAccessibleTools(
     selectSkill("user").activeTools,
@@ -135,6 +140,8 @@ void test("permission- and feature-disabled tools cannot advertise or execute in
     "get_gpu_utilization",
     "list_admin_users",
     "get_account_resource_usage",
+    "list_tensorboards",
+    "get_tensorboard_source_config",
   ]) {
     assert.ok(!selected.includes(name), name);
   }
@@ -148,6 +155,7 @@ void test("permission- and feature-disabled tools cannot advertise or execute in
     "accelerators",
     "admin",
     "accountStats",
+    "tensorboard",
   ]) {
     assert.ok(!expected.includes(id), id);
   }

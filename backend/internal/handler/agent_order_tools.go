@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"k8s.io/utils/ptr"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -35,7 +36,7 @@ type agentOrderItem struct {
 	UpdatedAt      time.Time                 `json:"updatedAt"`
 	Creator        string                    `json:"creator,omitempty"`
 	Reviewed       bool                      `json:"reviewed"`
-	Editable       bool                      `json:"editable"`
+	Editable       *bool                     `json:"editable,omitempty"`
 	CanCancel      bool                      `json:"canCancel"`
 	Withdrawn      bool                      `json:"withdrawn,omitempty"`
 	ExtensionHours uint                      `json:"requestedExtensionHours,omitempty"`
@@ -46,10 +47,15 @@ func projectAgentOrder(order *model.ApprovalOrder, claims *service.AgentContextC
 	content := order.Content.Data()
 	pendingOwner := claims.IdentityScope == service.AgentIdentityUser && order.CreatorID == claims.UserID &&
 		!order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending
+	editable := ptr.To(pendingOwner && order.Type != model.ApprovalOrderTypeLargeFileUpload)
+	if pendingOwner && order.Type == model.ApprovalOrderTypeJob {
+		// The detail endpoint checks the target job against the active account.
+		editable = nil
+	}
 	return agentOrderItem{
 		ID: order.ID, Name: order.Name, Type: order.Type, Status: approvalOrderDisplayStatus(order),
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt, Creator: order.Creator.Name, Reviewed: order.ReviewerID != nil,
-		Editable: pendingOwner && order.Type != model.ApprovalOrderTypeLargeFileUpload, CanCancel: pendingOwner,
+		Editable: editable, CanCancel: pendingOwner,
 		Withdrawn:      order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending,
 		ExtensionHours: content.ApprovalOrderExtensionHours, ApprovedLock: content.ApprovedLock,
 	}
@@ -100,7 +106,11 @@ func (mgr *AgentMgr) agentApprovalOrder(c *gin.Context, claims *service.AgentCon
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "read approval order failed")
 	}
-	result := gin.H{"order": projectAgentOrder(row, claims)}
+	order := projectAgentOrder(row, claims)
+	if order.Editable == nil {
+		order.Editable = ptr.To(approvalOrderEditable(ctx, claims.UserID, claims.AccountID, row))
+	}
+	result := gin.H{"order": order}
 	switch row.Type {
 	case model.ApprovalOrderTypeJob:
 		result["relatedJob"] = mgr.agentOrderJob(ctx, claims, row.Name)

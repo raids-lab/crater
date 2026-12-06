@@ -74,10 +74,7 @@ func GetCleanerFunc(jobName string, clients *Clients, jobConfig datatypes.JSON, 
 		}, nil
 
 	case CLEAN_WAITING_JUPYTER_JOB, CLEAN_WAITING_CUSTOM_JOB:
-		jobType := model.JobTypeJupyter
-		if jobName == CLEAN_WAITING_CUSTOM_JOB {
-			jobType = model.JobTypeCustom
-		}
+		jobType := WaitingPolicyJobType(jobName)
 		var req CancelWaitingJobsRequest
 		if err := json.Unmarshal(jobConfig, &req); err != nil {
 			return nil, err

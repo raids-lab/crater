@@ -19,6 +19,18 @@ type CancelWaitingJobsRequest struct {
 	JobTypes     []model.JobType `json:"jobTypes" form:"jobTypes"`
 }
 
+// WaitingPolicyJobType returns the job type selected by a named waiting policy.
+func WaitingPolicyJobType(policy string) model.JobType {
+	switch policy {
+	case CLEAN_WAITING_JUPYTER_JOB:
+		return model.JobTypeJupyter
+	case CLEAN_WAITING_CUSTOM_JOB:
+		return model.JobTypeCustom
+	default:
+		return ""
+	}
+}
+
 func (req CancelWaitingJobsRequest) validate(jobType model.JobType) error {
 	if req.WaitMinitues <= 0 || int64(req.WaitMinitues) > math.MaxInt64/int64(time.Minute) {
 		return fmt.Errorf("waitMinitues is outside the supported minute range")

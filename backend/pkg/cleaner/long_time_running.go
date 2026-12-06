@@ -19,8 +19,9 @@ type CleanLongTimeRunningJobsRequest struct {
 }
 
 const (
-	policyDay                 = 24 * time.Hour
-	longRunningReminderWindow = policyDay
+	policyDay = 24 * time.Hour
+	// LongRunningReminderLead is the interval before the runtime threshold.
+	LongRunningReminderLead = policyDay
 )
 
 func (req CleanLongTimeRunningJobsRequest) timeouts() (batchTimeout, interactiveTimeout time.Duration, err error) {
@@ -72,7 +73,7 @@ func CleanLongTimeRunningJobs(
 			timeout = interactiveTimeout
 		}
 		age := now.Sub(job.RunningTimestamp)
-		if timeout == 0 || job.RunningTimestamp.IsZero() || age <= timeout-longRunningReminderWindow {
+		if timeout == 0 || job.RunningTimestamp.IsZero() || age <= timeout-LongRunningReminderLead {
 			continue
 		}
 		if job.LockedTimestamp.After(now) {

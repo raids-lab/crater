@@ -238,8 +238,9 @@ func createFileUploadSession(ctx context.Context, tx *query.Query, orderID uint)
 	return nil
 }
 
-func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder) {
+func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder, editable *bool) {
 	result := convertToApprovalOrderResp(order)
+	result.Editable = editable
 	if order.Type == model.ApprovalOrderTypeLargeFileUpload &&
 		order.Status == model.ApprovalOrderStatusApproved && result.Content.LargeFileUpload != nil {
 		sessions := query.FileUploadSession

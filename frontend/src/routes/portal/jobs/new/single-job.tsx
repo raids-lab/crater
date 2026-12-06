@@ -176,8 +176,7 @@ const agentFields = defineAgentFormFields<FormSchema>()([
   {
     path: 'task.command',
     label: 'craterAgent.formFields.command',
-    valueType: 'string',
-    includeCurrentValue: true,
+    valueType: 'script',
   },
   {
     path: 'task.workingDir',
@@ -216,6 +215,12 @@ const agentFields = defineAgentFormFields<FormSchema>()([
     includeCurrentValue: true,
   },
   { path: 'nodeSelector.nodes', label: 'craterAgent.formFields.nodes', valueType: 'string-array' },
+  {
+    path: 'envs',
+    label: 'craterAgent.formFields.environmentVariables',
+    valueType: 'env-array',
+    description: 'Adds or updates ordinary variables by name; existing variables are preserved.',
+  },
 ])
 
 const dataProcessor = (data: FormSchema) => {

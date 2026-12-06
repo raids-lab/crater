@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"io"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 const (
 	agentWorkloadPodLimit    = 16
 	agentLogLimitBytes       = 32 * 1024
+	agentLogExcerptLimit     = 12
 	AgentEvidenceAvailable   = "available"
 	agentEvidenceUnavailable = "unavailable"
 )
@@ -158,21 +161,28 @@ func agentPodOwnedBy(pod *v1.Pod, job *batch.Job) bool {
 }
 
 type AgentJobLogs struct {
-	JobName    string         `json:"jobName"`
-	Pod        string         `json:"pod,omitempty"`
-	Container  string         `json:"container,omitempty"`
-	Source     string         `json:"source"`
-	ObservedAt time.Time      `json:"observedAt"`
-	Status     string         `json:"status"`
-	Previous   bool           `json:"previous"`
-	LineLimit  int64          `json:"lineLimit"`
-	Since      *time.Time     `json:"since,omitempty"`
-	Until      *time.Time     `json:"until,omitempty"`
-	Filtered   bool           `json:"filtered"`
-	Matched    int            `json:"matched"`
-	Truncated  bool           `json:"truncated"`
-	Lines      int            `json:"lines"`
-	Findings   map[string]int `json:"findings,omitempty"`
+	JobName    string            `json:"jobName"`
+	Pod        string            `json:"pod,omitempty"`
+	Container  string            `json:"container,omitempty"`
+	Source     string            `json:"source"`
+	ObservedAt time.Time         `json:"observedAt"`
+	Status     string            `json:"status"`
+	Previous   bool              `json:"previous"`
+	LineLimit  int64             `json:"lineLimit"`
+	Since      *time.Time        `json:"since,omitempty"`
+	Until      *time.Time        `json:"until,omitempty"`
+	Filtered   bool              `json:"filtered"`
+	Matched    int               `json:"matched"`
+	Truncated  bool              `json:"truncated"`
+	Lines      int               `json:"lines"`
+	Findings   map[string]int    `json:"findings,omitempty"`
+	Excerpts   []agentLogExcerpt `json:"excerpts,omitempty"`
+}
+
+type agentLogExcerpt struct {
+	Line     int    `json:"windowLine"`
+	Category string `json:"category"`
+	Text     string `json:"text"`
 }
 
 type AgentJobLogOptions struct {
@@ -196,7 +206,7 @@ func (s *AgentJobDiagnosticService) GetLogs(
 		return nil, err
 	}
 	result := &AgentJobLogs{
-		JobName: job.JobName, Source: "Kubernetes pod logs (diagnostic categories)",
+		JobName: job.JobName, Source: "Kubernetes pod logs (redacted diagnostic excerpts)",
 		ObservedAt: time.Now(), Status: agentEvidenceUnavailable, Previous: options.Previous, LineLimit: options.TailLines,
 		Since: options.Since, Until: options.Until, Filtered: strings.TrimSpace(options.Keyword) != "",
 	}
@@ -243,6 +253,7 @@ func (s *AgentJobDiagnosticService) GetLogs(
 	result.Truncated = len(content) >= agentLogLimitBytes
 	stats := summarizeAgentLogWindow(string(content[:min(len(content), agentLogLimitBytes)]), options)
 	result.Lines, result.Matched, result.Findings = stats.lines, stats.matched, stats.findings
+	result.Excerpts = stats.excerpts
 	result.Truncated = result.Truncated || stats.limited || (options.Until == nil && int64(stats.lines) >= options.TailLines)
 	return result, nil
 }
@@ -261,11 +272,10 @@ func agentLogContainer(pod *v1.Pod, name string) (string, error) {
 	return "", bizerr.BadRequest.ParameterError.New("select a container belonging to the job pod")
 }
 
-// An arbitrary application can print an unlabeled secret on any line. Only
-// fixed diagnostic categories and counts leave Go, even for platform admins.
 type agentLogStats struct {
 	lines, matched int
 	findings       map[string]int
+	excerpts       []agentLogExcerpt
 	limited        bool
 }
 
@@ -282,16 +292,59 @@ func summarizeAgentLogWindow(raw string, options *AgentJobLogOptions) agentLogSt
 			break
 		}
 		stats.lines++
-		line = strings.ToLower(line)
-		if keyword != "" && !strings.Contains(line, keyword) {
+		category, excerpt := projectAgentLogLine(line)
+		if category == "" || keyword != "" && !strings.Contains(strings.ToLower(category+" "+excerpt), keyword) {
 			continue
 		}
 		stats.matched++
-		if category := agentLogCategory(line); category != "" {
-			stats.findings[category]++
+		stats.findings[category]++
+		if len(stats.excerpts) == agentLogExcerptLimit {
+			copy(stats.excerpts, stats.excerpts[1:])
+			stats.excerpts = stats.excerpts[:agentLogExcerptLimit-1]
+			stats.limited = true
 		}
+		stats.excerpts = append(stats.excerpts, agentLogExcerpt{Line: stats.lines, Category: category, Text: excerpt})
 	}
 	return stats
+}
+
+var (
+	agentTracebackFrame = regexp.MustCompile(`^\s*File "(?:[^"]*/)?([A-Za-z0-9_][A-Za-z0-9_.-]{0,79}\.py)", line ([0-9]{1,7})(?:, in .*|\s*)$`)
+	agentMissingModule  = regexp.MustCompile(`^\s*ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]{0,79})'\s*$`)
+	agentMissingFile    = regexp.MustCompile(
+		`^\s*FileNotFoundError: \[Errno 2\] No such file or directory: '(?:[^']*/)?([A-Za-z0-9_][A-Za-z0-9_.-]{0,79})'\s*$`,
+	)
+	agentPythonError = regexp.MustCompile(`^\s*(ValueError|TypeError|ImportError|RuntimeError|IndexError):`)
+)
+
+// Project known diagnostic fields only. Arbitrary log messages, source code
+// lines and directories can all contain credentials, even without any label.
+func projectAgentLogLine(line string) (category, excerpt string) {
+	if frame := agentTracebackFrame.FindStringSubmatch(line); frame != nil {
+		return "python_traceback", "File " + strconv.Quote(frame[1]) + ", line " + frame[2]
+	}
+	if module := agentMissingModule.FindStringSubmatch(line); module != nil {
+		return "module_not_found", "ModuleNotFoundError: No module named " + strconv.Quote(module[1])
+	}
+	if file := agentMissingFile.FindStringSubmatch(line); file != nil {
+		return "file_not_found", "FileNotFoundError: No such file or directory: " + strconv.Quote(file[1])
+	}
+	lower := strings.ToLower(line)
+	category = agentLogCategory(lower)
+	switch category {
+	case "nccl_failure":
+		if strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout") {
+			return category, "NCCL communication timed out"
+		}
+		return category, "NCCL communication warning or error"
+	case "python_exception":
+		if match := agentPythonError.FindStringSubmatch(line); match != nil {
+			return category, match[1]
+		}
+		return category, "Python exception"
+	default:
+		return category, agentDiagnosticLogText[category]
+	}
 }
 
 func agentLogLineWithinWindow(raw string, options *AgentJobLogOptions) (string, bool) {
@@ -305,6 +358,18 @@ func agentLogLineWithinWindow(raw string, options *AgentJobLogOptions) (string, 
 		return "", false
 	}
 	return line, strings.TrimSpace(line) != ""
+}
+
+var agentDiagnosticLogText = map[string]string{
+	"gpu_out_of_memory":  "CUDA out of memory",
+	"host_memory_error":  "Memory allocation failure",
+	"out_of_memory":      "Memory allocation failure",
+	"module_not_found":   "ModuleNotFoundError",
+	"file_not_found":     "FileNotFoundError",
+	"permission_denied":  "Permission denied",
+	"connection_refused": "Connection refused",
+	"python_traceback":   "Traceback (most recent call last)",
+	"error":              "Application log error",
 }
 
 func agentLogCategory(line string) string {

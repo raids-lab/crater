@@ -24,12 +24,15 @@ type agentToolAccess struct {
 	Monitoring        bool `json:"monitoring"`
 	Storage           bool `json:"storage"`
 	FileMetadata      bool `json:"fileMetadata"`
+	Tensorboard       bool `json:"tensorboard"`
+	PlatformPolicies  bool `json:"platformPolicies"`
 }
 
 func (mgr *AgentMgr) toolAccess(c *gin.Context, identity service.AgentIdentity) agentToolAccess {
 	ctx, token := c.Request.Context(), util.GetToken(c)
 	claims := &service.AgentContextClaims{UserID: token.UserID, AccountID: token.AccountID, IdentityScope: identity}
-	result := agentToolAccess{Nodes: mgr.agentKubeClient != nil, Monitoring: mgr.agentMonitor != nil}
+	result := agentToolAccess{Nodes: mgr.agentKubeClient != nil, Monitoring: mgr.agentMonitor != nil,
+		Tensorboard: identity == service.AgentIdentityUser && mgr.tensorboards != nil, PlatformPolicies: true}
 	_, member, err := agentActiveAccount(ctx, claims)
 	result.ActiveAccount = err == nil
 	result.AccountStatistics = result.ActiveAccount && mgr.statistics != nil &&
@@ -41,17 +44,20 @@ func (mgr *AgentMgr) toolAccess(c *gin.Context, identity service.AgentIdentity) 
 		accountRoot, _ = agentStoragePath(ctx, claims, "account")
 	}
 	result.Storage = personalRoot != "" || accountRoot != ""
-	if result.Storage {
-		prefixes := storagePrefixes()
-		if (personalRoot != "" && prefixes.User != "") || (accountRoot != "" && prefixes.Account != "") {
-			const discoveryTimeout = 400 * time.Millisecond
-			probe, cancel := context.WithTimeout(ctx, discoveryTimeout)
-			defer cancel()
-			caps, readErr := ceph.GetStorageServerQuotaCapabilities(probe)
-			result.FileMetadata = readErr == nil && caps.FileMetadata
-		}
-	}
+	result.FileMetadata = agentFileMetadataAvailable(ctx, personalRoot, accountRoot)
 	return result
+}
+
+func agentFileMetadataAvailable(ctx context.Context, personalRoot, accountRoot string) bool {
+	prefixes := storagePrefixes()
+	if (personalRoot == "" || prefixes.User == "") && (accountRoot == "" || prefixes.Account == "") {
+		return false
+	}
+	const discoveryTimeout = 400 * time.Millisecond
+	probe, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	defer cancel()
+	caps, err := ceph.GetStorageServerQuotaCapabilities(probe)
+	return err == nil && caps.FileMetadata
 }
 
 type agentCapabilityReq struct {

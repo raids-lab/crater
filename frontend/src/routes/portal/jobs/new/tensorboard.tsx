@@ -60,6 +60,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
+import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { useAgentFormCapability } from '@/components/agent/use-agent-form-capability'
 import SelectBox from '@/components/custom/select-box'
 import FormLabelMust from '@/components/form/form-label-must'
 import { MarkdownRenderer } from '@/components/form/markdown-renderer'
@@ -71,6 +73,7 @@ import {
   type CreateTensorboardReq,
   MAX_TENSORBOARD_NAME_LENGTH,
   MAX_TENSORBOARD_SOURCE_JOBS,
+  type TensorboardSourceJobReq,
   apiTensorboardCreate,
   apiTensorboardSourceConfig,
 } from '@/services/api/tensorboard'
@@ -215,6 +218,28 @@ const createFormSchema = (t: TFunction) =>
 
 type FormSchema = z.infer<ReturnType<typeof createFormSchema>>
 
+const agentFields = [
+  {
+    path: 'name',
+    label: 'tensorboard.create.name',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  {
+    path: 'sourceJobs',
+    label: 'tensorboard.create.sourceJobs',
+    valueType: 'tensorboard-source-array',
+    description:
+      'Each source has a jobName and optional absolute logDir. Use [] for a personal directory.',
+  },
+  {
+    path: 'logDir',
+    label: 'tensorboard.create.logDir',
+    valueType: 'string',
+    description: 'Absolute personal storage directory when sourceJobs is empty.',
+  },
+] as const
+
 const FormHelpTooltip = ({ content }: { content: string }) => (
   <TooltipProvider delayDuration={100}>
     <Tooltip>
@@ -243,7 +268,11 @@ function RouteComponent() {
     sourceJobSearch.trim(),
     sourceJobSearchDebounceMs
   )
-  const { data: jobList = [], isPlaceholderData: isUsingPreviousSourceJobs } = useQuery({
+  const {
+    data: jobList = [],
+    isPending: sourceJobsLoading,
+    isPlaceholderData: isUsingPreviousSourceJobs,
+  } = useQuery({
     queryKey: ['job', 'self', 'tensorboard-source', debouncedSourceJobSearch],
     queryFn: ({ signal }) => getTensorboardSourceJobs(debouncedSourceJobSearch, signal),
     placeholderData: keepPreviousData,
@@ -278,6 +307,74 @@ function RouteComponent() {
     })
     return options
   }, [jobList, selectedSourceJobNames, selectedSourceJobOptions])
+
+  useAgentFormCapability({
+    capability: agentFormCapabilities.tensorboard,
+    fields: agentFields,
+    form,
+    adapter: {
+      optionsLoading: sourceJobsLoading,
+      options: () => ({
+        sourceJobs: { items: sourceJobOptions.slice(0, 64), total: sourceJobOptions.length },
+      }),
+      snapshot: () => {
+        const current = form.getValues()
+        return {
+          sourceJobs: current.sourceJobNames.map((jobName) => {
+            const logDir =
+              current.sourceJobNames.length === 1 ? current.logDir : current.sourceLogDirs[jobName]
+            return { jobName, logDir: logDir || undefined }
+          }),
+          logDir: current.sourceJobNames.length === 0 ? current.logDir : '',
+        }
+      },
+      preparePatches: async (patches) => {
+        const selection = patches.find((patch) => patch.path === 'sourceJobs')
+        const personal = patches.find((patch) => patch.path === 'logDir')
+        const sourceJobs = selection?.value as TensorboardSourceJobReq[] | undefined
+        const changingToPersonal = sourceJobs?.length === 0
+        if (
+          personal &&
+          (changingToPersonal || (!sourceJobs && form.getValues('sourceJobNames').length === 0))
+        ) {
+          if (getTensorboardPersonalStoragePath(String(personal.value), currentUser?.name) === null)
+            throw new Error(t('tensorboard.validation.personalLogDirRequired'))
+        }
+        if (!sourceJobs) {
+          if (personal && form.getValues('sourceJobNames').length > 0)
+            throw new Error(t('tensorboard.create.sourceLogDirsDescription'))
+          return patches
+        }
+        // Resolve exact selections using the normal ownership-checked API even
+        // when a historical source job fell outside the visible search page.
+        const directories = await Promise.all(
+          sourceJobs.map(async ({ jobName, logDir }) => {
+            const { data } = await apiTensorboardSourceConfig(jobName)
+            return [jobName, data.logDir.trim() || logDir || ''] as const
+          })
+        )
+        return [
+          ...patches.filter((patch) => patch.path !== 'sourceJobs' && patch.path !== 'logDir'),
+          {
+            ...selection!,
+            path: 'sourceJobNames',
+            value: sourceJobs.map(({ jobName }) => jobName),
+          },
+          { ...selection!, path: 'sourceLogDirs', value: Object.fromEntries(directories) },
+          {
+            ...selection!,
+            path: 'logDir',
+            value:
+              sourceJobs.length === 1
+                ? (directories[0]?.[1] ?? '')
+                : changingToPersonal
+                  ? (personal?.value ?? '')
+                  : '',
+          },
+        ]
+      },
+    },
+  })
 
   // Retain only selected labels so remote search does not replace them with bare IDs.
   useEffect(() => {
@@ -541,6 +638,7 @@ function RouteComponent() {
 
                 {isMultiSource ? (
                   <FormField
+                    key="sourceLogDirs"
                     control={form.control}
                     name="sourceLogDirs"
                     render={({ field }) => (
@@ -612,6 +710,7 @@ function RouteComponent() {
                   />
                 ) : (
                   <FormField
+                    key="logDir"
                     control={form.control}
                     name="logDir"
                     render={({ field }) => (

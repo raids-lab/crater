@@ -64,6 +64,7 @@ type agentJobDetail struct {
 	Queue               string            `json:"queue,omitempty"`
 	Requests            map[string]string `json:"requests"`
 	CreatedAt           time.Time         `json:"createdAt"`
+	Lock                AgentJobLock      `json:"lock"`
 	ConfigurationStatus string            `json:"configurationStatus"`
 	Tasks               []agentJobTask    `json:"tasks,omitempty"`
 	Truncated           bool              `json:"truncated"`
@@ -76,7 +77,7 @@ func (s *AgentJobDiagnosticService) GetJobDetail(ctx context.Context, claims *Ag
 	}
 	result := agentJobDetail{JobName: job.JobName, Name: job.Name, Status: string(job.Status), JobType: string(job.JobType),
 		Queue: job.Queue, Requests: agentResourceStrings(job.Resources.Data()), CreatedAt: job.CreationTimestamp,
-		ConfigurationStatus: agentEvidenceUnavailable}
+		Lock: agentJobLock(job, time.Now()), ConfigurationStatus: agentEvidenceUnavailable}
 	if spec := job.Attributes.Data(); spec != nil {
 		result.ConfigurationStatus = AgentEvidenceAvailable
 		result.Truncated = len(spec.Spec.Tasks) > agentWorkloadPodLimit

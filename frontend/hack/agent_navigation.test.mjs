@@ -24,7 +24,17 @@ const capabilitySource = await readFile(
   new URL('../src/components/agent/form-capabilities.ts', import.meta.url),
   'utf8'
 )
-const { outputText } = ts.transpileModule(capabilitySource, { compilerOptions })
+const catalog = await readFile(
+  new URL('../src/components/agent/form-capabilities.json', import.meta.url),
+  'utf8'
+)
+const { outputText } = ts.transpileModule(
+  capabilitySource.replace(
+    "import catalog from './form-capabilities.json'",
+    `const catalog = ${catalog}`
+  ),
+  { compilerOptions }
+)
 const {
   needsAgentFormOptions,
   agentNavigationFormTarget,

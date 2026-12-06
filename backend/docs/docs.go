@@ -15750,6 +15750,9 @@ const docTemplate = `{
             "enum": [
                 "waiting_for_schedule",
                 "pod_starting",
+                "image_pull_failed",
+                "pod_configuration_error",
+                "container_restart_backoff",
                 "job_failed",
                 "runtime_expired",
                 "idle_expired",
@@ -15759,6 +15762,9 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "TensorboardStatusReasonWaitingForSchedule",
                 "TensorboardStatusReasonPodStarting",
+                "TensorboardStatusReasonImagePull",
+                "TensorboardStatusReasonPodConfiguration",
+                "TensorboardStatusReasonContainerRestart",
                 "TensorboardStatusReasonJobFailed",
                 "TensorboardStatusReasonRuntimeExpired",
                 "TensorboardStatusReasonIdleExpired",
@@ -18969,6 +18975,9 @@ const docTemplate = `{
                 },
                 "creatorID": {
                     "type": "integer"
+                },
+                "editable": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"

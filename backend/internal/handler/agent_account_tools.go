@@ -26,6 +26,7 @@ func (mgr *AgentMgr) registerAccountTools(g *gin.RouterGroup) {
 	g.GET("/billing-history", agentQuery(mgr, mgr.agentBillingHistory))
 	g.GET("/resource-prices", agentQuery(mgr, mgr.agentResourcePrices))
 	g.GET("/platform-info", agentQuery(mgr, mgr.agentPlatformInfo))
+	g.GET("/platform-policies", agentQuery(mgr, mgr.agentPlatformPolicies))
 }
 
 func agentActiveAccount(ctx context.Context, claims *service.AgentContextClaims) (*model.Account, *model.UserAccount, error) {

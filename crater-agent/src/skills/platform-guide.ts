@@ -3,7 +3,8 @@ import { baseInstructions } from "../prompts/base.js";
 import { platformGuideInstructions } from "../prompts/platform-guide.js";
 import type { AgentIdentity } from "../page-context.js";
 import { jobDiagnosisInstructions } from "./job-diagnosis.js";
-import { adminReadTools, platformReadTools, type AgentSkill } from "./types.js";
+import { getReadToolMetadata, platformReadTools } from "../tools/registry.js";
+import type { AgentSkill } from "./types.js";
 
 export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
   const identityInstructions =
@@ -21,7 +22,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
     ].join("\n\n"),
     limitations: [
       "镜像构建只提供说明和列表页面跳转，不支持自动打开或填写构建表单。",
-      "作业日志只返回固定诊断类别与计数。调度估算不代表调度器最终决策。",
+      "作业日志提供限量脱敏片段。调度估算用于准备作业，最终由调度器决定。",
       "不能创建、修改、停止、删除或重新提交平台资源。",
       "不能越过当前身份和后端对象权限。",
     ],
@@ -30,7 +31,8 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
       "navigate_to_job_detail",
       ...platformReadTools.filter(
         (name) =>
-          identity === "admin" || !adminReadTools.some((tool) => tool === name),
+          getReadToolMetadata(name)?.identity === undefined ||
+          getReadToolMetadata(name)?.identity === identity,
       ),
     ],
   };

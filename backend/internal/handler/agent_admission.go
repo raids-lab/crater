@@ -20,7 +20,7 @@ import (
 	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
-const agentAdmissionUnavailable = "unavailable"
+const agentReadUnavailable = "unavailable"
 
 type agentRequestedResources struct {
 	Resources []string `form:"resource" binding:"required,min=1,max=16,dive,required,max=324"`
@@ -137,11 +137,11 @@ func (mgr *AgentMgr) agentAdmissionInputs(
 
 func (mgr *AgentMgr) agentConfiguredTaskFit(c *gin.Context, job *batch.Job) string {
 	if mgr.admissionReader == nil {
-		return agentAdmissionUnavailable
+		return agentReadUnavailable
 	}
 	placement, err := admission.CheckJobAdmission(c.Request.Context(), mgr.admissionReader, job)
 	if err != nil {
-		return agentAdmissionUnavailable
+		return agentReadUnavailable
 	}
 	if !placement.Accepted {
 		return "does_not_fit_allocatable_nodes"
@@ -152,9 +152,9 @@ func (mgr *AgentMgr) agentConfiguredTaskFit(c *gin.Context, job *batch.Job) stri
 func (mgr *AgentMgr) agentSubmissionChecks(c *gin.Context, claims *service.AgentContextClaims, interactive bool) map[string]string {
 	ctx := c.Request.Context()
 	checks := map[string]string{
-		"submissionPermission": agentAdmissionUnavailable,
-		"billing":              agentAdmissionUnavailable,
-		"jobCount":             agentAdmissionUnavailable,
+		"submissionPermission": agentReadUnavailable,
+		"billing":              agentReadUnavailable,
+		"jobCount":             agentReadUnavailable,
 	}
 	if mgr.userBans != nil {
 		err := mgr.userBans.RequireCapability(ctx, claims.UserID, service.UserBanCapabilityJobSubmission)
@@ -182,7 +182,7 @@ func agentCheckResult(err error, blocked string) string {
 		return "passed"
 	}
 	if reason, ok := bizerr.FromError(err); ok && reason.Code == bizerr.Internal.DatabaseError {
-		return agentAdmissionUnavailable
+		return agentReadUnavailable
 	}
 	return blocked
 }

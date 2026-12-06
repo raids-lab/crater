@@ -10,6 +10,7 @@ import type {
   AgentFormFieldDescriptor,
   AgentFormOption,
   AgentFormOptionSet,
+  AgentFormPatch,
   AgentFormRuntime,
 } from '@/components/agent/agent-context'
 
@@ -18,12 +19,20 @@ import { queryBaseImages } from '@/services/query/image'
 
 import { atomAgentFormRuntime } from '@/utils/store'
 
-import { matchesValueType } from './form-patch-values'
+import { matchesValueType, mergeAgentEnvironment } from './form-patch-values'
+
+interface AgentFormAdapter {
+  snapshot?: () => Record<string, unknown>
+  options?: () => Record<string, AgentFormOptionSet>
+  optionsLoading?: boolean
+  preparePatches?: (patches: readonly AgentFormPatch[]) => Promise<readonly AgentFormPatch[]>
+}
 
 interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   capability: AgentFormCapability
   fields: readonly AgentFormFieldDescriptor[]
   form: UseFormReturn<TValues>
+  adapter?: AgentFormAdapter
 }
 
 export function defineAgentFormFields<TValues extends FieldValues>() {
@@ -36,11 +45,14 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   capability,
   fields,
   form,
+  adapter,
 }: UseAgentFormCapabilityOptions<TValues>) {
   const setRuntime = useSetAtom(atomAgentFormRuntime)
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
   const isJobForm = capability.id.startsWith('job.')
+  const adapterRef = useRef(adapter)
+  adapterRef.current = adapter
   const {
     data: resourceResponse,
     isError: resourceError,
@@ -75,13 +87,21 @@ export function useAgentFormCapability<TValues extends FieldValues>({
       instanceId: crypto.randomUUID(),
       capability: { ...capability, route: pathname },
       fields: fields.map((field) => ({ ...field, label: t(field.label) })),
-      snapshot: () =>
-        Object.fromEntries(
+      snapshot: () => ({
+        ...Object.fromEntries(
           fields
-            .filter((field) => field.includeCurrentValue)
+            .filter(
+              (field) =>
+                field.includeCurrentValue &&
+                field.valueType !== 'env-array' &&
+                field.valueType !== 'script'
+            )
             .map((field) => [field.path, form.getValues(field.path as FieldPath<TValues>)])
         ),
+        ...adapterRef.current?.snapshot?.(),
+      }),
       optionsReady: () =>
+        !adapterRef.current?.optionsLoading &&
         (gpuFields.length === 0 ||
           (resourcesRef.current !== undefined && !resourceErrorRef.current)) &&
         (imageFields.length === 0 || (imagesRef.current !== undefined && !imageErrorRef.current)),
@@ -92,6 +112,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         )
           return 'error'
         if (
+          adapterRef.current?.optionsLoading ||
           (gpuFields.length > 0 && resourcesRef.current === undefined) ||
           (imageFields.length > 0 && imagesRef.current === undefined)
         )
@@ -113,7 +134,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           ? [t('craterAgent.gpuDependenciesReset')]
           : [],
       options: () => {
-        const options: Record<string, AgentFormOptionSet> = {}
+        const options: Record<string, AgentFormOptionSet> = adapterRef.current?.options?.() ?? {}
         const gpuItems = resourcesRef.current
           ?.filter((resource) => resource.amountSingleMax > 0 && resource.name.length <= 512)
           .map((resource) => ({
@@ -140,17 +161,19 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         return options
       },
       apply: async (patches, beforeApply) => {
-        const validatedPatches = patches.map((patch) => {
-          const field = allowedFields.get(patch.path)
-          if (!field || !matchesValueType(patch.value, field.valueType)) return undefined
-          return { patch, path: patch.path as FieldPath<TValues> }
-        })
-        if (validatedPatches.some((patch) => patch === undefined)) return []
+        if (
+          patches.some((patch) => {
+            const field = allowedFields.get(patch.path)
+            return !field || !matchesValueType(patch.value, field.valueType)
+          })
+        )
+          return []
 
+        const preparePatches = adapterRef.current?.preparePatches
+        const prepared = preparePatches ? await preparePatches(patches) : patches
         const changes: { path: FieldPath<TValues>; value: unknown }[] = []
-        for (const validated of validatedPatches) {
-          if (!validated) continue
-          const { patch, path } = validated
+        for (const patch of prepared) {
+          const path = patch.path as FieldPath<TValues>
           if (path.endsWith('.resource.gpu.model')) {
             const options = resourcesRef.current
               ?.filter((resource) => resource.amountSingleMax > 0)
@@ -168,6 +191,9 @@ export function useAgentFormCapability<TValues extends FieldValues>({
                 archs: selected.detail?.archs ?? [],
               },
             })
+          } else if (allowedFields.get(path)?.valueType === 'env-array') {
+            const updates = patch.value as { name: string; value: string }[]
+            changes.push({ path, value: mergeAgentEnvironment(form.getValues(path), updates) })
           } else {
             changes.push({ path, value: patch.value })
           }

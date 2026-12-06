@@ -15,6 +15,7 @@ type AgentGPUUtilization struct {
 	Source           string            `json:"source"`
 	ObservedAt       time.Time         `json:"observedAt"`
 	WindowSeconds    int               `json:"windowSeconds"`
+	Sampling         string            `json:"sampling"`
 	Status           string            `json:"status"`
 	Truncated        bool              `json:"truncated"`
 	UnobservedNodes  []string          `json:"unobservedNodes,omitempty"`
@@ -23,14 +24,19 @@ type AgentGPUUtilization struct {
 }
 
 type AgentGPUReading struct {
-	Node            string     `json:"node"`
-	Device          string     `json:"device"`
-	Model           string     `json:"model,omitempty"`
-	UtilPercent     *float32   `json:"utilPercent,omitempty"`
-	UtilSampledAt   *time.Time `json:"utilSampledAt,omitempty"`
-	MemoryUsedMiB   *float32   `json:"memoryUsedMiB,omitempty"`
-	MemorySampledAt *time.Time `json:"memorySampledAt,omitempty"`
-	AuthorizedJob   string     `json:"authorizedJob,omitempty"`
+	Node            string            `json:"node"`
+	Device          string            `json:"device"`
+	Model           string            `json:"model,omitempty"`
+	UtilPercent     *float32          `json:"utilPercent,omitempty"`
+	UtilSampledAt   *time.Time        `json:"utilSampledAt,omitempty"`
+	MemoryUsedMiB   *float32          `json:"memoryUsedMiB,omitempty"`
+	MemorySampledAt *time.Time        `json:"memorySampledAt,omitempty"`
+	Workload        *agentGPUWorkload `json:"workload,omitempty"`
+}
+
+type agentGPUWorkload struct {
+	AuthorizedJob string    `json:"authorizedJob"`
+	SampledAt     time.Time `json:"sampledAt"`
 }
 
 func (s *AgentJobDiagnosticService) GetGPUUtilization(
@@ -40,7 +46,8 @@ func (s *AgentJobDiagnosticService) GetGPUUtilization(
 	now := time.Now()
 	result := &AgentGPUUtilization{
 		Source: "Prometheus DCGM", ObservedAt: now, WindowSeconds: int(window.Seconds()),
-		Status: agentEvidenceUnavailable, Items: make([]AgentGPUReading, 0),
+		Sampling: "latest_valid_sample_per_metric_by_node_and_gpu_index",
+		Status:   agentEvidenceUnavailable, Items: make([]AgentGPUReading, 0),
 	}
 	if source == nil {
 		return result, nil
@@ -63,14 +70,8 @@ func (s *AgentJobDiagnosticService) GetGPUUtilization(
 		item := AgentGPUReading{Node: row.Node, Device: row.Device, Model: row.Model,
 			UtilPercent: row.UtilPercent, UtilSampledAt: row.UtilSampledAt,
 			MemoryUsedMiB: row.MemoryUsedMiB, MemorySampledAt: row.MemorySampledAt}
-		if row.Namespace != "" && row.Pod != "" {
-			key := row.Node + "/" + row.Namespace + "/" + row.Pod
-			if row.UtilSampledAt != nil {
-				key += "/" + row.UtilSampledAt.Format(time.RFC3339Nano)
-			}
-			if row.MemorySampledAt != nil {
-				key += "/" + row.MemorySampledAt.Format(time.RFC3339Nano)
-			}
+		if row.Namespace != "" && row.Pod != "" && row.AssociationSampledAt != nil {
+			key := row.Node + "/" + row.Namespace + "/" + row.Pod + "/" + row.AssociationSampledAt.Format(time.RFC3339Nano)
 			job, known := jobs[key]
 			if !known && len(jobs) < 12 {
 				job = s.authorizeMetricPod(ctx, claims, row)
@@ -78,7 +79,9 @@ func (s *AgentJobDiagnosticService) GetGPUUtilization(
 			} else if !known {
 				result.JobLookupLimited = true
 			}
-			item.AuthorizedJob = job
+			if job != "" {
+				item.Workload = &agentGPUWorkload{AuthorizedJob: job, SampledAt: *row.AssociationSampledAt}
+			}
 		}
 		result.Items = append(result.Items, item)
 	}
@@ -101,8 +104,7 @@ func (s *AgentJobDiagnosticService) authorizeMetricPod(ctx context.Context, clai
 	if err != nil || pod.Spec.NodeName != row.Node {
 		return ""
 	}
-	if row.UtilSampledAt != nil && row.UtilSampledAt.Before(pod.CreationTimestamp.Time) ||
-		row.MemorySampledAt != nil && row.MemorySampledAt.Before(pod.CreationTimestamp.Time) {
+	if row.AssociationSampledAt == nil || row.AssociationSampledAt.Before(pod.CreationTimestamp.Time) {
 		return ""
 	}
 	name := pod.Labels[batch.JobNameKey]

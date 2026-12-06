@@ -10,10 +10,11 @@ export type SummaryReason =
 export class ExecutionBudget {
   private readonly endAt: number;
   private readonly queryEndAt: number;
-  private lastStepSuccesses = 0;
+  private lastStepUsableResults = 0;
   private stagnantSteps = 0;
   private executions = 0;
   private successes = 0;
+  private usableResults = 0;
   private logicalCalls = 0;
   private cached = 0;
   private skipped = 0;
@@ -50,12 +51,15 @@ export class ExecutionBudget {
   recordCompletedStep(toolCalls: number, previousReadCalls: boolean) {
     this.completedSteps += 1;
     this.sdkToolCalls += toolCalls;
-    if (previousReadCalls && this.lastStepSuccesses === this.successes) {
+    if (
+      previousReadCalls &&
+      this.lastStepUsableResults === this.usableResults
+    ) {
       this.stagnantSteps += 1;
     } else {
       this.stagnantSteps = 0;
     }
-    this.lastStepSuccesses = this.successes;
+    this.lastStepUsableResults = this.usableResults;
   }
 
   startStep(stepNumber: number): SummaryReason | undefined {
@@ -112,8 +116,9 @@ export class ExecutionBudget {
     return true;
   }
 
-  recordSuccess() {
+  recordSuccess(usable: boolean) {
     this.successes += 1;
+    if (usable) this.usableResults += 1;
   }
 
   recordReuse() {
@@ -132,6 +137,7 @@ export class ExecutionBudget {
       logicalToolCalls: this.logicalCalls,
       executedToolCalls: this.executions,
       successfulToolCalls: this.successes,
+      usableToolResults: this.usableResults,
       reusedToolCalls: this.cached,
       skippedToolCalls: this.skipped,
       summaryReason: this.summaryReason,

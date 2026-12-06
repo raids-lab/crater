@@ -4,46 +4,22 @@ import { z } from "zod";
 import type { AgentIdentity, AgentPageContext } from "../page-context.js";
 import { formPatchesSchema } from "../form-patches.js";
 
-const userNavigationPaths = [
-  "/portal/overview",
-  "/portal/monitor/gpu",
-  "/portal/monitor/idle",
-  "/portal/monitor/network",
-  "/portal/jobs/new/jupyter-job",
-  "/portal/jobs/new/webide-job",
-  "/portal/jobs/new/single-job",
-  "/portal/jobs/new/pytorch-ddp-job",
-  "/portal/jobs/new/tensorflow-ps-job",
-  "/portal/jobs/inter",
-  "/portal/jobs/custom",
-  "/portal/templates",
-  "/portal/env/images",
-  "/portal/env/registry",
-  "/portal/data/datasets",
-  "/portal/data/models",
-  "/portal/data/blocks",
-  "/portal/files",
-  "/portal/more/orders",
-  "/portal/more/user",
-] as const;
+import catalog from "../form-capabilities.json" with { type: "json" };
 
-const adminNavigationPaths = [
-  "/admin/jobs",
-  "/admin/more/orders",
-  "/admin/cluster/nodes",
-  "/admin/cluster/resources",
-  "/admin/monitor/gpu",
-  "/admin/monitor/idle",
-  "/admin/monitor/network",
-  "/admin/env/registry",
-  "/admin/data",
-  "/admin/agent",
-  "/admin/more",
-] as const;
+const navigationForms = Object.values(catalog.forms).filter(
+  (form) => !("inPlaceOnly" in form),
+);
 
-function createNavigationTool(identity: AgentIdentity) {
+function createNavigationTool(identity: AgentIdentity, tensorboard: boolean) {
   const paths =
-    identity === "admin" ? adminNavigationPaths : userNavigationPaths;
+    identity === "admin"
+      ? catalog.navigation.admin
+      : [
+          ...new Set([
+            ...catalog.navigation.user,
+            ...navigationForms.map((form) => form.route),
+          ]),
+        ].filter((path) => tensorboard || !path.endsWith("/tensorboard"));
   return tool({
     description:
       identity === "admin"
@@ -54,6 +30,13 @@ function createNavigationTool(identity: AgentIdentity) {
         path: z.enum(paths),
         label: z.string().min(1).max(80),
         reason: z.string().min(1).max(300),
+        tensorboardId: z
+          .string()
+          .regex(/^[a-f0-9]{8}$/)
+          .optional()
+          .describe(
+            "Focus one authorized TensorBoard panel on /portal/jobs/tensorboard. Use the exact id returned by the list tool.",
+          ),
         approvalOrderId: z
           .int()
           .positive()
@@ -72,29 +55,24 @@ function createNavigationTool(identity: AgentIdentity) {
           .boolean()
           .default(false)
           .describe(
-            "True only when the user requests assistance with a supported form after navigation. False for navigation only, explanations, image-build pages, or an explicit request not to fill the form. Image builds are manual only.",
+            "True only when the user requests assistance with the registered form on this destination. Use false for navigation only.",
           ),
         capabilityId: z
-          .enum([
-            "approval.job-request",
-            "job.jupyter",
-            "job.webide",
-            "job.single",
-            "job.pytorch-ddp",
-            "job.tensorflow-ps",
-            "image.import",
-            "data.dataset-create",
-            "data.model-create",
-            "data.shared-file-create",
-            "data.model-download",
-            "data.dataset-download",
-          ])
+          .enum(navigationForms.map((form) => form.id))
           .optional()
           .describe(
-            "For supported form assistance, identify the exact target form. Image-build forms are not supported. Do not confuse a listing page with its form.",
+            "For form assistance, identify the registered form matching the destination.",
           ),
       })
       .refine((input) => {
+        if (input.tensorboardId !== undefined)
+          return (
+            input.path === "/portal/jobs/tensorboard" &&
+            !input.assistForm &&
+            input.capabilityId === undefined &&
+            input.approvalOrderId === undefined &&
+            !input.editApprovalOrder
+          );
         if (input.approvalOrderId !== undefined) {
           return (
             !input.assistForm &&
@@ -103,13 +81,14 @@ function createNavigationTool(identity: AgentIdentity) {
           );
         }
         if (input.editApprovalOrder) return false;
-        return (
-          input.capabilityId !== "approval.job-request" ||
-          (identity === "user" &&
-            input.path === "/portal/more/orders" &&
-            input.assistForm)
+        if (!input.assistForm) return input.capabilityId === undefined;
+        const forms = navigationForms.filter(
+          (form) => form.route === input.path,
         );
-      }, "Approval actions must target the allowlisted approval page and current identity"),
+        return input.capabilityId === undefined
+          ? forms.length === 1 && forms[0]?.id !== "approval.job-request"
+          : forms.some((form) => form.id === input.capabilityId);
+      }, "The selected resource or form must belong to the navigation destination"),
   });
 }
 
@@ -161,9 +140,10 @@ function createFormPatchTool(form?: AgentPageContext["form"]) {
 export function createActionTools(
   identity: AgentIdentity,
   form?: AgentPageContext["form"],
+  tensorboard = false,
 ): ToolSet {
   return {
-    navigate_to_page: createNavigationTool(identity),
+    navigate_to_page: createNavigationTool(identity, tensorboard),
     navigate_to_job_detail: navigateToJobDetailTool,
     propose_form_patch: createFormPatchTool(form),
   } as unknown as ToolSet;

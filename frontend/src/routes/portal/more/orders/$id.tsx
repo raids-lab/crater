@@ -52,6 +52,8 @@ import {
 } from '@/services/api/approvalorder'
 import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
+import { useAuth } from '@/hooks/use-auth'
+
 const DETAIL_QUERY_KEY = ['portal', 'approvalorder'] as const
 
 export const Route = createFileRoute('/portal/more/orders/$id')({
@@ -69,9 +71,10 @@ function RouteComponent() {
   const { edit } = Route.useSearch()
   const queryClient = useQueryClient()
   const orderId = Number(id) || 0
+  const { context } = useAuth()
 
   const { data: order } = useQuery({
-    queryKey: [...DETAIL_QUERY_KEY, orderId],
+    queryKey: [...DETAIL_QUERY_KEY, orderId, context?.queue],
     queryFn: async () => {
       const res = await getApprovalOrder(orderId)
       return res.data
@@ -85,6 +88,7 @@ function RouteComponent() {
     onSuccess: () => {
       toast.success(t('craterAgent.approval.canceled'))
       void invalidateApprovalOrderLists(queryClient)
+      void queryClient.invalidateQueries({ queryKey: [...DETAIL_QUERY_KEY, orderId] })
       void navigate({ to: '/portal/more/orders' })
     },
     onError: () => toast.error(t('craterAgent.approval.saveFailed')),
@@ -96,7 +100,7 @@ function RouteComponent() {
   }, [order])
 
   const reviewerName = useMemo(() => {
-    if (!order) return '-'
+    if (!order || order.withdrawn) return '-'
     const hasReviewer = order.reviewer && order.reviewer.username
 
     if (order.status !== 'Pending' && order.status !== 'Queued' && !hasReviewer) {
@@ -132,7 +136,7 @@ function RouteComponent() {
 
   const isLargeFileUpload = order.type === ApprovalOrderType.LargeFileUpload
   const pending = order.status === 'Pending'
-  const canEdit = pending && !isLargeFileUpload
+  const canEdit = pending && !isLargeFileUpload && order.editable !== false
 
   return (
     <DetailPage
@@ -270,7 +274,7 @@ function RouteComponent() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground text-sm">当前状态</span>
                     <span className="font-medium">
-                      <ApprovalOrderStatusBadge status={order.status} />
+                      <ApprovalOrderStatusBadge status={order.status} withdrawn={order.withdrawn} />
                     </span>
                   </div>
                   {order.status === 'Queued' && (

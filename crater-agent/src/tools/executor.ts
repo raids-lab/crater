@@ -3,7 +3,8 @@ import { z } from "zod";
 
 import type { ExecutionBudget } from "../agent/execution-budget.js";
 import type { AgentConfig } from "../config.js";
-import { boundToolResult } from "./result.js";
+import type { ReadToolName } from "./registry.js";
+import { boundToolEvidence, type ToolEvidence } from "./result.js";
 
 type SkipReason =
   | "call_limit"
@@ -18,8 +19,7 @@ type FailureReason =
   | "query_unavailable";
 
 type QueryResult =
-  | { executionStatus: "executed"; data: unknown }
-  | { executionStatus: "reused"; data: unknown }
+  | ({ executionStatus: "executed" | "reused" } & ToolEvidence)
   | { executionStatus: "skipped"; reason: SkipReason }
   | { executionStatus: "failed"; reason: FailureReason };
 
@@ -31,7 +31,7 @@ interface ReadDefinition<Shape extends z.ZodRawShape> {
 
 interface QueryState {
   attempts: number;
-  successful?: unknown;
+  evidence?: ToolEvidence;
   lastRequest?: { step: number; result: Promise<QueryResult> };
 }
 
@@ -46,7 +46,7 @@ export class ToolExecutor {
   ) {}
 
   tool<Shape extends z.ZodRawShape>(
-    name: string,
+    name: ReadToolName,
     definition: ReadDefinition<Shape>,
   ) {
     // Parse the tool's own schema first so defaults are part of its canonical path.
@@ -63,13 +63,12 @@ export class ToolExecutor {
       inputSchema: schema,
       execute: async (input, { abortSignal }) => {
         const { refresh, ...args } = input as Record<string, unknown>;
-        const result = await this.execute(
+        return this.execute(
           name,
           definition.path(args as z.output<z.ZodObject<Shape>>),
           refresh === true,
           abortSignal,
         );
-        return result.executionStatus === "executed" ? result.data : result;
       },
     });
   }
@@ -82,6 +81,7 @@ export class ToolExecutor {
   ): Promise<QueryResult> {
     const budget = this.budget;
     budget.signal.throwIfAborted();
+    executionSignal?.throwIfAborted();
     if (!budget.recordLogicalCall()) return this.skip("logical_call_limit");
     const remaining = budget.toolWindow();
     if (remaining === 0) return this.skip("query_deadline");
@@ -95,27 +95,26 @@ export class ToolExecutor {
       const result = await state.lastRequest.result;
       budget.signal.throwIfAborted();
       return result.executionStatus === "executed"
-        ? this.reuse(result.data)
+        ? this.reuse(result)
         : result;
     }
-    if (!refresh && state.successful !== undefined)
-      return this.reuse(state.successful);
+    if (!refresh && state.evidence) return this.reuse(state.evidence);
     if (state.attempts >= budget.policy.maxRepeatedToolCalls)
       return this.skip("repeat_limit");
-    executionSignal?.throwIfAborted();
     if (!budget.claimExecution()) return this.skip("call_limit");
     state.attempts += 1;
 
     const signal = AbortSignal.any([
-      executionSignal ?? budget.signal,
+      budget.signal,
+      ...(executionSignal ? [executionSignal] : []),
       AbortSignal.timeout(remaining),
     ]);
     const result = this.query(path, signal);
     state.lastRequest = { step, result };
     const output = await result;
     if (output.executionStatus === "executed") {
-      state.successful = output.data;
-      budget.recordSuccess();
+      state.evidence = output;
+      budget.recordSuccess(output.dataAvailability !== "unavailable");
     }
     return output;
   }
@@ -146,7 +145,7 @@ export class ToolExecutor {
       }
       return {
         executionStatus: "executed",
-        data: boundToolResult(payload.data),
+        ...boundToolEvidence(payload.data),
       };
     } catch (error) {
       this.budget.signal.throwIfAborted();
@@ -165,9 +164,9 @@ export class ToolExecutor {
     return { executionStatus: "skipped", reason };
   }
 
-  private reuse(data: unknown): QueryResult {
+  private reuse({ dataAvailability, data }: ToolEvidence): QueryResult {
     this.budget.recordReuse();
-    return { executionStatus: "reused", data };
+    return { executionStatus: "reused", dataAvailability, data };
   }
 }
 

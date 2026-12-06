@@ -23,8 +23,10 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	tensorboardservice "github.com/raids-lab/crater/internal/service/tensorboard"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/constants"
+	"github.com/raids-lab/crater/pkg/cronjob"
 	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/monitor"
 )
@@ -67,6 +69,8 @@ type AgentMgr struct {
 	billing           *service.BillingService
 	userBans          *service.UserBanService
 	statistics        *service.StatisticsService
+	tensorboards      *tensorboardservice.TensorboardService
+	cronJobs          *cronjob.CronJobManager
 }
 
 func NewAgentMgr(conf *RegisterConfig) Manager {
@@ -74,6 +78,10 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 	internalToken := strings.TrimSpace(os.Getenv(service.AgentInternalTokenEnv))
 	contextSigningKey := strings.TrimSpace(os.Getenv(service.AgentContextSigningKeyEnv))
 	_, runtimeErr := buildAgentRuntimeURL(runtimeURL, "/healthz")
+	var tensorboards *tensorboardservice.TensorboardService
+	if conf.Client != nil && conf.ServiceManager != nil {
+		tensorboards = tensorboardservice.NewTensorboardService(conf.Client, conf.ServiceManager)
+	}
 	return &AgentMgr{
 		name:              "agent",
 		service:           conf.AgentConfigService,
@@ -96,6 +104,8 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 		billing:         conf.BillingService,
 		userBans:        conf.UserBanService,
 		statistics:      conf.StatisticsService,
+		tensorboards:    tensorboards,
+		cronJobs:        conf.CronJobManager,
 	}
 }
 
@@ -117,6 +127,7 @@ func (mgr *AgentMgr) RegisterPublic(g *gin.RouterGroup) {
 	mgr.registerAccountTools(g)
 	mgr.registerStorageFileTools(g)
 	mgr.registerApprovalTools(g)
+	mgr.registerTensorboardTools(g)
 }
 
 func (mgr *AgentMgr) RegisterProtected(g *gin.RouterGroup) {

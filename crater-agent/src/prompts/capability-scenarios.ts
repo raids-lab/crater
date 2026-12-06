@@ -47,7 +47,7 @@ export const capabilityScenarios = [
     ],
     description: [
       "结合配置、Pod、事件、日志诊断类别和监控指标排查作业。",
-      "Correlate configuration, Pods, events, log categories, and metrics for a job.",
+      "Correlate configuration, Pods, events, redacted log excerpts, and metrics for a job.",
       "設定、Pod、イベント、ログの分類とメトリクスを照合します。",
       "작업 설정, Pod, 이벤트, 로그 분류, 지표를 함께 확인합니다.",
     ],
@@ -127,6 +127,54 @@ export const capabilityScenarios = [
       "Help distinguish quota limits from capacity constraints for my queued jobs.",
       "待機中のジョブがクォータと容量のどちらに制約されているか調べてください。",
       "대기 중인 작업이 할당량 또는 클러스터 용량 때문에 지연되는지 확인해 주세요.",
+    ],
+  },
+  {
+    id: "tensorboard",
+    requires: [
+      "list_tensorboards",
+      "get_tensorboard_source_config",
+      "navigate_to_page",
+    ],
+    title: [
+      "训练曲线与 TensorBoard",
+      "Training curves and TensorBoard",
+      "学習曲線と TensorBoard",
+      "학습 곡선과 TensorBoard",
+    ],
+    description: [
+      "查询来源作业的日志目录和面板状态，协助填写 TensorBoard 创建表单。",
+      "Check source job log directories and panel readiness, and prepare the TensorBoard form.",
+      "ジョブのログディレクトリとパネル状態を確認し、TensorBoard の作成を支援します。",
+      "작업 로그 경로와 패널 상태를 확인하고 TensorBoard 생성을 준비합니다.",
+    ],
+    example: [
+      "我想用一个 TensorBoard 面板比较两个训练作业。",
+      "Help me compare two training jobs in one TensorBoard panel.",
+      "2 つの学習ジョブを 1 つの TensorBoard で比較したいです。",
+      "TensorBoard 패널 하나에서 두 학습 작업을 비교하고 싶어요.",
+    ],
+  },
+  {
+    id: "platformPolicies",
+    requires: ["get_platform_policies"],
+    title: [
+      "平台清理与使用规则",
+      "Cleanup and usage policies",
+      "クリーンアップと利用ルール",
+      "정리 및 사용 규칙",
+    ],
+    description: [
+      "查询当前部署中的作业回收规则、锁定状态及服务时限。",
+      "Inspect effective job cleanup rules, job locks, and service time limits.",
+      "現在のジョブのクリーンアップ条件、ロック、サービス期限を確認します。",
+      "적용 중인 작업 정리 규칙, 잠금, 서비스 시간 제한을 확인합니다.",
+    ],
+    example: [
+      "我的作业为什么被释放？清理后日志还在吗？",
+      "Why was my job released, and which logs might still be available?",
+      "ジョブが解放された理由と、残っているログを確認したいです。",
+      "작업이 해제된 이유와 기존 로그를 확인해 주세요.",
     ],
   },
   {

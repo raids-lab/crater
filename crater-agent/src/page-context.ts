@@ -14,6 +14,9 @@ const fieldSchema = z.object({
     "option-array",
     "volume-mount-array",
     "forward-array",
+    "env-array",
+    "script",
+    "tensorboard-source-array",
   ]),
   description: z.string().max(512).optional(),
 });

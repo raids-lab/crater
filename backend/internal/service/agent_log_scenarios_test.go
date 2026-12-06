@@ -36,10 +36,11 @@ func TestAgentLogWindowBoundsLiteralFiltering(t *testing.T) {
 	raw := "2026-12-06T00:59:00Z worker-0 CUDA out of memory\n" +
 		"2026-12-06T01:00:01Z worker-0 CUDA out of memory\n" +
 		"2026-12-06T01:00:02Z worker-1 NCCL WARN timeout\n" +
-		"2026-12-06T01:00:03Z worker-0 [literal] ModuleNotFoundError\n" +
+		"2026-12-06T01:00:03Z ModuleNotFoundError: No module named 'trainer.utils'\n" +
 		"2026-12-06T01:01:01Z worker-0 RuntimeError: should not count\n"
-	got := summarizeAgentLogWindow(raw, &AgentJobLogOptions{Since: &start, Until: &end, Keyword: "[literal]", TailLines: 3})
-	if got.lines != 3 || got.matched != 1 || len(got.findings) != 1 || got.findings["module_not_found"] != 1 {
+	got := summarizeAgentLogWindow(raw, &AgentJobLogOptions{Since: &start, Until: &end, Keyword: "Trainer.Utils", TailLines: 3})
+	if got.lines != 3 || got.matched != 1 || len(got.findings) != 1 || got.findings["module_not_found"] != 1 ||
+		!strings.Contains(got.excerpts[0].Text, "trainer.utils") {
 		t.Fatalf("unexpected time and literal filter result: %+v", got)
 	}
 	got = summarizeAgentLogWindow(raw, &AgentJobLogOptions{Since: &start, Until: &end, TailLines: 1})
