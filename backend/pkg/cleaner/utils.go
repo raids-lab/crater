@@ -4,58 +4,37 @@ import (
 	"context"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/klog/v2"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	"github.com/raids-lab/crater/pkg/config"
-	"github.com/raids-lab/crater/pkg/monitor"
+	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 )
 
-func NewCleanerClients(
-	cli client.Client,
-	kubeClient kubernetes.Interface,
-	promClient monitor.PrometheusInterface,
-) *Clients {
-	return &Clients{
-		Client:     cli,
-		KubeClient: kubeClient,
-		PromClient: promClient,
-	}
-}
-
-func isJobscheduled(c context.Context, clients *Clients, jobName string) bool {
-	namespace := config.GetConfig().Namespaces.Job
-	pods, err := clients.KubeClient.CoreV1().Pods(namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("volcano.sh/job-name=%s", jobName),
+func isJobScheduled(ctx context.Context, clients *Clients, job *batch.Job) (bool, error) {
+	pods, err := clients.KubeClient.CoreV1().Pods(job.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: fmt.Sprintf("volcano.sh/job-name=%s", job.Name),
 	})
 	if err != nil {
-		klog.Errorf("Failed to get pods: %v", err)
-		return false
+		return false, fmt.Errorf("list waiting job pods: %w", err)
 	}
 
-	if len(pods.Items) == 0 {
-		return false
-	}
-
-	result := true
+	found := false
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		thisPodScheduled := false
+		owner := volcanoJobOwner(pod)
+		if owner == nil || owner.UID != job.UID {
+			continue
+		}
+		found = true
+		scheduled := false
 		for _, condition := range pod.Status.Conditions {
-			if condition.Type != "PodScheduled" {
-				continue
-			}
-			if condition.Status == "True" {
-				thisPodScheduled = true
+			if condition.Type == corev1.PodScheduled {
+				scheduled = condition.Status == corev1.ConditionTrue
 				break
 			}
-			if condition.Status == "False" {
-				return false
-			}
 		}
-		result = result && thisPodScheduled
+		if !scheduled {
+			return false, nil
+		}
 	}
-	return result
+	return found, nil
 }

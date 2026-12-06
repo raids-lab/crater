@@ -166,6 +166,8 @@ definitions:
       entry_id:
         description: 'unused: robfig ids are process-local (#594)'
         type: integer
+      executing:
+        type: boolean
       id:
         type: integer
       name:
@@ -219,11 +221,17 @@ definitions:
     - unknown
     - success
     - failed
+    - running
+    - partial_failure
+    - canceled
     type: string
     x-enum-varnames:
     - CronJobRecordStatusUnknown
     - CronJobRecordStatusSuccess
     - CronJobRecordStatusFailed
+    - CronJobRecordStatusRunning
+    - CronJobRecordStatusPartial
+    - CronJobRecordStatusCanceled
   github_com_raids-lab_crater_dao_model.CronJobType:
     enum:
     - cleaner_function
@@ -596,6 +604,9 @@ definitions:
       id:
         description: ID
         type: integer
+      identity:
+        description: 身份或职务（与权限角色无关）
+        type: string
       name:
         description: 账号
         type: string
@@ -1320,6 +1331,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.DatasetUserCandidate'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo:
     properties:
       code:
@@ -1675,6 +1698,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_pkg_crclient.GPUInfo'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_pkg_cronjob.CleanupExecution'
       msg:
         type: string
     type: object
@@ -2148,6 +2181,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-map_string_int64:
     properties:
       code:
@@ -2321,6 +2364,15 @@ definitions:
     x-enum-varnames:
     - AgentIdentityUser
     - AgentIdentityAdmin
+  github_com_raids-lab_crater_internal_service.AgentMessageRun:
+    properties:
+      error:
+        type: string
+      id:
+        type: string
+      status:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentPageContext:
     properties:
       action:
@@ -2378,6 +2430,8 @@ definitions:
         type: array
       role:
         type: string
+      run:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun'
     type: object
   github_com_raids-lab_crater_internal_service.LLMConfigSource:
     enum:
@@ -2481,6 +2535,28 @@ definitions:
     - _
     - FileType
     - DataType
+  github_com_raids-lab_crater_pkg_cleaner.CleanupIssue:
+    properties:
+      job:
+        type: string
+      reason:
+        type: string
+      stage:
+        type: string
+    type: object
+  github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    properties:
+      editable:
+        type: boolean
+      labels:
+        additionalProperties:
+          type: string
+        type: object
+      ldapManaged:
+        type: boolean
+      showToAll:
+        type: boolean
+    type: object
   github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail:
     properties:
       address:
@@ -2647,6 +2723,31 @@ definitions:
       userRealName:
         description: 用户真实名称（用于tooltip）
         type: string
+    type: object
+  github_com_raids-lab_crater_pkg_cronjob.CleanupExecution:
+    properties:
+      deleted:
+        items:
+          type: string
+        type: array
+      executionId:
+        type: integer
+      failed:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue'
+        type: array
+      message:
+        type: string
+      reminded:
+        items:
+          type: string
+        type: array
+      skipped:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue'
+        type: array
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecordStatus'
     type: object
   github_com_raids-lab_crater_pkg_monitor.ProfileData:
     properties:
@@ -2853,40 +2954,19 @@ definitions:
     type: object
   internal_handler.AdminUpdateUserAttributesReq:
     properties:
-      avatar:
-        description: 头像
-        type: string
       containerSysAdminEnabled:
         type: boolean
       email:
-        description: 邮箱
-        type: string
-      expiredAt:
-        description: 过期时间
-        type: string
-      gid:
-        description: GID
         type: string
       group:
-        description: 课题组
         type: string
-      id:
-        description: ID
-        type: integer
-      name:
-        description: 账号
+      identity:
         type: string
       nickname:
-        description: 昵称，如果没有指定，则与账号相同
         type: string
       phone:
-        description: 电话
         type: string
       teacher:
-        description: 老师
-        type: string
-      uid:
-        description: UID and GID are used for Filesystem
         type: string
     type: object
   internal_handler.ApprovalOrderResp:
@@ -3133,6 +3213,15 @@ definitions:
         type: string
       userInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
+  internal_handler.DatasetUserCandidate:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      nickname:
+        type: string
     type: object
   internal_handler.DeleteProjectResp:
     properties:
@@ -4027,6 +4116,11 @@ definitions:
       enabled:
         type: boolean
     type: object
+  internal_handler.UserAvatarUpdateReq:
+    properties:
+      avatar:
+        type: string
+    type: object
   internal_handler.UserBanRecordResp:
     properties:
       action:
@@ -4078,6 +4172,10 @@ definitions:
       createdAt:
         description: 创建时间
         type: string
+      email:
+        type: string
+      expiredAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
@@ -4087,11 +4185,17 @@ definitions:
       id:
         description: 用户ID
         type: integer
+      identity:
+        type: string
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
       nickname:
         description: 用户昵称
+        type: string
+      phone:
         type: string
       role:
         allOf:
@@ -4158,12 +4262,16 @@ definitions:
         type: string
       containerSysAdminEnabled:
         type: boolean
+      createdAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
       id:
         description: 用户ID
         type: integer
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
@@ -5347,6 +5455,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/v1.MicroTime'
         description: Time of the last occurrence observed
+    type: object
+  map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    additionalProperties:
+      $ref: '#/definitions/github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
     type: object
   map_string_int64:
     additionalProperties:
@@ -8052,6 +8164,38 @@ paths:
       summary: 获取操作日志分页
       tags:
       - OperationLog
+  /v1/admin/operations/cronjob/{name}/run:
+    post:
+      parameters:
+      - description: Saved cleanup policy name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution'
+        "404":
+          description: Cleanup policy not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Policy is already running
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Could not start or record the execution
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Run a saved cleanup policy once
+      tags:
+      - Operations
   /v1/admin/operations/cronjob/record/list:
     get:
       description: 按统一分页协议获取执行记录，搜索、筛选、排序和分页在数据库中执行
@@ -8063,6 +8207,10 @@ paths:
       - description: Page size, 1-200
         in: query
         name: page_size
+        type: integer
+      - description: Exact execution ID
+        in: query
+        name: id
         type: integer
       - description: Search job name or message
         in: query
@@ -9475,6 +9623,20 @@ paths:
       summary: 管理员更新新用户审核开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
+      tags:
+      - SystemConfig
   /v1/admin/users:
     get:
       description: |-
@@ -10790,7 +10952,7 @@ paths:
         name: attributes
         required: true
         schema:
-          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserAttribute'
+          $ref: '#/definitions/internal_handler.UserAvatarUpdateReq'
       produces:
       - application/json
       responses:
@@ -11126,7 +11288,7 @@ paths:
         "200":
           description: 成功返回值描述
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate'
         "400":
           description: Request parameter error
           schema:
@@ -13822,6 +13984,20 @@ paths:
       security:
       - Bearer: []
       summary: 获取模型与数据集下载额度
+      tags:
+      - SystemConfig
+  /v1/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
       tags:
       - SystemConfig
   /v1/tensorboard:
