@@ -125,8 +125,8 @@ func queueReasonLabel(reason string) string {
 }
 
 func init() {
-	jobQueueCmd.Flags().Bool("mine", false, "Show only your queued jobs")
-	adminJobQueueCmd.Flags().Uint("account", 0, "Filter by numeric account ID")
+	jobQueueCmd.Flags().Bool("mine", false, i18n.T("flag_mine"))
+	adminJobQueueCmd.Flags().Uint("account", 0, i18n.T("flag_account"))
 	jobCmd.AddCommand(jobQueueCmd)
 	adminJobCmd.AddCommand(adminJobQueueCmd)
 }

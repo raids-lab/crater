@@ -169,3 +169,17 @@ crater admin job queue --account 8 --json
   "status": "OK"
 }
 -- en/09-admin-account-raw-json/stderr --
+-- en/10-user-option-zsh/argv --
+crater __complete zsh 4 crater job queue --mi
+-- en/10-user-option-zsh/exit --
+0
+-- en/10-user-option-zsh/stdout --
+--mine:Show only your queued jobs
+-- en/10-user-option-zsh/stderr --
+-- en/11-admin-option-zsh/argv --
+crater __complete zsh 5 crater admin job queue --acc
+-- en/11-admin-option-zsh/exit --
+0
+-- en/11-admin-option-zsh/stdout --
+--account=:Filter by numeric account ID
+-- en/11-admin-option-zsh/stderr --

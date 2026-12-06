@@ -169,3 +169,17 @@ crater admin job queue --account 8 --json
   "status": "OK"
 }
 -- zh-CN/09-admin-account-raw-json/stderr --
+-- zh-CN/10-user-option-zsh/argv --
+crater __complete zsh 4 crater job queue --mi
+-- zh-CN/10-user-option-zsh/exit --
+0
+-- zh-CN/10-user-option-zsh/stdout --
+--mine:只查看我的排队作业
+-- zh-CN/10-user-option-zsh/stderr --
+-- zh-CN/11-admin-option-zsh/argv --
+crater __complete zsh 5 crater admin job queue --acc
+-- zh-CN/11-admin-option-zsh/exit --
+0
+-- zh-CN/11-admin-option-zsh/stdout --
+--account=:按账户数字 ID 筛选
+-- zh-CN/11-admin-option-zsh/stderr --

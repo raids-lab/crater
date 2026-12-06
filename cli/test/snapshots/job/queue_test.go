@@ -67,6 +67,8 @@ func TestJobQueueSnapshots(t *testing.T) {
 		{ID: "07-extra-arg-json", Args: []string{"job", "queue", "extra", "--json"}},
 		{ID: "08-admin-invalid-account-json", Args: []string{"admin", "job", "queue", "--account", "invalid", "--json"}},
 		{ID: "09-admin-account-raw-json", Args: []string{"admin", "job", "queue", "--account", "8", "--json"}},
+		{ID: "10-user-option-zsh", Args: []string{"__complete", "zsh", "4", "crater", "job", "queue", "--mi"}},
+		{ID: "11-admin-option-zsh", Args: []string{"__complete", "zsh", "5", "crater", "admin", "job", "queue", "--acc"}},
 	}
 	server := newJobQueueSnapshotServer(t)
 	defer server.Close()
