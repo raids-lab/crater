@@ -17750,8 +17750,23 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "reused": {
+                    "type": "boolean"
+                },
                 "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "waiting",
+                        "success",
+                        "error",
+                        "canceled",
+                        "superseded",
+                        "awaitingConfirmation",
+                        "skipped",
+                        "partial",
+                        "unavailable",
+                        "unknown"
+                    ]
                 }
             }
         },

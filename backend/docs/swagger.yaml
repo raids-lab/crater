@@ -2294,7 +2294,20 @@ definitions:
         type: string
       name:
         type: string
+      reused:
+        type: boolean
       status:
+        enum:
+        - waiting
+        - success
+        - error
+        - canceled
+        - superseded
+        - awaitingConfirmation
+        - skipped
+        - partial
+        - unavailable
+        - unknown
         type: string
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentConversationPage:

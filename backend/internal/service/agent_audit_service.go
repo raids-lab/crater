@@ -47,7 +47,8 @@ type AdminAgentAuditRun struct {
 
 type AdminAgentAuditTool struct {
 	Name   string `json:"name"`
-	Status string `json:"status"`
+	Status string `json:"status" enums:"waiting,success,error,canceled,superseded,awaitingConfirmation,skipped,partial,unavailable,unknown"`
+	Reused bool   `json:"reused,omitempty"`
 	// AssistanceStatus summarizes the form preparation step before a continuation exists.
 	AssistanceStatus string `json:"assistanceStatus,omitempty" enums:"waiting,options-error,skipped"`
 }
@@ -66,6 +67,8 @@ type auditMessagePart struct {
 type auditToolOutput struct {
 	Status           string `json:"status"`
 	AssistanceStatus string `json:"assistanceStatus"`
+	ExecutionStatus  string `json:"executionStatus"`
+	DataAvailability string `json:"dataAvailability"`
 }
 
 func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
@@ -168,7 +171,8 @@ func summarizeAuditMessage(
 		}
 		tool := AdminAgentAuditTool{
 			Name:             auditToolName(part.Kind),
-			Status:           auditToolStatus(part.Kind, part.State, part.Output.Status),
+			Status:           auditToolStatus(part.Kind, part.State, &part.Output),
+			Reused:           part.State == agentToolStateAvailable && part.Output.ExecutionStatus == "reused",
 			AssistanceStatus: auditFormAssistanceStatus(part, message.ID, continuedActions),
 		}
 		if runIndex, ok := auditToolRunIndex(part, message, runs, runIndexes); ok {
@@ -264,6 +268,16 @@ func auditToolName(kind string) string {
 	switch kind {
 	case "tool-list_jobs", "tool-get_job_diagnostic_snapshot", "tool-get_job_diagnostic_snapshots",
 		"tool-get_job_scheduling_diagnosis", "tool-list_nodes", "tool-get_node_capacity", "tool-get_cluster_capacity",
+		"tool-get_gpu_utilization", "tool-get_job_resource_metrics", "tool-get_job_logs", "tool-get_account_queue",
+		"tool-get_resource_quota", "tool-get_node_health", "tool-list_models", "tool-list_datasets", "tool-list_images",
+		"tool-get_storage_quota", "tool-get_job_detail", "tool-find_job_by_pod", "tool-list_job_pods",
+		"tool-check_job_admission", "tool-estimate_job_cost", "tool-list_job_templates", "tool-get_job_template",
+		"tool-get_model_detail", "tool-get_dataset_detail", "tool-get_image_detail", "tool-list_download_tasks",
+		"tool-list_storage_files", "tool-get_file_metadata", "tool-get_current_account", "tool-list_my_accounts",
+		"tool-get_account_resource_usage", "tool-get_billing_summary", "tool-get_resource_prices",
+		"tool-get_billing_history", "tool-get_platform_info", "tool-get_platform_policies", "tool-list_approval_orders",
+		"tool-get_approval_order", "tool-list_admin_accounts", "tool-list_admin_users", "tool-list_tensorboards",
+		"tool-get_tensorboard_source_config",
 		agentToolNavigate, agentToolNavigateJob, agentToolFormPatch:
 		return strings.TrimPrefix(kind, "tool-")
 	default:
@@ -271,7 +285,8 @@ func auditToolName(kind string) string {
 	}
 }
 
-func auditToolStatus(kind, state, outputStatus string) string {
+func auditToolStatus(kind, state string, output *auditToolOutput) string {
+	outputStatus := output.Status
 	switch {
 	case state == agentToolStateError, outputStatus == auditToolError, outputStatus == "partial-error":
 		return auditToolError
@@ -285,8 +300,31 @@ func auditToolStatus(kind, state, outputStatus string) string {
 	case state == agentToolStatePending, state == "input-streaming", state == "approval-responded":
 		return "waiting"
 	case state == agentToolStateAvailable:
-		return "success"
+		return auditAvailableToolStatus(output)
 	default:
 		return auditUnknown
 	}
+}
+
+func auditAvailableToolStatus(output *auditToolOutput) string {
+	switch output.ExecutionStatus {
+	case "failed":
+		return auditToolError
+	case "skipped":
+		return "skipped"
+	case "", "executed", "reused":
+	default:
+		return auditUnknown
+	}
+	switch output.DataAvailability {
+	case "complete":
+		return "success"
+	case "partial", "unavailable":
+		return output.DataAvailability
+	case "":
+		if output.ExecutionStatus == "" {
+			return "success" // Legacy tools and confirmed actions have no execution envelope.
+		}
+	}
+	return auditUnknown
 }

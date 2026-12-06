@@ -12,6 +12,45 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 )
 
+func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
+	t.Parallel()
+	message := model.AgentMessage{Role: agentRoleAssistant, Parts: []byte(`[
+		{"type":"tool-get_job_logs","state":"output-available","input":{"key":"test-secret"},
+			"output":{"executionStatus":"failed","reason":"test-secret"}},
+		{"type":"tool-get_resource_prices","state":"output-available","output":{"executionStatus":"skipped"}},
+		{"type":"tool-find_job_by_pod","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"complete"}},
+		{"type":"tool-get_job_detail","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"partial","data":"test-secret"}},
+		{"type":"tool-get_node_health","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"unavailable"}},
+		{"type":"tool-list_images","state":"output-available","output":{"executionStatus":"reused","dataAvailability":"partial"}},
+		{"type":"tool-list_models","state":"output-available","output":{"executionStatus":"reused","dataAvailability":"complete"}},
+		{"type":"tool-list_datasets","state":"output-available","output":{"executionStatus":"reused","dataAvailability":"unavailable"}},
+		{"type":"tool-list_nodes","state":"output-available","output":[]},
+		{"type":"tool-get_node_capacity","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"test-secret"}}
+	]`)}
+	audit := summarizeAuditMessage(&message, nil, nil, nil, nil)
+	want := []AdminAgentAuditTool{
+		{Name: "get_job_logs", Status: auditToolError},
+		{Name: "get_resource_prices", Status: "skipped"},
+		{Name: "find_job_by_pod", Status: "success"},
+		{Name: "get_job_detail", Status: "partial"},
+		{Name: "get_node_health", Status: "unavailable"},
+		{Name: "list_images", Status: "partial", Reused: true},
+		{Name: "list_models", Status: "success", Reused: true},
+		{Name: "list_datasets", Status: "unavailable", Reused: true},
+		{Name: "list_nodes", Status: "success"},
+		{Name: "get_node_capacity", Status: auditUnknown},
+	}
+	mustAgentTestLength(t, len(audit.Tools), len(want))
+	for i := range want {
+		assertAdminAuditTool(t, audit.Tools[i], want[i])
+	}
+	encoded, err := json.Marshal(audit)
+	mustAgentTestNoError(t, err)
+	if strings.Contains(string(encoded), "test-secret") {
+		t.Fatal("audit exposed raw tool diagnostics")
+	}
+}
+
 func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 	t.Parallel()
 	db := newAgentConversationTestDB(t)

@@ -202,7 +202,11 @@ export interface AdminAgentAuditTool {
     | 'canceled'
     | 'superseded'
     | 'awaitingConfirmation'
+    | 'skipped'
+    | 'partial'
+    | 'unavailable'
     | 'unknown'
+  reused?: boolean
   assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
 }
 

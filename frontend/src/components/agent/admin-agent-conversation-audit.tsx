@@ -44,7 +44,15 @@ function AuditTools({
                 ? t('agentAudit.unknownTool')
                 : toolDisplayName(tool.name, t)}
               <span aria-hidden="true">·</span>
-              {tool.status === 'unknown' || tool.status === 'superseded'
+              {tool.reused && (
+                <>
+                  {t('craterAgent.toolStatus.reused')}
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              {tool.status === 'unknown' ||
+              tool.status === 'superseded' ||
+              tool.status === 'unavailable'
                 ? t(`agentAudit.status.${tool.status}`)
                 : t(
                     `craterAgent.toolStatus.${tool.status === 'canceled' ? 'cancelled' : tool.status}`
