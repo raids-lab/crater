@@ -2,17 +2,20 @@ package constants
 
 const (
 	// Operation Types
-	OpTypeSetExclusive        = "SetExclusive"
-	OpTypeCancelExclusive     = "CancelExclusive"
-	OpTypeSetUnschedulable    = "SetUnschedulable"
-	OpTypeCancelUnschedulable = "CancelUnschedulable"
-	OpTypeDrainNode           = "DrainNode"
-	OpTypeUpdateVPA           = "UpdateVPA"
-	OpTypeDeleteJob           = "DeleteJob"
-	OpTypeAdminJobExec        = "AdminJobExec"
-	OpTypeSetStorageQuota     = "SetStorageQuota"
-	OpTypeUpdateLLMConfig     = "UpdateLLMConfig"
-	OpTypeResetLLMConfig      = "ResetLLMConfig"
+	OpTypeSetExclusive             = "SetExclusive"
+	OpTypeCancelExclusive          = "CancelExclusive"
+	OpTypeSetUnschedulable         = "SetUnschedulable"
+	OpTypeCancelUnschedulable      = "CancelUnschedulable"
+	OpTypeDrainNode                = "DrainNode"
+	OpTypeUpdateVPA                = "UpdateVPA"
+	OpTypeDeleteJob                = "DeleteJob"
+	OpTypeAdminJobExec             = "AdminJobExec"
+	OpTypeSetStorageQuota          = "SetStorageQuota"
+	OpTypeUpdateLLMConfig          = "UpdateLLMConfig"
+	OpTypeResetLLMConfig           = "ResetLLMConfig"
+	OpTypeApproveUser              = "ApproveUser"
+	OpTypeUpdateUserApprovalConfig = "UpdateUserApprovalConfig"
+	OpTypeAutoActivateUser         = "AutoActivateUser"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

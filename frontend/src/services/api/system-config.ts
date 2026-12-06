@@ -17,6 +17,16 @@ export interface IGpuAnalysisStatus {
   enabled: boolean
 }
 
+export interface IUserApprovalConfig {
+  enabled: boolean
+}
+
+export const apiAdminGetUserApprovalConfig = () =>
+  apiV1Get<IResponse<IUserApprovalConfig>>('admin/system-config/user-approval')
+
+export const apiAdminSetUserApprovalConfig = (enabled: boolean) =>
+  apiV1Put<IResponse<string>>('admin/system-config/user-approval', { enabled })
+
 export interface ISchedulerExtenderConfig {
   schedulerExtenderEnabled: boolean
   queueQuotaEnabled: boolean
@@ -38,6 +48,19 @@ export interface IAdminModelDownloadLimitConfig {
   maxSuccessfulDownloads: number
   whitelistUserIds: number[]
 }
+
+export interface ILargeFileUploadLimits {
+  maxPendingPerUser: number
+  maxActiveTotal: number
+}
+
+const largeFileUploadLimitsPath = 'admin/system-config/large-file-upload-limits'
+
+export const apiAdminGetLargeFileUploadLimits = () =>
+  apiV1Get<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath)
+
+export const apiAdminUpdateLargeFileUploadLimits = (data: ILargeFileUploadLimits) =>
+  apiV1Put<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath, data)
 
 export interface IPodBandwidthConfig {
   enabled: boolean

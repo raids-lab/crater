@@ -1,29 +1,38 @@
+{{- range $stream := list false true }}
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: storage-server-ingress
-  namespace: {{ .Values.namespaces.job }}
+  name: storage-server{{ if $stream }}-upload{{ end }}-ingress
+  namespace: {{ $.Values.namespaces.job }}
   annotations:
-    {{- if eq .Values.protocol "https" }}
+    {{- if eq $.Values.protocol "https" }}
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    {{- end }}
+    {{- if $stream }}
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
     {{- end }}
     nginx.ingress.kubernetes.io/proxy-body-size: "1000m"
 spec:
   ingressClassName: nginx
-  {{- if eq .Values.protocol "https" }}
+  {{- if eq $.Values.protocol "https" }}
   tls:
     - hosts:
-        - {{ .Values.host }}
+        - {{ $.Values.host }}
       secretName: crater-tls-secret
   {{- end }}
   rules:
-    - host: {{ .Values.host }}
+    - host: {{ $.Values.host }}
       http:
         paths:
-          - path: /api/ss
+          - path: /api/ss{{ if $stream }}/resumable-upload{{ end }}
             pathType: Prefix
             backend:
               service:
                 name: webdav-service
                 port:
                   number: 7320
+{{- end }}

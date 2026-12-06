@@ -7,7 +7,7 @@ description: 즉시 사용 가능한 Jupyter Lab, 인터랙티브 작업의 생�
 
 ## 인터랙티브 작업 생성
 
-**"플랫폼 개요"** 페이지 또는 **"내 작업" -> "인터랙티브 작업"** 페이지에서 **"새로운 Jupyter Lab"** 버튼을 클릭하여 Jupyter Lab 의 새 작업 페이지로 이동할 수 있습니다.
+**"플랫폼 개요"** 페이지 또는 **"내 작업" -> "인터랙티브 작업"** 페이지에서 **"새로운 Jupyter Lab"** 버튼을 클릭하여 Jupyter Lab의 새 작업 페이지로 이동할 수 있습니다.
 
 ![](./images/inter/start.webp)
 
@@ -122,7 +122,7 @@ description: 즉시 사용 가능한 Jupyter Lab, 인터랙티브 작업의 생�
 
 ### 인터랙티브 페이지
 
-- 인터랙티브 페이지: Jupyter Notebook 으로 이동할 수 있습니다.
+- 인터랙티브 페이지: Jupyter Notebook으로 이동할 수 있습니다.
 
 ![](./images/inter/jupyter.webp)
 

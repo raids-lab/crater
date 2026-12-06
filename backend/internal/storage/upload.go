@@ -128,7 +128,7 @@ func UploadFile(c *gin.Context) {
 func uploadFileWithDeps(c *gin.Context, deps uploadHandlerDeps) {
 	token, err := deps.authenticate(c)
 	if err != nil {
-		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("invalid token"))
+		resputil.HandleError(c, err)
 		return
 	}
 
@@ -240,6 +240,18 @@ func normalizeUploadLogicalPath(raw string) (string, error) {
 		default:
 			return false
 		}
+	})
+}
+
+// NormalizePersonalUploadTarget resolves the logical destination of a personal-space upload.
+func NormalizePersonalUploadTarget(directory, filename string) (string, error) {
+	const maxFilenameBytes = 255
+	if strings.TrimSpace(filename) == "" || len(filename) > maxFilenameBytes ||
+		filename == "." || filename == parentPathSegment || strings.ContainsAny(filename, `/\`) {
+		return "", errors.New("invalid filename")
+	}
+	return normalizeStorageLogicalPath(directory+"/"+filename, func(root string) bool {
+		return root == model.UserPath
 	})
 }
 

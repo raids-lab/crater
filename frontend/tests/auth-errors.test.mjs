@@ -11,6 +11,7 @@ import {
   ERROR_ACCOUNT_LOCKED,
   ERROR_ACCOUNT_NOT_ACTIVATED,
   ERROR_USER_BANNED,
+  ERROR_USER_PENDING_APPROVAL,
 } from '../src/services/error_code.ts'
 
 test('network and timeout failures always have actionable inline feedback', () => {
@@ -117,6 +118,13 @@ test('local login failures use short accurate hints without assuming a directory
     assert.doesNotMatch(hint, /LDAP|HTTP|technical|\n/)
     assert(hint.length <= 18)
   }
+})
+
+test('pending approval has a distinct hint shared by login and signup', () => {
+  const request = new Request('https://example.invalid/api/auth/signup')
+  const error = new HTTPError(new Response('', { status: 403 }), request, {})
+  error.data = { code: ERROR_USER_PENDING_APPROVAL, msg: 'Internal authentication diagnostics' }
+  assert.equal(getAuthErrorMessage(error), '账号已创建，等待管理员审核')
 })
 
 test('unavailable site storage refuses a credential change and explains how to recover', async (t) => {

@@ -10,5 +10,5 @@ export const Route = createFileRoute('/portal/files/$')({
 
 function RouteComponent() {
   const path = Route.useParams()._splat
-  return <FileSystem apiGetFiles={apiGetFiles} path={path || ''} />
+  return <FileSystem apiGetFiles={apiGetFiles} path={path || ''} enableLargeFileUpload />
 }
