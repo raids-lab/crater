@@ -317,14 +317,14 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	)
 	if request.Search != "" {
 		sqlite := db.UnderlyingDB().Name() == "sqlite"
-		nicknamePredicate := `(? ->> 'nickname') COLLATE "C" ~ ?`
+		nicknamePredicate := `? COLLATE "C" ~ ?`
 		if sqlite {
-			nicknamePredicate = `(? ->> 'nickname') GLOB ?`
+			nicknamePredicate = `? GLOB ?`
 		}
 		db = db.Where(field.NewUnsafeFieldRaw(
 			"(LOWER(?) LIKE ? ESCAPE ? OR "+nicknamePredicate+")",
 			u.Name.RawExpr(), util.ContainsPattern(request.Search), `\`,
-			u.Attributes.RawExpr(), nicknameSearchPattern(request.Search, sqlite),
+			u.Nickname.RawExpr(), nicknameSearchPattern(request.Search, sqlite),
 		))
 	}
 	if len(request.roles) > 0 {

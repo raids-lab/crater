@@ -39,6 +39,7 @@ import (
 	"github.com/raids-lab/crater/internal/middleware"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/utils"
 )
 
@@ -54,32 +55,32 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		oldName  = "OldDisplay"
 		newName  = "NewDisplay"
 	)
-	longName := strings.Repeat("长", 65)
+	longName := strings.Repeat("长", 64)
 	createdAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	users := []model.User{
 		{Name: username, Nickname: oldName, ContainerSysAdminEnabled: true},
 		{Name: "administrator", Role: model.RoleAdmin},
-		{Name: "same-display"},
-		{Name: "historical-user", Nickname: "StaleOnly"},
-		{Name: "mix-by-name"},
-		{Name: "by-display"},
+		{Name: "same-display", Nickname: oldName},
+		{Name: "historical-user", Nickname: "Élodie VisibleHistory"},
+		{Name: "mix-by-name", Nickname: "mix-both"},
+		{Name: "by-display", Nickname: "mix-display"},
 		{Name: "mix-role-mismatch", Role: model.RoleGuest},
-		{Name: "role-mismatch", Role: model.RoleGuest},
+		{Name: "role-mismatch", Nickname: "mix-role-mismatch", Role: model.RoleGuest},
 		{Name: "mix-status-mismatch", Status: model.StatusInactive},
-		{Name: "status-mismatch", Status: model.StatusInactive},
+		{Name: "status-mismatch", Nickname: "mix-status-mismatch", Status: model.StatusInactive},
 		{Name: "mix-banned"},
-		{Name: "banned"},
+		{Name: "banned", Nickname: "mix-banned"},
 		{Name: "mix-deleted"},
-		{Name: "deleted"},
+		{Name: "deleted", Nickname: "mix-deleted"},
 		{Name: "empty-display"},
-		{Name: "missing-display", Nickname: "MissingStale"},
-		{Name: "json-user", Nickname: "NullStale"},
-		{Name: "long-display"},
+		{Name: "missing-display", Nickname: "ColumnWithoutKey"},
+		{Name: "json-user", Nickname: "ColumnWithNull"},
+		{Name: "long-display", Nickname: longName},
 		{Name: "Name%_\\end"},
 		{Name: "NameXY\\end"},
-		{Name: "literal-display"},
-		{Name: "wildcard-decoy"},
-		{Name: "lowercase-display", Nickname: "élodie casefold"},
+		{Name: "literal-display", Nickname: `中文 O'Reilly%_\end .*()|^$+?[]{}`},
+		{Name: "wildcard-decoy", Nickname: `中文 O'ReillyXY\end`},
+		{Name: "lowercase-display", Nickname: "élodie casefold ΟΣ"},
 	}
 	nextID := uint(1)
 	for i := range users {
@@ -104,13 +105,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	users[10].BannedTimestamp, users[11].BannedTimestamp = &bannedUntil, &bannedUntil
 	requireListSuccess(t, db.Create(&users).Error)
 	for id, attributes := range map[uint]string{
-		3: `{"nickname":"OldDisplay"}`, 4: `{"nickname":"Élodie VisibleHistory"}`,
-		5: `{"nickname":"mix-both"}`, 6: `{"nickname":"mix-display"}`, 8: `{"nickname":"mix-role-mismatch"}`,
-		10: `{"nickname":"mix-status-mismatch"}`, 12: `{"nickname":"mix-banned"}`, 14: `{"nickname":"mix-deleted"}`,
-		15: `{"nickname":""}`, 17: `{"nickname":null}`,
-		18: fmt.Sprintf(`{"nickname":%q}`, longName),
-		21: `{"nickname":"中文 O'Reilly%_\\end .*()|^$+?[]{}"}`, 22: `{"nickname":"中文 O'ReillyXY\\end"}`,
-		23: `{"nickname":"élodie casefold ΟΣ"}`,
+		4: `{"nickname":"StaleOnly"}`, 15: `{"nickname":"JsonOnly"}`,
+		16: `{}`, 17: `{"nickname":null}`,
 	} {
 		requireListSuccess(t, db.Exec("UPDATE users SET attributes = ? WHERE id = ?", attributes, id).Error)
 	}
@@ -124,7 +120,6 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	}).Error)
 
 	router := gin.New()
-	(&ContextMgr{}).RegisterProtected(router.Group("/api/v1/context", middleware.AuthProtected(nil)))
 	(&UserMgr{}).RegisterAdmin(router.Group(nicknameSearchUserList, middleware.AuthProtected(nil), middleware.AuthAdmin()))
 	makeToken := func(id uint) string {
 		token, _, err := util.GetTokenMgr().CreateTokens(&util.JWTMessage{UserID: id, AccountID: model.DefaultAccountID})
@@ -153,7 +148,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	var searchQueries []sqlQuery
 	requireListSuccess(t, db.Callback().Query().After("gorm:query").Register("test:capture_admin_user_search", func(tx *gorm.DB) {
 		statement := tx.Statement.SQL.String()
-		if tx.Statement.Table == "users" && strings.Contains(strings.ToLower(statement), " like ") {
+		if tx.Statement.Table == query.User.TableName() && strings.Contains(strings.ToLower(statement), " like ") {
 			searchQueries = append(searchQueries, sqlQuery{statement, append([]any(nil), tx.Statement.Vars...)})
 		}
 	}))
@@ -175,11 +170,17 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireListField(t, "search SELECT count", len(searchQueries), 0)
 	})
 
-	t.Run("profile PUT", func(t *testing.T) {
+	t.Run("administrator renames user", func(t *testing.T) {
+		cfg := config.GetConfig()
+		previousFields := cfg.UserFields
+		cfg.UserFields = map[string]config.UserFieldConfig{"nickname": {}}
+		t.Cleanup(func() { cfg.UserFields = previousFields })
 		before := readNicknameSearchPage(t, userList(username, "&page_size=1"), 1, 1, 1, []uint{1})
 		requireListField(t, "initial nickname", before[0].Attributes.Data().Nickname, oldName)
-		requireAuthResponse(t, request(http.MethodPut, "/api/v1/context/attributes", ordinary,
-			`{"nickname":"NewDisplay","id":99,"uid":"9999","gid":"9999","containerSysAdminEnabled":false}`), http.StatusOK, resputil.OK)
+		route := nicknameSearchUserList + "/" + username + "/attributes"
+		body := fmt.Sprintf(`{"nickname":%q}`, newName)
+		requireAuthResponse(t, request(http.MethodPut, route, ordinary, body), http.StatusForbidden, bizerr.Forbidden.PermissionDenied)
+		requireAuthResponse(t, request(http.MethodPut, route, admin, body), http.StatusOK, resputil.OK)
 		var saved model.User
 		requireListSuccess(t, db.First(&saved, 1).Error)
 		attributes := saved.Attributes.Data()
@@ -188,7 +189,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireListField(t, "GID", ptr.Deref(attributes.GID, ""), "1002")
 		requireListField(t, "role", saved.Role, model.RoleUser)
 		requireListField(t, "container grant", saved.ContainerSysAdminEnabled, true)
-		requireListField(t, "existing column value", saved.Nickname, oldName)
+		requireListField(t, "canonical nickname", saved.Nickname, newName)
+		requireListField(t, "existing extension nickname", attributes.Nickname, newName)
 
 		for _, tc := range []struct {
 			search, visible string
@@ -212,8 +214,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		}{
 			{"Élodie VisibleHistory", []uint{4}}, {"  VISIBLEhistory  ", []uint{4}},
 			{"élodie visiblehistory", []uint{4}}, {"οσ", []uint{23}}, {"ος", []uint{23}},
-			{"StaleOnly", nil}, {"MissingStale", nil}, {"NullStale", nil},
-			{"json-user", []uint{17}}, {"null", nil}, {"empty-display", []uint{15}}, {"missing-display", []uint{16}},
+			{"StaleOnly", nil}, {"JsonOnly", nil}, {"ColumnWithoutKey", []uint{16}}, {"ColumnWithNull", []uint{17}},
+			{"json-user", []uint{17}}, {"empty-display", []uint{15}}, {"missing-display", []uint{16}},
 			{longName, []uint{18}}, {"中文", []uint{22, 21}},
 			{`O'REILLY%_\end`, []uint{21}}, {`NAME%_\END`, []uint{19}},
 			{`.*()|^$+?[]{}`, []uint{21}}, {`.*?`, nil},
@@ -255,10 +257,10 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireAuthResponse(t, result, http.StatusOK, resputil.OK)
 		requireListField(t, "page SELECT count", len(searchQueries), 2)
 		placeholders := regexp.MustCompile(`\$\d+|\?`)
-		nicknamePredicate := `(users.attributes ->> 'nickname') collate c ~ bind`
+		nicknamePredicate := `users.nickname collate c ~ bind`
 		nicknamePattern := `[Oo]'[Rr][eE][iI][lL][lL][yY]%_\\[eE][nN][dD]`
 		if db.Name() == "sqlite" {
-			nicknamePredicate = `(users.attributes ->> 'nickname') glob bind`
+			nicknamePredicate = `users.nickname glob bind`
 			nicknamePattern = `*[Oo]'[Rr][eE][iI][lL][lL][yY]%_\[eE][nN][dD]*`
 		}
 		for _, statement := range searchQueries {
