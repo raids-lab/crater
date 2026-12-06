@@ -955,30 +955,27 @@ func activeAgentMessages(ctx context.Context, db *gorm.DB, conversationID string
 	return records, nil
 }
 
-func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string) ([]AgentUIMessage, error) {
-	var records []struct {
-		model.AgentMessage
-		RunStatus string
-		RunError  string
-	}
-	err := activeAgentMessageQuery(ctx, db, conversationID).
+type agentMessageWithRun struct {
+	model.AgentMessage
+	RunStatus string
+	RunError  string
+}
+
+func agentMessageWithRunQuery(query *gorm.DB) *gorm.DB {
+	return query.
 		Select("agent_messages.*, agent_runs.status AS run_status, agent_runs.error_message AS run_error").
-		Joins("LEFT JOIN agent_runs ON agent_runs.id = agent_messages.run_id AND agent_runs.conversation_id = agent_messages.conversation_id").
-		Find(&records).Error
+		Joins("LEFT JOIN agent_runs ON agent_runs.id = agent_messages.run_id AND agent_runs.conversation_id = agent_messages.conversation_id")
+}
+
+func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string) ([]AgentUIMessage, error) {
+	var records []agentMessageWithRun
+	err := agentMessageWithRunQuery(activeAgentMessageQuery(ctx, db, conversationID)).Find(&records).Error
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent history")
 	}
 	messages := make([]AgentUIMessage, 0, len(records))
 	for index := range records {
-		record := &records[index]
-		message := messageRecordToDTO(&record.AgentMessage)
-		if record.Role == agentRoleAssistant && record.RunID != nil && isTerminalRunStatus(record.RunStatus) {
-			message.Run = &AgentMessageRun{ID: *record.RunID, Status: record.RunStatus}
-			if record.RunStatus == AgentRunStatusFailed {
-				message.Run.Error = record.RunError
-			}
-		}
-		messages = append(messages, message)
+		messages = append(messages, records[index].toDTO())
 	}
 	return messages, nil
 }
@@ -1223,6 +1220,17 @@ func messageRecordToDTO(record *model.AgentMessage) AgentUIMessage {
 		Parts:    cloneJSON(record.Parts),
 		Metadata: cloneJSON(record.Metadata),
 	}
+}
+
+func (record *agentMessageWithRun) toDTO() AgentUIMessage {
+	message := messageRecordToDTO(&record.AgentMessage)
+	if record.Role == agentRoleAssistant && record.RunID != nil && isTerminalRunStatus(record.RunStatus) {
+		message.Run = &AgentMessageRun{ID: *record.RunID, Status: record.RunStatus}
+		if record.RunStatus == AgentRunStatusFailed {
+			message.Run.Error = record.RunError
+		}
+	}
+	return message
 }
 
 func cloneJSON(value []byte) json.RawMessage {

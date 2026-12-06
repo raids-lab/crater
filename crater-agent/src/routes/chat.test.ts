@@ -460,7 +460,26 @@ const readReplyScenarios = [
   {
     name: "read followed by an invalid navigation card and no answer",
     mode: "invalid-card",
-    failure: /^已取得查询结果/,
+    failure: /^后续操作失败/,
+  },
+  {
+    name: "navigation preamble does not answer the query when the card fails",
+    mode: "invalid-card",
+    cardText: "Next, I will open the nodes page.",
+    failure: /^后续操作失败/,
+  },
+  {
+    name: "a query conclusion stays visible when optional navigation fails",
+    mode: "invalid-card",
+    cardText: "Worker 1 is available.",
+    failure: /^后续操作失败/,
+  },
+  {
+    name: "the model can explain a failed action after giving a query conclusion",
+    mode: "invalid-card",
+    cardText: "Worker 1 is available.",
+    answer:
+      "I could not open the nodes page because this route is unavailable.",
   },
   {
     name: "cancellation during the second dependent read",
@@ -471,6 +490,7 @@ const readReplyScenarios = [
   name: string;
   mode: "jobs" | "parallel" | "invalid-card";
   answer?: string;
+  cardText?: string;
   failedTools?: string[];
   failure?: RegExp;
   cancel?: boolean;
@@ -553,6 +573,7 @@ for (const scenario of readReplyScenarios) {
           if (step === 1 && scenario.mode === "invalid-card") {
             return modelStepResponse(
               {
+                content: scenario.cardText,
                 tool_calls: [
                   readReplyToolCall("navigation", "navigate_to_page", {
                     path: "/admin/cluster/nodes",
@@ -708,9 +729,20 @@ for (const scenario of readReplyScenarios) {
               ["navigation", "output-error"],
             ];
     assert.deepEqual(savedTools, expectedTools);
+    if (scenario.cardText) {
+      assert.ok(stream.includes(scenario.cardText));
+      assert.ok(
+        completion.message.parts.some(
+          (part) => part.type === "text" && part.text === scenario.cardText,
+        ),
+      );
+    }
     if (scenario.failure) {
       assert.match(completion.error ?? "", scenario.failure);
-      assert.match(completion.error ?? "", /未生成最终答复.*重试/);
+      assert.match(completion.error ?? "", /请重试/);
+      if (scenario.mode === "invalid-card") {
+        assert.doesNotMatch(completion.error ?? "", /未生成最终答复/);
+      }
       assert.ok(
         stream.includes(
           `"type":"error","errorText":${JSON.stringify(completion.error)}`,

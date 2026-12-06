@@ -146,7 +146,7 @@ export interface AgentToolOutputInput {
 }
 
 export interface AgentToolOutputResult extends AgentToolOutputInput {
-  message?: UIMessage
+  message?: AgentChatMessage
 }
 
 export const apiSaveAgentToolOutput = (

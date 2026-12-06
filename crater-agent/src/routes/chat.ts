@@ -51,6 +51,7 @@ const confirmationToolNames = new Set([
 ]);
 const missingReadOnlyAnswerMessage = "已取得查询结果，但未生成最终答复，请重试";
 const failedReadOnlyQueryMessage = "查询失败，未生成最终答复，请重试";
+const failedConfirmationMessage = "后续操作失败，未收到进一步说明，请重试";
 const titleSystemPrompt = `你是 Crater 平台的会话标题生成器。
 根据用户首条消息概括其核心意图，生成一个可在历史列表中快速识别的标题。
 中文标题建议 6至16个字；英文标题建议 3至10个单词。
@@ -452,9 +453,11 @@ function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
     return undefined;
   }
 
-  // Only a later model step can answer the results of the final read step.
+  // A tool-using step can contain a preamble or a useful partial answer.
+  // Keep its text, but only a later model step can close the turn.
+  const lastTool = parts.findLastIndex(isToolUIPart);
   const answerStep = parts.findIndex(
-    (part, index) => index > lastRead && part.type === "step-start",
+    (part, index) => index > lastTool && part.type === "step-start",
   );
   if (
     answerStep !== -1 &&
@@ -463,6 +466,18 @@ function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
       .some((part) => part.type === "text" && part.text.trim().length > 0)
   ) {
     return undefined;
+  }
+  if (
+    parts
+      .slice(lastRead + 1)
+      .some(
+        (part) =>
+          isToolUIPart(part) &&
+          part.state === "output-error" &&
+          confirmationToolNames.has(getToolName(part)),
+      )
+  ) {
+    return failedConfirmationMessage;
   }
   return parts.some(
     (part) =>
