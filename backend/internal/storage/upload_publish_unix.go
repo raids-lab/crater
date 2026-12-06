@@ -8,6 +8,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func tryLockUploadDirectory(dir *os.File) error {
+	return unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+}
+
 // Publish from the already-open staging directory. Resolving the source
 // relative to its directory descriptor prevents a writable-parent rename race
 // from substituting another staging directory after the upload completes.

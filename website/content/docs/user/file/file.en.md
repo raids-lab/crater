@@ -15,12 +15,18 @@ Taking the User Space as an example, after entering, you can see your own files 
 ![alt text](./img/userspace.webp)
 There is a delete button on the right side of the file/folder, which can be used to delete the current file/folder. File download is only available for individual files. If you want to download a folder, you need to package the folder first before downloading.
 
-The three buttons in the top-left corner are: go back to the previous level, upload file, and create folder.
+Use the toolbar to go back one level, upload a file or create a folder.
 You can only upload one file at a time. If you want to upload multiple files, please compress them before uploading.
 ![alt text](./img/upload.webp)
-The file size limit for uploading is 1GB. If you need to upload larger files, please use Jupyter or contact the administrator.
+The upload button tooltip shows the size limit for regular uploads.
 
 To perform upload, delete, and other operations in the Public Space and Account Space, you need certain permissions. Please contact the administrator to obtain the permissions.
+
+### Upload Large Files
+
+In your personal space, select **Large file request**, choose a local file and a destination folder, and enter the reason for the upload. The **Upload tasks** list shows approval status, upload status and progress.
+
+After approval, open the task and reselect the original file to start uploading. The **Logs** tab records queueing, pauses, resumptions and verification results. If the upload stops, reopen the same task and select the original file to continue from the last position confirmed by the server.
 
 ### How to Mount Files
 

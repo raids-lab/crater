@@ -47,10 +47,13 @@ definitions:
         type: integer
       approvedLock:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovedJobLock'
+      largeFileUpload:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.LargeFileUpload'
     type: object
   github_com_raids-lab_crater_dao_model.ApprovalOrderStatus:
     enum:
     - Pending
+    - Queued
     - Approved
     - Rejected
     - Canceled
@@ -59,14 +62,17 @@ definitions:
       ApprovalOrderStatusApproved: 已批准
       ApprovalOrderStatusCancelled: 已取消
       ApprovalOrderStatusPending: 待审批
+      ApprovalOrderStatusQueued: 排队中
       ApprovalOrderStatusRejected: 已拒绝
     x-enum-descriptions:
     - 待审批
+    - 排队中
     - 已批准
     - 已拒绝
     - 已取消
     x-enum-varnames:
     - ApprovalOrderStatusPending
+    - ApprovalOrderStatusQueued
     - ApprovalOrderStatusApproved
     - ApprovalOrderStatusRejected
     - ApprovalOrderStatusCancelled
@@ -74,16 +80,20 @@ definitions:
     enum:
     - dataset
     - job
+    - large-file-upload
     type: string
     x-enum-comments:
       ApprovalOrderTypeDataset: 数据集类型
       ApprovalOrderTypeJob: 任务类型
+      ApprovalOrderTypeLargeFileUpload: 大文件上传
     x-enum-descriptions:
     - 数据集类型
     - 任务类型
+    - 大文件上传
     x-enum-varnames:
     - ApprovalOrderTypeDataset
     - ApprovalOrderTypeJob
+    - ApprovalOrderTypeLargeFileUpload
   github_com_raids-lab_crater_dao_model.ApprovedJobLock:
     properties:
       durationMinutes:
@@ -254,6 +264,67 @@ definitions:
     x-enum-varnames:
     - DownloadCategoryModel
     - DownloadCategoryDataset
+  github_com_raids-lab_crater_dao_model.FileUploadEvent:
+    properties:
+      confirmedBytes:
+        type: integer
+      createdAt:
+        type: string
+      id:
+        type: integer
+      kind:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEventKind'
+    type: object
+  github_com_raids-lab_crater_dao_model.FileUploadEventKind:
+    enum:
+    - Submitted
+    - ApprovalQueued
+    - PendingApproval
+    - Approved
+    - Rejected
+    - TransferQueued
+    - Started
+    - Resumed
+    - Paused
+    - SlotExpired
+    - ProgressExpired
+    - Verifying
+    - PublishFailed
+    - VerificationTimedOut
+    - IntegrityFailed
+    - Completed
+    type: string
+    x-enum-varnames:
+    - FileUploadSubmitted
+    - FileUploadApprovalQueued
+    - FileUploadPendingApproval
+    - FileUploadApproved
+    - FileUploadRejected
+    - FileUploadTransferQueued
+    - FileUploadTransferStarted
+    - FileUploadTransferResumed
+    - FileUploadTransferPaused
+    - FileUploadSlotExpired
+    - FileUploadProgressExpired
+    - FileUploadVerifying
+    - FileUploadPublishFailed
+    - FileUploadVerificationTimedOut
+    - FileUploadIntegrityFailed
+    - FileUploadTransferComplete
+  github_com_raids-lab_crater_dao_model.FileUploadSessionStatus:
+    enum:
+    - Waiting
+    - Queued
+    - Uploading
+    - Verifying
+    - Completed
+    type: string
+    x-enum-varnames:
+    - FileUploadSessionWaiting
+    - FileUploadSessionQueued
+    - FileUploadSessionUploading
+    - FileUploadSessionVerifying
+    - FileUploadSessionCompleted
   github_com_raids-lab_crater_dao_model.GpuAnalysis:
     properties:
       command:
@@ -351,6 +422,17 @@ definitions:
     - JobTypeOpenMPI
     - JobTypeCustom
     - JobTypeTensorboard
+  github_com_raids-lab_crater_dao_model.LargeFileUpload:
+    properties:
+      fileName:
+        type: string
+      sha256:
+        type: string
+      sizeBytes:
+        type: integer
+      targetDir:
+        type: string
+    type: object
   github_com_raids-lab_crater_dao_model.QueueQuota:
     properties:
       capability:
@@ -359,6 +441,75 @@ definitions:
         $ref: '#/definitions/v1.ResourceList'
       guaranteed:
         $ref: '#/definitions/v1.ResourceList'
+    type: object
+  github_com_raids-lab_crater_dao_model.Resource:
+    properties:
+      amount:
+        description: Resource quantity
+        type: integer
+      amountSingleMax:
+        type: integer
+      createdAt:
+        type: string
+      deletedAt:
+        $ref: '#/definitions/gorm.DeletedAt'
+      format:
+        type: string
+      id:
+        type: integer
+      label:
+        type: string
+      name:
+        description: Resource name
+        type: string
+      networks:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Resource'
+        type: array
+      priority:
+        type: integer
+      resourceType:
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType'
+        description: Resource relationship
+      unitPrice:
+        type: integer
+      updatedAt:
+        type: string
+      vendorDomain:
+        type: string
+    type: object
+  github_com_raids-lab_crater_dao_model.ResourceVGPU:
+    properties:
+      createdAt:
+        type: string
+      deletedAt:
+        $ref: '#/definitions/gorm.DeletedAt'
+      description:
+        type: string
+      gpuResource:
+        allOf:
+        - $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Resource'
+        description: Foreign key relationships
+      gpuResourceId:
+        description: GPU resource ID (nvidia.com/gpu)
+        type: integer
+      id:
+        type: integer
+      max:
+        type: integer
+      min:
+        description: Configuration range
+        type: integer
+      updatedAt:
+        type: string
+      vgpuResource:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Resource'
+      vgpuResourceId:
+        description: VGPU resource ID (nvidia.com/gpucores or nvidia.com/gpumem)
+        type: integer
     type: object
   github_com_raids-lab_crater_dao_model.ReviewStatus:
     enum:
@@ -935,6 +1086,19 @@ definitions:
       total:
         type: integer
     type: object
+  github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.FileUploadTaskResp'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp:
     properties:
       items:
@@ -1048,6 +1212,42 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEvent'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Resource'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_payload_TensorboardInfo:
     properties:
       code:
@@ -1132,6 +1332,30 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.ResourceBillingPriceResp'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.ResourceResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_UserOfDatasetResp:
     properties:
       code:
@@ -1161,6 +1385,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.GpuAnalysis'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_dao_model_ResourceVGPU:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU'
       msg:
         type: string
     type: object
@@ -1261,6 +1495,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_FileUploadTaskResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp'
       msg:
         type: string
     type: object
@@ -1391,6 +1635,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.UserJobPermissions'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits'
       msg:
         type: string
     type: object
@@ -1721,6 +1975,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.TriggerAllJobsAnalysisResponse'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_UserApprovalConfigResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.UserApprovalConfigResp'
       msg:
         type: string
     type: object
@@ -2169,6 +2433,13 @@ definitions:
       isPermanent:
         type: boolean
       minutes:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits:
+    properties:
+      maxActiveTotal:
+        type: integer
+      maxPendingPerUser:
         type: integer
     type: object
   github_com_raids-lab_crater_internal_util.ClientInfo:
@@ -2644,6 +2915,8 @@ definitions:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderStatus'
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType'
+      uploadSession:
+        $ref: '#/definitions/internal_handler.FileUploadSessionResp'
       withdrawn:
         type: boolean
     type: object
@@ -2669,6 +2942,8 @@ definitions:
       approvalorderTypeID:
         description: 关联的ID，可能是数据集或任务ID
         type: integer
+      largeFileUpload:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.LargeFileUpload'
       name:
         type: string
       status:
@@ -2676,7 +2951,6 @@ definitions:
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderType'
     required:
-    - name
     - type
     type: object
   internal_handler.ApproveJobOrderReq:
@@ -2889,6 +3163,34 @@ definitions:
     - NotAllowed
     - ReadOnly
     - ReadWrite
+  internal_handler.FileUploadSessionResp:
+    properties:
+      confirmedBytes:
+        type: integer
+      failureReason:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadEventKind'
+      id:
+        type: integer
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.FileUploadSessionStatus'
+    type: object
+  internal_handler.FileUploadTaskResp:
+    properties:
+      createdAt:
+        type: string
+      fileName:
+        type: string
+      id:
+        type: integer
+      sizeBytes:
+        type: integer
+      status:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ApprovalOrderStatus'
+      targetDir:
+        type: string
+      uploadSession:
+        $ref: '#/definitions/internal_handler.FileUploadSessionResp'
+    type: object
   internal_handler.GpuAnalysisStatusResp:
     properties:
       enabled:
@@ -3340,12 +3642,51 @@ definitions:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_reclaim.Candidate'
         type: array
     type: object
+  internal_handler.ResourceBillingPriceResp:
+    properties:
+      id:
+        type: integer
+      label:
+        type: string
+      name:
+        type: string
+      unitPrice:
+        example: 2.5
+        type: number
+    type: object
   internal_handler.ResourceLimitCheckReq:
     properties:
       requestedResources:
         additionalProperties:
           type: string
         type: object
+    type: object
+  internal_handler.ResourceResp:
+    properties:
+      ID:
+        type: integer
+      amount:
+        type: integer
+      amountSingleMax:
+        type: integer
+      format:
+        type: string
+      label:
+        type: string
+      name:
+        type: string
+      networks:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Resource'
+        type: array
+      priority:
+        type: integer
+      resourceType:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType'
+      vendorDomain:
+        type: string
     type: object
   internal_handler.ReviewApprovalOrderReq:
     properties:
@@ -3618,6 +3959,13 @@ definitions:
       type:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType'
     type: object
+  internal_handler.UpdateResourceUnitPriceReq:
+    properties:
+      unitPrice:
+        example: 2.5
+        minimum: 0
+        type: number
+    type: object
   internal_handler.UpdateReviewStatusReq:
     properties:
       reviewStatus:
@@ -3647,6 +3995,13 @@ definitions:
     - queueQuotaEnabled
     - schedulerExtenderEnabled
     type: object
+  internal_handler.UpdateUserApprovalConfigReq:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
   internal_handler.UpdateUserBanReq:
     properties:
       banRestrictions:
@@ -3666,6 +4021,11 @@ definitions:
         type: string
     required:
     - banned
+    type: object
+  internal_handler.UserApprovalConfigResp:
+    properties:
+      enabled:
+        type: boolean
     type: object
   internal_handler.UserBanRecordResp:
     properties:
@@ -5821,6 +6181,10 @@ paths:
           description: No Content
         "401":
           description: Unauthorized
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal Server Error
       summary: 校验 TensorBoard Ingress 访问
       tags:
       - TensorBoard
@@ -8132,9 +8496,8 @@ paths:
       - QueueQuota
   /v1/admin/resources/{id}:
     delete:
-      consumes:
-      - application/json
-      description: This API will delete a resource based on the specified ID.
+      description: Requires a platform administrator. Soft-deletes the resource record
+        identified by id.
       parameters:
       - description: Resource ID
         in: path
@@ -8145,15 +8508,23 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Resource deleted; data is null
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
-          description: Request parameter error
+          description: Invalid resource ID
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Database operation failed
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
@@ -8164,15 +8535,15 @@ paths:
     put:
       consumes:
       - application/json
-      description: This API will update the label or type of a resource based on the
-        specified ID.
+      description: Requires a platform administrator. Updates the supplied label or
+        classification; at least one field is required.
       parameters:
       - description: Resource ID
         in: path
         name: id
         required: true
         type: integer
-      - description: Resource attributes to update
+      - description: Resource metadata to update
         in: body
         name: resource
         required: true
@@ -8182,215 +8553,125 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Resource updated; data is null
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
-          description: Request parameter error
+          description: Invalid resource ID or no metadata fields supplied
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Database operation failed
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Update a resource's attributes
+      summary: Update resource metadata
       tags:
       - Resource
-  /v1/admin/resources/{id}/networks/{networkId}:
-    delete:
-      consumes:
-      - application/json
-      description: This API will delete the link between a GPU resource and an RDMA
-        resource based on the specified IDs.
-      parameters:
-      - description: GPU Resource ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: RDMA Resource ID
-        in: path
-        name: networkId
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Success
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Delete the link between a GPU resource and an RDMA resource
-      tags:
-      - Resource
-  /v1/admin/resources/{id}/vgpu:
-    get:
-      consumes:
-      - application/json
-      description: This API will return all VGPU resources linked to the specified
-        GPU resource.
-      parameters:
-      - description: GPU Resource ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Success
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Get all VGPU resources linked to a GPU resource
-      tags:
-      - Resource
-    post:
-      consumes:
-      - application/json
-      description: This API will create a one-to-one relationship between a GPU resource
-        and a VGPU resource.
-      parameters:
-      - description: GPU Resource ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: VGPU resource configuration
-        in: body
-        name: vgpuRequest
-        required: true
-        schema:
-          $ref: '#/definitions/internal_handler.LinkGPUToVGPUReq'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Success
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Link a GPU resource to a VGPU resource
-      tags:
-      - Resource
-  /v1/admin/resources/{id}/vgpu/{vgpuId}:
-    delete:
-      consumes:
-      - application/json
-      description: This API will delete the relationship between a GPU resource and
-        a VGPU resource.
-      parameters:
-      - description: GPU Resource ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: VGPU Link ID
-        in: path
-        name: vgpuId
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Success
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Other errors
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Delete a GPU-VGPU resource relationship
-      tags:
-      - Resource
+  /v1/admin/resources/{id}/billing/unit-price:
     put:
       consumes:
       - application/json
-      description: This API will update the relationship between a GPU resource and
-        a VGPU resource.
+      description: |-
+        Requires a platform administrator and the billing feature to be enabled.
+        Accepts a nonnegative price in points per resource unit per hour with at most two decimal places.
+        When billing is active, running jobs are settled at the previous prices before the new price is saved.
       parameters:
-      - description: GPU Resource ID
+      - description: Resource ID
         in: path
         name: id
         required: true
         type: integer
-      - description: VGPU Link ID
-        in: path
-        name: vgpuId
-        required: true
-        type: integer
-      - description: VGPU resource configuration to update
+      - description: Resource unit price
         in: body
-        name: vgpuRequest
+        name: price
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.UpdateGPUVGPULinkReq'
+          $ref: '#/definitions/internal_handler.UpdateResourceUnitPriceReq'
       produces:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Unit price saved; data is null
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
-          description: Request parameter error
+          description: Invalid resource ID or unit price
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Billing is disabled or the unit price could not be saved
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Update a GPU-VGPU resource relationship
+      summary: Update a resource billing unit price
       tags:
       - Resource
-  /v1/admin/resources/link:
+  /v1/admin/resources/{id}/networks:
+    get:
+      description: |-
+        Returns RDMA resource records linked to the GPU resource. The admin route requires a platform administrator.
+        Returns an empty list for an invalid or unavailable GPU, or when no network links can be loaded.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Linked RDMA resources
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform access denied
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to load linked RDMA resource records
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List RDMA resources linked to a GPU resource
+      tags:
+      - Resource
     post:
       consumes:
       - application/json
-      description: This API will create a relationship between a GPU resource and
-        an RDMA resource.
+      description: Requires a platform administrator. Links the GPU identified by
+        id to the RDMA resource identified by rdmaId.
       parameters:
-      - description: GPU and RDMA IDs to link
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: RDMA resource to link
         in: body
         name: linkRequest
         required: true
@@ -8400,15 +8681,23 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Resource link created; data is null
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
-          description: Request parameter error
+          description: Invalid input or resource classification
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Failed to load resources or create the link
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
@@ -8416,31 +8705,285 @@ paths:
       summary: Link a GPU resource to an RDMA resource
       tags:
       - Resource
-  /v1/admin/resources/sync:
-    post:
-      consumes:
-      - application/json
-      description: This API will get the allocatable resources from the Kubernetes
-        cluster
+  /v1/admin/resources/{id}/networks/{networkId}:
+    delete:
+      description: Requires a platform administrator. Removes the link from GPU id
+        to RDMA resource networkId.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: RDMA resource ID
+        in: path
+        name: networkId
+        required: true
+        type: integer
       produces:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Resource link deleted; data is null
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
-          description: Request parameter error
+          description: Invalid resource IDs or GPU classification
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Failed to load the GPU or delete the link
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Get allocatable resources from the Kubernetes cluster and update the
-        database
+      summary: Delete a GPU-RDMA resource link
+      tags:
+      - Resource
+  /v1/admin/resources/{id}/vgpu:
+    get:
+      description: |-
+        Returns active GPU-VGPU link records with their VGPU resource details, excluding retired VGPU resources.
+        Returns an empty list for an invalid, unavailable, or non-GPU resource.
+        The admin route requires a platform administrator.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Active GPU-VGPU links
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform access denied
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to load GPU-VGPU links
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List VGPU links for a GPU resource
+      tags:
+      - Resource
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Requires a platform administrator. Creates a link to the specified VGPU resource and returns the link record.
+        The GPU-VGPU resource pair must be unique. If min and max are both supplied, min must not exceed max.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: VGPU resource and optional range and description
+        in: body
+        name: vgpuRequest
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.LinkGPUToVGPUReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Created GPU-VGPU link
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_dao_model_ResourceVGPU'
+        "400":
+          description: Invalid input, range, resource classification, or duplicate
+            link
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to load resources or create the link
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Link a GPU resource to a VGPU resource
+      tags:
+      - Resource
+  /v1/admin/resources/{id}/vgpu/{vgpuId}:
+    delete:
+      description: Requires a platform administrator. Deletes link record vgpuId belonging
+        to GPU resource id.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: GPU-VGPU link record ID
+        in: path
+        name: vgpuId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: GPU-VGPU link deleted; data is null
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Invalid GPU resource ID or VGPU link ID
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Database operation failed
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Delete a GPU-VGPU resource link
+      tags:
+      - Resource
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Requires a platform administrator. Updates the link record vgpuId belonging to GPU resource id.
+        Accepts a replacement VGPU resource, min, max, or description; at least one field must update the link.
+        If min and max are both supplied, min must not exceed max.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: GPU-VGPU link record ID
+        in: path
+        name: vgpuId
+        required: true
+        type: integer
+      - description: GPU-VGPU link fields to update
+        in: body
+        name: vgpuRequest
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpdateGPUVGPULinkReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: GPU-VGPU link updated; data is null
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Invalid input, range, VGPU classification, or no fields to
+            update
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to load the VGPU resource or update the link
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Update a GPU-VGPU resource link
+      tags:
+      - Resource
+  /v1/admin/resources/billing/prices:
+    get:
+      description: |-
+        Requires a platform administrator. Returns saved unit prices in points per resource unit per hour.
+        Saved prices are returned even when billing is disabled or inactive.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Configured resource billing prices
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Database operation failed
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List configured resource billing prices
+      tags:
+      - Resource
+  /v1/admin/resources/sync:
+    post:
+      description: |-
+        Requires a platform administrator. Sums node allocatable resources and records the largest per-node quantities.
+        Creates new resource records, restores returning resources, and soft-deletes resources absent from the cluster.
+        Existing labels, classifications, and billing unit prices are preserved.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Resources synchronized; data is null
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform administrator permission required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to list nodes or synchronize resources
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Synchronize cluster resource quantities
       tags:
       - Resource
   /v1/admin/statistics:
@@ -8674,6 +9217,38 @@ paths:
       summary: 设置 GPU 分析功能开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/large-file-upload-limits:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits'
+      security:
+      - Bearer: []
+      summary: Get large-file upload limits
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Upload limits
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_storage.LargeFileUploadLimits'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits'
+      security:
+      - Bearer: []
+      summary: Update large-file upload limits
+      tags:
+      - SystemConfig
   /v1/admin/system-config/llm:
     delete:
       description: 清空 LLM 配置（BaseURL, Key, Model）并强制关闭 GPU 分析功能
@@ -8862,6 +9437,42 @@ paths:
       security:
       - Bearer: []
       summary: 更新调度插件配置
+      tags:
+      - SystemConfig
+  /v1/admin/system-config/user-approval:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_UserApprovalConfigResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取新用户审核开关
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 审核开关
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpdateUserApprovalConfigReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 管理员更新新用户审核开关
       tags:
       - SystemConfig
   /v1/admin/users:
@@ -9107,6 +9718,26 @@ paths:
       security:
       - Bearer: []
       summary: 更新角色
+      tags:
+      - User
+  /v1/admin/users/approval/{id}:
+    put:
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 管理员通过用户审核
       tags:
       - User
   /v1/admin/users/baseinfo:
@@ -9911,9 +10542,9 @@ paths:
       - application/json
       responses:
         "200":
-          description: 成功返回值描述
+          description: 大文件上传返回包含工单 id 的对象，其他类型返回消息
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
           description: 请求参数错误
           schema:
@@ -10027,6 +10658,24 @@ paths:
       summary: 更新审批工单
       tags:
       - approvalorder
+  /v1/approvalorder/{id}/upload-events:
+    get:
+      parameters:
+      - description: Approval order ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent'
+      security:
+      - Bearer: []
+      summary: Get my large-file upload activity
+      tags:
+      - approvalorder
   /v1/approvalorder/name/{name}:
     get:
       consumes:
@@ -10067,6 +10716,35 @@ paths:
       security:
       - Bearer: []
       summary: 通过名称获取审批工单
+      tags:
+      - approvalorder
+  /v1/approvalorder/uploads:
+    get:
+      parameters:
+      - description: Page number, starting at 1
+        in: query
+        name: page
+        type: integer
+      - description: Items per page (1–200)
+        in: query
+        name: page_size
+        type: integer
+      - description: File name, target directory or status
+        in: query
+        name: search
+        type: string
+      - description: Sort fields, with - for descending
+        in: query
+        name: sort
+        type: string
+      responses:
+        "200":
+          description: Explicit page; without pagination data is an array
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_FileUploadTaskResp'
+      security:
+      - Bearer: []
+      summary: List my large-file upload tasks
       tags:
       - approvalorder
   /v1/auth/switch:
@@ -12749,65 +13427,145 @@ paths:
       - Project
   /v1/resources:
     get:
-      consumes:
-      - application/json
-      description: If the vendorDomain parameter is provided, the API will return
-        a list of resources that match the specified vendor domain.
+      description: |-
+        Returns active resources ordered by descending priority.
+        withVendorDomain=true selects resources classified as GPU; domainPrefix is a reserved hostname-formatted parameter.
       parameters:
-      - description: "Vendor domain of the resource (For example: 'nvidia.com'\t)"
+      - default: false
+        description: Select GPU resources only
         in: query
-        name: vendorDomain
+        name: withVendorDomain
+        type: boolean
+      - description: Reserved domain prefix; must be a valid hostname
+        in: query
+        name: domainPrefix
         type: string
       produces:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Resource metadata and allocatable quantities
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceResp'
+        "400":
+          description: Invalid query parameters
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform access denied
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Database operation failed
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Get a list of resources based on the specified parameters
+      summary: List cluster resources
       tags:
       - Resource
-  /v1/resources/gpu/{gpuId}/networks:
+  /v1/resources/{id}/networks:
     get:
-      consumes:
-      - application/json
-      description: This API will return all RDMA resources linked to the specified
-        GPU resource.
+      description: |-
+        Returns RDMA resource records linked to the GPU resource. The admin route requires a platform administrator.
+        Returns an empty list for an invalid or unavailable GPU, or when no network links can be loaded.
       parameters:
-      - description: GPU Resource ID
+      - description: GPU resource ID
         in: path
-        name: gpuId
+        name: id
         required: true
         type: integer
       produces:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Linked RDMA resources
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_Resource'
+        "401":
+          description: Authentication required
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "400":
-          description: Request parameter error
+        "403":
+          description: Platform access denied
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
-          description: Other errors
+          description: Failed to load linked RDMA resource records
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Get all RDMA resources linked to a GPU resource
+      summary: List RDMA resources linked to a GPU resource
+      tags:
+      - Resource
+  /v1/resources/{id}/vgpu:
+    get:
+      description: |-
+        Returns active GPU-VGPU link records with their VGPU resource details, excluding retired VGPU resources.
+        Returns an empty list for an invalid, unavailable, or non-GPU resource.
+        The admin route requires a platform administrator.
+      parameters:
+      - description: GPU resource ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Active GPU-VGPU links
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_ResourceVGPU'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform access denied
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Failed to load GPU-VGPU links
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List VGPU links for a GPU resource
+      tags:
+      - Resource
+  /v1/resources/billing/prices:
+    get:
+      description: |-
+        Returns resource unit prices in points per resource unit per hour.
+        Prices are zero unless billing is enabled and active.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Effective resource billing prices
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Platform access denied
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Database operation failed
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List effective resource billing prices
       tags:
       - Resource
   /v1/spjobs/{name}/events:

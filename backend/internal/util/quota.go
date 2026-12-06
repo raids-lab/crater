@@ -11,6 +11,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/pkg/ceph"
 	"github.com/raids-lab/crater/pkg/config"
+	"github.com/raids-lab/crater/pkg/storagequota"
 )
 
 // CheckStorageQuota checks the enforced CephFS quota for jobs with storage mounts.
@@ -62,6 +63,10 @@ func CheckStorageQuota(
 	if err != nil {
 		return bizerr.Internal.FileSystemError.Wrap(err,
 			"Failed to read current storage usage. "+storageQuotaRetryAdvice)
+	}
+	usage, err = storagequota.PersonalUsage(query.GetDB(), user.ID, usage)
+	if err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "read staged personal upload usage")
 	}
 	klog.Infof(
 		"CheckStorageQuota: user=%q size=%d quota=%d (%.1f%%)",

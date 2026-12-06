@@ -44,7 +44,7 @@ func CreateDirectory(c *gin.Context) {
 func createDirectoryWithDeps(c *gin.Context, deps createDirectoryHandlerDeps) {
 	token, err := deps.authenticate(c)
 	if err != nil {
-		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("invalid token"))
+		resputil.HandleError(c, err)
 		return
 	}
 

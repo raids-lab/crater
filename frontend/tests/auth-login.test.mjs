@@ -1,3 +1,4 @@
+import { HTTPError } from 'ky'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -25,7 +26,7 @@ test('login and signup usernames retain the platform naming restrictions', () =>
   }
 })
 
-function loginHarness(check) {
+function loginHarness(check, loginError) {
   const storage = new Map()
   const state = new Map()
   const response = {
@@ -81,7 +82,10 @@ function loginHarness(check) {
     sonner: { toast: { success() {}, error() {} } },
     '@/components/placeholder/loading-spinner': {},
     '@/services/api/auth': {
-      apiLogin: async () => response,
+      apiLogin: async () => {
+        if (loginError) throw loginError
+        return response
+      },
       apiCheckToken: async () => {
         assert.equal(authSession.getAuthTokens().accessToken, 'access')
         assert.equal(authSession.getAuthTokens().refreshToken, 'refresh')
@@ -106,8 +110,29 @@ function loginHarness(check) {
     },
     localStorage,
   })
-  return { ...exports.AuthProvider({ children: null }).value, storage, state }
+  return {
+    ...exports.AuthProvider({ children: null }).value,
+    storage,
+    state,
+    getTokens: authSession.getAuthTokens,
+  }
 }
+
+test('pending approval never stores credentials or starts an authenticated session', async () => {
+  const request = new Request('https://example.invalid/api/auth/login')
+  const error = new HTTPError(new Response('', { status: 403 }), request, {})
+  error.data = { code: 40308, msg: 'Account created. Awaiting administrator approval.' }
+  const h = loginHarness(
+    () => assert.fail('pending account performed an authenticated check'),
+    error
+  )
+  await assert.rejects(h.login({ auth: 'ldap' }), (result) => result === error)
+  assert.equal(h.getTokens().accessToken, null)
+  assert.equal(h.getTokens().refreshToken, null)
+  assert.equal(h.isAuthenticated, false)
+  assert.equal(h.state.get('user'), undefined)
+  assert.equal(h.state.get('context'), undefined)
+})
 
 test('login obtains metadata from auth/check using the newly saved tokens', async () => {
   let checks = 0
