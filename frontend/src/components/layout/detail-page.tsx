@@ -84,6 +84,8 @@ interface DetailPageProps extends DetailPageCoreProps {
   header: ReactNode
   info: DetailInfoProps[]
   infoLayout?: 'inline' | 'stacked'
+  scrollPage?: boolean
+  tabsClassName?: string
   tabs: DetailTabProps[]
 }
 
@@ -91,6 +93,8 @@ export default function DetailPage({
   header,
   info,
   infoLayout = 'inline',
+  scrollPage = false,
+  tabsClassName,
   tabs: rawTabs,
   currentTab,
   setCurrentTab,
@@ -128,7 +132,12 @@ export default function DetailPage({
   }
 
   return (
-    <div className="flex h-full w-full flex-col gap-6 overflow-hidden">
+    <div
+      className={cn(
+        'flex h-full w-full flex-col gap-6',
+        scrollPage ? 'overflow-y-auto' : 'overflow-hidden'
+      )}
+    >
       <div
         className={cn('shrink-0 space-y-6', infoLayout === 'stacked' && '@container/detail-info')}
       >
@@ -169,11 +178,20 @@ export default function DetailPage({
         </div>
       </div>
       <Tabs
-        className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+        className={cn(
+          'flex min-h-0 w-full flex-col',
+          scrollPage ? 'shrink-0' : 'flex-1 overflow-hidden'
+        )}
         value={tab}
         onValueChange={setCurrentTab}
       >
-        <TabsList className="tabs-list-underline shrink-0">
+        <TabsList
+          className={cn(
+            'tabs-list-underline shrink-0',
+            scrollPage && 'w-full border-b before:hidden',
+            tabsClassName
+          )}
+        >
           {tabs.map((tabItem) => {
             // 如果有子选项卡，渲染下拉菜单
             if (tabItem.subTabs && tabItem.subTabs.length > 0) {
@@ -186,6 +204,7 @@ export default function DetailPage({
                       variant="ghost"
                       className="tabs-trigger-underline data-[state=active]:border-primary flex items-center gap-1 data-[state=active]:border-b-2"
                       data-state={tab === tabItem.key ? 'active' : 'inactive'}
+                      aria-label={tabItem.label}
                       onClick={() => setCurrentTab?.(tabItem.key)}
                     >
                       {tabItem.icon && <tabItem.icon className="size-4" />}
@@ -213,7 +232,12 @@ export default function DetailPage({
 
             // 普通选项卡
             return (
-              <TabsTrigger key={tabItem.key} className="tabs-trigger-underline" value={tabItem.key}>
+              <TabsTrigger
+                key={tabItem.key}
+                className="tabs-trigger-underline"
+                value={tabItem.key}
+                aria-label={tabItem.label}
+              >
                 {tabItem.icon && <tabItem.icon className="size-4" />}
                 <p className="hidden md:block">{tabItem.label}</p>
               </TabsTrigger>
@@ -224,7 +248,11 @@ export default function DetailPage({
           <TabsContent key={tabItem.key} value={tabItem.key} asChild>
             <div
               key={`${tabItem.key}-${tab}`}
-              className={cn('mt-0 min-h-0 w-full flex-1 overflow-hidden', tabItem.contentClassName)}
+              className={cn(
+                'mt-0 min-h-0 w-full',
+                !scrollPage && 'flex-1 overflow-hidden',
+                tabItem.contentClassName
+              )}
             >
               {(() => {
                 // 如果有子选项卡，渲染对应的子选项卡内容

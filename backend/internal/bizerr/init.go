@@ -12,6 +12,7 @@ const (
 	forbiddenBaseCode        = 40300
 	notFoundBaseCode         = 40400
 	methodNotAllowedBaseCode = 40500
+	requestTimeoutBaseCode   = 40800
 	conflictBaseCode         = 40900
 	payloadTooLargeBaseCode  = 41300
 	rateLimitBaseCode        = 42900
@@ -30,6 +31,7 @@ var (
 	Internal         = &internalGroup{}
 	RateLimit        = &rateLimitGroup{}
 	MethodNotAllowed = &methodNotAllowedGroup{}
+	RequestTimeout   = &requestTimeoutGroup{}
 	PayloadTooLarge  = &payloadTooLargeGroup{}
 	BadGateway       = &badGatewayGroup{}
 	ServiceError     = &serviceErrorGroup{}
@@ -54,6 +56,7 @@ func init() {
 	initGroup(Forbidden, forbiddenBaseCode, "Forbidden")
 	initGroup(NotFound, notFoundBaseCode, "Not Found")
 	initGroup(MethodNotAllowed, methodNotAllowedBaseCode, "Method Not Allowed")
+	initGroup(RequestTimeout, requestTimeoutBaseCode, "Request Timeout")
 	initGroup(PayloadTooLarge, payloadTooLargeBaseCode, "Payload Too Large")
 	initGroup(Conflict, conflictBaseCode, "Conflict")
 	initGroup(RateLimit, rateLimitBaseCode, "Rate Limit")

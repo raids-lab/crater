@@ -1292,6 +1292,30 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaEvent'
+        type: array
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod:
     properties:
       code:
@@ -1646,6 +1670,56 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPodMetrics'
+      msg:
+        type: string
+    type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPodStatistics'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingCreation'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingStatus'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_storage_LargeFileUploadLimits:
     properties:
       code:
@@ -1823,6 +1897,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.JobResourceSummaryResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.KthenaInferenceStatusResp'
       msg:
         type: string
     type: object
@@ -2438,10 +2522,298 @@ definitions:
       used:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_service.ServingBillingSummary:
+    properties:
+      billedPoints:
+        type: number
+      firstPodStartedAt:
+        type: string
+      lastPodEndedAt:
+        type: string
+      lastSettledAt:
+        type: string
+      meteredPods:
+        type: integer
+      podRuns:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.ServingPodRun'
+        type: array
+      podSeconds:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service.ServingPodRun:
+    properties:
+      endedAt:
+        type: string
+      startedAt:
+        type: string
+      uid:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.UserJobPermissions:
     properties:
       containerSysAdminEnabled:
         type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaAccess:
+    properties:
+      modelName:
+        type: string
+      proxyBaseURL:
+        type: string
+      routeId:
+        type: string
+      routeName:
+        type: string
+      serverName:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration:
+    properties:
+      engine:
+        type: string
+      roles:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRoleConfiguration'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaContainer:
+    properties:
+      image:
+        type: string
+      isInitContainer:
+        type: boolean
+      name:
+        type: string
+      ready:
+        type: boolean
+      resources:
+        $ref: '#/definitions/v1.ResourceList'
+      restartCount:
+        type: integer
+      state:
+        $ref: '#/definitions/v1.ContainerState'
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic:
+    properties:
+      level:
+        type: string
+      message:
+        type: string
+      reason:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaEvent:
+    properties:
+      id:
+        type: string
+      involvedObject:
+        $ref: '#/definitions/v1.ObjectReference'
+      lastTimestamp:
+        type: string
+      message:
+        type: string
+      reason:
+        type: string
+      reportingComponent:
+        type: string
+      type:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary:
+    properties:
+      average:
+        type: number
+      peak:
+        type: number
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaPod:
+    properties:
+      containers:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaContainer'
+        type: array
+      createdAt:
+        type: string
+      entry:
+        type: boolean
+      group:
+        type: string
+      instance:
+        type: string
+      ip:
+        type: string
+      message:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+      nodeName:
+        type: string
+      phase:
+        $ref: '#/definitions/v1.PodPhase'
+      ready:
+        type: boolean
+      reason:
+        type: string
+      resources:
+        $ref: '#/definitions/v1.ResourceList'
+      role:
+        type: string
+      stage:
+        type: string
+      uid:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaPodMetrics:
+    properties:
+      cpuCores:
+        type: number
+      from:
+        type: string
+      gpuMemoryMiB:
+        type: number
+      gpuUtilization:
+        type: number
+      memoryMiB:
+        type: number
+      to:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaPodStatistics:
+    properties:
+      cpuCores:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary'
+      from:
+        type: string
+      gpuMemoryMiB:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary'
+      gpuUtilization:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary'
+      memoryMiB:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary'
+      podName:
+        type: string
+      to:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaRoleConfiguration:
+    properties:
+      image:
+        type: string
+      instances:
+        type: integer
+      name:
+        type: string
+      nodesPerInstance:
+        type: integer
+      tensorParallel:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeGroup:
+    properties:
+      name:
+        type: string
+      ready:
+        type: boolean
+      roles:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeInstance:
+    properties:
+      name:
+        type: string
+      podNames:
+        items:
+          type: string
+        type: array
+      ready:
+        type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole:
+    properties:
+      desiredInstances:
+        type: integer
+      instances:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeInstance'
+        type: array
+      name:
+        type: string
+      readyInstances:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp:
+    properties:
+      access:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaAccess'
+      configuration:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration'
+      createdAt:
+        type: string
+      desiredReplicas:
+        type: integer
+      diagnostics:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic'
+        type: array
+      history:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary'
+      historyUnavailable:
+        type: boolean
+      id:
+        type: string
+      instanceResources:
+        $ref: '#/definitions/v1.ResourceList'
+      name:
+        type: string
+      namespace:
+        type: string
+      owner:
+        type: string
+      phase:
+        type: string
+      platformModelId:
+        type: integer
+      pods:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPod'
+        type: array
+      queue:
+        type: string
+      readyReplicas:
+        type: integer
+      runtimeGroups:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeGroup'
+        type: array
+      servedModel:
+        type: string
+      totalResources:
+        $ref: '#/definitions/v1.ResourceList'
+      userInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.ServingCreation:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.ServingStatus:
+    properties:
+      enabled:
+        type: boolean
+      hasDeployments:
+        type: boolean
+      supportedGpuModels:
+        items:
+          type: string
+        type: array
     type: object
   github_com_raids-lab_crater_internal_service_vcjob.ForwardType:
     enum:
@@ -3386,6 +3758,11 @@ definitions:
       userInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
     type: object
+  internal_handler.KthenaInferenceStatusResp:
+    properties:
+      enabled:
+        type: boolean
+    type: object
   internal_handler.LLMConfigResp:
     properties:
       apiKey:
@@ -3774,6 +4151,13 @@ definitions:
       enable:
         type: boolean
     type: object
+  internal_handler.SetKthenaInferenceStatusReq:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
   internal_handler.SetUserSpaceQuotaRequest:
     properties:
       quota:
@@ -3804,6 +4188,28 @@ definitions:
     required:
     - datasetID
     - userIDs
+    type: object
+  internal_handler.SingleNodeServingRequest:
+    properties:
+      cpu:
+        minimum: 1
+        type: integer
+      gpuCount:
+        minimum: 1
+        type: integer
+      gpuModel:
+        type: string
+      memoryGiB:
+        minimum: 1
+        type: integer
+      name:
+        type: string
+      platformModelId:
+        type: integer
+    required:
+    - gpuModel
+    - name
+    - platformModelId
     type: object
   internal_handler.StorageCapabilities:
     properties:
@@ -5478,6 +5884,35 @@ definitions:
           +optional
         type: boolean
     type: object
+  v1.ContainerState:
+    properties:
+      running:
+        allOf:
+        - $ref: '#/definitions/v1.ContainerStateRunning'
+        description: |-
+          Details about a running container
+          +optional
+      terminated:
+        allOf:
+        - $ref: '#/definitions/v1.ContainerStateTerminated'
+        description: |-
+          Details about a terminated container
+          +optional
+      waiting:
+        allOf:
+        - $ref: '#/definitions/v1.ContainerStateWaiting'
+        description: |-
+          Details about a waiting container
+          +optional
+    type: object
+  v1.ContainerStateRunning:
+    properties:
+      startedAt:
+        description: |-
+          Time at which the container was last (re-)started
+          +optional
+        type: string
+    type: object
   v1.ContainerStateTerminated:
     properties:
       containerID:
@@ -5511,6 +5946,19 @@ definitions:
       startedAt:
         description: |-
           Time at which previous execution of the container started
+          +optional
+        type: string
+    type: object
+  v1.ContainerStateWaiting:
+    properties:
+      message:
+        description: |-
+          Message regarding why the container is not yet running.
+          +optional
+        type: string
+      reason:
+        description: |-
+          (brief) reason the container is not yet running.
           +optional
         type: string
     type: object
@@ -7901,6 +8349,273 @@ paths:
       summary: 管理员更新镜像的任务类型
       tags:
       - ImagePack
+  /v1/admin/kthena/inference-services:
+    get:
+      consumes:
+      - application/json
+      description: List all Kthena inference services managed by Crater.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List all inference services
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete any Kthena inference service managed by Crater.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Delete inference service as admin
+      tags:
+      - kthena
+    get:
+      consumes:
+      - application/json
+      description: Get any Kthena inference service managed by Crater.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get inference service as admin
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/events:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List events for a model deployment as admin
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      - description: Container name
+        in: path
+        name: container
+        required: true
+        type: string
+      - description: Number of recent lines
+        in: query
+        name: tailLines
+        type: integer
+      - description: Include timestamps
+        in: query
+        name: timestamps
+        type: boolean
+      - description: Read the previous container incarnation
+        in: query
+        name: previous
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read logs for a deployment Pod container as admin
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      - description: Container name
+        in: path
+        name: container
+        required: true
+        type: string
+      - description: Number of recent lines
+        in: query
+        name: tailLines
+        type: integer
+      - description: Include timestamps
+        in: query
+        name: timestamps
+        type: boolean
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Follow logs for a deployment Pod container as admin
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/pods/{pod}/metrics:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read resource monitoring for a deployment Pod as admin
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/statistics:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Completed Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics'
+        "404":
+          description: Deployment or completed Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read historical resource statistics for a completed deployment Pod
+      tags:
+      - kthena
   /v1/admin/model-download/models/downloads:
     get:
       description: |-
@@ -9314,6 +10029,49 @@ paths:
       security:
       - Bearer: []
       summary: 设置 GPU 分析功能开关
+      tags:
+      - SystemConfig
+  /v1/admin/system-config/kthena-inference:
+    get:
+      description: 查询当前系统是否允许用户创建和管理基于 Kthena 的在线模型部署。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 开关状态
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp'
+      security:
+      - Bearer: []
+      summary: 获取模型部署功能开关状态
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      description: Enable new deployments. Turning off creation keeps existing deployments
+        accessible.
+      parameters:
+      - description: 开关设置
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.SetKthenaInferenceStatusReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 设置成功
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 设置模型部署功能开关
       tags:
       - SystemConfig
   /v1/admin/system-config/large-file-upload-limits:
@@ -12291,6 +13049,403 @@ paths:
       summary: 更新作业模板
       tags:
       - jobtemplate
+  /v1/kthena/inference-services:
+    get:
+      consumes:
+      - application/json
+      description: List Kthena inference services owned by the current user and account.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List my inference services
+      tags:
+      - kthena
+    post:
+      consumes:
+      - application/json
+      description: Create a Kthena ModelServing with an owned ModelServer and ModelRoute.
+      parameters:
+      - description: Create inference service request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.SingleNodeServingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Creation disabled, prerequisites unavailable, or name already
+            in use
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Create inference service
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a Kthena inference service owned by the current user and
+        account.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Delete inference service
+      tags:
+      - kthena
+    get:
+      consumes:
+      - application/json
+      description: Get a Kthena inference service owned by the current user and account.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get inference service
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/events:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: List events for a model deployment
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/openai/v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      description: Proxy an OpenAI-compatible request to kthena-router for an inference
+        service owned by the current user and account.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: OpenAI-compatible request body
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema: {}
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Deployment not found or no runtime endpoint
+          schema: {}
+        "409":
+          description: Deployment route unavailable or deployment stopping
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Proxy OpenAI-compatible inference request
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      - description: Container name
+        in: path
+        name: container
+        required: true
+        type: string
+      - description: Number of recent lines
+        in: query
+        name: tailLines
+        type: integer
+      - description: Include timestamps
+        in: query
+        name: timestamps
+        type: boolean
+      - description: Read the previous container incarnation
+        in: query
+        name: previous
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read logs for a deployment Pod container
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      - description: Container name
+        in: path
+        name: container
+        required: true
+        type: string
+      - description: Number of recent lines
+        in: query
+        name: tailLines
+        type: integer
+      - description: Include timestamps
+        in: query
+        name: timestamps
+        type: boolean
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Follow logs for a deployment Pod container
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/pods/{pod}/metrics:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: pod
+        required: true
+        type: string
+      - description: Current Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics'
+        "404":
+          description: Deployment or Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read resource monitoring for a deployment Pod
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/statistics:
+    get:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Completed Pod UID
+        in: query
+        name: uid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics'
+        "404":
+          description: Deployment or completed Pod not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Read historical resource statistics for a completed deployment Pod
+      tags:
+      - kthena
+  /v1/kthena/inference-services/{id}/stop:
+    post:
+      description: Stop inference and release its instances while keeping the deployment
+        record.
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "404":
+          description: Deployment not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Deployment changed or cannot be stopped
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Stop inference service
+      tags:
+      - kthena
+  /v1/kthena/status:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus'
+      security:
+      - Bearer: []
+      summary: Get serving availability and existing deployment visibility
+      tags:
+      - kthena
   /v1/model-download/models/downloads:
     get:
       description: |-

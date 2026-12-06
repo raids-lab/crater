@@ -72,7 +72,7 @@ interface ResourceFormFieldsProps<T extends FieldValues> {
   }
 }
 
-export function ResourceFormFields<T extends FieldValues>({
+export function ResourceFormPricePreview<T extends FieldValues>({
   form,
   cpuPath,
   memoryPath,
@@ -80,8 +80,8 @@ export function ResourceFormFields<T extends FieldValues>({
   gpuModelPath,
   rdmaPath,
   vgpuPath,
-}: ResourceFormFieldsProps<T>) {
-  const { t } = useTranslation()
+  serving = false,
+}: ResourceFormFieldsProps<T> & { serving?: boolean }) {
   const gpuCount = form.watch(gpuCountPath)
   const cpu = form.watch(cpuPath)
   const memory = form.watch(memoryPath)
@@ -92,50 +92,6 @@ export function ResourceFormFields<T extends FieldValues>({
   const vgpuModels = (vgpuPath ? form.watch(vgpuPath.vgpuModels) : undefined) as
     | Array<{ label?: string; value?: number }>
     | undefined
-  const grafanaOverview = useAtomValue(configGrafanaOverviewAtom)
-  const registerNonNegativeIntegerInput = (path: FieldPath<T>) => {
-    const registration = form.register(path, { valueAsNumber: true })
-
-    return {
-      ...registration,
-      min: 0,
-      step: 1,
-      onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-        if (blockedNonNegativeIntegerInputKeys.has(event.key)) {
-          event.preventDefault()
-        }
-      },
-      onChange: (event: ChangeEvent<HTMLInputElement>) => {
-        const value = event.target.value
-        if (value !== '' && Number(value) < 0) {
-          event.target.value = '0'
-        }
-        return registration.onChange(event)
-      },
-    }
-  }
-
-  // 获取可用资源列表
-  const { data: resources } = useQuery({
-    queryKey: ['resources', 'list'],
-    queryFn: () => apiResourceList(true),
-    select: (res) => {
-      return res.data
-        .sort((a, b) => {
-          return b.amountSingleMax - a.amountSingleMax
-        })
-        .filter((item) => item.amountSingleMax > 0)
-        .map(
-          (item) =>
-            ({
-              value: item.name,
-              label: item.label,
-              detail: item,
-            }) as ComboboxItem<Resource>
-        )
-    },
-  })
-  const resourceOptions = resources ?? []
 
   const billingEntry = useMemo(() => {
     const resourceList: Record<string, string> = {}
@@ -160,12 +116,72 @@ export function ResourceFormFields<T extends FieldValues>({
         }
       })
     }
-    return [
-      {
-        resourceList,
-      },
-    ]
+    return [{ resourceList }]
   }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
+
+  return <BillingPricePreview entries={billingEntry} serving={serving} />
+}
+
+export function ResourceFormFields<T extends FieldValues>({
+  inlinePricePreview = true,
+  gpuOptions,
+  minimum = 0,
+  ...props
+}: ResourceFormFieldsProps<T> & {
+  inlinePricePreview?: boolean
+  gpuOptions?: ComboboxItem<Resource>[]
+  minimum?: number
+}) {
+  const { form, cpuPath, memoryPath, gpuCountPath, gpuModelPath, rdmaPath, vgpuPath } = props
+  const { t } = useTranslation()
+  const gpuCount = form.watch(gpuCountPath)
+  const grafanaOverview = useAtomValue(configGrafanaOverviewAtom)
+  const registerNonNegativeIntegerInput = (path: FieldPath<T>) => {
+    const registration = form.register(path, { valueAsNumber: true })
+
+    return {
+      ...registration,
+      min: minimum,
+      step: 1,
+      onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+        if (blockedNonNegativeIntegerInputKeys.has(event.key)) {
+          event.preventDefault()
+        }
+      },
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        const value = event.target.value
+        if (value !== '' && Number(value) < 0) {
+          event.target.value = '0'
+        }
+        return registration.onChange(event)
+      },
+    }
+  }
+
+  // 获取可用资源列表
+  const { data: resources } = useQuery({
+    queryKey: ['resources', 'list'],
+    queryFn: () => apiResourceList(true),
+    enabled: gpuOptions === undefined,
+    select: (res) => {
+      return res.data
+        .sort((a, b) => {
+          return b.amountSingleMax - a.amountSingleMax
+        })
+        .filter((item) => item.amountSingleMax > 0)
+        .map(
+          (item) =>
+            ({
+              value: item.name,
+              label: item.label,
+              detail: item,
+            }) as ComboboxItem<Resource>
+        )
+    },
+  })
+  const resourceOptions = gpuOptions ?? resources ?? []
+  const gpuLimit = gpuOptions?.find((item) => item.value === form.watch(gpuModelPath))?.detail
+    ?.amountSingleMax
 
   return (
     <>
@@ -212,7 +228,11 @@ export function ResourceFormFields<T extends FieldValues>({
                 <FormLabelMust />
               </FormLabel>
               <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(gpuCountPath)} />
+                <Input
+                  type="number"
+                  max={gpuLimit}
+                  {...registerNonNegativeIntegerInput(gpuCountPath)}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -223,7 +243,7 @@ export function ResourceFormFields<T extends FieldValues>({
         control={form.control}
         name={gpuModelPath}
         render={({ field }) => (
-          <FormItem hidden={gpuCount === 0}>
+          <FormItem hidden={minimum === 0 && gpuCount === 0}>
             <FormLabel>
               {t('resourceForm.gpuModelLabel')}
               <FormLabelMust />
@@ -243,6 +263,7 @@ export function ResourceFormFields<T extends FieldValues>({
                   </div>
                 )}
                 current={field.value ?? ''}
+                disabled={gpuOptions?.length === 0}
                 handleSelect={(value) => {
                   field.onChange(value)
                   if (rdmaPath) {
@@ -296,7 +317,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </SheetContent>
         </Sheet>
       </div>
-      <BillingPricePreview entries={billingEntry} />
+      {inlinePricePreview && <ResourceFormPricePreview {...props} />}
     </>
   )
 }

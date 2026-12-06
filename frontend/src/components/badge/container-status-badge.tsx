@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { PhaseBadge } from './phase-badge'
 
 export enum ContainerStatus {
@@ -63,7 +65,19 @@ const getContainerStatusLabel = (
 }
 
 const ContainerStatusBadge = ({ containerStatus }: { containerStatus: string }) => {
-  return <PhaseBadge phase={containerStatus} getPhaseLabel={getContainerStatusLabel} />
+  const { t } = useTranslation()
+  return (
+    <PhaseBadge
+      phase={containerStatus}
+      getPhaseLabel={(phase) => {
+        const badge = getContainerStatusLabel(phase)
+        return {
+          ...badge,
+          label: t(`podLogs.containerPhase.${phase}`, { defaultValue: badge.label }),
+        }
+      }}
+    />
+  )
 }
 
 export default ContainerStatusBadge

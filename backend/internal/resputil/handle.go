@@ -59,6 +59,8 @@ func httpStatusFromError(err error) int {
 		return http.StatusMethodNotAllowed
 	case http.StatusNotFound:
 		return http.StatusNotFound
+	case http.StatusRequestTimeout:
+		return http.StatusRequestTimeout
 	case http.StatusConflict:
 		return http.StatusConflict
 	case http.StatusRequestEntityTooLarge:

@@ -336,6 +336,35 @@ kubectl get svc -n ingress-nginx -o wide
 
 ---
 
+### 2.9 Kthena
+
+Kthena is an optional dependency for model deployments. Crater has been tested with Kthena v1.1.0. If the cluster already has a compatible installation, verify it using the checks below and reuse it. If an existing installation is missing a component, add it to that installation. [Kthena installation guide](https://kthena.volcano.sh/docs/getting-started/installation)
+
+For a first-time installation, install Kthena as a separate Helm release. The chart installs the workload controller, Router, and their CRDs by default. Kthena requires Kubernetes 1.28 or later.
+
+```bash
+helm install kthena oci://ghcr.io/volcano-sh/charts/kthena \
+  --version v1.1.0 --namespace kthena-system --create-namespace --wait \
+  --set networking.kthenaRouter.service.type=ClusterIP
+```
+
+Deploy the Crater chart with `backendConfig.kthena.networkIsolation=true` and a CNI that enforces Kubernetes NetworkPolicy. Use separate namespaces for the backend, training workloads and Kthena. The chart restricts the Router's inference port to the Crater backend and the engine port to Router Pods. Review any additional ingress policies selecting the same Pods, since their permissions are additive. The Router Service must be an internal ClusterIP on HTTP port 80. Creation and inference require the two policies. Upgrade the chart and run its database migration together with the backend to install the RBAC changes and serving billing history.
+
+Verify that `ModelServing` is served under `workload.serving.volcano.sh/v1alpha1` and that `ModelServer` and `ModelRoute` are served under `networking.serving.volcano.sh/v1alpha1`. Check that the controller and Router are ready and that the `kthena-system/kthena-router` Service has a port named `http` and a ready endpoint. For a default installation, run the following checks.
+
+```bash
+kubectl api-resources --api-group=workload.serving.volcano.sh
+kubectl api-resources --api-group=networking.serving.volcano.sh
+kubectl -n kthena-system rollout status deployment/kthena-controller-manager deployment/kthena-router --timeout=2m
+kubectl -n kthena-system get service kthena-router -o jsonpath='{.spec.ports[*].name}{"\n"}'
+kubectl -n kthena-system get endpointslices -l kubernetes.io/service-name=kthena-router \
+  -o custom-columns='READY:.endpoints[*].conditions.ready'
+```
+
+Crater's **Allow new model deployments** switch is off by default. After the readiness checks pass, an administrator can turn it on in Crater system settings when ready to offer model deployments.
+
+---
+
 ## 3. Harbor Registry Deployment
 
 ```bash

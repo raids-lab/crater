@@ -20,6 +20,8 @@ on:
     paths:
       - "backend/**"
       - "hack/set-build-version.sh"
+      - "hack/kind/test-inference-isolation.sh"
+      - "charts/crater/templates/crater-backend/inference-network-policies.yaml"
       - ".github/workflows/backend-pr.yml"
 
 env:
@@ -64,6 +66,14 @@ jobs:
           export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"
           go test -count=1 ./internal/handler ./internal/handler/image ./internal/handler/operations \
             ./internal/pagination ./internal/resputil ./internal/service/jobtemplate ./internal/version
+
+      - name: Test inference lifecycle, storage and mixed workload admission
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./internal/service/inference ./internal/kthena/... ./internal/reclaim
+          go test -gcflags="all=-N -l" -count=1 ./pkg/extender -run 'Test(Serving|MalformedServing|ConcurrentWorkloads)'
 
       - name: Test client info parsing and upsert
         env:
@@ -118,6 +128,15 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: make test-job-phases-postgres
 
+      - name: Test serving admission and settlement on PostgreSQL 16
+        env:
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          test -n "$CRATER_TEST_POSTGRES_DSN"
+          go test -v -gcflags="all=-N -l" -count=1 ./internal/service -run '^TestPostgres(Admission|Training|Serving)'
+
       - name: Test cleanup policies on PostgreSQL 16
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
@@ -128,7 +147,27 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: |
           go test -count=1 ./cmd/gorm-gen/models \
-            -run 'TestJobClientInfo(Migration|Persistence)Postgres'
+            -run 'Test(JobClientInfo(Migration|Persistence)|ServingBillingHistoryMigration)Postgres'
+
+  inference-network-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the Helm ingress policies on K3s
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/inference-k3s.yaml"
+          umask 077
+          docker run -d --privileged --name inference-k3s -p 127.0.0.1:6443:6443 \
+            rancher/k3s:v1.35.0-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server
+          for attempt in {1..60}; do
+            if docker exec inference-k3s cat /etc/rancher/k3s/k3s.yaml > "$KUBECONFIG" 2>/dev/null && \
+              kubectl get --raw=/readyz >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          kubectl wait node --all --for=condition=Ready --timeout=90s
+          bash hack/kind/test-inference-isolation.sh
 
   backend-build-check:
     runs-on: ubuntu-latest
@@ -165,7 +204,7 @@ jobs:
       - name: Build backend binaries
         run: |
           mkdir -p bin/linux_amd64
-          go build -ldflags="-X main.AppVersion=${{ steps.set-version.outputs.app_version }} -X main.CommitSHA=${{ steps.set-version.outputs.commit_sha }} -X main.BuildType=${{ steps.set-version.outputs.build_type }} -X main.BuildTime=${{ steps.set-version.outputs.build_time }} -w -s" -o bin/linux_amd64/migrate cmd/gorm-gen/models/migrate.go
+          go build -ldflags="-X main.AppVersion=${{ steps.set-version.outputs.app_version }} -X main.CommitSHA=${{ steps.set-version.outputs.commit_sha }} -X main.BuildType=${{ steps.set-version.outputs.build_type }} -X main.BuildTime=${{ steps.set-version.outputs.build_time }} -w -s" -o bin/linux_amd64/migrate ./cmd/gorm-gen/models
           go build -ldflags="-X main.AppVersion=${{ steps.set-version.outputs.app_version }} -X main.CommitSHA=${{ steps.set-version.outputs.commit_sha }} -X main.BuildType=${{ steps.set-version.outputs.build_type }} -X main.BuildTime=${{ steps.set-version.outputs.build_time }} -w -s" -o bin/linux_amd64/controller cmd/crater/main.go
         env:
           CGO_ENABLED: 0

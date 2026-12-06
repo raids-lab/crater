@@ -1,10 +1,7 @@
 package tool
 
 import (
-	"bufio"
-	"encoding/base64"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +11,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/podlogs"
 )
 
 // 实现流式日志函数
@@ -36,23 +34,12 @@ func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 		return
 	}
 
-	actualPodName := req.PodName
-
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
+	pod, ok := mgr.resolveJobLogPod(c, req)
+	if !ok {
+		return
 	}
 
-	// 设置流式响应头
-	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Transfer-Encoding", "chunked")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-
-	// 创建日志请求，强制设置Follow为true
-	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
+	logReq := mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
 		Container:  req.ContainerName,
 		Follow:     true, // 强制为true
 		Timestamps: param.Timestamps,
@@ -60,37 +47,28 @@ func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 	})
 
 	// 使用流式方式获取日志
-	stream, err := logReq.Stream(c)
+	ctx := c.Request.Context()
+	stream, err := logReq.Stream(ctx)
 	if err != nil {
 		resputil.Error(c, fmt.Sprintf("failed to get log stream: %v", err), resputil.NotSpecified)
 		return
 	}
 	defer stream.Close()
 
-	// 设置连接关闭检测
-	ctx := c.Request.Context()
-	go func() {
-		<-ctx.Done()
-		stream.Close()
-	}()
-
-	// 读取并发送日志
-	reader := bufio.NewReader(stream)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			if err != io.EOF {
-				// 发送错误信息（可选）
-				fmt.Fprintf(c.Writer, "ERROR: %v\n", err)
-			}
-			break
-		}
-
-		// 将日志行编码为base64并添加换行符，方便前端解析
-		encoded := base64.StdEncoding.EncodeToString(line)
-		_, _ = c.Writer.WriteString(encoded + "\n")
-		c.Writer.Flush()
+	if err := podlogs.Stream(ctx, c.Writer, stream); err != nil && ctx.Err() == nil {
+		_ = c.Error(err)
 	}
+}
+
+func (mgr *APIServerMgr) resolveJobLogPod(c *gin.Context, req PodContainerLogURIReq) (*v1.Pod, bool) {
+	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
+		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
+	})
+	if err == nil && len(pods.Items) > 0 {
+		pod := &pods.Items[0]
+		return pod, allowJobTool(c, pod)
+	}
+	return getJobToolPod(c, mgr.kubeClient, req.Namespace, req.PodName)
 }
 
 // GetPodContainerLog godoc
@@ -123,16 +101,13 @@ func (mgr *APIServerMgr) GetPodContainerLog(c *gin.Context) {
 		return
 	}
 
-	actualPodName := req.PodName
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
+	pod, ok := mgr.resolveJobLogPod(c, req)
+	if !ok {
+		return
 	}
 
 	// 获取指定 Pod 的日志请求
-	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
+	logReq := mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
 		Container:  req.ContainerName,
 		Follow:     param.Follow,
 		TailLines:  param.TailLines,

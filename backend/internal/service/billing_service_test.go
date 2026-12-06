@@ -342,7 +342,7 @@ func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
 		Resources:         datatypes.NewJSONType(resources),
 		BilledPointsTotal: BillingPointScale,
 	}
-	newTotalMicro, jobCost := calcSettlementCharge(job, priceMap, 30*time.Minute)
+	newTotalMicro, jobCost := calcSettlementCharge(job.Resources.Data(), job.BilledPointsTotal, priceMap, 30*time.Minute)
 	if jobCost != 3*BillingPointScale {
 		t.Fatalf("jobCost = %d, want %d", jobCost, 3*BillingPointScale)
 	}
@@ -354,7 +354,7 @@ func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
 func TestDeductSettlementCostSkipsNonPositiveCost(t *testing.T) {
 	t.Parallel()
 
-	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(nil, nil, 0)
+	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("deductSettlementCost() err = %v, want nil", err)
 	}

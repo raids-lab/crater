@@ -162,7 +162,7 @@ curd: ## Generate Gorm CURD code.
 .PHONY: migrate
 migrate: ## Migrate database.
 	@echo "$(MAGENTA)Migrating database...$(RESET)"
-	go run cmd/gorm-gen/models/migrate.go
+	go run ./cmd/gorm-gen/models
 	@echo "$(GREEN)✅ Database migration completed$(RESET)"
 
 .PHONY: docs
@@ -200,7 +200,7 @@ test-agent-tools: ## Test Agent services without loading cluster configuration.
 		internal/service/agent_node_resources.go \
 		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go
 	go test ./pkg/jobevents
-	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
+	go test ./cmd/gorm-gen/models -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).
@@ -230,7 +230,7 @@ build: fmt lint docs ## Build manager binary.
 .PHONY: build-migrate
 build-migrate: fmt lint ## Build migration binary.
 	@echo "$(YELLOW)🔨 Building migration binary...$(RESET)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/migrate cmd/gorm-gen/models/migrate.go
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/migrate ./cmd/gorm-gen/models
 	@echo "$(GREEN)✅ Migration binary built successfully: bin/migrate$(RESET)"
 
 .PHONY: build-model-metadata-refresh

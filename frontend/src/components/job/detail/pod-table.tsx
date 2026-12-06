@@ -22,8 +22,7 @@ import { useMemo, useState } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
 import NodeBadges from '@/components/badge/node-badges'
-import PodPhaseLabel, { podPhases } from '@/components/badge/pod-phase-badge'
-import ResourceBadges from '@/components/badge/resource-badges'
+import { podPhases } from '@/components/badge/pod-phase-badge'
 import TooltipButton from '@/components/button/tooltip-button'
 import DetailPageLog from '@/components/codeblock/detail-page-log'
 import LogDialog from '@/components/codeblock/log-dialog'
@@ -41,6 +40,7 @@ import { PodDetail, apiJobGetPods } from '@/services/api/vcjob'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
 import PodIngressDialog from './ingress'
+import { podDetailColumns } from './pod-detail-columns'
 
 interface PodTableProps {
   jobName: string
@@ -191,42 +191,7 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
           )
         },
       },
-      {
-        accessorKey: 'phase',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('phase')} />
-        ),
-        cell: ({ row }) => (
-          <PodPhaseLabel podPhase={row.getValue('phase')} nodeName={row.original.nodename} />
-        ),
-        filterFn: (row, id, value) => {
-          return (value as string[]).includes(row.getValue(id))
-        },
-      },
-      {
-        accessorKey: 'ip',
-        header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('ip')} />,
-        cell: ({ row }) => <TooltipCopy name={row.getValue('ip')} className="font-mono" />,
-        enableSorting: false,
-      },
-      {
-        accessorKey: 'nodename',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('nodename')} />
-        ),
-        cell: ({ row }) => <NodeBadges nodes={[row.getValue('nodename')]} />,
-      },
-      {
-        accessorKey: 'resource',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('resource')} />
-        ),
-        cell: ({ row }) => (
-          <div className="flex flex-row gap-1">
-            <ResourceBadges resources={row.getValue('resource')} />
-          </div>
-        ),
-      },
+      ...podDetailColumns<PodDetail>(getHeader),
       {
         id: 'actions',
         header: '',

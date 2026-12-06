@@ -13,21 +13,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
 
-import { cn } from '@/lib/utils'
-
 import LoadingCircleIcon from '../icon/loading-circle-icon'
-import { LogCard } from './log-dialog'
+import { LogCard, type PodLogSource } from './log-dialog'
 import { ContainerSelect, PodNamespacedName, TableCellForm } from './pod-container-dialog'
 
 export default function DetailPageLog({
   namespacedName,
   children,
   appendInfos,
+  podDetails,
+  source,
 }: {
   namespacedName?: PodNamespacedName
   children?: React.ReactNode
@@ -35,60 +36,70 @@ export default function DetailPageLog({
     title: string
     content: React.ReactNode
   }[]
+  podDetails?: React.ReactNode
+  source?: PodLogSource & { containers: ContainerInfo[] }
 }) {
+  const { t } = useTranslation()
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
+  const [containerName, setContainerName] = useState('')
 
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
+  const containersQuery = useQuery({
     queryKey: ['log', 'containers', namespace, podName],
     queryFn: () => apiGetPodContainers(namespace, podName),
     select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
+    enabled: !source && !!namespace && !!podName,
   })
+  const containers = source?.containers ?? containersQuery.data ?? []
+  const selectedContainer =
+    containers.find((container) => container.name === containerName) ??
+    containers.find((container) => !container.isInitContainer) ??
+    containers[0]
 
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  if (containersQuery.isLoading) {
+    return (
+      <div className="flex h-[calc(100vh_-_300px)] w-full items-center justify-center">
+        <LoadingCircleIcon />
+      </div>
+    )
+  }
 
   return (
-    <>
-      {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-_300px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
-      ) : (
-        <div className="grid h-[calc(100vh_-_300px)] w-full gap-6 md:grid-cols-3 xl:grid-cols-4">
-          {namespacedName && selectedContainer && (
-            <LogCard namespacedName={namespacedName} selectedContainer={selectedContainer} />
-          )}
-          <div className="space-y-4">
-            {children ?? (
+    <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(18rem,25%)]">
+      <section
+        aria-label={t('kthena.runtime.logs')}
+        className="order-last h-[clamp(22rem,65dvh,52rem)] min-w-0 md:order-first"
+      >
+        {namespacedName && selectedContainer ? (
+          <LogCard
+            key={`${source?.uid ?? `${namespace}/${podName}`}/${selectedContainer.name}`}
+            namespacedName={namespacedName}
+            selectedContainer={selectedContainer}
+            source={source}
+          />
+        ) : (
+          <p className="text-muted-foreground p-4 text-sm">
+            {containersQuery.error?.message ?? t('podLogs.noContainers')}
+          </p>
+        )}
+      </section>
+      <aside className="min-w-0 space-y-4 md:max-h-[clamp(22rem,65dvh,52rem)] md:overflow-y-auto md:p-1">
+        {children}
+        {selectedContainer && (
+          <>
+            {(containers.length > 1 || (!source && !children)) && (
               <ContainerSelect
                 currentContainer={selectedContainer}
-                setCurrentContainer={setSelectedContainer}
+                setCurrentContainer={(container) => setContainerName(container.name)}
                 containers={containers}
               />
             )}
-            <fieldset
-              className={cn(
-                'border-input hidden h-[calc(100vh_-374px)] max-h-full gap-6 overflow-y-auto rounded-lg border p-4 shadow-xs md:grid',
-                {
-                  'h-[calc(100vh_-350px)]': !!children,
-                }
-              )}
-            >
+            <fieldset className="border-input min-w-0 rounded-lg border p-4 shadow-xs">
               <legend className="-ml-1 px-2 text-sm font-medium">
-                {selectedContainer.isInitContainer ? '初始化容器' : '容器信息'}
+                {t(
+                  selectedContainer.isInitContainer
+                    ? 'podLogs.initContainer'
+                    : 'podLogs.containerInfo'
+                )}
               </legend>
               <TableCellForm
                 namespace={namespace}
@@ -97,9 +108,10 @@ export default function DetailPageLog({
                 appendInfos={appendInfos}
               />
             </fieldset>
-          </div>
-        </div>
-      )}
-    </>
+          </>
+        )}
+        {podDetails}
+      </aside>
+    </div>
   )
 }

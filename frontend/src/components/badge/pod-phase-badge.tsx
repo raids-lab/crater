@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { JobDisplayPhase } from '@/services/api/vcjob'
 
 import { getJobPhaseLabel } from './job-phase-badge'
@@ -74,8 +76,15 @@ const getPodDisplayPhase = (phase: string, nodeName?: string): string =>
   phase === 'Pending' && nodeName ? JobDisplayPhase.Starting : phase
 
 const PodPhaseLabel = ({ podPhase, nodeName }: { podPhase: string; nodeName?: string }) => {
+  const { t } = useTranslation()
   return (
-    <PhaseBadge phase={getPodDisplayPhase(podPhase, nodeName)} getPhaseLabel={getPodPhaseLabel} />
+    <PhaseBadge
+      phase={getPodDisplayPhase(podPhase, nodeName)}
+      getPhaseLabel={(phase) => {
+        const badge = getPodPhaseLabel(phase)
+        return { ...badge, label: t(`podLogs.phase.${phase}`, { defaultValue: badge.label }) }
+      }}
+    />
   )
 }
 

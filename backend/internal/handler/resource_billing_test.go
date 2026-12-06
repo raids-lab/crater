@@ -82,7 +82,7 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 
 func TestResourceBillingPriceUpdateAndSyncThroughAdminRoutes(t *testing.T) {
 	db := newBillingHandlerTestDB(t, "resource_price_put_and_sync")
-	if err := db.AutoMigrate(&model.Resource{}); err != nil {
+	if err := db.AutoMigrate(&model.Resource{}, &model.ServingPriceChange{}); err != nil {
 		t.Fatal(err)
 	}
 	configs := []model.SystemConfig{
@@ -119,6 +119,13 @@ func TestResourceBillingPriceUpdateAndSyncThroughAdminRoutes(t *testing.T) {
 	}
 	if saved.UnitPrice != service.BillingPointScale*5/2 {
 		t.Fatalf("stored price = %d", saved.UnitPrice)
+	}
+	var change model.ServingPriceChange
+	if err := db.First(&change).Error; err != nil {
+		t.Fatal(err)
+	}
+	if change.ResourceName != cpu.ResourceName || change.PreviousPrice != cpu.UnitPrice || change.UnitPrice != saved.UnitPrice {
+		t.Fatalf("serving price history = %+v", change)
 	}
 	for _, active := range []bool{true, false} {
 		if err := db.Model(&model.SystemConfig{}).Where("key = ?", model.ConfigKeyEnableBillingActive).
