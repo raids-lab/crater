@@ -3631,6 +3631,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "description": "Exact execution ID",
+                        "name": "id",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Search job name or message",
                         "name": "search",
@@ -3713,6 +3719,57 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/operations/cronjob/{name}/run": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Operations"
+                ],
+                "summary": "Run a saved cleanup policy once",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Saved cleanup policy name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution"
+                        }
+                    },
+                    "404": {
+                        "description": "Cleanup policy not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Policy is already running",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Could not start or record the execution",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -15605,6 +15662,9 @@ const docTemplate = `{
                     "description": "unused: robfig ids are process-local (#594)",
                     "type": "integer"
                 },
+                "executing": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -15680,12 +15740,18 @@ const docTemplate = `{
             "enum": [
                 "unknown",
                 "success",
-                "failed"
+                "failed",
+                "running",
+                "partial_failure",
+                "canceled"
             ],
             "x-enum-varnames": [
                 "CronJobRecordStatusUnknown",
                 "CronJobRecordStatusSuccess",
-                "CronJobRecordStatusFailed"
+                "CronJobRecordStatusFailed",
+                "CronJobRecordStatusRunning",
+                "CronJobRecordStatusPartial",
+                "CronJobRecordStatusCanceled"
             ]
         },
         "github_com_raids-lab_crater_dao_model.CronJobType": {
@@ -17901,6 +17967,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cronjob.CleanupExecution"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_patrol_StorageUsageRefreshResult": {
             "type": "object",
             "properties": {
@@ -18884,6 +18965,20 @@ const docTemplate = `{
                 "AgentIdentityAdmin"
             ]
         },
+        "github_com_raids-lab_crater_internal_service.AgentMessageRun": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentPageContext": {
             "type": "object",
             "properties": {
@@ -18970,6 +19065,9 @@ const docTemplate = `{
                 },
                 "role": {
                     "type": "string"
+                },
+                "run": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun"
                 }
             }
         },
@@ -19566,6 +19664,20 @@ const docTemplate = `{
                 "DataType"
             ]
         },
+        "github_com_raids-lab_crater_pkg_cleaner.CleanupIssue": {
+            "type": "object",
+            "properties": {
+                "job": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail": {
             "type": "object",
             "properties": {
@@ -19808,6 +19920,44 @@ const docTemplate = `{
                 "userRealName": {
                     "description": "用户真实名称（用于tooltip）",
                     "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_pkg_cronjob.CleanupExecution": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "executionId": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reminded": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue"
+                    }
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecordStatus"
                 }
             }
         },

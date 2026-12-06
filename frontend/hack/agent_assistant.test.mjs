@@ -27,7 +27,7 @@ const source = await readFile(
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { getAgentResponseProgress: progress } = await import(
+const { getAgentResponseProgress: progress, getSavedAgentFailure } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
 const valueSource = await readFile(
@@ -311,6 +311,31 @@ test('restored histories and new turns do not inherit stale progress', () => {
   assert.equal(result.messageID, undefined)
   assert.equal(progress([user, old], 'submitted', 'complete').phase, 'waiting')
   assert.equal(progress([user, old], 'submitted', 'complete').messageID, undefined)
+})
+
+test('restoring a failed reply keeps its reason with that reply after resending', () => {
+  const failed = {
+    ...answer([tool('output-error')]),
+    run: { id: 'first-run', status: 'failed', error: 'Query failed. Please retry.' },
+  }
+  const retryUser = { ...user, id: 'user-2' }
+  const retry = {
+    ...answer([text()]),
+    id: 'assistant-2',
+    run: { id: 'second-run', status: 'completed' },
+  }
+  const history = JSON.parse(JSON.stringify([user, failed, retryUser, retry]))
+  assert.deepEqual(getSavedAgentFailure(history[1]), {
+    phase: 'failed',
+    messageID: failed.id,
+    detail: 'Query failed. Please retry.',
+  })
+  assert.equal(getSavedAgentFailure(history[3]), undefined)
+  assert.equal(getSavedAgentFailure(answer([text()])), undefined)
+  assert.deepEqual(progress(history, 'ready', 'complete'), {
+    phase: 'complete',
+    messageID: retry.id,
+  })
 })
 
 test('continuation waits for fresh content rather than treating old text as streaming', () => {
