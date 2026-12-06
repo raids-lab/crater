@@ -1,0 +1,9 @@
+{
+  "pages": [
+    "index",
+    "user",
+    "admin"
+  ],
+  "title": "latest",
+  "root": "version"
+}

@@ -18,25 +18,19 @@
 
 import React, { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { getChartVersion, isChartVersionInjected, CHART_YAML_URL } from '@/lib/crater-version';
 import { Callout } from 'fumadocs-ui/components/callout';
-
-const chartYamlLink = (chunks: ReactNode) => (
-  <a href={CHART_YAML_URL} target="_blank" rel="noopener noreferrer">
-    {chunks}
-  </a>
-);
 
 /**
  * Renders information about the Crater Helm Chart version and its
  * requirement for image version consistency.
  */
-export function CraterChartVersionNotice() {
+export function CraterChartVersionNotice({ version, sourceUrl }: { version: string; sourceUrl: string }) {
   const t = useTranslations('CraterChartVersionNotice');
-  const version = getChartVersion();
-  const link = chartYamlLink;
+  const link = (chunks: ReactNode) => (
+    <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{chunks}</a>
+  );
 
-  const content = isChartVersionInjected() ? (
+  const content = (
     <>
       {t.rich('message', { link })}
       {' '}
@@ -44,8 +38,6 @@ export function CraterChartVersionNotice() {
         {t('version', { version })}
       </span>
     </>
-  ) : (
-    <>{t.rich('fallback', { link })}</>
   );
 
   return (

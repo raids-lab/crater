@@ -256,5 +256,15 @@
   "EmbeddedDocsNotice": {
     "description": "このドキュメントは現在のシステムとともにデプロイされています。最新のオンラインドキュメントには更新内容が含まれる場合がありますが、現在のシステムバージョンとは異なる場合があります。",
     "viewLatest": "最新のオンラインドキュメントを見る"
+  },
+  "DocsVersion": {
+    "stable": "安定版",
+    "archived": "過去のバージョン",
+    "development": "開発版",
+    "developmentNotice": "開発版ドキュメントは main に追従して更新されるため、未リリースの機能が含まれる場合があります。",
+    "releaseNotice": "このドキュメントは Crater {version} 向けです。",
+    "missingPage": "選択したバージョンには該当ページがないため、そのバージョンのドキュメントトップページを開きました。",
+    "latest": "最新リリースを見る",
+    "searchScope": "{version} のドキュメントを検索"
   }
 }

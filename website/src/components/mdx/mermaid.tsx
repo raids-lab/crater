@@ -34,6 +34,10 @@ export function Mermaid({ chart }: { chart: string }) {
         startOnLoad: false,
         securityLevel: "loose",
         fontFamily: "inherit",
+        layout: "dagre",
+        look: "classic",
+        // Keep the pre-v12 label wrapping and content-sized nodes.
+        flowchart: { wrappingWidth: 200, minNodeWidth: 0 },
         themeCSS: "margin: 1.5rem auto 0;",
         theme: resolvedTheme === "dark" ? "dark" : "default",
       };
