@@ -1821,11 +1821,16 @@ func main() {
 				return nil
 			},
 		},
+		fileUploadTableMigration("202611290001", &model.FileUploadSession{}),
+		fileUploadColumnsMigration("202611290002", "SHA256", "StagingKey"),
+		fileUploadColumnsMigration("202611290003", "QueuedAt", "LeaseUntil"),
+		fileUploadTableMigration("202611290004", &model.FileUploadEvent{}),
 		agentRunActionMigration(),
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		servingPriceChangeMigration(),
 		servingBillingChangeMigration(),
+		uploadRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1848,6 +1853,8 @@ func main() {
 			&model.ImageUser{},
 			&model.CudaBaseImage{},
 			&model.ApprovalOrder{},
+			&model.FileUploadSession{},
+			&model.FileUploadEvent{},
 			&model.ResourceNetwork{},
 			&model.ResourceVGPU{},
 			&model.ModelDownload{},
@@ -1875,6 +1882,9 @@ func main() {
 		}
 
 		if err := createDatasetReclaimIndexes(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
 			return err
 		}
 
@@ -2123,6 +2133,78 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 			return nil
 		},
 	}
+}
+
+func fileUploadTableMigration(id string, table any) *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: id,
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, table)
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Migrator().DropTable(table)
+		},
+	}
+}
+
+func fileUploadColumnsMigration(id string, columns ...string) *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: id,
+		Migrate: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if migrator.HasColumn(session, column) {
+					continue
+				}
+				if err := migrator.AddColumn(session, column); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if err := migrator.DropColumn(session, column); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func createUploadHistoryIndex(tx *gorm.DB) error {
+	return tx.Exec("CREATE INDEX IF NOT EXISTS idx_upload_task_history ON approval_orders (creator_id, created_at DESC, id DESC) " +
+		"WHERE type = 'large-file-upload' AND deleted_at IS NULL").Error
+}
+
+func uploadRecoveryMigration() *gormigrate.Migration {
+	m := fileUploadColumnsMigration("202612060001", "LastProgressAt", "StageReservedBytes", "StageReservedAt",
+		"VerificationAttempt", "VerifyUntil", "FailureReason")
+	addColumns := m.Migrate
+	m.Migrate = func(tx *gorm.DB) error {
+		if err := addColumns(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
+			return err
+		}
+		// Preserve the retention window and capacity already consumed by pre-upgrade sessions.
+		return tx.Model(&model.FileUploadSession{}).
+			Where("confirmed_bytes > 0 AND status <> ? AND last_progress_at IS NULL", model.FileUploadSessionCompleted).
+			UpdateColumns(map[string]any{"last_progress_at": gorm.Expr("updated_at"), "stage_reserved_bytes": gorm.Expr("confirmed_bytes")}).Error
+	}
+	dropColumns := m.Rollback
+	m.Rollback = func(tx *gorm.DB) error {
+		if err := tx.Exec("DROP INDEX IF EXISTS idx_upload_task_history").Error; err != nil {
+			return err
+		}
+		return dropColumns(tx)
+	}
+	return m
 }
 
 func jobClientInfoMigration() *gormigrate.Migration {

@@ -41,6 +41,7 @@ import { BasicSettings } from './-components/basic-settings'
 import { BillingSettings } from './-components/billing-settings'
 import { GpuAnalysis } from './-components/gpu-analysis'
 import { KthenaInferenceSettings } from './-components/kthena-inference-settings'
+import { LargeFileUploadSettings } from './-components/large-file-upload-settings'
 import { LlmFormSchema, LlmSettings, createLlmSettingsSchema } from './-components/llm-settings'
 import { ModelDownloadLimitSettings } from './-components/model-download-limit-settings'
 import { PodBandwidthSettings } from './-components/pod-bandwidth-settings'
@@ -433,6 +434,7 @@ function RouteComponent() {
         forceMount
         className="mt-0 space-y-4 data-[state=inactive]:hidden"
       >
+        <LargeFileUploadSettings />
         <Card>
           <ModelDownloadLimitSettings
             config={modelDownloadLimitConfig}

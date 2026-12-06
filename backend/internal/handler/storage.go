@@ -324,6 +324,11 @@ func (mgr *StorageMgr) GetDirectorySize(c *gin.Context) {
 	}
 	if scope == userStorageScope {
 		token := util.GetToken(c)
+		size, err = storagequota.PersonalUsage(query.GetDB().WithContext(c), token.UserID, size)
+		if err != nil {
+			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "read staged personal upload usage"))
+			return
+		}
 		if err := patrol.UpdateUserSpaceSizeCache(
 			c.Request.Context(), query.GetDB(), token.UserID, size,
 		); err != nil {

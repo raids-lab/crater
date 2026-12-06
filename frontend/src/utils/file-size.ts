@@ -22,6 +22,9 @@ export const FILE_SIZE_LIMITS = {
   MAX_FILE_SIZE_TEXT: '1GB',
 } as const
 
+// Default per-request body limit in the /api/ss storage ingress.
+export const FILE_UPLOAD_GATEWAY_MAX_MIB = 1000
+
 /**
  * 检查文件大小是否超过限制
  * @param fileSize 文件大小（字节）

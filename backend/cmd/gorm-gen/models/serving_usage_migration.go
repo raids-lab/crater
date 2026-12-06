@@ -25,7 +25,7 @@ func servingPriceChangeMigration() *gormigrate.Migration {
 
 func servingBillingChangeMigration() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID:       "202612060001",
+		ID:       "202612060002",
 		Migrate:  func(tx *gorm.DB) error { return createTableIfMissing(tx, &model.ServingBillingChange{}) },
 		Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.ServingBillingChange{}) },
 	}

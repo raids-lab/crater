@@ -50,6 +50,19 @@ export interface IAdminModelDownloadLimitConfig {
   whitelistUserIds: number[]
 }
 
+export interface ILargeFileUploadLimits {
+  maxPendingPerUser: number
+  maxActiveTotal: number
+}
+
+const largeFileUploadLimitsPath = 'admin/system-config/large-file-upload-limits'
+
+export const apiAdminGetLargeFileUploadLimits = () =>
+  apiV1Get<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath)
+
+export const apiAdminUpdateLargeFileUploadLimits = (data: ILargeFileUploadLimits) =>
+  apiV1Put<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath, data)
+
 export interface IPodBandwidthConfig {
   enabled: boolean
   modelDownloadBandwidth: string
