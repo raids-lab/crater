@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 
+	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/payload"
@@ -115,6 +116,8 @@ func (mgr *TensorboardMgr) UserCreateAccessSession(c *gin.Context) {
 //	@Tags			TensorBoard
 //	@Success		204
 //	@Failure		401
+//	@Failure		403
+//	@Failure		500
 //	@Router			/tensorboard/auth [get]
 func (mgr *TensorboardMgr) AuthorizeIngress(c *gin.Context) {
 	cookie, err := c.Cookie(tensorboardAccessCookie)
@@ -127,7 +130,13 @@ func (mgr *TensorboardMgr) AuthorizeIngress(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	tbID, ok := tensorboardIDFromOwnedURL(c.GetHeader("X-Original-URL"), token.Username)
+	user, err := interutil.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID)
+	if err != nil {
+		resputil.HandleError(c, err)
+		c.Abort()
+		return
+	}
+	tbID, ok := tensorboardIDFromOwnedURL(c.GetHeader("X-Original-URL"), user.Name)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
@@ -136,7 +145,7 @@ func (mgr *TensorboardMgr) AuthorizeIngress(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	if _, err := mgr.service.GetAccessPath(c.Request.Context(), token.Username, tbID); err != nil {
+	if _, err := mgr.service.GetAccessPath(c.Request.Context(), user.Name, tbID); err != nil {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}

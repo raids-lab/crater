@@ -23,12 +23,16 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/dao/query"
 	tensorboardservice "github.com/raids-lab/crater/internal/service/tensorboard"
 	interutil "github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
@@ -141,8 +145,9 @@ func TestAuthorizeIngress(t *testing.T) {
 	gin.SetMode(gin.DebugMode)
 	config.GetConfig()
 	gin.SetMode(gin.TestMode)
+	db, user := ingressUserFixture(t)
 	accessToken, _, err := interutil.GetTokenMgr().CreateTokens(&interutil.JWTMessage{
-		Username: "alice",
+		UserID: user.ID, Username: user.Name, AccountID: model.DefaultAccountID, RolePlatform: model.RoleAdmin,
 	})
 	if err != nil {
 		t.Fatalf("create access token: %v", err)
@@ -153,23 +158,40 @@ func TestAuthorizeIngress(t *testing.T) {
 		originalURL string
 		cookie      string
 		wantStatus  int
+		status      model.Status
+		role        model.Role
 	}{
 		{
 			name:        "owned panel",
 			originalURL: "https://crater.example/ingress/alice-12ab34cd/",
 			cookie:      accessToken,
 			wantStatus:  http.StatusNoContent,
+			status:      model.StatusActive, role: model.RoleUser,
 		},
 		{
 			name:        "different owner",
 			originalURL: "https://crater.example/ingress/bob-12ab34cd/",
 			cookie:      accessToken,
 			wantStatus:  http.StatusUnauthorized,
+			status:      model.StatusActive, role: model.RoleUser,
 		},
 		{
 			name:        "missing cookie",
 			originalURL: "https://crater.example/ingress/alice-12ab34cd/",
 			wantStatus:  http.StatusUnauthorized,
+			status:      model.StatusActive, role: model.RoleUser,
+		},
+		{
+			name: "pending administrator", originalURL: "/ingress/alice-12ab34cd/", cookie: accessToken,
+			wantStatus: http.StatusNoContent, status: model.StatusPending, role: model.RoleAdmin,
+		},
+		{
+			name: "demoted pending administrator", originalURL: "/ingress/alice-12ab34cd/", cookie: accessToken,
+			wantStatus: http.StatusForbidden, status: model.StatusPending, role: model.RoleUser,
+		},
+		{
+			name: "disabled user", originalURL: "/ingress/alice-12ab34cd/", cookie: accessToken,
+			wantStatus: http.StatusForbidden, status: model.StatusInactive, role: model.RoleUser,
 		},
 	}
 
@@ -194,6 +216,9 @@ func TestAuthorizeIngress(t *testing.T) {
 	mgr := &TensorboardMgr{service: tensorboardservice.NewTensorboardService(client, nil)}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if err := db.Model(&user).Updates(map[string]any{"status": tt.status, "role": tt.role}).Error; err != nil {
+				t.Fatal(err)
+			}
 			recorder := httptest.NewRecorder()
 			context, _ := gin.CreateTestContext(recorder)
 			request := httptest.NewRequest(http.MethodGet, "/api/tensorboard/auth", http.NoBody)
@@ -209,4 +234,29 @@ func TestAuthorizeIngress(t *testing.T) {
 			}
 		})
 	}
+}
+
+func ingressUserFixture(t *testing.T) (*gorm.DB, model.User) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	previous := *query.Q
+	query.SetDefault(db)
+	t.Cleanup(func() { *query.Q = previous })
+	user := model.User{Name: "alice", Space: "alice", Status: model.StatusActive, Role: model.RoleUser}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	return db, user
 }

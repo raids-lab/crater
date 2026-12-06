@@ -57,7 +57,7 @@ func MoveFile(c *gin.Context) {
 func moveFileWithDeps(c *gin.Context, deps moveFileHandlerDeps) {
 	jwttoken, err := deps.authenticate(c)
 	if err != nil {
-		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("invalid token"))
+		resputil.HandleError(c, err)
 		return
 	}
 	var moveFileReq MoveFileReq
@@ -206,7 +206,7 @@ func MoveDatasetOrModel(c *gin.Context) {
 	checkfs()
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	var datasetReq DatasetRequest
@@ -265,7 +265,7 @@ func RestoreDatasetOrModel(c *gin.Context) {
 	checkfs()
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	var restoreFileReq RestoreFileReq

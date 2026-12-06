@@ -31,16 +31,8 @@ func AuthProtected(userBanService *service.UserBanService) gin.HandlerFunc {
 		}
 
 		// Reload status and permissions for every request, including reads.
-		u := query.User
 		ctx := c.Request.Context()
-		user, err := u.WithContext(ctx).Where(u.ID.Eq(token.UserID)).First()
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			err = bizerr.Auth.TokenInvalid.Wrap(err, "Account no longer exists. Sign in again.")
-		} else if err != nil {
-			err = bizerr.Internal.DatabaseError.Wrap(err, "Account lookup is unavailable. Retry later.")
-		} else {
-			err = util.ValidatePlatformUser(user)
-		}
+		user, err := util.LoadPlatformUser(ctx, query.Q, token.UserID)
 		if err != nil {
 			resputil.HandleError(c, err)
 			c.Abort()
