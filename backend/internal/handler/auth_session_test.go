@@ -79,8 +79,9 @@ func TestAuthenticationSessionRevocationAndCurrentPermissions(t *testing.T) {
 			var err error
 			switch state {
 			case "pending":
+				setUserApprovalRequired(t, mgr, true)
 				err = user.Update("status", model.StatusPending).Error
-				status, code = 401, bizerr.Auth.AccountNotActivated
+				status, code = 403, bizerr.Forbidden.UserPendingApproval
 			case authTestDisabled:
 				err = user.Update("status", model.StatusInactive).Error
 				status, code = 403, bizerr.Forbidden.AccountDisabled
@@ -254,6 +255,7 @@ func TestAuthenticationLocalLoginFailureMatrix(t *testing.T) {
 			if err = db.Model(user).Update("password", string(hash)).Error; err != nil {
 				t.Fatal(err)
 			}
+			setUserApprovalRequired(t, mgr, true)
 			username, password, status, code := configureLocalLoginFailure(t, db, user, state)
 			body, _ := json.Marshal(map[string]string{"auth": "normal", "username": username, "password": password})
 			result := authRequest(t, mgr, "login", string(body), "")
@@ -290,7 +292,7 @@ func configureLocalLoginFailure(t *testing.T, db *gorm.DB, user *model.User, sta
 	switch state {
 	case "pending":
 		err = db.Model(user).Update("status", model.StatusPending).Error
-		status, code = 401, bizerr.Auth.AccountNotActivated
+		status, code = 403, bizerr.Forbidden.UserPendingApproval
 	case authTestDisabled:
 		err = db.Model(user).Update("status", model.StatusInactive).Error
 		status, code = 403, bizerr.Forbidden.AccountDisabled

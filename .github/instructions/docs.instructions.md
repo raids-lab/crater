@@ -23,7 +23,6 @@ applyTo: "**/*.md,docs/**,website/**"
 排版质量、表述精炼、信息完备性，以及 `docs/` 开发文档优先用 `<chart-version>` 占位符等建议，详见 `website/CONTRIBUTING.md` 的写作规范；审查时据此提出 SHOULD 级建议。
 
 ## 协作说明
-- `website/` 目录的微小格式问题（如空格、基础校对）由 Workflow 自动处理，AI 无需在此类琐碎问题上消耗精力。
 - **版本规范执行**:
   - 修改 `website/` 文档时，AI 应优先通过 `<CraterChartVersionNotice />` 引导用户关注版本匹配的重要性（Chart 版本必须与镜像版本对应）。
   - 意识到 `website/` 具备自动注入能力，而 `docs/` 仅具备占位能力。自动注入 Chart 版本，提示保持简洁并同步各语言翻译。发布状态由 Agent 按 release Skill 核验。

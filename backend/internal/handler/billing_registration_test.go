@@ -44,7 +44,7 @@ func TestCreateUserIssuesDefaultAccountBalanceWithZeroPeriod(t *testing.T) {
 	createBillingSystemConfigs(t, db, 10080)
 
 	billingService := service.NewBillingService(query.Use(db))
-	mgr := NewAuthMgr(&RegisterConfig{BillingService: billingService}).(*AuthMgr)
+	mgr := NewAuthMgr(&RegisterConfig{BillingService: billingService, ConfigService: service.NewConfigService(query.Use(db))}).(*AuthMgr)
 	user, err := mgr.createUser(t.Context(), "new-user", nil, nil)
 	if err != nil {
 		t.Fatal(err)

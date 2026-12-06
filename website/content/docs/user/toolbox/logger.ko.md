@@ -1,6 +1,6 @@
 ---
 title: Logger
-description: Logger 에 대한 문서
+description: Logger에 대한 문서
 ---
 
 # 로깅 및 진단
@@ -20,7 +20,7 @@ description: Logger 에 대한 문서
 
 ## 작업 관련 로그
 
-작업이 성공적으로 스케줄링되고 시작되면 해당 작업의 Pod 에 대한 로그 정보를 확인할 수 있습니다.
+작업이 성공적으로 스케줄링되고 시작되면 해당 작업의 Pod에 대한 로그 정보를 확인할 수 있습니다.
 
 ![log](./image/log.webp)
 
