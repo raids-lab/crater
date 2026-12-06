@@ -85,6 +85,16 @@ jobs:
       - name: Test job phases
         run: make test-job-phases
 
+      - name: Test NodePort cleanup against Kubernetes API
+        run: |
+          export GOBIN="$RUNNER_TEMP/envtest-bin"
+          mkdir -p "$GOBIN"
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.0.0-20261123162629-4fe44a3d3877
+          export KUBEBUILDER_ASSETS="$("$GOBIN/setup-envtest" use -p path '1.33.0!')"
+          export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"
+          go test -gcflags='all=-N -l' -count=1 ./pkg/crclient ./pkg/reconciler \
+            -run '^Test(NodePort|ReleaseJobNodePorts)'
+
   job-phases-postgres:
     runs-on: ubuntu-latest
     services:
