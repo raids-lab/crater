@@ -21,11 +21,13 @@ import { PhaseBadge } from './phase-badge'
 export enum ApprovalOrderType {
   Job = 'job',
   Dataset = 'dataset',
+  LargeFileUpload = 'large-file-upload',
 }
 
 // 审批单状态枚举
 export enum ApprovalOrderStatus {
   Pending = 'Pending',
+  Queued = 'Queued',
   Approved = 'Approved',
   Rejected = 'Rejected',
   Canceled = 'Canceled',
@@ -39,6 +41,10 @@ export const approvalOrderTypes = [
   {
     value: 'dataset',
     label: '数据迁移',
+  },
+  {
+    value: 'large-file-upload',
+    label: '大文件上传',
   },
 ]
 
@@ -117,6 +123,20 @@ const getApprovalOrderStatusLabel = (
 }
 
 export const ApprovalOrderTypeBadge = ({ type }: { type: ApprovalOrderType }) => {
+  const { t } = useTranslation()
+  if (type === ApprovalOrderType.LargeFileUpload) {
+    const label = t('fileActions.largeUpload.type')
+    return (
+      <PhaseBadge
+        phase={type}
+        getPhaseLabel={() => ({
+          label,
+          description: label,
+          color: 'text-highlight-blue bg-highlight-blue/10',
+        })}
+      />
+    )
+  }
   return <PhaseBadge phase={type} getPhaseLabel={getApprovalOrderTypeLabel} />
 }
 
@@ -132,7 +152,14 @@ export const ApprovalOrderStatusBadge = ({
     <PhaseBadge
       phase={status}
       getPhaseLabel={(phase) => {
-        const badge = getApprovalOrderStatusLabel(phase)
+        const badge =
+          phase === ApprovalOrderStatus.Queued
+            ? {
+                label: t('fileActions.largeUpload.approvalQueued'),
+                description: t('fileActions.largeUpload.approvalQueueHint'),
+                color: 'text-highlight-blue bg-highlight-blue/10',
+              }
+            : getApprovalOrderStatusLabel(phase)
         if (!withdrawn) return badge
         const label = t('ApprovalOrderTable.history.withdrawn')
         return { ...badge, label, description: label }

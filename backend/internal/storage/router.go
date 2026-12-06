@@ -22,6 +22,7 @@ func RegisterRoutes(r *gin.Engine) {
 	webdavGroup := r.Group("api/ss", WebDAVMiddleware())
 	RegisterDataset(webdavGroup)
 	RegisterFile(webdavGroup)
+	registerResumableUploads(webdavGroup)
 	webdavGroup.DELETE("/files", RemoveFile)
 	webdavGroup.DELETE("/files/*path", RemoveFile)
 }

@@ -44,6 +44,8 @@ func main() {
 		model.ImageAccount{},
 		model.CudaBaseImage{},
 		model.ApprovalOrder{},
+		model.FileUploadSession{},
+		model.FileUploadEvent{},
 		model.CronJobRecord{},
 		model.CronJobConfig{},
 		model.ModelDownload{},
