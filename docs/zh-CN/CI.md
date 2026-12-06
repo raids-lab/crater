@@ -36,7 +36,7 @@ Crater 的 CI 流程根据构建目标的不同，划分为五个主要类别，
 
 - **依赖镜像** 负责构建和推送构建工具相关的 Docker 镜像（buildx-client、envd-client、nerdctl-client），为应用构建提供必要的运行时环境。这些镜像同样支持多平台构建，并通过 GHCR 统一管理。
 
-- **文档网站** 处理文档的构建、质量检查和自动化部署。PR 检查阶段验证文档构建成功并检查图片格式规范；部署阶段自动构建 Next.js 网站并部署到 GitHub Pages；同时通过自动修正和自动翻译机制，确保文档质量和多语言同步。
+- **文档网站** 处理文档的构建、质量检查和自动化部署。PR 检查阶段验证文档构建成功并检查图片格式规范；部署阶段自动构建 Next.js 网站并部署到 GitHub Pages；自动翻译机制用于同步多语言文档。
 
 - **Helm Chart** 负责 Chart 的验证和发布。PR 检查阶段验证 Chart 语法、模板及版本格式与一致性；发布阶段仅由正式 tag 触发，将 Chart 打包并推送到 GHCR OCI 仓库，为用户提供标准化的部署方案。
 
@@ -418,7 +418,7 @@ detect-changes:
 
 ### 概述
 
-文档网站的 CI/CD 流程包括 CI（持续集成）和 CD（持续部署）两部分。CI 部分包括 PR 检查、自动修正和自动翻译：PR 检查阶段在代码合并前执行，进行构建验证和图片格式检查；自动修正阶段在 PR 时自动修正文档格式；自动翻译阶段在代码合并后自动翻译文档并创建翻译 PR。CD 部分包括文档部署：在代码合并后自动构建 Next.js 网站并部署到 GitHub Pages。输入为文档源代码（Markdown、MDX、配置文件等），输出为部署在 GitHub Pages 上的静态网站。
+文档网站的 CI/CD 流程包括 CI（持续集成）和 CD（持续部署）两部分。CI 部分包括 PR 检查和自动翻译：PR 检查阶段在代码合并前执行，进行构建验证和图片格式检查；自动翻译阶段在代码合并后自动翻译文档并创建翻译 PR。CD 部分包括文档部署：在代码合并后自动构建 Next.js 网站并部署到 GitHub Pages。输入为文档源代码（Markdown、MDX、配置文件等），输出为部署在 GitHub Pages 上的静态网站。
 
 与前后端和依赖镜像不同，文档网站不仅包含 CI（构建和验证），还包含 CD（自动部署），实现了从代码变更到生产环境的全自动化流程。
 
@@ -426,13 +426,12 @@ detect-changes:
 
 1. **PR 创建时**：当 PR 修改了 `website/src/**` 或 `website/content/**` 目录下的文件时，文档 CI 会执行以下阶段：
    - **PR 检查**（`docs-build.yml`）：构建 Next.js 网站验证构建是否成功，检查新增或修改的图片是否为 WebP 格式
-   - **自动修正**（`docs-autocorrect.yml` 和 `docs-autocorrect-fix.yml`）：检查文档格式，对于内部 PR 会直接提交修正，对于 Fork PR 会执行只读 lint 检查并在 workflow 输出中报告问题
 
 2. **PR 合并后**：当 PR 合并到 main 分支后，会触发两个 workflow：
    - **文档部署**（`docs-deploy.yml`）：构建包含 PageFind 搜索索引的 Next.js 网站，并部署到 GitHub Pages，文档网站自动更新
    - **自动翻译**（`docs-autotranslate.yml`）：根据文件变更类型和 PR 标签智能过滤需要翻译的文件，运行翻译脚本，并创建包含翻译结果的 PR（分支名为 `feature/auto-translate-{run_id}`）
 
-3. **翻译 PR 创建后**：自动翻译创建的 PR 会触发 PR 检查和自动修正 workflow，但由于翻译 PR 的 commit 消息以 `chore(i18n):` 开头，自动翻译 workflow 的防循环机制会跳过该 PR，避免无限循环。
+3. **翻译 PR 创建后**：自动翻译创建的 PR 会触发 PR 检查 workflow。
 
 4. **翻译 PR 合并后**：翻译 PR 合并到 main 分支后，会触发文档部署 workflow，更新文档网站。由于 commit 消息以 `chore(i18n):` 开头，不会再次触发自动翻译 workflow。
 
@@ -473,26 +472,6 @@ PR 检查在 Pull Request 改动 `.github/workflows/docs-build.yml`、`charts/cr
 ```
 
 部署完成后，文档网站会自动更新，用户可以通过 GitHub Pages 的 URL 访问最新版本的文档。
-
-### 自动修正
-
-自动修正使用 `autocorrect` 工具检查文档格式，在创建 Pull Request 时触发，监听 `website/src/**` 和 `website/content/**` 的变更。workflow 会按照 PR 来源拆分，避免 Fork PR 代码在拥有写权限的 Token 环境中运行。
-
-对于内部 PR（来自同一仓库），自动修正会直接修复文件并提交更改：
-
-```yaml
-- name: Fix changed files
-  uses: huacnlee/autocorrect-action@v2
-  with:
-    args: autocorrect-input --fix
-
-- name: Commit changes
-  uses: stefanzweifel/git-auto-commit-action@v5
-```
-
-对于 Fork PR（来自外部仓库），`docs-autocorrect.yml` 使用低权限的 `pull_request` 事件运行，仅拥有仓库只读权限。它只检查本次 PR 变更的文档文件，并在 workflow 输出中报告格式问题，由贡献者自行修正。内部 PR 的自动修正由 `docs-autocorrect-fix.yml` 在 `pull_request_target` 事件中单独执行，并通过条件保证不会 checkout Fork PR 分支。
-
-自动修正会排除 `*.*.mdx` 文件（多语言文件），避免影响翻译文件。
 
 ### 自动翻译
 
