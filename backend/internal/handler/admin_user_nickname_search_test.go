@@ -109,8 +109,8 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		10: `{"nickname":"mix-status-mismatch"}`, 12: `{"nickname":"mix-banned"}`, 14: `{"nickname":"mix-deleted"}`,
 		15: `{"nickname":""}`, 17: `{"nickname":null}`,
 		18: fmt.Sprintf(`{"nickname":%q}`, longName),
-		21: `{"nickname":"中文 O'Reilly%_\\end"}`, 22: `{"nickname":"中文 O'ReillyXY\\end"}`,
-		23: `{"nickname":"élodie casefold"}`,
+		21: `{"nickname":"中文 O'Reilly%_\\end .*()|^$+?[]{}"}`, 22: `{"nickname":"中文 O'ReillyXY\\end"}`,
+		23: `{"nickname":"élodie casefold ΟΣ"}`,
 	} {
 		requireListSuccess(t, db.Exec("UPDATE users SET attributes = ? WHERE id = ?", attributes, id).Error)
 	}
@@ -169,6 +169,11 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireAuthResponse(t, userList(string([]byte{0xff}), "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
 		requireListField(t, "search SELECT count", len(searchQueries), 0)
 	})
+	t.Run("NUL in search", func(t *testing.T) {
+		searchQueries = nil
+		requireAuthResponse(t, userList("alice\x00", "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
+		requireListField(t, "search SELECT count", len(searchQueries), 0)
+	})
 
 	t.Run("profile PUT", func(t *testing.T) {
 		before := readNicknameSearchPage(t, userList(username, "&page_size=1"), 1, 1, 1, []uint{1})
@@ -206,10 +211,12 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			ids   []uint
 		}{
 			{"Élodie VisibleHistory", []uint{4}}, {"  VISIBLEhistory  ", []uint{4}},
+			{"élodie visiblehistory", []uint{4}}, {"οσ", []uint{23}}, {"ος", []uint{23}},
 			{"StaleOnly", nil}, {"MissingStale", nil}, {"NullStale", nil},
 			{"json-user", []uint{17}}, {"null", nil}, {"empty-display", []uint{15}}, {"missing-display", []uint{16}},
 			{longName, []uint{18}}, {"中文", []uint{22, 21}},
 			{`O'REILLY%_\end`, []uint{21}}, {`NAME%_\END`, []uint{19}},
+			{`.*()|^$+?[]{}`, []uint{21}}, {`.*?`, nil},
 			{strings.Repeat("长", 128), nil},
 		} {
 			t.Run(tc.query, func(t *testing.T) {
@@ -248,14 +255,18 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireAuthResponse(t, result, http.StatusOK, resputil.OK)
 		requireListField(t, "page SELECT count", len(searchQueries), 2)
 		placeholders := regexp.MustCompile(`\$\d+|\?`)
+		nicknamePredicate := `(users.attributes ->> 'nickname') collate c ~ bind`
+		nicknamePattern := `[Oo]'[Rr][eE][iI][lL][lL][yY]%_\\[eE][nN][dD]`
+		if db.Name() == "sqlite" {
+			nicknamePredicate = `(users.attributes ->> 'nickname') glob bind`
+			nicknamePattern = `*[Oo]'[Rr][eE][iI][lL][lL][yY]%_\[eE][nN][dD]*`
+		}
 		for _, statement := range searchQueries {
 			t.Logf("SQL: %s; args: %#v", statement.sql, statement.args)
 			sql := strings.NewReplacer("\"", "", "`", "").Replace(strings.ToLower(statement.sql))
 			sql = placeholders.ReplaceAllString(sql, "bind")
 			for _, fragment := range []string{
-				`(lower(users.name) like bind escape bind ` +
-					`or lower(users.attributes ->> 'nickname') like lower(bind) escape bind ` +
-					`or lower(users.attributes ->> 'nickname') like bind escape bind)`,
+				`(lower(users.name) like bind escape bind or ` + nicknamePredicate + `)`,
 				" and users.role in ", " and users.status in ", " and (users.banned_timestamp is null or ",
 				" and users.deleted_at is null",
 			} {
@@ -264,8 +275,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 				}
 			}
 			const goPattern = `%o'reilly\%\_\\end%`
-			const nicknamePattern = `%O'Reilly\%\_\\end%`
-			wantArgs := []any{goPattern, `\`, nicknamePattern, `\`, goPattern, `\`}
+			wantArgs := []any{goPattern, `\`, nicknamePattern}
 			if len(statement.args) < len(wantArgs) {
 				t.Fatalf("SQL should bind both search patterns and escape characters, got %#v", statement.args)
 			}
@@ -298,7 +308,8 @@ func nicknameSearchIDs(rows []UserResp) []uint {
 func newNicknameSearchTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dialect := sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared")
-	if dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN"); dsn != "" {
+	dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN")
+	if dsn != "" {
 		dialect = postgres.Open(dsn)
 	}
 	db, err := gorm.Open(dialect, &gorm.Config{})
@@ -309,7 +320,7 @@ func newNicknameSearchTestDB(t *testing.T) *gorm.DB {
 	requireListSuccess(t, err)
 	conn.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = conn.Close() })
-	if dialect.Name() == "postgres" {
+	if dsn != "" {
 		var version int
 		requireListSuccess(t, db.Raw("SHOW server_version_num").Scan(&version).Error)
 		requireListField(t, "PostgreSQL major version", version/10000, 16)
@@ -325,9 +336,12 @@ func newNicknameSearchTestDB(t *testing.T) *gorm.DB {
 
 	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}))
 	localQuery := query.Use(db)
+	previousQuery := query.Q
+	query.Q = localQuery
 	previousUser, previousAccount, previousUserAccount := query.User, query.Account, query.UserAccount
 	query.User, query.Account, query.UserAccount = &localQuery.User, &localQuery.Account, &localQuery.UserAccount
 	t.Cleanup(func() {
+		query.Q = previousQuery
 		query.User, query.Account, query.UserAccount = previousUser, previousAccount, previousUserAccount
 	})
 	return db

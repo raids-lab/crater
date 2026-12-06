@@ -2,9 +2,12 @@ package handler
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -217,6 +220,9 @@ func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
 	if !utf8.ValidString(request.Search) {
 		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must be valid UTF-8")
 	}
+	if strings.ContainsRune(request.Search, '\x00') {
+		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must not contain NUL characters")
+	}
 	var err error
 	request.roles, err = parseAdminUserIntFilters(c, "role")
 	if err != nil {
@@ -295,16 +301,15 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		// Preserve Go case folding and also match nicknames copied in their display case.
-		goPattern := util.ContainsPattern(request.Search)
-		nicknamePattern := util.LiteralContainsPattern(request.Search)
+		sqlite := db.UnderlyingDB().Name() == "sqlite"
+		nicknamePredicate := `(? ->> 'nickname') COLLATE "C" ~ ?`
+		if sqlite {
+			nicknamePredicate = `(? ->> 'nickname') GLOB ?`
+		}
 		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE ? ESCAPE ? "+
-				"OR LOWER(? ->> 'nickname') LIKE LOWER(?) ESCAPE ? "+
-				"OR LOWER(? ->> 'nickname') LIKE ? ESCAPE ?)",
-			u.Name.RawExpr(), goPattern, `\`,
-			u.Attributes.RawExpr(), nicknamePattern, `\`,
-			u.Attributes.RawExpr(), goPattern, `\`,
+			"(LOWER(?) LIKE ? ESCAPE ? OR "+nicknamePredicate+")",
+			u.Name.RawExpr(), util.ContainsPattern(request.Search), `\`,
+			u.Attributes.RawExpr(), nicknameSearchPattern(request.Search, sqlite),
 		))
 	}
 	if len(request.roles) > 0 {
@@ -339,6 +344,42 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
+}
+
+// nicknameSearchPattern expands each rune to its Unicode simple case-fold class.
+// Both database matchers use these explicit classes instead of locale-dependent case conversion.
+func nicknameSearchPattern(search string, glob bool) string {
+	var pattern strings.Builder
+	if glob {
+		pattern.WriteByte('*')
+	}
+	for _, r := range search {
+		folded := unicode.SimpleFold(r)
+		if folded != r {
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			for ; folded != r; folded = unicode.SimpleFold(folded) {
+				pattern.WriteRune(folded)
+			}
+			pattern.WriteByte(']')
+			continue
+		}
+		if !glob {
+			pattern.WriteString(regexp.QuoteMeta(string(r)))
+			continue
+		}
+		if strings.ContainsRune("*?[", r) {
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			pattern.WriteByte(']')
+			continue
+		}
+		pattern.WriteRune(r)
+	}
+	if glob {
+		pattern.WriteByte('*')
+	}
+	return pattern.String()
 }
 
 func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
