@@ -174,6 +174,10 @@ func TestCronJobRecordReadRoutes(t *testing.T) {
 	}{
 		{"GET first page", http.MethodGet, "?scope_name=cleanup&status=success&page_size=1", "", "items", 1, 2, 200},
 		{"GET second page", http.MethodGet, "?scope_name=cleanup&status=success&page=2&page_size=1", "", "items", 1, 1, 200},
+		{"GET exact ID", http.MethodGet, "?id=1&page_size=1", "", "items", 1, 1, 200},
+		{"GET missing ID", http.MethodGet, "?id=999&page_size=1", "", "items", 0, 0, 200},
+		{"GET exact ID and filter", http.MethodGet, "?id=1&scope_name=other", "", "items", 0, 0, 200},
+		{"GET invalid ID", http.MethodGet, "?id=0", "", "", 0, 0, 400},
 		{"GET empty", http.MethodGet, "?scope_name=missing", "", "items", 0, 0, 200},
 		{"GET invalid", http.MethodGet, "?page_size=201", "", "", 0, 0, 400},
 		{"POST historical JSON", http.MethodPost, "", `{"name":["cleanup"],"status":"success","startTime":"2026-10-01T12:00:00Z","endTime":"2026-10-01T12:00:00Z"}`, "records", 2, 2, 200},

@@ -3213,6 +3213,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "description": "Exact execution ID",
+                        "name": "id",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Search job name or message",
                         "name": "search",
@@ -3295,6 +3301,57 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/operations/cronjob/{name}/run": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Operations"
+                ],
+                "summary": "Run a saved cleanup policy once",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Saved cleanup policy name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution"
+                        }
+                    },
+                    "404": {
+                        "description": "Cleanup policy not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Policy is already running",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Could not start or record the execution",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -5388,6 +5445,30 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/system-config/user-fields": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "Get authentication-independent user field presentation",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/users": {
             "get": {
                 "security": [
@@ -7464,7 +7545,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserAttribute"
+                            "$ref": "#/definitions/internal_handler.UserAvatarUpdateReq"
                         }
                     }
                 ],
@@ -8506,7 +8587,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功返回值描述",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate"
                         }
                     },
                     "400": {
@@ -12203,6 +12284,30 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/system-config/user-fields": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "Get authentication-independent user field presentation",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/tensorboard": {
             "get": {
                 "security": [
@@ -14509,6 +14614,9 @@ const docTemplate = `{
                     "description": "unused: robfig ids are process-local (#594)",
                     "type": "integer"
                 },
+                "executing": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -14584,12 +14692,18 @@ const docTemplate = `{
             "enum": [
                 "unknown",
                 "success",
-                "failed"
+                "failed",
+                "running",
+                "partial_failure",
+                "canceled"
             ],
             "x-enum-varnames": [
                 "CronJobRecordStatusUnknown",
                 "CronJobRecordStatusSuccess",
-                "CronJobRecordStatusFailed"
+                "CronJobRecordStatusFailed",
+                "CronJobRecordStatusRunning",
+                "CronJobRecordStatusPartial",
+                "CronJobRecordStatusCanceled"
             ]
         },
         "github_com_raids-lab_crater_dao_model.CronJobType": {
@@ -15092,6 +15206,10 @@ const docTemplate = `{
                 "id": {
                     "description": "ID",
                     "type": "integer"
+                },
+                "identity": {
+                    "description": "身份或职务（与权限角色无关）",
+                    "type": "string"
                 },
                 "name": {
                     "description": "账号",
@@ -16157,6 +16275,24 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.DatasetUserCandidate"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo": {
             "type": "object",
             "properties": {
@@ -16688,6 +16824,21 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_pkg_crclient.GPUInfo"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_pkg_cronjob_CleanupExecution": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cronjob.CleanupExecution"
                 },
                 "msg": {
                     "type": "string"
@@ -17399,6 +17550,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-map_string_int64": {
             "type": "object",
             "properties": {
@@ -17662,6 +17828,20 @@ const docTemplate = `{
                 "AgentIdentityAdmin"
             ]
         },
+        "github_com_raids-lab_crater_internal_service.AgentMessageRun": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentPageContext": {
             "type": "object",
             "properties": {
@@ -17748,6 +17928,9 @@ const docTemplate = `{
                 },
                 "role": {
                     "type": "string"
+                },
+                "run": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun"
                 }
             }
         },
@@ -17902,6 +18085,40 @@ const docTemplate = `{
                 "FileType",
                 "DataType"
             ]
+        },
+        "github_com_raids-lab_crater_pkg_cleaner.CleanupIssue": {
+            "type": "object",
+            "properties": {
+                "job": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_pkg_config.UserFieldPresentation": {
+            "type": "object",
+            "properties": {
+                "editable": {
+                    "type": "boolean"
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ldapManaged": {
+                    "type": "boolean"
+                },
+                "showToAll": {
+                    "type": "boolean"
+                }
+            }
         },
         "github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail": {
             "type": "object",
@@ -18145,6 +18362,44 @@ const docTemplate = `{
                 "userRealName": {
                     "description": "用户真实名称（用于tooltip）",
                     "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_pkg_cronjob.CleanupExecution": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "executionId": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reminded": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_cleaner.CleanupIssue"
+                    }
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CronJobRecordStatus"
                 }
             }
         },
@@ -18457,51 +18712,25 @@ const docTemplate = `{
         "internal_handler.AdminUpdateUserAttributesReq": {
             "type": "object",
             "properties": {
-                "avatar": {
-                    "description": "头像",
-                    "type": "string"
-                },
                 "containerSysAdminEnabled": {
                     "type": "boolean"
                 },
                 "email": {
-                    "description": "邮箱",
-                    "type": "string"
-                },
-                "expiredAt": {
-                    "description": "过期时间",
-                    "type": "string"
-                },
-                "gid": {
-                    "description": "GID",
                     "type": "string"
                 },
                 "group": {
-                    "description": "课题组",
                     "type": "string"
                 },
-                "id": {
-                    "description": "ID",
-                    "type": "integer"
-                },
-                "name": {
-                    "description": "账号",
+                "identity": {
                     "type": "string"
                 },
                 "nickname": {
-                    "description": "昵称，如果没有指定，则与账号相同",
                     "type": "string"
                 },
                 "phone": {
-                    "description": "电话",
                     "type": "string"
                 },
                 "teacher": {
-                    "description": "老师",
-                    "type": "string"
-                },
-                "uid": {
-                    "description": "UID and GID are used for Filesystem",
                     "type": "string"
                 }
             }
@@ -18867,6 +19096,20 @@ const docTemplate = `{
                 },
                 "userInfo": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
+                }
+            }
+        },
+        "internal_handler.DatasetUserCandidate": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nickname": {
+                    "type": "string"
                 }
             }
         },
@@ -20224,6 +20467,14 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.UserAvatarUpdateReq": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.UserBanRecordResp": {
             "type": "object",
             "properties": {
@@ -20300,6 +20551,12 @@ const docTemplate = `{
                     "description": "创建时间",
                     "type": "string"
                 },
+                "email": {
+                    "type": "string"
+                },
+                "expiredAt": {
+                    "type": "string"
+                },
                 "extraBalance": {
                     "description": "用户额外点数",
                     "type": "number"
@@ -20312,12 +20569,21 @@ const docTemplate = `{
                     "description": "用户ID",
                     "type": "integer"
                 },
+                "identity": {
+                    "type": "string"
+                },
+                "lastLoginAt": {
+                    "type": "string"
+                },
                 "name": {
                     "description": "用户名称",
                     "type": "string"
                 },
                 "nickname": {
                     "description": "用户昵称",
+                    "type": "string"
+                },
+                "phone": {
                     "type": "string"
                 },
                 "role": {
@@ -20426,6 +20692,9 @@ const docTemplate = `{
                 "containerSysAdminEnabled": {
                     "type": "boolean"
                 },
+                "createdAt": {
+                    "type": "string"
+                },
                 "extraBalance": {
                     "description": "用户额外点数",
                     "type": "number"
@@ -20433,6 +20702,9 @@ const docTemplate = `{
                 "id": {
                     "description": "用户ID",
                     "type": "integer"
+                },
+                "lastLoginAt": {
+                    "type": "string"
                 },
                 "name": {
                     "description": "用户名称",
@@ -22147,6 +22419,12 @@ const docTemplate = `{
                         }
                     ]
                 }
+            }
+        },
+        "map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/definitions/github_com_raids-lab_crater_pkg_config.UserFieldPresentation"
             }
         },
         "map_string_int64": {

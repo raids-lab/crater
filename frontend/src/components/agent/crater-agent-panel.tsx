@@ -52,6 +52,7 @@ import {
   type AgentResponseOutcome,
   type AgentResponseProgress,
   getAgentResponseProgress,
+  getSavedAgentFailure,
 } from '@/components/agent/agent-response-progress'
 import {
   AgentToolCard,
@@ -71,6 +72,7 @@ import { MarkdownRenderer } from '@/components/form/markdown-renderer'
 import { UserAvatar } from '@/components/user/user-avatar'
 
 import {
+  type AgentChatMessage,
   type AgentConversation,
   type AgentIdentity,
   agentIdentityHeader,
@@ -612,7 +614,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     )
   const transport = useMemo(
     () =>
-      new DefaultChatTransport({
+      new DefaultChatTransport<AgentChatMessage>({
         api: chatEndpoint,
         headers: () => ({
           [agentIdentityHeader]: identity,
@@ -671,7 +673,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       })
   }
   const { messages, setMessages, sendMessage, addToolOutput, status, stop, error, clearError } =
-    useChat({
+    useChat<AgentChatMessage>({
       transport,
       throttle: streamThrottleMilliseconds,
       sendAutomaticallyWhen: () => false,
@@ -777,7 +779,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     const synchronizationSequence = synchronizationSequenceRef.current + 1
     synchronizationSequenceRef.current = synchronizationSequence
     setSynchronizing(true)
-    let latestMessages: UIMessage[] = []
+    let latestMessages: AgentChatMessage[] = []
     try {
       if (expectation?.initialDelay) {
         await new Promise((resolve) => window.setTimeout(resolve, expectation.initialDelay))
@@ -1091,7 +1093,10 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     if (typeof response.data === 'object' && response.data.message) {
       const saved = response.data.message
       setMessages((current) =>
-        current.map((message) => (message.id === saved.id ? saved : message))
+        current.map((message) =>
+          // Prefer the server's Run. Older write-back responses may omit it.
+          message.id === saved.id ? { ...saved, run: saved.run ?? message.run } : message
+        )
       )
       return response.data.output as Record<string, unknown>
     }
@@ -1430,7 +1435,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     user={user}
                     busy={busy}
                     progress={
-                      responseProgress?.messageID === message.id ? responseProgress : undefined
+                      getSavedAgentFailure(message) ??
+                      (responseProgress?.messageID === message.id ? responseProgress : undefined)
                     }
                     editing={message.id === editingMessageID}
                     editingText={editingText}

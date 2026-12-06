@@ -105,10 +105,18 @@ type AdminAgentSubjectPage struct {
 // intentionally remain structured JSON so future AI SDK tool and file parts do
 // not require a message-table migration.
 type AgentUIMessage struct {
-	ID       string          `json:"id"`
-	Role     string          `json:"role"`
-	Parts    json.RawMessage `json:"parts"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
+	ID       string           `json:"id"`
+	Role     string           `json:"role"`
+	Parts    json.RawMessage  `json:"parts"`
+	Metadata json.RawMessage  `json:"metadata,omitempty"`
+	Run      *AgentMessageRun `json:"run,omitempty"`
+}
+
+// AgentMessageRun describes the persisted outcome of a saved assistant reply.
+type AgentMessageRun struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
 }
 
 type PreparedAgentRun struct {
@@ -355,11 +363,7 @@ func (s *AgentConversationService) GetMessages(
 	if err := s.ensureOwnedConversation(ctx, s.db, userID, identity, conversationID); err != nil {
 		return nil, err
 	}
-	records, err := activeAgentMessages(ctx, s.db, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return messageRecordsToDTO(records), nil
+	return activeAgentHistory(ctx, s.db, conversationID)
 }
 
 func (s *AgentConversationService) GetMessagesForAdmin(
@@ -377,11 +381,7 @@ func (s *AgentConversationService) GetMessagesForAdmin(
 	if count == 0 {
 		return nil, agentConversationNotFound()
 	}
-	records, err := activeAgentMessages(ctx, s.db, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return messageRecordsToDTO(records), nil
+	return activeAgentHistory(ctx, s.db, conversationID)
 }
 
 func (s *AgentConversationService) RenameConversation(
@@ -940,16 +940,44 @@ func (s *AgentConversationService) EnsureConversationOwned(
 	return s.ensureOwnedConversation(ctx, s.db, userID, identity, conversationID)
 }
 
+func activeAgentMessageQuery(ctx context.Context, db *gorm.DB, conversationID string) *gorm.DB {
+	return db.WithContext(ctx).Model(&model.AgentMessage{}).
+		Where("agent_messages.conversation_id = ? AND agent_messages.superseded_at IS NULL", conversationID).
+		Order("agent_messages.sequence ASC")
+}
+
 func activeAgentMessages(ctx context.Context, db *gorm.DB, conversationID string) ([]model.AgentMessage, error) {
 	var records []model.AgentMessage
-	err := db.WithContext(ctx).
-		Where("conversation_id = ? AND superseded_at IS NULL", conversationID).
-		Order("sequence ASC").
-		Find(&records).Error
+	err := activeAgentMessageQuery(ctx, db, conversationID).Find(&records).Error
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent messages")
 	}
 	return records, nil
+}
+
+type agentMessageWithRun struct {
+	model.AgentMessage
+	RunStatus string
+	RunError  string
+}
+
+func agentMessageWithRunQuery(query *gorm.DB) *gorm.DB {
+	return query.
+		Select("agent_messages.*, agent_runs.status AS run_status, agent_runs.error_message AS run_error").
+		Joins("LEFT JOIN agent_runs ON agent_runs.id = agent_messages.run_id AND agent_runs.conversation_id = agent_messages.conversation_id")
+}
+
+func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string) ([]AgentUIMessage, error) {
+	var records []agentMessageWithRun
+	err := agentMessageWithRunQuery(activeAgentMessageQuery(ctx, db, conversationID)).Find(&records).Error
+	if err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent history")
+	}
+	messages := make([]AgentUIMessage, 0, len(records))
+	for index := range records {
+		messages = append(messages, records[index].toDTO())
+	}
+	return messages, nil
 }
 
 func resolveAgentMessagePrefix(stored []model.AgentMessage, parentMessageID *string, mode string) (int, error) {
@@ -1180,15 +1208,29 @@ func conversationSummary(record *model.AgentConversation) AgentConversationSumma
 func messageRecordsToDTO(records []model.AgentMessage) []AgentUIMessage {
 	items := make([]AgentUIMessage, 0, len(records))
 	for index := range records {
-		record := &records[index]
-		items = append(items, AgentUIMessage{
-			ID:       record.ID,
-			Role:     record.Role,
-			Parts:    cloneJSON(record.Parts),
-			Metadata: cloneJSON(record.Metadata),
-		})
+		items = append(items, messageRecordToDTO(&records[index]))
 	}
 	return items
+}
+
+func messageRecordToDTO(record *model.AgentMessage) AgentUIMessage {
+	return AgentUIMessage{
+		ID:       record.ID,
+		Role:     record.Role,
+		Parts:    cloneJSON(record.Parts),
+		Metadata: cloneJSON(record.Metadata),
+	}
+}
+
+func (record *agentMessageWithRun) toDTO() AgentUIMessage {
+	message := messageRecordToDTO(&record.AgentMessage)
+	if record.Role == agentRoleAssistant && record.RunID != nil && isTerminalRunStatus(record.RunStatus) {
+		message.Run = &AgentMessageRun{ID: *record.RunID, Status: record.RunStatus}
+		if record.RunStatus == AgentRunStatusFailed {
+			message.Run.Error = record.RunError
+		}
+	}
+	return message
 }
 
 func cloneJSON(value []byte) json.RawMessage {
