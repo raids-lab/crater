@@ -21,7 +21,7 @@ import (
 
 func setUserApprovalRequired(t *testing.T, mgr *AuthMgr, required bool) {
 	t.Helper()
-	if err := mgr.configService.SetUserApprovalRequired(t.Context(), required); err != nil {
+	if err := mgr.configService.SetUserApprovalRequired(t.Context(), required, util.JWTMessage{Username: "reviewer", RolePlatform: model.RoleAdmin}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -115,7 +115,7 @@ func TestUserApprovalLDAPUsesRegisteredUserID(t *testing.T) {
 	requireAuthResponse(t, login(), http.StatusOK, 0)
 	assertFirstLoginRowCounts(t, db, 1, 1)
 	var logs []model.OperationLog
-	if err := db.Find(&logs).Error; err != nil {
+	if err := db.Where("operation_type = ?", constants.OpTypeApproveUser).Find(&logs).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(logs) != 1 || logs[0].Target != username {
@@ -237,7 +237,7 @@ func TestUserApprovalAdminRoutesAndAudit(t *testing.T) {
 		t.Fatal("approval was not saved")
 	}
 	var log model.OperationLog
-	if err := db.First(&log).Error; err != nil {
+	if err := db.Where("operation_type = ?", constants.OpTypeApproveUser).First(&log).Error; err != nil {
 		t.Fatal(err)
 	}
 	if log.Operator != "reviewer" || log.OperationType != constants.OpTypeApproveUser || log.Target != firstLoginUsername {

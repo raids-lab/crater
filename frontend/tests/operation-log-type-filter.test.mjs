@@ -14,7 +14,10 @@ const source = readFileSync(
 )
 
 const expectedGroups = [
-  ['operationLog.typeGroups.users', ['ApproveUser']],
+  [
+    'operationLog.typeGroups.users',
+    ['ApproveUser', 'AutoActivateUser', 'UpdateUserApprovalConfig'],
+  ],
   ['operationLog.typeGroups.jobs', ['AdminJobExec', 'DeleteJob', 'UpdateVPA']],
   [
     'operationLog.typeGroups.nodes',
@@ -91,7 +94,7 @@ for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
       items.map((node) => node.props.value),
       ['all', ...expectedGroups.flatMap(([, types]) => types)]
     )
-    assert.equal(new Set(items.map((node) => node.props.value)).size, 12)
+    assert.equal(new Set(items.map((node) => node.props.value)).size, 14)
     assert.equal(text(items[0]), t('operationLog.filters.allTypes'))
     const radio = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
     assert.equal(radio.props.value, 'all')

@@ -10,6 +10,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/util"
 )
 
 func newUserApprovalTestService(t *testing.T) (*ConfigService, *gorm.DB) {
@@ -23,7 +24,7 @@ func newUserApprovalTestService(t *testing.T) (*ConfigService, *gorm.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.SystemConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.SystemConfig{}, &model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
 	return NewConfigService(query.Use(db)), db
@@ -36,7 +37,7 @@ func TestUserApprovalDecisionMatrix(t *testing.T) {
 			for _, role := range []model.Role{model.RoleUser, model.RoleAdmin} {
 				t.Run(fmt.Sprintf("required=%t/status=%s/role=%s", required, status, role), func(t *testing.T) {
 					svc, db := newUserApprovalTestService(t)
-					if err := svc.SetUserApprovalRequired(t.Context(), required); err != nil {
+					if err := svc.SetUserApprovalRequired(t.Context(), required, util.JWTMessage{Username: "reviewer", RolePlatform: model.RoleAdmin}); err != nil {
 						t.Fatal(err)
 					}
 					user := model.User{Name: "alice", Space: "alice", Status: status, Role: role}
@@ -65,7 +66,7 @@ func TestUserApprovalDecisionMatrix(t *testing.T) {
 						t.Fatalf("status: stored=%s memory=%s want=%s", stored.Status, user.Status, wantStatus)
 					}
 					if !required {
-						if err := svc.SetUserApprovalRequired(t.Context(), true); err != nil {
+						if err := svc.SetUserApprovalRequired(t.Context(), true, util.JWTMessage{Username: "reviewer", RolePlatform: model.RoleAdmin}); err != nil {
 							t.Fatal(err)
 						}
 						if err := svc.RequireUserApproval(t.Context(), &stored); err != nil {

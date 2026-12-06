@@ -6008,6 +6008,10 @@ paths:
           description: No Content
         "401":
           description: Unauthorized
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal Server Error
       summary: 校验 TensorBoard Ingress 访问
       tags:
       - TensorBoard

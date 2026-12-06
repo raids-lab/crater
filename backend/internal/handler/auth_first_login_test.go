@@ -163,7 +163,7 @@ func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, usernam
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
 	previousQuery := *query.Q

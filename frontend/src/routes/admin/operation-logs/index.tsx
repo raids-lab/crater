@@ -106,6 +106,8 @@ const OPERATION_LOG_TIME_RANGE_OPTIONS: Array<{
 
 const OPERATION_TYPE_BADGE_STYLES: Record<string, string> = {
   ApproveUser: 'text-highlight-emerald bg-highlight-emerald/20',
+  AutoActivateUser: 'text-highlight-emerald bg-highlight-emerald/20',
+  UpdateUserApprovalConfig: 'text-highlight-blue bg-highlight-blue/20',
   DeleteJob: 'text-highlight-red bg-highlight-red/20',
   SetExclusive: 'text-highlight-yellow bg-highlight-yellow/20',
   CancelExclusive: 'text-highlight-yellow bg-highlight-yellow/20',
@@ -754,6 +756,8 @@ function OperationLogsPage() {
   const operationTypeLabelMap = useMemo<Record<string, string>>(
     () => ({
       ApproveUser: t('operationLog.type.ApproveUser'),
+      AutoActivateUser: t('operationLog.type.AutoActivateUser'),
+      UpdateUserApprovalConfig: t('operationLog.type.UpdateUserApprovalConfig'),
       DeleteJob: t('operationLog.type.DeleteJob', { defaultValue: '删除作业' }),
       AdminJobExec: t('operationLog.type.AdminJobExec', { defaultValue: '管理员进入作业' }),
       SetExclusive: t('operationLog.type.SetExclusive', { defaultValue: '设为独占' }),

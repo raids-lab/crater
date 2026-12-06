@@ -1,8 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2Icon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -16,6 +27,7 @@ import {
 export function UserApprovalSettings() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const [confirmDisable, setConfirmDisable] = useState(false)
   const queryKey = ['admin', 'system-config', 'user-approval']
   const config = useQuery({
     queryKey,
@@ -25,8 +37,10 @@ export function UserApprovalSettings() {
     mutationFn: apiAdminSetUserApprovalConfig,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey })
+      setConfirmDisable(false)
       toast.success(t('userApproval.saveSuccess'))
     },
+    onError: () => queryClient.invalidateQueries({ queryKey }),
   })
 
   return (
@@ -59,12 +73,38 @@ export function UserApprovalSettings() {
                 id="user-approval-required"
                 checked={config.data.enabled}
                 disabled={update.isPending}
-                onCheckedChange={(enabled) => update.mutate(enabled)}
+                onCheckedChange={(enabled) => {
+                  if (enabled) update.mutate(true)
+                  else setConfirmDisable(true)
+                }}
               />
             </div>
           </div>
         )}
       </CardContent>
+      <AlertDialog
+        open={confirmDisable}
+        onOpenChange={(open) => !update.isPending && setConfirmDisable(open)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('userApproval.disableTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('userApproval.disableDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={update.isPending}>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={update.isPending}
+              onClick={(event) => {
+                event.preventDefault()
+                update.mutate(false)
+              }}
+            >
+              {t(update.isPending ? 'common.loading' : 'common.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }

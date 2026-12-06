@@ -62,7 +62,7 @@ func (mgr *SystemConfigMgr) UpdateUserApprovalConfig(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "Provide the user approval setting."))
 		return
 	}
-	if err := mgr.service.SetUserApprovalRequired(c.Request.Context(), *request.Enabled); err != nil {
+	if err := mgr.service.SetUserApprovalRequired(c.Request.Context(), *request.Enabled, util.GetToken(c)); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "User approval configuration could not be updated."))
 		return
 	}
