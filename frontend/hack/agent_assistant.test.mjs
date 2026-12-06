@@ -30,6 +30,16 @@ const { outputText } = ts.transpileModule(source, {
 const { getAgentResponseProgress: progress, getSavedAgentFailure } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
+const statusSource = await readFile(
+  new URL('../src/components/agent/agent-tool-status.ts', import.meta.url),
+  'utf8'
+)
+const { outputText: statusOutput } = ts.transpileModule(statusSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+})
+const { resolveToolStatus, resolveToolGroupStatus } = await import(
+  `data:text/javascript;base64,${Buffer.from(statusOutput).toString('base64')}`
+)
 const valueSource = await readFile(
   new URL('../src/components/agent/form-patch-values.ts', import.meta.url),
   'utf8'
@@ -37,9 +47,25 @@ const valueSource = await readFile(
 const { outputText: valuesOutput } = ts.transpileModule(valueSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { matchesValueType } = await import(
+const { matchesValueType, formatAgentFormPatchPreview } = await import(
   `data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`
 )
+
+test('form patch previews render every environment variable and preserve long values', () => {
+  assert.equal(
+    formatAgentFormPatchPreview([
+      { name: 'OMP_NUM_THREADS', value: '4' },
+      { name: 'PYTHONUNBUFFERED', value: '1' },
+      { name: 'NCCL_DEBUG_SUBSYS', value: 'INIT\nNET' },
+    ]),
+    'OMP_NUM_THREADS=4\nPYTHONUNBUFFERED=1\nNCCL_DEBUG_SUBSYS="INIT\\nNET"'
+  )
+  const command = `cd /workspace/${'experiment-'.repeat(30)}\npython train.py`
+  assert.equal(formatAgentFormPatchPreview(command), command)
+  assert.deepEqual(JSON.parse(formatAgentFormPatchPreview([{ mountPath: '/workspace' }])), [
+    { mountPath: '/workspace' },
+  ])
+})
 test('frontend and Agent accept the same field value examples', async () => {
   const fixtures = JSON.parse(
     await readFile(
@@ -248,6 +274,21 @@ test('completed generation does not expose tool counters or evidence in progress
   assert.deepEqual(Object.keys(result).sort(), ['messageID', 'phase'])
 })
 
+test('single and grouped tool cards surface partial evidence, including reuse', () => {
+  const result = (output) => resolveToolStatus('output-available', output)
+  assert.equal(result({ executionStatus: 'executed', dataAvailability: 'partial' }), 'partial')
+  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'partial' }), 'partial')
+  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'complete' }), 'reused')
+  assert.equal(result({ executionStatus: 'executed', dataAvailability: 'unavailable' }), 'error')
+  assert.equal(result({ status: 'partial-error', succeeded: 1 }), 'partial')
+  assert.equal(result({ status: 'partial-error', succeeded: 0 }), 'error')
+  assert.equal(result({ items: [] }), 'success')
+  assert.equal(resolveToolGroupStatus(['success', 'partial']), 'partial')
+  assert.equal(resolveToolGroupStatus(['error', 'reused']), 'partial')
+  assert.equal(resolveToolGroupStatus(['waiting', 'partial']), 'waiting')
+  assert.equal(resolveToolGroupStatus(['error', 'skipped']), 'error')
+})
+
 test('interactive tools await confirmation and rejected actions are not query errors', () => {
   for (const type of [
     'tool-navigate_to_page',
@@ -332,6 +373,11 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
       'craterAgent.approval.new',
       'craterAgent.approval.edit',
       'craterAgent.approval.confirmCancel',
+      'craterAgent.toolStatus.partial',
+      'craterAgent.fieldGuide.perPod',
+      'craterAgent.fieldGuide.environment',
+      'craterAgent.fieldGuide.mounts',
+      'craterAgent.fieldGuide.workingDir',
       ...[
         'waiting',
         'processing',

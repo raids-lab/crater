@@ -41,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { jobFormGuidance } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
@@ -196,78 +197,120 @@ const agentFields = defineAgentFormFields<FormSchema>()([
   },
   {
     path: 'ps.replicas',
+    ...jobFormGuidance.replicas,
     label: 'craterAgent.formFields.masterReplicas',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'ps.image.imageLink',
+    ...jobFormGuidance.image,
     label: 'craterAgent.formFields.masterImage',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'ps.resource.cpu',
+    ...jobFormGuidance.cpu,
     label: 'craterAgent.formFields.masterCpu',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'ps.resource.memory',
+    ...jobFormGuidance.memory,
     label: 'craterAgent.formFields.masterMemory',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
+    path: 'ps.resource.gpu.count',
+    ...jobFormGuidance.gpuCount,
+    label: 'craterAgent.formFields.acceleratorCount',
+    valueType: 'number',
+    includeCurrentValue: true,
+  },
+  {
+    path: 'ps.resource.gpu.model',
+    ...jobFormGuidance.gpuModel,
+    label: 'craterAgent.formFields.acceleratorModel',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  {
     path: 'ps.command',
+    ...jobFormGuidance.parallelCommand,
     label: 'craterAgent.formFields.masterCommand',
     valueType: 'script',
   },
   {
+    path: 'ps.workingDir',
+    ...jobFormGuidance.workingDir,
+    label: 'craterAgent.formFields.workingDirectory',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  {
     path: 'worker.replicas',
+    ...jobFormGuidance.replicas,
     label: 'craterAgent.formFields.workerReplicas',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.image.imageLink',
+    ...jobFormGuidance.image,
     label: 'craterAgent.formFields.workerImage',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.cpu',
+    ...jobFormGuidance.cpu,
     label: 'craterAgent.formFields.workerCpu',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.memory',
+    ...jobFormGuidance.memory,
     label: 'craterAgent.formFields.workerMemory',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.gpu.count',
+    ...jobFormGuidance.gpuCount,
     label: 'craterAgent.formFields.workerAcceleratorCount',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.gpu.model',
+    ...jobFormGuidance.gpuModel,
     label: 'craterAgent.formFields.workerAcceleratorModel',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'worker.command',
+    ...jobFormGuidance.parallelCommand,
     label: 'craterAgent.formFields.workerCommand',
     valueType: 'script',
   },
   {
+    path: 'worker.workingDir',
+    ...jobFormGuidance.workingDir,
+    label: 'craterAgent.formFields.workingDirectory',
+    valueType: 'string',
+    includeCurrentValue: true,
+  },
+  {
     path: 'volumeMounts',
+    ...jobFormGuidance.mounts,
     label: 'craterAgent.formFields.volumeMounts',
     valueType: 'volume-mount-array',
+    includeCurrentValue: true,
   },
   { path: 'forwards', label: 'craterAgent.formFields.portForwarding', valueType: 'forward-array' },
   {
@@ -288,9 +331,16 @@ const agentFields = defineAgentFormFields<FormSchema>()([
     valueType: 'string',
     includeCurrentValue: true,
   },
-  { path: 'nodeSelector.nodes', label: 'craterAgent.formFields.nodes', valueType: 'string-array' },
+  {
+    path: 'nodeSelector.nodes',
+    ...jobFormGuidance.nodes,
+    label: 'craterAgent.formFields.nodes',
+    valueType: 'string-array',
+    includeCurrentValue: true,
+  },
   {
     path: 'envs',
+    ...jobFormGuidance.environment,
     label: 'craterAgent.formFields.environmentVariables',
     valueType: 'env-array',
     description: 'Adds or updates ordinary variables by name; existing variables are preserved.',
@@ -643,8 +693,7 @@ function RouteComponent() {
                         <Textarea {...field} className="h-24 font-mono" />
                       </FormControl>
                       <FormDescription>
-                        如果设置，将覆盖镜像的启动命令，可通过 <span className="font-mono">;</span>{' '}
-                        拆分多行命令
+                        {t(jobFormGuidance.parallelCommand.usageGuide)}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -659,10 +708,7 @@ function RouteComponent() {
                       <FormControl>
                         <Input {...field} className="font-mono" />
                       </FormControl>
-                      <FormDescription>
-                        用户文件夹位于 <span className="font-mono">/home/{user?.name}</span>
-                        ，重启后数据不会丢失
-                      </FormDescription>
+                      <FormDescription>{t(jobFormGuidance.workingDir.usageGuide)}</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -778,8 +824,7 @@ function RouteComponent() {
                         <Textarea {...field} className="h-24 font-mono" />
                       </FormControl>
                       <FormDescription>
-                        如果设置，将覆盖镜像的启动命令，可通过 <span className="font-mono">;</span>{' '}
-                        拆分多行命令
+                        {t(jobFormGuidance.parallelCommand.usageGuide)}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -794,10 +839,7 @@ function RouteComponent() {
                       <FormControl>
                         <Input {...field} className="font-mono" />
                       </FormControl>
-                      <FormDescription>
-                        用户文件夹位于 <span className="font-mono">/home/{user?.name}</span>
-                        ，重启后数据不会丢失
-                      </FormDescription>
+                      <FormDescription>{t(jobFormGuidance.workingDir.usageGuide)}</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}

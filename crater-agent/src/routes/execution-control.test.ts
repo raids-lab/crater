@@ -9,7 +9,9 @@ import {
   type ExecutionPolicy,
 } from "../agent/execution-policy.js";
 import { createChatRoutes } from "./chat.js";
+import { pageContextSchema } from "../page-context.js";
 import type { ModelMetadata } from "../prompts/model-metadata.js";
+import { boundToolEvidence } from "../tools/result.js";
 
 interface ModelRequest {
   tools?: unknown[];
@@ -307,6 +309,146 @@ void test("real SSE: explicit refresh is limited and a different run executes ag
   assert.match(second, /Refresh checked/);
   assert.equal(env.backend.length, 4);
   assert.ok(env.backend.every((path) => !path.includes("refresh")));
+});
+
+void test("real SSE: unavailable data coalesces only within a step and a later query can recover", async (t) => {
+  let reads = 0;
+  const query: Call = ["list_nodes", {}];
+  const env = await fixture(
+    t,
+    (step, request) => {
+      switch (step) {
+        case 1:
+          return [query, query];
+        case 2:
+          assert.equal(reads, 1);
+          assert.match(JSON.stringify(request.messages), /unavailable/);
+          return [query];
+        case 3:
+          assert.equal(reads, 2);
+          assert.match(JSON.stringify(request.messages), /recovered-node/);
+          return [query];
+        case 4:
+          assert.match(JSON.stringify(request.messages), /reused/);
+          return [["list_nodes", { refresh: true }]];
+        default:
+          assertNoTools(request);
+          return "Recovered from an unavailable result";
+      }
+    },
+    {
+      toolReply: () =>
+        ++reads === 1
+          ? { status: "unavailable" }
+          : { items: [{ name: "recovered-node" }], truncated: true },
+    },
+  );
+  const stream = await (await env.chat()).text();
+  assert.match(stream, /Recovered from an unavailable result/);
+  assert.match(stream, /repeat_limit/);
+  assert.equal(env.backend.length, 2);
+});
+
+void test("large page keeps its pagination and reports omitted items separately", () => {
+  const page = {
+    page: 2,
+    pageSize: 20,
+    total: 137,
+    hasMore: true,
+    source: "Crater jobs",
+    observedAt: "2026-12-06T08:00:00Z",
+  };
+  const items = Array.from({ length: page.pageSize }, (_, index) => ({
+    name: `job-${String(index)}`,
+    details: "样".repeat(1_000),
+  }));
+  const bounded = boundToolEvidence({ ...page, items });
+  assert.equal(bounded.dataAvailability, "partial");
+  const evidence = bounded.data as Record<string, unknown>;
+  for (const [name, value] of Object.entries(page))
+    assert.equal(evidence[name], value, name);
+  assert.ok(Array.isArray(evidence.items));
+  assert.ok(evidence.items.length > 0);
+  assert.deepEqual(evidence.items, items.slice(0, evidence.items.length));
+  assert.equal(evidence.originalItemCount, items.length);
+  assert.equal(evidence.retainedItemCount, evidence.items.length);
+  assert.equal(evidence.omittedItemCount, items.length - evidence.items.length);
+  assert.ok(Buffer.byteLength(JSON.stringify(evidence)) <= 48 * 1_024 - 512);
+
+  const omitted = boundToolEvidence({ ...page, items: ["样".repeat(20_000)] });
+  assert.equal(omitted.dataAvailability, "unavailable");
+  assert.deepEqual(omitted.data, {
+    ...page,
+    items: [],
+    originalItemCount: 1,
+    retainedItemCount: 0,
+    omittedItemCount: 1,
+    truncated: true,
+    notice:
+      "Some records were omitted. Narrow the query or request a smaller page to recover details.",
+  });
+});
+
+void test("form metadata is optional and accepts bounded help, defaults, and option states", () => {
+  const field = {
+    path: "worker.resource.cpu",
+    label: "Worker CPU",
+    valueType: "number",
+  };
+  const form = {
+    instanceId: runId,
+    capabilityId: "job.pytorch-ddp",
+    schemaVersion: 1,
+    title: "DDP",
+    fields: [field],
+    currentValues: { [field.path]: 4 },
+  };
+  const parse = (nextForm: unknown) =>
+    pageContextSchema.safeParse({
+      route: "/portal/jobs/new/pytorch-ddp-job",
+      title: "DDP",
+      prompt: "Explain the job form",
+      action: "assist-form",
+      form: nextForm,
+    });
+  assert.ok(parse(form).success);
+  const details = {
+    ...field,
+    usageGuide: "One worker's CPU request",
+    constraints: { minimum: 0, integer: true, unit: "cores" },
+    examples: ["4"],
+    dependencies: "Multiply by replicas",
+  };
+  const enhanced = {
+    ...form,
+    fields: [details],
+    defaultValuePaths: [field.path],
+    options: { [field.path]: { status: "error", items: [], total: 0 } },
+  };
+  const parsed = parse(enhanced);
+  assert.ok(parsed.success);
+  assert.ok(parsed.data.form);
+  assert.deepEqual(parsed.data.form.fields[0], details);
+  assert.deepEqual(parsed.data.form.defaultValuePaths, [field.path]);
+  assert.equal(parsed.data.form.options?.[field.path]?.status, "error");
+  assert.equal(
+    parse({ ...enhanced, defaultValuePaths: ["other"] }).success,
+    false,
+  );
+  assert.equal(
+    parse({
+      ...enhanced,
+      fields: [{ ...details, usageGuide: "😀".repeat(257) }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    parse({
+      ...enhanced,
+      options: { [field.path]: { status: "loading", items: [], total: 5 } },
+    }).success,
+    false,
+  );
 });
 
 void test("real SSE: final slot has no tools and empty forced summary persists as failed", async (t) => {

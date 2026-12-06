@@ -1,6 +1,8 @@
 package service
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,5 +80,50 @@ func TestValidateAgentPageContextFormOptions(t *testing.T) {
 	}
 	if err := ValidateAgentPageContext(context, AgentIdentityUser); err == nil {
 		t.Fatal("truncated option total smaller than item count was accepted")
+	}
+}
+
+func TestAgentFormGuidancePreservesLegacyAndRedactsSensitiveDefaults(t *testing.T) {
+	t.Parallel()
+	const cpu, env = "worker.resource.cpu", "envs"
+	minimum := 0.0
+	form := &AgentFormContext{
+		InstanceID: uuid.NewString(), CapabilityID: "job.pytorch-ddp", SchemaVersion: 1, Title: "DDP",
+		Fields: []AgentFormFieldDescriptor{
+			{
+				Path: cpu, Label: "CPU", ValueType: "number", UsageGuide: strings.Repeat("😀", 256),
+				Examples: []string{"4"}, Dependencies: "Per worker",
+				Constraints: &AgentFormFieldConstraints{Minimum: &minimum, Integer: true, Unit: "cores"},
+			},
+			{Path: env, Label: "Environment", ValueType: "env-array"},
+			{Path: "worker.command", Label: "Command", ValueType: "script"},
+		},
+		CurrentValues: map[string]json.RawMessage{
+			cpu: json.RawMessage(`4`), env: json.RawMessage(`[{"name":"TEST_SECRET","value":"isolated"}]`),
+			"worker.command": json.RawMessage(`"private command"`),
+		},
+		DefaultValuePaths: []string{cpu, env, "worker.command"},
+		Options:           map[string]AgentFormOptionSet{cpu: {Status: "loading"}},
+	}
+	if err := validateAgentFormContext(form); err != nil {
+		t.Fatalf("valid form guidance: %v", err)
+	}
+	if len(form.CurrentValues) != 1 || !slices.Equal(form.DefaultValuePaths, []string{cpu}) {
+		t.Fatalf("expected only CPU in current and default values, got paths %v", form.DefaultValuePaths)
+	}
+
+	form.Fields[0].UsageGuide += "a"
+	if err := validateAgentFormContext(form); err == nil {
+		t.Fatal("oversized usage guidance was accepted")
+	}
+	form.Fields[0].UsageGuide = ""
+	form.Options[cpu] = AgentFormOptionSet{Status: "error", HasMore: true}
+	if err := validateAgentFormContext(form); err == nil {
+		t.Fatal("unavailable options advertised an additional page")
+	}
+	form.Fields[0] = AgentFormFieldDescriptor{Path: cpu, Label: "CPU", ValueType: "number"}
+	form.DefaultValuePaths, form.Options = nil, nil
+	if err := validateAgentFormContext(form); err != nil {
+		t.Fatalf("legacy form guidance rejected: %v", err)
 	}
 }

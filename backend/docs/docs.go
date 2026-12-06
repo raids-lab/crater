@@ -17972,6 +17972,12 @@ const docTemplate = `{
                         }
                     }
                 },
+                "defaultValuePaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "fields": {
                     "type": "array",
                     "items": {
@@ -17995,16 +18001,51 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string"
+                },
+                "integer": {
+                    "type": "boolean"
+                },
+                "maximum": {
+                    "type": "number"
+                },
+                "minimum": {
+                    "type": "number"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor": {
             "type": "object",
             "properties": {
+                "constraints": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints"
+                },
+                "dependencies": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
+                },
+                "examples": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "label": {
                     "type": "string"
                 },
                 "path": {
+                    "type": "string"
+                },
+                "usageGuide": {
                     "type": "string"
                 },
                 "valueType": {
@@ -18032,11 +18073,17 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AgentFormOptionSet": {
             "type": "object",
             "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOption"
                     }
+                },
+                "status": {
+                    "type": "string"
                 },
                 "total": {
                     "type": "integer"

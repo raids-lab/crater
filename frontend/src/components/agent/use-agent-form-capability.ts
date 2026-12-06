@@ -2,7 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useSetAtom } from 'jotai'
 import { useEffect, useRef } from 'react'
-import type { FieldPath, FieldPathValue, FieldValues, UseFormReturn } from 'react-hook-form'
+import {
+  type FieldPath,
+  type FieldPathValue,
+  type FieldValues,
+  type UseFormReturn,
+  get,
+} from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -25,19 +31,23 @@ interface AgentFormAdapter {
   snapshot?: () => Record<string, unknown>
   options?: () => Record<string, AgentFormOptionSet>
   optionsLoading?: boolean
+  optionsError?: boolean
+  retryOptions?: () => Promise<unknown>
   preparePatches?: (patches: readonly AgentFormPatch[]) => Promise<readonly AgentFormPatch[]>
 }
 
+type AgentFormFieldRegistration = AgentFormFieldDescriptor & { includeCurrentValue?: boolean }
+
 interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   capability: AgentFormCapability
-  fields: readonly AgentFormFieldDescriptor[]
+  fields: readonly AgentFormFieldRegistration[]
   form: UseFormReturn<TValues>
   adapter?: AgentFormAdapter
 }
 
 export function defineAgentFormFields<TValues extends FieldValues>() {
   return <TPath extends FieldPath<TValues>>(
-    fields: readonly (AgentFormFieldDescriptor & { path: TPath })[]
+    fields: readonly (AgentFormFieldRegistration & { path: TPath })[]
   ) => fields
 }
 
@@ -86,9 +96,24 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     const runtime: AgentFormRuntime = {
       instanceId: crypto.randomUUID(),
       capability: { ...capability, route: pathname },
-      fields: fields.map((field) => ({ ...field, label: t(field.label) })),
-      snapshot: () => ({
-        ...Object.fromEntries(
+      fields: fields.map((field) => ({
+        path: field.path,
+        label: t(field.label),
+        valueType: field.valueType,
+        description: field.description,
+        usageGuide: field.usageGuide ? t(field.usageGuide) : undefined,
+        examples: field.examples,
+        dependencies: field.dependencies ? t(field.dependencies) : undefined,
+        constraints: field.constraints
+          ? {
+              ...field.constraints,
+              unit: field.constraints.unit ? t(field.constraints.unit) : undefined,
+              format: field.constraints.format ? t(field.constraints.format) : undefined,
+            }
+          : undefined,
+      })),
+      snapshot: () => {
+        const values = Object.fromEntries(
           fields
             .filter(
               (field) =>
@@ -97,16 +122,25 @@ export function useAgentFormCapability<TValues extends FieldValues>({
                 field.valueType !== 'script'
             )
             .map((field) => [field.path, form.getValues(field.path as FieldPath<TValues>)])
-        ),
-        ...adapterRef.current?.snapshot?.(),
-      }),
+        )
+        return boundedCurrentValues({ ...values, ...adapterRef.current?.snapshot?.() })
+      },
+      defaultValuePaths: (values) =>
+        Object.entries(values)
+          .filter(
+            ([path, value]) =>
+              JSON.stringify(value) === JSON.stringify(get(form.formState.defaultValues, path))
+          )
+          .map(([path]) => path),
       optionsReady: () =>
         !adapterRef.current?.optionsLoading &&
+        !adapterRef.current?.optionsError &&
         (gpuFields.length === 0 ||
           (resourcesRef.current !== undefined && !resourceErrorRef.current)) &&
         (imageFields.length === 0 || (imagesRef.current !== undefined && !imageErrorRef.current)),
       optionsStatus: () => {
         if (
+          adapterRef.current?.optionsError ||
           (gpuFields.length > 0 && resourceErrorRef.current) ||
           (imageFields.length > 0 && imageErrorRef.current)
         )
@@ -121,6 +155,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
       },
       retryOptions: async () => {
         await Promise.all([
+          adapterRef.current?.retryOptions?.(),
           ...(gpuFields.length > 0 ? [refetchResources()] : []),
           ...(imageFields.length > 0 ? [refetchImages()] : []),
         ])
@@ -153,10 +188,10 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           (200 * 1024) / Math.max(1, gpuFields.length + imageFields.length)
         )
         for (const field of gpuFields) {
-          if (gpuItems) options[field.path] = boundedOptions(gpuItems, perFieldBudget)
+          options[field.path] = boundedOptions(gpuItems, resourceErrorRef.current, perFieldBudget)
         }
         for (const field of imageFields) {
-          if (imageItems) options[field.path] = boundedOptions(imageItems, perFieldBudget)
+          options[field.path] = boundedOptions(imageItems, imageErrorRef.current, perFieldBudget)
         }
         return options
       },
@@ -229,6 +264,21 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   }, [capability, fields, form, setRuntime, t, pathname, refetchResources, refetchImages])
 }
 
+function boundedCurrentValues(values: Record<string, unknown>): Record<string, unknown> {
+  // Match the Go page context's per-value and aggregate JSON limits.
+  const encoder = new TextEncoder()
+  let totalBytes = 0
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => {
+      if (value === undefined) return false
+      const bytes = encoder.encode(JSON.stringify(value)).length
+      if (bytes > 8 * 1024 || totalBytes + bytes > 32 * 1024) return false
+      totalBytes += bytes
+      return true
+    })
+  )
+}
+
 function imageOptionScore(option: AgentFormOption): number {
   const text = [option.value, option.label, ...(option.tags ?? [])].join(' ').toLowerCase()
   return (
@@ -238,7 +288,13 @@ function imageOptionScore(option: AgentFormOption): number {
   )
 }
 
-function boundedOptions(items: AgentFormOption[], byteBudget: number): AgentFormOptionSet {
+function boundedOptions(
+  items: AgentFormOption[] | undefined,
+  error: boolean,
+  byteBudget: number
+): AgentFormOptionSet {
+  if (error) return { items: [], total: 0, status: 'error' }
+  if (!items) return { items: [], total: 0, status: 'loading' }
   const selected: AgentFormOption[] = []
   const encoder = new TextEncoder()
   let usedBytes = 0

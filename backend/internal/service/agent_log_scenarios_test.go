@@ -49,6 +49,43 @@ func TestAgentLogWindowBoundsLiteralFiltering(t *testing.T) {
 	}
 }
 
+func TestAgentLogRedactsProjectedIdentifiersBeforeFiltering(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, line, secret, category, want string
+	}{
+		{
+			name: "traceback file", line: `File "/work/sk-fixture123456.py", line 42, in run`,
+			secret: "sk-fixture123456", category: "python_traceback", want: `File "[redacted]", line 42`,
+		},
+		{
+			name: "missing module", line: `ModuleNotFoundError: No module named 'github_pat_fixture_12345'`,
+			secret: "github_pat_fixture_12345", category: "module_not_found", want: `ModuleNotFoundError: No module named "[redacted]"`,
+		},
+		{
+			name: "missing file", line: `FileNotFoundError: [Errno 2] No such file or directory: '/work/ghp_fixture12345.csv'`,
+			secret: "ghp_fixture12345", category: "file_not_found", want: `FileNotFoundError: No such file or directory: "[redacted]"`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result := summarizeAgentLogWindow(tc.line, &AgentJobLogOptions{TailLines: 1})
+			if len(result.excerpts) != 1 || result.excerpts[0].Category != tc.category || result.excerpts[0].Text != tc.want {
+				t.Fatalf("diagnostic excerpt = %+v, want %q in %q", result.excerpts, tc.want, tc.category)
+			}
+			filtered := summarizeAgentLogWindow(tc.line, &AgentJobLogOptions{TailLines: 1, Keyword: tc.secret})
+			if filtered.matched != 0 {
+				t.Fatal("a redacted identifier matched the keyword")
+			}
+		})
+	}
+	_, got := projectAgentLogLine(`File "/work/train_loop.py", line 10, in run`)
+	if got != `File "train_loop.py", line 10` {
+		t.Fatalf("ordinary traceback frame = %q, want the file and line", got)
+	}
+}
+
 func TestAgentDiagnosisSeparatesKernelAndKubernetesEvidence(t *testing.T) {
 	snapshot := &AgentJobDiagnosticSnapshot{
 		Events: []AgentDiagnosticEvent{

@@ -136,7 +136,10 @@ const getTensorboardSourceJobs = async (search: string, signal?: AbortSignal) =>
     },
     signal
   )
-  return response.data.items.filter((job) => String(job.jobType) !== tensorboardJobType)
+  return {
+    items: response.data.items.filter((job) => String(job.jobType) !== tensorboardJobType),
+    hasMore: response.data.total > response.data.page * response.data.page_size,
+  }
 }
 
 const validateTensorboardSearch = (search: Record<string, unknown>): TensorboardSearch => ({
@@ -231,12 +234,14 @@ const agentFields = [
     valueType: 'tensorboard-source-array',
     description:
       'Each source has a jobName and optional absolute logDir. Use [] for a personal directory.',
+    usageGuide: 'tensorboard.create.sourceLogDirsDescription',
   },
   {
     path: 'logDir',
     label: 'tensorboard.create.logDir',
     valueType: 'string',
     description: 'Absolute personal storage directory when sourceJobs is empty.',
+    usageGuide: 'tensorboard.create.logDirDescription',
   },
 ] as const
 
@@ -269,9 +274,11 @@ function RouteComponent() {
     sourceJobSearchDebounceMs
   )
   const {
-    data: jobList = [],
+    data: sourceJobsPage,
     isPending: sourceJobsLoading,
     isPlaceholderData: isUsingPreviousSourceJobs,
+    isError: sourceJobsError,
+    refetch: refetchSourceJobs,
   } = useQuery({
     queryKey: ['job', 'self', 'tensorboard-source', debouncedSourceJobSearch],
     queryFn: ({ signal }) => getTensorboardSourceJobs(debouncedSourceJobSearch, signal),
@@ -293,7 +300,7 @@ function RouteComponent() {
   const selectedSourceLogDirs = form.watch('sourceLogDirs')
   const [selectedSourceJobOptions, setSelectedSourceJobOptions] = useState<SourceJobOption[]>([])
   const sourceJobOptions = useMemo(() => {
-    const options = jobList.map(getSourceJobOption)
+    const options = (sourceJobsPage?.items ?? []).map(getSourceJobOption)
     const loadedJobNames = new Set(options.map((option) => option.value))
     selectedSourceJobNames.forEach((jobName) => {
       if (!loadedJobNames.has(jobName)) {
@@ -306,16 +313,26 @@ function RouteComponent() {
       }
     })
     return options
-  }, [jobList, selectedSourceJobNames, selectedSourceJobOptions])
+  }, [sourceJobsPage, selectedSourceJobNames, selectedSourceJobOptions])
+  const sourceJobsPending = sourceJobsLoading || isUsingPreviousSourceJobs
 
   useAgentFormCapability({
     capability: agentFormCapabilities.tensorboard,
     fields: agentFields,
     form,
     adapter: {
-      optionsLoading: sourceJobsLoading,
+      optionsLoading: sourceJobsPending,
+      optionsError: sourceJobsError,
+      retryOptions: refetchSourceJobs,
       options: () => ({
-        sourceJobs: { items: sourceJobOptions.slice(0, 64), total: sourceJobOptions.length },
+        sourceJobs:
+          sourceJobsError || sourceJobsPending
+            ? { items: [], total: 0, status: sourceJobsError ? 'error' : 'loading' }
+            : {
+                items: sourceJobOptions.slice(0, 64),
+                total: sourceJobOptions.length,
+                hasMore: sourceJobsPage?.hasMore,
+              },
       }),
       snapshot: () => {
         const current = form.getValues()

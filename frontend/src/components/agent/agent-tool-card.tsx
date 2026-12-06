@@ -8,6 +8,7 @@ import {
   CircleXIcon,
   ExternalLinkIcon,
   LoaderCircleIcon,
+  TriangleAlertIcon,
   XIcon,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -26,6 +27,9 @@ import {
 import type { AgentIdentity } from '@/services/api/agent'
 
 import { cn } from '@/lib/utils'
+
+import { type ToolStatus, resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
+import { formatAgentFormPatchPreview } from './form-patch-values'
 
 export interface AgentToolPart {
   type: string
@@ -49,8 +53,6 @@ interface AgentToolCardProps {
   onReject: () => Promise<void>
   onContinue?: () => Promise<void>
 }
-
-type ToolStatus = 'waiting' | 'success' | 'error' | 'cancelled' | 'reused' | 'skipped'
 
 const toolNameKeys: Record<string, string> = {
   list_jobs: 'craterAgent.toolName.listJobs',
@@ -110,6 +112,8 @@ const toolStatusStyles: Record<ToolStatus, string> = {
     'border-muted-foreground/20 bg-muted/60 text-muted-foreground dark:border-muted-foreground/30',
   success:
     'border-green-200 bg-green-50/80 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200',
+  partial:
+    'border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
   error:
     'border-red-200 bg-red-50/80 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200',
   cancelled:
@@ -142,7 +146,7 @@ export function AgentToolCard({
     ) : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = `${toolDisplayName(toolName, t)}${sequence ? ` #${sequence}` : ''}`
-  const status = resolveToolStatus(part, output, actionError)
+  const status = resolveToolStatus(part.state, output, actionError)
   const awaitingConfirmation =
     part.state === 'input-available' &&
     !working &&
@@ -266,14 +270,12 @@ export function AgentToolCard({
         <div className="divide-y rounded-md border">
           {patches.map((patch) => (
             <div key={patch.path} className="space-y-1 px-3 py-2 text-sm">
-              <div className="flex min-w-0 items-start justify-between gap-3">
-                <span className="min-w-0 font-medium wrap-anywhere">
-                  {runtime?.fields.find((field) => field.path === patch.path)?.label ?? patch.path}
-                </span>
-                <code className="bg-muted max-w-48 shrink-0 truncate rounded px-1.5 py-0.5 text-xs">
-                  {displayValue(patch.value)}
-                </code>
-              </div>
+              <p className="font-medium wrap-anywhere">
+                {runtime?.fields.find((field) => field.path === patch.path)?.label ?? patch.path}
+              </p>
+              <pre className="bg-muted max-h-48 overflow-auto rounded px-2 py-1.5 text-xs wrap-anywhere whitespace-pre-wrap">
+                <code>{formatAgentFormPatchPreview(patch.value)}</code>
+              </pre>
               <p className="text-muted-foreground text-xs wrap-anywhere">{patch.reason}</p>
             </div>
           ))}
@@ -341,7 +343,9 @@ export function AgentToolGroup({
 }) {
   const { t } = useTranslation()
   const toolName = parts[0]?.type.replace(/^tool-/, '') ?? ''
-  const status = resolveToolGroupStatus(parts)
+  const status = resolveToolGroupStatus(
+    parts.map((part) => resolveToolStatus(part.state, isRecord(part.output) ? part.output : {}))
+  )
 
   return (
     <ToolFrame
@@ -465,6 +469,7 @@ function ToolStatusIcon({ status }: { status: ToolStatus }) {
   if (status === 'reused' || status === 'skipped')
     return <CircleEllipsisIcon className="size-4 shrink-0" />
   if (status === 'success') return <CheckCircle2Icon className="size-4 shrink-0" />
+  if (status === 'partial') return <TriangleAlertIcon className="size-4 shrink-0" />
   return <CircleXIcon className="size-4 shrink-0" />
 }
 
@@ -530,38 +535,6 @@ function ToolResult({ accepted }: { accepted: boolean }) {
       {accepted ? t('craterAgent.toolAccepted') : t('craterAgent.toolRejected')}
     </p>
   )
-}
-
-function resolveToolStatus(
-  part: AgentToolPart,
-  output: Record<string, unknown>,
-  actionError?: string
-): ToolStatus {
-  if (actionError || part.state === 'output-error') return 'error'
-  if (['failed', 'options-error'].includes(String(output.assistanceStatus))) return 'error'
-  if (output.assistanceStatus === 'canceled') return 'cancelled'
-  if (['waiting', 'running', 'proposed'].includes(String(output.assistanceStatus))) return 'waiting'
-  if (part.state !== 'output-available') return 'waiting'
-  if (output.executionStatus === 'skipped') return 'skipped'
-  if (
-    output.executionStatus === 'failed' ||
-    output.dataAvailability === 'unavailable' ||
-    ['error', 'partial-error', 'unavailable'].includes(String(output.status))
-  ) {
-    return 'error'
-  }
-  if (output.executionStatus === 'reused') return 'reused'
-  return ['rejected', 'superseded'].includes(String(output.status)) ? 'cancelled' : 'success'
-}
-
-function resolveToolGroupStatus(parts: readonly AgentToolPart[]): ToolStatus {
-  const statuses = parts.map((part) =>
-    resolveToolStatus(part, isRecord(part.output) ? part.output : {})
-  )
-  for (const status of ['error', 'waiting', 'skipped', 'reused', 'cancelled'] as const) {
-    if (statuses.includes(status)) return status
-  }
-  return 'success'
 }
 
 function toolDisplayName(toolName: string, t: TFunction) {

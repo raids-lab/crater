@@ -19,6 +19,23 @@ const fieldSchema = z.object({
     "tensorboard-source-array",
   ]),
   description: z.string().max(512).optional(),
+  usageGuide: z.string().max(512).optional(),
+  examples: z.array(z.string().max(128)).max(4).optional(),
+  constraints: z
+    .object({
+      minimum: z.number().optional(),
+      maximum: z.number().optional(),
+      integer: z.boolean().optional(),
+      unit: z.string().max(64).optional(),
+      format: z.string().max(512).optional(),
+    })
+    .refine(
+      ({ minimum, maximum }) =>
+        minimum === undefined || maximum === undefined || minimum <= maximum,
+      "invalid field constraint range",
+    )
+    .optional(),
+  dependencies: z.string().max(512).optional(),
 });
 
 const formOptionSchema = z.object({
@@ -53,16 +70,36 @@ export const pageContextSchema = z.object({
       title: z.string().min(1).max(512),
       fields: z.array(fieldSchema).min(1).max(64),
       currentValues: z.record(z.string(), z.unknown()),
+      defaultValuePaths: z.array(z.string().min(1).max(128)).max(64).optional(),
       options: z
         .record(
           z.string(),
-          z.object({
-            items: z.array(formOptionSchema).max(512),
-            total: z.number().int().nonnegative(),
-          }),
+          z
+            .object({
+              items: z.array(formOptionSchema).max(512),
+              total: z.number().int().nonnegative(),
+              hasMore: z.boolean().optional(),
+              status: z.enum(["loading", "error"]).optional(),
+            })
+            .refine(
+              ({ items, total, hasMore, status }) =>
+                status
+                  ? total === 0 && items.length === 0 && !hasMore
+                  : total >= items.length,
+              "invalid option count",
+            ),
         )
         .optional(),
     })
+    .refine(
+      ({ defaultValuePaths, currentValues }) =>
+        !defaultValuePaths ||
+        (new Set(defaultValuePaths).size === defaultValuePaths.length &&
+          defaultValuePaths.every((path) =>
+            Object.hasOwn(currentValues, path),
+          )),
+      "default value paths must refer to current fields",
+    )
     .optional(),
   resource: z
     .object({

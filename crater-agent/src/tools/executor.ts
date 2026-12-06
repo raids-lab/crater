@@ -113,8 +113,10 @@ export class ToolExecutor {
     state.lastRequest = { step, result };
     const output = await result;
     if (output.executionStatus === "executed") {
-      state.evidence = output;
-      budget.recordSuccess(output.dataAvailability !== "unavailable");
+      const usable = output.dataAvailability !== "unavailable";
+      if (usable) state.evidence = output;
+      else delete state.evidence;
+      budget.recordSuccess(usable);
     }
     return output;
   }

@@ -1,5 +1,18 @@
 import type { AgentFormFieldDescriptor } from './agent-context'
 
+export function formatAgentFormPatchPreview(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.length > 0) {
+    if (value.every(isAgentEnvironmentVariable)) {
+      return value
+        .map(({ name, value }) => `${name}=${/\s/.test(value) ? JSON.stringify(value) : value}`)
+        .join('\n')
+    }
+    if (value.every((item) => typeof item === 'string')) return value.join('\n')
+  }
+  return JSON.stringify(value, null, 2) ?? ''
+}
+
 export function matchesValueType(value: unknown, valueType: AgentFormFieldDescriptor['valueType']) {
   switch (valueType) {
     case 'string':

@@ -1624,6 +1624,7 @@ function buildPageContext(
     (!effectiveAction.capabilityId || currentRuntime.capability.id === effectiveAction.capabilityId)
       ? currentRuntime
       : undefined
+  const currentValues = compatibleRuntime?.snapshot() ?? {}
   return {
     route: effectiveAction.route,
     action: effectiveAction.action,
@@ -1636,7 +1637,8 @@ function buildPageContext(
           schemaVersion: compatibleRuntime.capability.schemaVersion,
           title: compatibleRuntime.capability.title,
           fields: compatibleRuntime.fields,
-          currentValues: compatibleRuntime.snapshot(),
+          currentValues,
+          defaultValuePaths: compatibleRuntime.defaultValuePaths?.(currentValues),
           options: compatibleRuntime.options(),
         }
       : undefined,

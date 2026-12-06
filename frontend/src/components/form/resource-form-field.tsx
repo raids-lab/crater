@@ -36,6 +36,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
+import { jobFormGuidance } from '@/components/agent/job-form-guidance'
 import TipBadge from '@/components/badge/tip-badge'
 import { BillingPricePreview } from '@/components/custom/billing-price-preview'
 import Combobox, { ComboboxItem } from '@/components/form/combobox'
@@ -219,6 +220,7 @@ export function ResourceFormFields<T extends FieldValues>({
           )}
         />
       </div>
+      + <p className="text-muted-foreground text-xs">{t(jobFormGuidance.cpu.usageGuide)}</p>
       <FormField
         control={form.control}
         name={gpuModelPath}

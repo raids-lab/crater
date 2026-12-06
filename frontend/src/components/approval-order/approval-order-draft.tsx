@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { numberFieldConstraints } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
@@ -36,6 +37,9 @@ const draftSchema = z.object({
 })
 
 type Draft = z.infer<typeof draftSchema>
+const jobHoursSchema = draftSchema.shape.hours.min(1)
+const hoursGuide = 'craterAgent.fieldGuide.approvalHours'
+const reasonGuide = 'craterAgent.fieldGuide.approvalReason'
 
 const fields = defineAgentFormFields<Draft>()([
   {
@@ -49,12 +53,15 @@ const fields = defineAgentFormFields<Draft>()([
     label: 'craterAgent.approval.hours',
     valueType: 'number',
     includeCurrentValue: true,
+    usageGuide: hoursGuide,
+    constraints: numberFieldConstraints(jobHoursSchema, 'craterAgent.fieldGuide.hours'),
   },
   {
     path: 'reason',
     label: 'craterAgent.approval.reason',
     valueType: 'string',
     includeCurrentValue: true,
+    usageGuide: reasonGuide,
   },
 ])
 const jobEditFields = fields.filter((field) => field.path !== 'jobName')
@@ -74,9 +81,7 @@ export function ApprovalOrderDraft({
   const jobOrder = !order || order.type === 'job'
   const form = useForm<Draft>({
     resolver: zodResolver(
-      jobOrder
-        ? draftSchema.extend({ jobName: nameSchema, hours: draftSchema.shape.hours.min(1) })
-        : draftSchema
+      jobOrder ? draftSchema.extend({ jobName: nameSchema, hours: jobHoursSchema }) : draftSchema
     ),
     defaultValues: {
       jobName: order?.name ?? '',
@@ -137,14 +142,16 @@ export function ApprovalOrderDraft({
               <Input
                 {...form.register('hours', { valueAsNumber: true })}
                 type="number"
-                min={1}
-                max={8_760}
+                min={jobHoursSchema.minValue ?? undefined}
+                max={jobHoursSchema.maxValue ?? undefined}
               />
+              <p className="text-muted-foreground text-xs">{t(hoursGuide)}</p>
             </label>
           )}
           <label className="block space-y-1 text-sm">
             <span>{t('craterAgent.approval.reason')}</span>
             <Textarea {...form.register('reason')} maxLength={500} />
+            <p className="text-muted-foreground text-xs">{t(reasonGuide)}</p>
           </label>
           <div className="flex gap-2">
             <Button type="submit" disabled={!isValid || isSubmitting}>

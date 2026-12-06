@@ -321,13 +321,13 @@ var (
 // lines and directories can all contain credentials, even without any label.
 func projectAgentLogLine(line string) (category, excerpt string) {
 	if frame := agentTracebackFrame.FindStringSubmatch(line); frame != nil {
-		return "python_traceback", "File " + strconv.Quote(frame[1]) + ", line " + frame[2]
+		return "python_traceback", "File " + quoteAgentLogIdentifier(frame[1]) + ", line " + frame[2]
 	}
 	if module := agentMissingModule.FindStringSubmatch(line); module != nil {
-		return "module_not_found", "ModuleNotFoundError: No module named " + strconv.Quote(module[1])
+		return "module_not_found", "ModuleNotFoundError: No module named " + quoteAgentLogIdentifier(module[1])
 	}
 	if file := agentMissingFile.FindStringSubmatch(line); file != nil {
-		return "file_not_found", "FileNotFoundError: No such file or directory: " + strconv.Quote(file[1])
+		return "file_not_found", "FileNotFoundError: No such file or directory: " + quoteAgentLogIdentifier(file[1])
 	}
 	lower := strings.ToLower(line)
 	category = agentLogCategory(lower)
@@ -345,6 +345,14 @@ func projectAgentLogLine(line string) (category, excerpt string) {
 	default:
 		return category, agentDiagnosticLogText[category]
 	}
+}
+
+// Projected identifiers are length-limited, but can still look like credentials.
+func quoteAgentLogIdentifier(value string) string {
+	if agentCredentialMarker.MatchString(value) {
+		return strconv.Quote("[redacted]")
+	}
+	return strconv.Quote(value)
 }
 
 func agentLogLineWithinWindow(raw string, options *AgentJobLogOptions) (string, bool) {

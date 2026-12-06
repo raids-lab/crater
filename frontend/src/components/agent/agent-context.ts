@@ -23,7 +23,16 @@ export interface AgentFormFieldDescriptor {
   label: string
   valueType: AgentFieldValueType
   description?: string
-  includeCurrentValue?: boolean
+  usageGuide?: string
+  examples?: readonly string[]
+  constraints?: {
+    minimum?: number
+    maximum?: number
+    integer?: boolean
+    unit?: string
+    format?: string
+  }
+  dependencies?: string
 }
 
 export interface AgentFormCapability {
@@ -42,6 +51,8 @@ export interface AgentFormOption {
 export interface AgentFormOptionSet {
   items: AgentFormOption[]
   total: number
+  hasMore?: boolean
+  status?: 'loading' | 'error'
 }
 
 export interface AgentActionContext {
@@ -72,6 +83,7 @@ export interface AgentFormRuntime {
   capability: AgentFormCapability
   fields: readonly AgentFormFieldDescriptor[]
   snapshot: () => Record<string, unknown>
+  defaultValuePaths?: (values: Record<string, unknown>) => string[]
   optionsReady: () => boolean
   optionsStatus?: () => 'loading' | 'ready' | 'error'
   retryOptions?: () => Promise<void>
@@ -95,6 +107,7 @@ export interface AgentPageContext {
     title: string
     fields: readonly AgentFormFieldDescriptor[]
     currentValues: Record<string, unknown>
+    defaultValuePaths?: readonly string[]
     options?: Record<string, AgentFormOptionSet>
   }
   resource?: Omit<AgentResourceContext, 'route'>

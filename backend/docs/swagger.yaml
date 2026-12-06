@@ -2369,6 +2369,10 @@ definitions:
             type: integer
           type: array
         type: object
+      defaultValuePaths:
+        items:
+          type: string
+        type: array
       fields:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor'
@@ -2384,13 +2388,36 @@ definitions:
       title:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints:
+    properties:
+      format:
+        type: string
+      integer:
+        type: boolean
+      maximum:
+        type: number
+      minimum:
+        type: number
+      unit:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor:
     properties:
+      constraints:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints'
+      dependencies:
+        type: string
       description:
         type: string
+      examples:
+        items:
+          type: string
+        type: array
       label:
         type: string
       path:
+        type: string
+      usageGuide:
         type: string
       valueType:
         type: string
@@ -2408,10 +2435,14 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AgentFormOptionSet:
     properties:
+      hasMore:
+        type: boolean
       items:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOption'
         type: array
+      status:
+        type: string
       total:
         type: integer
     type: object
