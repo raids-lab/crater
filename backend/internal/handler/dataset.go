@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -866,9 +867,45 @@ type UpdateDatasetreq struct {
 	DatasetID uint     `json:"datasetID" binding:"required"`
 	Name      string   `json:"name" binding:"required"`
 	Describe  string   `json:"describe" binding:"required"`
-	URL       string   `json:"url" binding:"required"`
-	Tags      []string `json:"tags" `
+	Tags      []string `json:"tags"`
 	WebURL    string   `json:"weburl"`
+	// Set this field to change the registered path within the caller's logical storage space.
+	SelectedURL *string `json:"selectedUrl,omitempty"`
+	// Deprecated: accepted and ignored. Use selectedUrl to change the storage path.
+	URL string `json:"url,omitempty"`
+}
+
+func (req *UpdateDatasetreq) updatedStoragePath(c *gin.Context, token util.JWTMessage) (string, error) {
+	if req.SelectedURL == nil {
+		return "", nil
+	}
+	selected := strings.TrimLeft(*req.SelectedURL, "/")
+	root, _, _ := strings.Cut(selected, "/")
+	if (root != model.UserPath && root != model.AccountPath && root != model.PublicPath) ||
+		!fs.ValidPath(selected) || strings.Contains(selected, `\`) {
+		return "", bizerr.BadRequest.ParameterError.New("invalid selected dataset path")
+	}
+	storagePath, err := redirectDatasetURL(c, selected, token)
+	if err != nil {
+		return "", err
+	}
+	return storagePath, util.ValidateResourcePath(storagePath)
+}
+
+func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
+	var paths []string
+	// Skip unusable legacy paths without trimming spaces that can identify a real directory.
+	if currentPath, err := reclaim.StoragePath(currentURL); err == nil && strings.TrimSpace(currentPath) != "" {
+		// An unchanged legacy collection root already blocks reclaim through its registration.
+		if selectedURL == "" && util.IsBuiltInPublicCollectionRoot(currentPath) {
+			return nil
+		}
+		paths = append(paths, currentPath)
+	}
+	if selectedURL != "" {
+		paths = append(paths, selectedURL)
+	}
+	return paths
 }
 
 // swagger
@@ -883,30 +920,15 @@ type UpdateDatasetreq struct {
 //	@Param			req	body		UpdateDatasetreq			true	"参数描述"
 //	@Success		200	{object}	resputil.Response[string]	"成功返回值描述"
 //	@Failure		400	{object}	resputil.Response[any]		"Request parameter error"
+//	@Failure		409	{object}	resputil.Response[any]	"Dataset registration conflicts with storage reclaim or a concurrent update"
 //	@Failure		500	{object}	resputil.Response[any]		"Other errors"
 //	@Router			/v1/dataset/update [post]
-//
-//nolint:gocyclo // Existing update flow validates path, ownership, and each independently persisted field.
 func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	token := util.GetToken(c)
 	var req UpdateDatasetreq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resputil.BadRequestError(c, err.Error())
 		return
-	}
-	regex := regexp.MustCompile("^/+")
-	url := regex.ReplaceAllString(req.URL, "")
-	var realURL string
-	var urlerr error
-	// 如果更新时未对位置进行更改，则位置还是绝对路径不需要重定向
-	if strings.HasPrefix(url, "public") || strings.HasPrefix(url, "user") || strings.HasPrefix(url, "account") {
-		realURL, urlerr = redirectDatasetURL(c, url, token)
-		if urlerr != nil {
-			resputil.Error(c, urlerr.Error(), resputil.NotSpecified)
-			return
-		}
-	} else {
-		realURL = url
 	}
 	d := query.Dataset
 	dataset, err := d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).First()
@@ -918,11 +940,14 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		resputil.Error(c, "you has no permission to update describe", resputil.InvalidRequest)
 		return
 	}
-	if err := util.ValidateResourcePath(realURL); err != nil {
+	url, err := req.updatedStoragePath(c, token)
+	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, dataset.URL, realURL)
+	paths := datasetUpdateReclaimPaths(dataset.URL, url)
+	ctx := c.Request.Context()
+	use, err := reclaim.BeginUseWithDB(ctx, d.WithContext(ctx).UnderlyingDB(), reclaim.Reference{}, paths...)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -938,24 +963,25 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 	if req.WebURL != "" {
 		tempExtra.WebURL = &req.WebURL
 	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Name, req.Name)
+	changes := map[string]any{
+		"name":     req.Name,
+		"describe": req.Describe,
+		"extra":    datatypes.NewJSONType(tempExtra),
+	}
+	if url != "" {
+		changes["url"] = url
+	}
+	update := d.WithContext(c).Where(d.ID.Eq(req.DatasetID))
+	if reclaim.Protecting() {
+		update = update.Where(d.URL.Eq(dataset.URL))
+	}
+	result, err := update.Updates(changes)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update name: %v", err), resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to update dataset"))
 		return
 	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Describe, req.Describe)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update describe: %v", err), resputil.NotSpecified)
-		return
-	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.URL, realURL)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update URL: %v", err), resputil.NotSpecified)
-		return
-	}
-	_, err = d.WithContext(c).Where(d.ID.Eq(req.DatasetID)).Update(d.Extra, tempExtra)
-	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to update Extra: %v", err), resputil.NotSpecified)
+	if result.RowsAffected == 0 {
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("Dataset registration changed. Reload it and try again."))
 		return
 	}
 	resputil.Success(c, "Successfully update dataset describe")
