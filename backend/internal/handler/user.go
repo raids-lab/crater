@@ -504,7 +504,7 @@ func (mgr *UserMgr) GetUser(c *gin.Context) {
 	userResp := UserDetailResp{
 		ID:           user.ID,
 		Name:         user.Name,
-		Nickname:     user.Nickname,
+		Nickname:     visibleUserNickname(c, user.ID, user.Name, user.Nickname),
 		Role:         user.Role,
 		Status:       user.Status,
 		Banned:       service.IsUserBanned(user.BannedTimestamp),

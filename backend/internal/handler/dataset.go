@@ -1007,6 +1007,9 @@ func (mgr *DatasetMgr) ListUsersOutOfDataset(c *gin.Context) {
 		resputil.Error(c, fmt.Sprintf("Get UserDataset failed, detail: %v", err), resputil.NotSpecified)
 		return
 	}
+	for i := range resp {
+		resp[i].Nickname = visibleUserNickname(c, resp[i].ID, resp[i].Name, resp[i].Nickname)
+	}
 	resputil.Success(c, resp)
 }
 
@@ -1066,7 +1069,7 @@ func (mgr *DatasetMgr) ListUserOfDataset(c *gin.Context) {
 	for i := range resp {
 		resp[i].IsOwner = resp[i].ID == dataset.UserID
 		attributes := resp[i].UserInfo.Data()
-		resp[i].UserInfo = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Nickname, &attributes))
+		resp[i].UserInfo = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	resputil.Success(c, resp)
 }

@@ -26,7 +26,7 @@ func TestUserFieldsAudiencePrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"group": {ShowToAll: true}, "phone": {}, "createdAt": {}}
+	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"group": {ShowToAll: true}, "phone": {}, "createdAt": {}, "nickname": {}}
 	for _, tc := range []struct {
 		name    string
 		role    model.Role
@@ -47,6 +47,13 @@ func TestUserFieldsAudiencePrivacy(t *testing.T) {
 			var body struct{ Data map[string]any }
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
+			}
+			wantNickname := user.Name
+			if tc.private {
+				wantNickname = "canonical"
+			}
+			if body.Data["nickname"] != wantNickname {
+				t.Fatalf("nickname disclosed incorrectly: %v", body.Data)
 			}
 			if body.Data["group"] != "NCG" {
 				t.Fatal("public field omitted")

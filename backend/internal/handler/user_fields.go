@@ -22,14 +22,24 @@ func (mgr *SystemConfigMgr) GetUserFields(c *gin.Context) {
 	resputil.Success(c, config.GetConfig().UserFieldPresentation())
 }
 
+// visibleUserNickname falls back to the login name when the profile field is private or disabled.
+func visibleUserNickname(c *gin.Context, id uint, name, nickname string) string {
+	token := util.GetToken(c)
+	privileged := token.RolePlatform == model.RoleAdmin || token.UserID == id
+	if nickname != "" && config.GetConfig().UserFieldVisible("nickname", privileged) {
+		return nickname
+	}
+	return name
+}
+
 // visibleUserAttributes is shared by detail, membership and dataset responses.
 // Never return private profile fields through a secondary user listing.
-func visibleUserAttributes(c *gin.Context, id uint, nickname string, original *model.UserAttribute) model.UserAttribute {
+func visibleUserAttributes(c *gin.Context, id uint, name, nickname string, original *model.UserAttribute) model.UserAttribute {
 	attributes := *original
 	token := util.GetToken(c)
 	privileged := token.RolePlatform == model.RoleAdmin || token.UserID == id
 	cfg := config.GetConfig()
-	attributes.Nickname = nickname
+	attributes.Nickname = visibleUserNickname(c, id, name, nickname)
 	if !cfg.UserFieldVisible("email", privileged) {
 		attributes.Email = nil
 	}

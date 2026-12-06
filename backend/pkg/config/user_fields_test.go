@@ -18,6 +18,7 @@ func TestUserFieldsEnablementAndMappingValidation(t *testing.T) {
 	if !cfg.UserFieldVisible("phone", true) || cfg.UserFieldVisible("phone", false) || !cfg.UserFieldVisible("group", false) {
 		t.Fatal("privacy must depend on enablement and audience")
 	}
+	cfg.Auth.LDAP.Enable = true
 	cfg.Auth.LDAP.AttributeMapping.Phone = "telephoneNumber"
 	if len(cfg.validateUserFields()) != 0 {
 		t.Fatal("enabled mapped phone rejected")
@@ -35,5 +36,26 @@ func TestUserFieldsEnablementAndMappingValidation(t *testing.T) {
 	cfg.UserFields["unknown"] = UserFieldConfig{}
 	if len(cfg.validateUserFields()) != 1 {
 		t.Fatal("unknown fields must fail validation")
+	}
+}
+
+func TestUserFieldsDisabledLDAPLegacyMapping(t *testing.T) {
+	cfg := &Config{}
+	cfg.Auth.LDAP.AttributeMapping.Email = "mail"
+	if problems := cfg.validateUserFields(); len(problems) != 0 {
+		t.Fatalf("disabled LDAP must accept legacy Chart mapping: %v", problems)
+	}
+	cfg.UserFields = map[string]UserFieldConfig{"unknown": {}}
+	if problems := cfg.validateUserFields(); len(problems) != 1 || !strings.Contains(problems[0], "userFields.unknown") {
+		t.Fatalf("disabled LDAP must still validate supported fields: %v", problems)
+	}
+	cfg.UserFields = nil
+	cfg.Auth.LDAP.Enable = true
+	if problems := cfg.validateUserFields(); len(problems) != 1 || !strings.Contains(problems[0], "userFields.email") {
+		t.Fatalf("enabled LDAP must reject mapping to a disabled field: %v", problems)
+	}
+	cfg.UserFields = map[string]UserFieldConfig{"email": {}}
+	if problems := cfg.validateUserFields(); len(problems) != 0 {
+		t.Fatalf("enabled email mapping rejected: %v", problems)
 	}
 }

@@ -2036,7 +2036,7 @@ func (mgr *AccountMgr) getUsersInAccountPage(
 	}
 	for i := range items {
 		attributes := items[i].Attributes.Data()
-		items[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, items[i].ID, items[i].Nickname, &attributes))
+		items[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, items[i].ID, items[i].Name, items[i].Nickname, &attributes))
 	}
 	return items, total, nil
 }
@@ -2213,7 +2213,7 @@ func (mgr *AccountMgr) getUsersOutOfAccount(c *gin.Context, accountID uint) ([]U
 	}
 	for i := range resp {
 		attributes := resp[i].Attributes.Data()
-		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Nickname, &attributes))
+		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	return resp, nil
 }

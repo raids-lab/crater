@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run authentication tests without loading developer credentials or connecting to
-# the cluster database. Go overlays change only startup configuration loading and
-# operation-log migration in the test build; authentication code is unchanged.
+# the cluster database. A Go overlay changes only configuration loading in the
+# test build; authentication code is unchanged.
 set -euo pipefail
 
 backend_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,9 +14,6 @@ import tempfile
 
 root = Path(sys.argv[1])
 replacements = {
-    "internal/service/operation_log.go": (
-        "func init() {", "func migrateOperationLogsForAuthTests() {"
-    ),
     "pkg/config/config.go": (
         "config = initConfig()", "config = &Config{}"
     ),

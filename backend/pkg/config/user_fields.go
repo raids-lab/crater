@@ -62,6 +62,9 @@ func (c *Config) validateUserFields() []string {
 			problems = append(problems, fmt.Sprintf("userFields.%s is not a supported user field", key))
 		}
 	}
+	if !c.Auth.LDAP.Enable {
+		return problems
+	}
 	for key, mapping := range c.LDAPProfileMappings() {
 		if mapping != "" && !c.UserFieldEnabled(key) {
 			problems = append(problems, fmt.Sprintf("auth.ldap.attributeMapping.%s requires userFields.%s to be enabled", key, key))

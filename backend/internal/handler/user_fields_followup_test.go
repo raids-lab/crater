@@ -24,7 +24,7 @@ func TestUserFieldsProjectCandidatePrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"phone": {}}
+	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"phone": {}, "nickname": {}}
 	for _, tc := range []struct {
 		name            string
 		role            model.Role
@@ -38,6 +38,11 @@ func TestUserFieldsProjectCandidatePrivacy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config.GetConfig().UserFields["phone"] = config.UserFieldConfig{ShowToAll: tc.public}
+			config.GetConfig().UserFields["nickname"] = config.UserFieldConfig{ShowToAll: tc.public}
+			wantNickname := user.Name
+			if tc.visible {
+				wantNickname = "project candidate"
+			}
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			util.SetJWTContext(c, util.JWTMessage{UserID: tc.id, RolePlatform: tc.role})
 			rows, err := (&AccountMgr{}).getUsersOutOfAccount(c, model.DefaultAccountID+1)
@@ -48,7 +53,7 @@ func TestUserFieldsProjectCandidatePrivacy(t *testing.T) {
 				t.Fatalf("unexpected candidates: %+v", rows)
 			}
 			attr := rows[0].Attributes.Data()
-			if (attr.Phone != nil) != tc.visible || attr.Nickname != "project candidate" {
+			if (attr.Phone != nil) != tc.visible || attr.Nickname != wantNickname {
 				t.Fatalf("unexpected profile: %+v", attr)
 			}
 
@@ -65,7 +70,7 @@ func TestUserFieldsProjectCandidatePrivacy(t *testing.T) {
 				t.Fatalf("unexpected members: %+v, total=%d, err=%v", members, total, err)
 			}
 			member := members[0].Attributes.Data()
-			if (member.Phone != nil) != tc.visible || member.Nickname != "project candidate" {
+			if (member.Phone != nil) != tc.visible || member.Nickname != wantNickname {
 				t.Fatalf("paged member disclosed wrong profile: %+v", member)
 			}
 		})
@@ -85,6 +90,7 @@ func TestUserFieldsDatasetCandidatesUseCanonicalColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"nickname": {}}
 	// No copied ID/name; stale nickname and private fields must never drive this response.
 	if err := db.Model(user).Updates(map[string]any{"nickname": "canonical nickname", "attributes": datatypes.NewJSONType(model.UserAttribute{Nickname: "stale", Phone: ptr.To("private")})}).Error; err != nil {
 		t.Fatal(err)

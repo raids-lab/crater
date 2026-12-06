@@ -43,9 +43,11 @@ backendConfig:
 
 Administrators see every enabled column, including empty columns, and can hide columns locally. Expiration and creation/sign-in times are read-only; administrators can maintain other enabled fields. `showToAll` defaults to `false`. The backend omits disabled or private configurable fields from other users' detail, project membership and dataset membership responses. Administrators and the subject can read enabled private fields. Users may change only their avatar and verified email.
 
+Nicknames also follow field enablement and `showToAll`: user details, project members and dataset user endpoints fall back to the username when the nickname is hidden or empty. With LDAP disabled, legacy profile mappings such as `email: "mail"` do not trigger cross-validation.
+
 ## Directory synchronization
 
-LDAP profile mappings must be a subset of enabled fields; validation names any missing field. Existing username, display-name and UID/GID mappings are exempt. The example's `department` and `title` are deployment conventions; verify directory data first.
+When LDAP is enabled, profile mappings must be a subset of enabled fields; validation names any missing field. Existing username, display-name and UID/GID mappings are exempt. The example's `department` and `title` are deployment conventions; verify directory data first.
 
 No mapping preserves manually maintained values. A configured mapping overwrites the value at the next LDAP login, including clearing it when the directory is empty. Verified email keeps its existing protection. Directory-managed form inputs show a warning. Clients submit changed keys only; database updates merge those keys atomically to preserve concurrent edits. All nickname reads use `users.nickname`; actual changes also update the compatibility nickname in existing extension data, with no writes on reads.
 
