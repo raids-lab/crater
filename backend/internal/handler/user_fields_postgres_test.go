@@ -54,6 +54,7 @@ func newLocalProfilePostgres(t *testing.T) *gorm.DB {
 }
 
 func TestUserFieldsPostgresAtomicMerge(t *testing.T) {
+	const canonicalNickname = "canonical"
 	tx := newLocalProfilePostgres(t)
 	user := model.User{Name: "synthetic-review", Space: "synthetic-review", Nickname: "old", Attributes: datatypes.NewJSONType(model.UserAttribute{Phone: ptr.To("old"), Identity: ptr.To("intern")})}
 	if err := tx.Create(&user).Error; err != nil {
@@ -62,14 +63,14 @@ func TestUserFieldsPostgresAtomicMerge(t *testing.T) {
 	if err := service.PatchUserProfile(t.Context(), user.Name, map[string]any{"phone": "new"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.PatchUserProfile(t.Context(), user.Name, map[string]any{"identity": "PhD", "nickname": "canonical"}, nil); err != nil {
+	if err := service.PatchUserProfile(t.Context(), user.Name, map[string]any{"identity": "PhD", "nickname": canonicalNickname}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.First(&user, user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	data := user.Attributes.Data()
-	if user.Nickname != "canonical" || data.Nickname != "canonical" || *data.Phone != "new" || *data.Identity != "PhD" {
+	if user.Nickname != canonicalNickname || data.Nickname != canonicalNickname || *data.Phone != "new" || *data.Identity != "PhD" {
 		t.Fatal("PostgreSQL merge lost fields")
 	}
 	if err := service.PatchUserProfile(t.Context(), user.Name, map[string]any{"phone": nil}, nil); err != nil {
