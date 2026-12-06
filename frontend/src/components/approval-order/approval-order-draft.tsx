@@ -17,27 +17,23 @@ import {
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
 
-import {
-  type ApprovalOrder,
-  createApprovalOrder,
-  updateApprovalOrder,
-} from '@/services/api/approvalorder'
+import { type ApprovalOrder, updateApprovalOrder } from '@/services/api/approvalorder'
 import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
-const nameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(253)
-  .regex(/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/)
-const draftSchema = z.object({
+import {
+  approvalOrderHoursSchema,
+  jobLockHoursSchema,
+  jobLockReasonMaxLength,
+  jobLockRequestSchema,
+  useJobLockRequest,
+} from './use-job-lock-request'
+
+const datasetDraftSchema = jobLockRequestSchema.extend({
   jobName: z.string().trim().min(1).max(256),
-  hours: z.number().int().min(0).max(8_760),
-  reason: z.string().trim().min(1).max(500),
+  hours: approvalOrderHoursSchema,
 })
 
-type Draft = z.infer<typeof draftSchema>
-const jobHoursSchema = draftSchema.shape.hours.min(1)
+type Draft = z.infer<typeof jobLockRequestSchema>
 const hoursGuide = 'craterAgent.fieldGuide.approvalHours'
 const reasonGuide = 'craterAgent.fieldGuide.approvalReason'
 
@@ -54,7 +50,7 @@ const fields = defineAgentFormFields<Draft>()([
     valueType: 'number',
     includeCurrentValue: true,
     usageGuide: hoursGuide,
-    constraints: numberFieldConstraints(jobHoursSchema, 'craterAgent.fieldGuide.hours'),
+    constraints: numberFieldConstraints(jobLockHoursSchema, 'craterAgent.fieldGuide.hours'),
   },
   {
     path: 'reason',
@@ -78,11 +74,10 @@ export function ApprovalOrderDraft({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const { submitJobLock } = useJobLockRequest()
   const jobOrder = !order || order.type === 'job'
   const form = useForm<Draft>({
-    resolver: zodResolver(
-      jobOrder ? draftSchema.extend({ jobName: nameSchema, hours: jobHoursSchema }) : draftSchema
-    ),
+    resolver: zodResolver(jobOrder ? jobLockRequestSchema : datasetDraftSchema),
     defaultValues: {
       jobName: order?.name ?? '',
       hours: order?.content?.approvalorderExtensionHours ?? 0,
@@ -101,20 +96,19 @@ export function ApprovalOrderDraft({
 
   const submit = form.handleSubmit(async (draft) => {
     try {
-      const payload = {
-        name: order?.name ?? draft.jobName,
-        type: order?.type ?? 'job',
-        status: 'Pending',
-        approvalorderTypeID: order?.content.approvalorderTypeID ?? 1,
-        approvalorderReason: draft.reason,
-        approvalorderExtensionHours: draft.hours,
-      }
       if (order) {
-        await updateApprovalOrder(order.id, payload)
-      } else {
-        await createApprovalOrder(payload)
+        await updateApprovalOrder(order.id, {
+          name: order.name,
+          type: order.type,
+          status: 'Pending',
+          approvalorderTypeID: order.content.approvalorderTypeID ?? 1,
+          approvalorderReason: draft.reason,
+          approvalorderExtensionHours: draft.hours,
+        })
+        void invalidateApprovalOrderLists(queryClient)
+      } else if (!(await submitJobLock(draft))) {
+        return
       }
-      void invalidateApprovalOrderLists(queryClient)
       toast.success(t(order ? 'craterAgent.approval.updated' : 'jobLock.requestCreated'))
       onSaved?.()
       onClose()
@@ -142,15 +136,15 @@ export function ApprovalOrderDraft({
               <Input
                 {...form.register('hours', { valueAsNumber: true })}
                 type="number"
-                min={jobHoursSchema.minValue ?? undefined}
-                max={jobHoursSchema.maxValue ?? undefined}
+                min={jobLockHoursSchema.minValue ?? undefined}
+                max={jobLockHoursSchema.maxValue ?? undefined}
               />
               <p className="text-muted-foreground text-xs">{t(hoursGuide)}</p>
             </label>
           )}
           <label className="block space-y-1 text-sm">
             <span>{t('craterAgent.approval.reason')}</span>
-            <Textarea {...form.register('reason')} maxLength={500} />
+            <Textarea {...form.register('reason')} maxLength={jobLockReasonMaxLength} />
             <p className="text-muted-foreground text-xs">{t(reasonGuide)}</p>
           </label>
           <div className="flex gap-2">

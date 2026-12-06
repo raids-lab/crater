@@ -41,8 +41,7 @@ import { listCapabilityScenarios } from "../prompts/capability-scenarios.js";
 import { modelMetadataSchema } from "../prompts/model-metadata.js";
 import { selectSkill } from "../skills/select.js";
 import { resolveAccessibleTools, toolAccessSchema } from "../tools/access.js";
-import { platformReadTools } from "../tools/names.js";
-import { selectSkillTools } from "../tools/registry.js";
+import { getReadToolMetadata, selectSkillTools } from "../tools/registry.js";
 
 const chatBodySchema = z.object({
   runId: z.uuid(),
@@ -67,7 +66,6 @@ const titleBodySchema = z.object({
 });
 
 const runCompletionAttemptTimeoutMs = 5_000;
-const platformReadToolNames = new Set<string>(platformReadTools);
 const confirmationToolNames = new Set([
   "navigate_to_page",
   "navigate_to_job_detail",
@@ -444,7 +442,8 @@ class MissingReadOnlyAnswerError extends Error {}
 function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
   const lastRead = parts.findLastIndex(
     (part) =>
-      isToolUIPart(part) && platformReadToolNames.has(getToolName(part)),
+      isToolUIPart(part) &&
+      getReadToolMetadata(getToolName(part)) !== undefined,
   );
   if (
     lastRead === -1 ||
@@ -487,7 +486,7 @@ function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
   return parts.some(
     (part) =>
       isToolUIPart(part) &&
-      platformReadToolNames.has(getToolName(part)) &&
+      getReadToolMetadata(getToolName(part)) !== undefined &&
       part.state === "output-available" &&
       hasReadResult(part.output),
   )
@@ -496,18 +495,12 @@ function readOnlyAnswerError(parts: UIMessage["parts"]): string | undefined {
 }
 
 function hasReadResult(output: unknown): boolean {
-  if (typeof output !== "object" || output === null) return true;
-  if ("executionStatus" in output) {
-    if (
-      output.executionStatus === "failed" ||
-      output.executionStatus === "skipped"
-    )
-      return false;
-    if (output.executionStatus === "reused" && "data" in output)
-      return hasReadResult(output.data);
-  }
-  return !(
-    "dataAvailability" in output && output.dataAvailability === "unavailable"
+  return (
+    typeof output === "object" &&
+    output !== null &&
+    "dataAvailability" in output &&
+    (output.dataAvailability === "complete" ||
+      output.dataAvailability === "partial")
   );
 }
 

@@ -48,7 +48,9 @@ type jobGPUObservations struct {
 func classifyLowGPUUsageJobs(ctx context.Context, clients *Clients, req *CleanLowGPUUsageRequest) (lowGPUCandidates, error) {
 	namespace := config.GetConfig().Namespaces.Job
 	at := time.Now()
-	cleanup, reminder, err := clients.PromClient.QueryGPUUsageWindows(ctx, namespace, req.TimeRange+req.WaitTime, req.TimeRange, req.Util, at)
+	cleanup, reminder, err := clients.PromClient.QueryGPUUsageWindows(
+		ctx, namespace, req.DeletionLookbackMinutes(), req.TimeRange, req.Util, at,
+	)
 	if err != nil {
 		return lowGPUCandidates{}, err
 	}

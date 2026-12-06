@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -28,6 +27,19 @@ var agentCleanupRules = []string{
 type agentPlatformPolicyQuery struct {
 	Topic   string `form:"topic,default=all" binding:"oneof=all cleanup tensorboard limits"`
 	JobName string `form:"jobName" binding:"max=253"`
+}
+
+type agentCleanupRule struct {
+	*model.CronJobConfig
+	config cleaner.CleanupRequest
+}
+
+func newAgentCleanupRule(row *model.CronJobConfig) agentCleanupRule {
+	rule := agentCleanupRule{CronJobConfig: row}
+	if cfg, err := cleaner.DecodeCleanupRequest(row.Name, row.Config); err == nil {
+		rule.config = cfg
+	}
+	return rule
 }
 
 func (mgr *AgentMgr) agentPlatformPolicies(c *gin.Context, claims *service.AgentContextClaims, opts agentPlatformPolicyQuery) (any, error) {
@@ -75,19 +87,16 @@ func (mgr *AgentMgr) agentPlatformPolicies(c *gin.Context, claims *service.Agent
 
 func (mgr *AgentMgr) readAgentGPUCleanup(
 	ctx context.Context, claims *service.AgentContextClaims, job *service.AgentJobCleanupEvidence,
-	configs []*model.CronJobConfig, at time.Time,
+	configs []agentCleanupRule, at time.Time,
 ) gin.H {
 	if job.Status != string(batch.Running) || job.Lock.Active {
 		return nil
 	}
 	for _, row := range configs {
-		if row.Name == cleaner.CLEAN_LOW_GPU_USAGE_JOB && !row.IsSuspended() {
-			parameters := agentCleanupParameters(row)
-			if minutes, ok := parameters["deletionLookbackMinutes"].(int); ok {
-				threshold := parameters["thresholdPercent"].(int)
-				return gin.H{"source": "Prometheus DCGM, maximum-utilization cleanup predicate",
-					"deletionWindow": mgr.diagnostics.GetJobGPUCleanupEvidence(ctx, claims, mgr.agentMonitor, job.Name, minutes, threshold, at)}
-			}
+		if cfg, ok := row.config.(*cleaner.CleanLowGPUUsageRequest); ok && !row.IsSuspended() {
+			return gin.H{"source": "Prometheus DCGM, maximum-utilization cleanup predicate",
+				"deletionWindow": mgr.diagnostics.GetJobGPUCleanupEvidence(
+					ctx, claims, mgr.agentMonitor, job.Name, cfg.DeletionLookbackMinutes(), cfg.Util, at)}
 		}
 	}
 	return nil
@@ -102,32 +111,36 @@ var agentJobCleanupEffects = map[string]string{
 	"lock":            "A future lock expiry protects the job from these automatic cleaners. An approval request alone grants no lock.",
 }
 
-func (mgr *AgentMgr) readAgentCleanupRules(ctx context.Context) ([]gin.H, []*model.CronJobConfig, string) {
+func (mgr *AgentMgr) readAgentCleanupRules(ctx context.Context) ([]gin.H, []agentCleanupRule, string) {
 	if mgr.cronJobs == nil {
 		return nil, nil, agentReadUnavailable
 	}
-	configs, err := mgr.cronJobs.GetCronjobConfigs(ctx, agentCleanupRules, []model.CronJobType{model.CronJobTypeCleanerFunc}, nil, nil)
+	configs, err := mgr.cronJobs.GetSavedCronjobConfigs(ctx, agentCleanupRules, []model.CronJobType{model.CronJobTypeCleanerFunc}, nil, nil)
 	if err != nil {
 		return nil, nil, agentReadUnavailable
 	}
 	schedules, known := mgr.cronJobs.ScheduleStates()
 	rules := make([]gin.H, 0, len(agentCleanupRules))
+	effective := make([]agentCleanupRule, 0, len(configs))
 	for _, name := range agentCleanupRules {
 		rule := gin.H{"id": name, "configStatus": "not_configured", "scheduleStatus": "unknown"}
 		if known {
 			setAgentRuleSchedule(rule, schedules[name])
 		}
 		for _, row := range configs {
-			if row.Name == name {
-				rule["configStatus"], rule["suspended"] = row.Status, row.IsSuspended()
-				rule["cronSpec"], rule["schedulerTimezone"] = row.Spec, mgr.cronJobs.Timezone()
-				rule["parameters"] = agentCleanupParameters(row)
-				break
+			if row.Name != name {
+				continue
 			}
+			rule["configStatus"], rule["suspended"] = row.Status, row.IsSuspended()
+			rule["cronSpec"], rule["schedulerTimezone"] = row.Spec, mgr.cronJobs.Timezone()
+			decoded := newAgentCleanupRule(row)
+			rule["parameters"] = agentCleanupParameters(decoded.config)
+			effective = append(effective, decoded)
+			break
 		}
 		rules = append(rules, rule)
 	}
-	return rules, configs, service.AgentEvidenceAvailable
+	return rules, effective, service.AgentEvidenceAvailable
 }
 
 func setAgentRuleSchedule(rule gin.H, state cronjob.ScheduleState) {
@@ -141,35 +154,26 @@ func setAgentRuleSchedule(rule gin.H, state cronjob.ScheduleState) {
 	}
 }
 
-func agentCleanupParameters(row *model.CronJobConfig) gin.H {
-	switch row.Name {
-	case cleaner.CLEAN_LOW_GPU_USAGE_JOB:
-		var cfg cleaner.CleanLowGPUUsageRequest
-		if json.Unmarshal(row.Config, &cfg) == nil && cfg.TimeRange > 0 && cfg.WaitTime > 0 {
-			return gin.H{"monitoringWindowMinutes": cfg.TimeRange, "thresholdPercent": cfg.Util,
-				"waitAfterReminderMinutes": cfg.WaitTime, "deletionLookbackMinutes": cfg.TimeRange + cfg.WaitTime,
-				"appliesTo": "Volcano jobs with monitored GPU Pods; checks maximum utilization and a sample at the start of the lookback"}
-		}
-	case cleaner.CLEAN_LONG_TIME_RUNNING_JOB:
-		var cfg cleaner.CleanLongTimeRunningJobsRequest
-		if json.Unmarshal(row.Config, &cfg) == nil &&
-			(cfg.BatchDays == nil || *cfg.BatchDays > 0) && (cfg.InteractiveDays == nil || *cfg.InteractiveDays > 0) {
-			return gin.H{"batchDays": ptr.Deref(cfg.BatchDays, 0), "interactiveDays": ptr.Deref(cfg.InteractiveDays, 0),
-				"batchDaysDefaulted": cfg.BatchDays == nil, "interactiveDaysDefaulted": cfg.InteractiveDays == nil,
-				"reminderLeadHours": cleaner.LongRunningReminderLead.Hours(),
-				"appliesTo":         "Running Volcano jobs; Jupyter and Web IDE use the interactive threshold"}
-		}
+func agentCleanupParameters(config cleaner.CleanupRequest) gin.H {
+	switch cfg := config.(type) {
+	case *cleaner.CleanLowGPUUsageRequest:
+		return gin.H{"monitoringWindowMinutes": cfg.TimeRange, "thresholdPercent": cfg.Util,
+			"waitAfterReminderMinutes": cfg.WaitTime, "deletionLookbackMinutes": cfg.DeletionLookbackMinutes(),
+			"appliesTo": "Volcano jobs with monitored GPU Pods; checks maximum utilization and a sample at the start of the lookback"}
+	case *cleaner.CleanLongTimeRunningJobsRequest:
+		return gin.H{"batchDays": ptr.Deref(cfg.BatchDays, 0), "interactiveDays": ptr.Deref(cfg.InteractiveDays, 0),
+			"batchEnabled": cfg.BatchDays != nil, "interactiveEnabled": cfg.InteractiveDays != nil,
+			"reminderLeadHours": cleaner.LongRunningReminderLead.Hours(),
+			"appliesTo":         "Running Volcano jobs; Jupyter and Web IDE use the interactive threshold"}
+	case *cleaner.CancelWaitingJobsRequest:
+		return gin.H{"waitMinutes": cfg.WaitMinitues, "jobTypes": []model.JobType{cfg.EffectiveJobType()},
+			"jobTypesDefaulted": len(cfg.JobTypes) == 0, "appliesTo": "Pending jobs without scheduling evidence; no reminder"}
 	default:
-		var cfg cleaner.CancelWaitingJobsRequest
-		if json.Unmarshal(row.Config, &cfg) == nil && cfg.WaitMinitues > 0 {
-			return gin.H{"waitMinutes": cfg.WaitMinitues, "jobTypes": []model.JobType{cleaner.WaitingPolicyJobType(row.Name)},
-				"jobTypesDefaulted": len(cfg.JobTypes) == 0, "appliesTo": "Pending jobs without scheduling evidence; no reminder"}
-		}
+		return gin.H{"status": agentReadUnavailable}
 	}
-	return gin.H{"status": agentReadUnavailable}
 }
 
-func checkAgentCleanupRules(job *service.AgentJobCleanupEvidence, configs []*model.CronJobConfig, now time.Time) map[string]string {
+func checkAgentCleanupRules(job *service.AgentJobCleanupEvidence, configs []agentCleanupRule, now time.Time) map[string]string {
 	checks := make(map[string]string, len(configs))
 	for _, rule := range configs {
 		var status string
@@ -178,44 +182,38 @@ func checkAgentCleanupRules(job *service.AgentJobCleanupEvidence, configs []*mod
 		} else if job.Lock.Active {
 			status = "protected_by_lock"
 		} else {
-			status = checkAgentCleanupThreshold(job, rule, now)
+			status = checkAgentCleanupThreshold(job, rule.config, now)
 		}
 		checks[rule.Name] = status
 	}
 	return checks
 }
 
-func checkAgentCleanupThreshold(job *service.AgentJobCleanupEvidence, rule *model.CronJobConfig, now time.Time) string {
-	params := agentCleanupParameters(rule)
-	if params["status"] == agentReadUnavailable {
-		return agentReadUnavailable
-	}
-	switch rule.Name {
-	case cleaner.CLEAN_LOW_GPU_USAGE_JOB:
+func checkAgentCleanupThreshold(job *service.AgentJobCleanupEvidence, config cleaner.CleanupRequest, now time.Time) string {
+	switch cfg := config.(type) {
+	case *cleaner.CleanLowGPUUsageRequest:
 		return "needs_cleaner_window_gpu_samples"
-	case cleaner.CLEAN_LONG_TIME_RUNNING_JOB:
+	case *cleaner.CleanLongTimeRunningJobsRequest:
 		if job.Status != string(batch.Running) || job.RunningSince == nil {
 			return "running_age_not_established"
 		}
-		days := params["batchDays"].(int)
-		if job.Type == model.JobTypeJupyter || job.Type == model.JobTypeWebIDE {
-			days = params["interactiveDays"].(int)
-		}
-		if now.Sub(*job.RunningSince).Hours() > 24*float64(days) {
+		if cfg.ExceedsRuntime(job.Type, now.Sub(*job.RunningSince), 0) {
 			return "runtime_threshold_met"
 		}
 		return "below_runtime_threshold"
-	default:
-		if job.Status != string(batch.Pending) || !slices.Contains(params["jobTypes"].([]model.JobType), job.Type) {
+	case *cleaner.CancelWaitingJobsRequest:
+		if job.Status != string(batch.Pending) || job.Type != cfg.EffectiveJobType() {
 			return "outside_waiting_scope"
 		}
 		if job.CreatedAt.IsZero() {
 			return "wait_age_unknown"
 		}
-		if now.Sub(job.CreatedAt).Minutes() > float64(params["waitMinutes"].(int)) {
+		if job.CreatedAt.Before(cfg.WaitingCutoff(now)) {
 			return "wait_threshold_met_needs_live_scheduling_check"
 		}
 		return "below_wait_threshold"
+	default:
+		return agentReadUnavailable
 	}
 }
 

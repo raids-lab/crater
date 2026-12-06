@@ -2495,21 +2495,27 @@ func (mgr *ModelDownloadMgr) ListDownloads(c *gin.Context) {
 	resputil.Success(c, response)
 }
 
+func downloadListQuery(ctx context.Context, conn *query.Query, category string, statuses []string, search string) query.IModelDownloadDo {
+	q := conn.ModelDownload
+	db := q.WithContext(ctx)
+	if category != "" {
+		db = db.Where(q.Category.Eq(category))
+	}
+	if len(statuses) > 0 {
+		db = db.Where(q.Status.In(statuses...))
+	}
+	if search != "" {
+		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(search)))
+	}
+	return db
+}
+
 // readDownloadList reads records, creator preloads and requester associations on the supplied connection.
 func (mgr *ModelDownloadMgr) readDownloadList(
 	c *gin.Context, conn *query.Query, request modelDownloadPageQuery, statuses []string,
 ) ([]ModelDownloadResp, int64, error) {
 	q := conn.ModelDownload
-	db := q.WithContext(c.Request.Context()).Preload(q.Creator)
-	if request.Category != "" {
-		db = db.Where(q.Category.Eq(request.Category))
-	}
-	if len(statuses) > 0 {
-		db = db.Where(q.Status.In(statuses...))
-	}
-	if request.Search != "" {
-		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(request.Search)))
-	}
+	db := downloadListQuery(c.Request.Context(), conn, request.Category, statuses, request.Search).Preload(q.Creator)
 	if c.Request.URL.Query().Has("page_size") && request.Sort == "-updatedAt" {
 		// An unset timestamp is serialized as Go's zero time. Sort both forms
 		// together before paging so the ID tie-breaker matches the CLI list.

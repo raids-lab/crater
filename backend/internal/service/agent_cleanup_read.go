@@ -108,17 +108,20 @@ func (s *AgentJobDiagnosticService) GetJobCleanupEvidence(
 	if job.CreationTimestamp.IsZero() {
 		return result, nil
 	}
-	// Only exact job names in successful cleaner deletion results are evidence.
-	// Never expose record contents for jobs other than the authorized target.
+	// The cleaner records confirmed deletions even if the run partially fails or is canceled.
+	// Match the authorized job exactly and return only its policy and execution time.
 	deleted, err := json.Marshal(map[string][]string{"deleted": {job.JobName}})
 	if err != nil {
 		return result, nil
 	}
 	const maxCleanupRecords = 4
+	statuses := []model.CronJobRecordStatus{
+		model.CronJobRecordStatusSuccess, model.CronJobRecordStatusPartial, model.CronJobRecordStatusCanceled,
+	}
 	err = s.db.WithContext(ctx).Model(&model.CronJobRecord{}).
 		Select("name AS rule, execute_time AS executed_at").
-		Where("name IN ? AND status = ? AND execute_time >= ? AND job_data @> CAST(? AS jsonb)",
-			rules, model.CronJobRecordStatusSuccess, job.CreationTimestamp, string(deleted)).
+		Where("name IN ? AND status IN ? AND execute_time >= ? AND job_data @> CAST(? AS jsonb)",
+			rules, statuses, job.CreationTimestamp, string(deleted)).
 		Order("execute_time DESC").Limit(maxCleanupRecords).Scan(&result.Records).Error
 	if err == nil {
 		result.RecordStatus = "no_matching_record"

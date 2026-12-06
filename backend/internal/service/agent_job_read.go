@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"regexp"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -11,8 +10,6 @@ import (
 
 	"github.com/raids-lab/crater/internal/bizerr"
 )
-
-var agentImageReference = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,511}(@sha256:[a-fA-F0-9]{64})?$")
 
 // GetJobAdmissionConfig supplies the existing job specification to the read-only admission check.
 func (s *AgentJobDiagnosticService) GetJobAdmissionConfig(
@@ -26,14 +23,6 @@ func (s *AgentJobDiagnosticService) GetJobAdmissionConfig(
 		return nil, bizerr.Forbidden.PermissionDenied.New("the job must belong to the current active account")
 	}
 	return job.Attributes.Data(), nil
-}
-
-// AgentImageReference allows registry image references and excludes URL userinfo.
-func AgentImageReference(value string) string {
-	if !agentImageReference.MatchString(value) {
-		return ""
-	}
-	return value
 }
 
 type agentJobContainer struct {

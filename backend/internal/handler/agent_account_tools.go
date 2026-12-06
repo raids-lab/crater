@@ -67,27 +67,24 @@ func agentCurrentAccount(c *gin.Context, claims *service.AgentContextClaims, _ s
 }
 
 func agentListMyAccounts(c *gin.Context, claims *service.AgentContextClaims, page agentCatalogPage) (any, error) {
-	db := query.GetDB().WithContext(c.Request.Context()).Model(&model.UserAccount{}).
-		Joins("JOIN accounts ON accounts.id = user_accounts.account_id AND accounts.deleted_at IS NULL").
-		Where("user_accounts.user_id = ?", claims.UserID)
-	db = agentSearchAccount(db, page.Search)
-	return agentAccountPage(db, claims, page, "user_accounts.role")
+	a := query.Account
+	db := listUserAccountMemberships(c.Request.Context(), claims.UserID)
+	if page.Search != "" {
+		db = db.Where(nameOrNicknameSearch(&a.Name, &a.Nickname, page.Search))
+	}
+	return agentAccountPage(db.UnderlyingDB(), claims, page, "user_accounts.role")
 }
 
 func agentAdminAccounts(c *gin.Context, claims *service.AgentContextClaims, page agentCatalogPage) (any, error) {
 	if claims.IdentityScope != service.AgentIdentityAdmin {
 		return nil, bizerr.Forbidden.PermissionDenied.New("administrator Agent identity is required")
 	}
-	db := query.GetDB().WithContext(c.Request.Context()).Model(&model.Account{})
-	return agentAccountPage(agentSearchAccount(db, page.Search), claims, page, "0 AS role")
-}
-
-func agentSearchAccount(db *gorm.DB, search string) *gorm.DB {
-	if search != "" {
-		pattern := util.ContainsPattern(search)
-		db = db.Where("(LOWER(accounts.name) LIKE ? OR LOWER(accounts.nickname) LIKE ?)", pattern, pattern)
+	a := query.Account
+	db := a.WithContext(c.Request.Context())
+	if page.Search != "" {
+		db = db.Where(nameOrNicknameSearch(&a.Name, &a.Nickname, page.Search))
 	}
-	return db
+	return agentAccountPage(db.UnderlyingDB(), claims, page, "0 AS role")
 }
 
 func agentAccountPage(db *gorm.DB, claims *service.AgentContextClaims, page agentCatalogPage, roleColumn string) (any, error) {
@@ -115,14 +112,14 @@ func agentAdminUsers(c *gin.Context, claims *service.AgentContextClaims, page ag
 	if claims.IdentityScope != service.AgentIdentityAdmin {
 		return nil, bizerr.Forbidden.PermissionDenied.New("administrator Agent identity is required")
 	}
-	db := query.GetDB().WithContext(c.Request.Context()).Model(&model.User{})
+	u := query.User
+	db := u.WithContext(c.Request.Context())
 	if page.Search != "" {
-		pattern := util.ContainsPattern(page.Search)
-		db = db.Where("(LOWER(name) LIKE ? OR LOWER(nickname) LIKE ?)", pattern, pattern)
+		db = db.Where(nameOrNicknameSearch(&u.Name, &u.Nickname, page.Search))
 	}
 	var items []agentUserItem
-	if err := db.Select("name", "nickname", "role").Order("id DESC").
-		Offset((page.Page - 1) * page.PageSize).Limit(page.PageSize + 1).Scan(&items).Error; err != nil {
+	if err := db.Select(u.Name, u.Nickname, u.Role).Order(u.ID.Desc()).
+		Offset((page.Page - 1) * page.PageSize).Limit(page.PageSize + 1).Scan(&items); err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "read administrator user list failed")
 	}
 	return agentCatalogResult(page, "Crater users", items[:min(len(items), page.PageSize)], len(items) > page.PageSize), nil

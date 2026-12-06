@@ -1202,6 +1202,7 @@
   "jobAdmission.errors.description": "리소스 요청이 사용 가능한 모든 노드의 리소스 한도를 초과합니다. 노드 리소스 현황을 확인하세요.",
   "jobAdmission.errors.title": "작업을 제출할 수 없습니다",
   "jobLock.requestCreated": "작업 잠금 요청을 제출했습니다.",
+  "jobLock.similarPending": "이 작업에 사유가 비슷한 승인 대기 중인 잠금 요청이 있습니다. 그래도 제출하시겠습니까?",
   "jobResourceSummary.accelerators": "가속 카드",
   "jobResourceSummary.collapse": "접기",
   "jobResourceSummary.cpu": "CPU",

@@ -85,13 +85,29 @@ func agentListData(dataType model.DataType) func(*gin.Context, *service.AgentCon
 
 const maxAgentImageTags, maxAgentImageArchitectures = 20, 10
 
+const agentImageColumns = "images.id, images.image_link, images.image_source, images.tags, images.archs, ? AS image_share_status"
+
 type agentImageItem struct {
 	ID               uint                  `json:"id"`
 	ImageLink        string                `json:"image"`
 	ImageShareStatus model.ImageShareType  `json:"visibility"`
 	ImageSource      model.ImageSourceType `json:"source"`
-	Tags             []string              `json:"tags,omitempty" gorm:"-"`
-	Archs            []string              `json:"architectures,omitempty" gorm:"-"`
+	Tags             []string              `json:"tags,omitempty"`
+	Archs            []string              `json:"architectures,omitempty"`
+}
+
+type agentImageRow struct {
+	model.Image
+	ImageShareStatus model.ImageShareType
+}
+
+func (row *agentImageRow) item() agentImageItem {
+	tags, archs := row.Tags.Data(), row.Archs.Data()
+	return agentImageItem{
+		ID: row.ID, ImageLink: service.AgentImageReference(row.ImageLink),
+		ImageSource: row.ImageSource, ImageShareStatus: row.ImageShareStatus,
+		Tags: tags[:min(len(tags), maxAgentImageTags)], Archs: archs[:min(len(archs), maxAgentImageArchitectures)],
+	}
 }
 
 func agentListImages(c *gin.Context, claims *service.AgentContextClaims, page agentCatalogPage) (any, error) {
@@ -100,13 +116,9 @@ func agentListImages(c *gin.Context, claims *service.AgentContextClaims, page ag
 		return nil, bizerr.Forbidden.PermissionDenied.New("an active account is required")
 	}
 	db, visibility := imageservice.VisibleQuery(c.Request.Context(), query.Q, claims.UserID, claims.AccountID, admin, page.Search)
-	var rows []struct {
-		model.Image
-		ImageShareStatus model.ImageShareType
-	}
+	var rows []agentImageRow
 	limit := page.PageSize
-	err := db.Select("images.id, images.image_link, images.image_source, images.tags, images.archs, ? AS image_share_status",
-		visibility).Order("images.created_at DESC, images.id DESC").
+	err := db.Select(agentImageColumns, visibility).Order("images.created_at DESC, images.id DESC").
 		Where(clause.Eq{Column: "images.deleted_at", Value: nil}).
 		Offset((page.Page - 1) * limit).Limit(limit + 1).Scan(&rows).Error
 	if err != nil {
@@ -114,12 +126,7 @@ func agentListImages(c *gin.Context, claims *service.AgentContextClaims, page ag
 	}
 	items := make([]agentImageItem, 0, min(limit, len(rows)))
 	for i := range rows[:min(limit, len(rows))] {
-		row := &rows[i]
-		items = append(items, agentImageItem{
-			ID: row.ID, ImageLink: row.ImageLink, ImageSource: row.ImageSource, ImageShareStatus: row.ImageShareStatus,
-			Tags:  row.Tags.Data()[:min(len(row.Tags.Data()), maxAgentImageTags)],
-			Archs: row.Archs.Data()[:min(len(row.Archs.Data()), maxAgentImageArchitectures)],
-		})
+		items = append(items, rows[i].item())
 	}
 	return agentCatalogResult(page, "Crater image catalog", items, len(rows) > limit), nil
 }

@@ -1203,6 +1203,7 @@
   "jobAdmission.errors.description": "リソース要求が利用可能なすべてのノードの上限を超えています。ノードのリソース状況を確認してください。",
   "jobAdmission.errors.title": "ジョブを送信できません",
   "jobLock.requestCreated": "ジョブのロック申請を送信しました。",
+  "jobLock.similarPending": "このジョブには理由が似ている承認待ちのロック申請があります。送信しますか？",
   "jobResourceSummary.accelerators": "アクセラレータ",
   "jobResourceSummary.collapse": "折りたたむ",
   "jobResourceSummary.cpu": "CPU",

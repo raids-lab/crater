@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gen"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -104,12 +106,9 @@ func agentImageDetail(c *gin.Context, claims *service.AgentContextClaims, _ stru
 		return nil, bizerr.Forbidden.PermissionDenied.New("an active account is required")
 	}
 	db, visibility := imageservice.VisibleQuery(c.Request.Context(), query.Q, claims.UserID, claims.AccountID, admin, "")
-	var row struct {
-		model.Image
-		ImageShareStatus model.ImageShareType
-	}
+	var row agentImageRow
 	err = db.Where("images.id = ? AND images.deleted_at IS NULL", id).
-		Select("images.id, images.image_link, images.image_source, images.tags, images.archs, ? AS image_share_status", visibility).
+		Select(agentImageColumns, visibility).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, bizerr.NotFound.DataBaseNotFound.New("image not found")
@@ -117,10 +116,7 @@ func agentImageDetail(c *gin.Context, claims *service.AgentContextClaims, _ stru
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "read image metadata failed")
 	}
-	return agentImageItem{ID: row.ID, ImageLink: service.AgentImageReference(row.ImageLink),
-		ImageSource: row.ImageSource, ImageShareStatus: row.ImageShareStatus,
-		Tags:  row.Tags.Data()[:min(len(row.Tags.Data()), maxAgentImageTags)],
-		Archs: row.Archs.Data()[:min(len(row.Archs.Data()), maxAgentImageArchitectures)]}, nil
+	return row.item(), nil
 }
 
 type agentDownloadPage struct {
@@ -141,31 +137,25 @@ type agentDownloadItem struct {
 }
 
 func agentDownloadTasks(c *gin.Context, claims *service.AgentContextClaims, options agentDownloadPage) (any, error) {
-	db := query.GetDB().WithContext(c.Request.Context())
-	base := db.Model(&model.ModelDownload{})
-	if claims.IdentityScope != service.AgentIdentityAdmin {
-		requested := db.Model(&model.UserModelDownload{}).Select("model_download_id").Where("user_id = ?", claims.UserID)
-		base = base.Where("creator_id = ? OR id IN (?)", claims.UserID, requested)
-	}
-	if options.Category != "" {
-		base = base.Where("category = ?", options.Category)
-	}
+	ctx := c.Request.Context()
+	q, requesters := query.ModelDownload, query.UserModelDownload
+	var statuses []string
 	if options.Status != "" {
-		base = base.Where("status = ?", options.Status)
+		statuses = []string{options.Status}
 	}
-	if options.Search != "" {
-		base = base.Where("LOWER(name) LIKE ?", util.ContainsPattern(options.Search))
+	base := downloadListQuery(ctx, query.Q, options.Category, statuses, options.Search)
+	if claims.IdentityScope != service.AgentIdentityAdmin {
+		requested := requesters.WithContext(ctx).Select(requesters.ModelDownloadID).Where(requesters.UserID.Eq(claims.UserID))
+		base = base.Where(field.Or(q.CreatorID.Eq(claims.UserID), gen.Columns{q.ID}.In(requested)))
 	}
-	var rows []model.ModelDownload
 	limit := options.PageSize
-	err := base.Select("id", "name", "category", "source", "status", "downloaded_bytes", "size_bytes", "updated_at").
-		Order("updated_at DESC, id DESC").Offset((options.Page - 1) * limit).Limit(limit + 1).Find(&rows).Error
+	rows, err := base.Select(q.ID, q.Name, q.Category, q.Source, q.Status, q.DownloadedBytes, q.SizeBytes, q.UpdatedAt).
+		Order(q.UpdatedAt.Desc(), q.ID.Desc()).Offset((options.Page - 1) * limit).Limit(limit + 1).Find()
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "read download tasks failed")
 	}
 	items := make([]agentDownloadItem, 0, min(limit, len(rows)))
-	for i := range rows[:min(limit, len(rows))] {
-		row := &rows[i]
+	for _, row := range rows[:min(limit, len(rows))] {
 		item := agentDownloadItem{ID: row.ID, Name: row.Name, Category: string(row.Category), Source: string(row.Source),
 			Status: string(row.Status), DownloadedBytes: row.DownloadedBytes, UpdatedAt: row.UpdatedAt}
 		if row.SizeBytes > 0 {

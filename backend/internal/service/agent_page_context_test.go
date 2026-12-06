@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -80,6 +81,35 @@ func TestValidateAgentPageContextFormOptions(t *testing.T) {
 	}
 	if err := ValidateAgentPageContext(context, AgentIdentityUser); err == nil {
 		t.Fatal("truncated option total smaller than item count was accepted")
+	}
+}
+
+func TestValidateAgentPageContextOmitsUnsafeImageReferences(t *testing.T) {
+	t.Parallel()
+	const path = "task.image.imageLink"
+	const safe = "registry.example.invalid/training:stable"
+	ref := url.URL{Scheme: "https", Host: "registry.example.invalid", Path: "/private", User: url.UserPassword("fixture", "dummy")}
+	unsafe := ref.String()
+	page := &AgentPageContext{
+		Route: "/portal/jobs/new/jupyter-job", Action: "assist-form", Title: "Jupyter", Prompt: "help",
+		Form: &AgentFormContext{
+			InstanceID: uuid.NewString(), CapabilityID: "job.jupyter", SchemaVersion: 1, Title: "Jupyter",
+			Fields:            []AgentFormFieldDescriptor{{Path: path, Label: "Image", ValueType: "string"}},
+			CurrentValues:     map[string]json.RawMessage{path: json.RawMessage(`"` + unsafe + `"`)},
+			DefaultValuePaths: []string{path},
+			Options: map[string]AgentFormOptionSet{
+				path: {Items: []AgentFormOption{{Value: unsafe, Label: unsafe}, {Value: safe, Label: safe}}, Total: 2},
+			},
+		},
+	}
+	if err := ValidateAgentPageContext(page, AgentIdentityUser); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Form.CurrentValues) != 0 || len(page.Form.DefaultValuePaths) != 0 {
+		t.Fatal("unsafe selected image was retained")
+	}
+	if set := page.Form.Options[path]; set.Total != 1 || len(set.Items) != 1 || set.Items[0].Value != safe {
+		t.Fatal("only the valid image option should remain")
 	}
 }
 

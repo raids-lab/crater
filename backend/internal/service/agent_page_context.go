@@ -197,10 +197,40 @@ func validateAgentFormContext(form *AgentFormContext) error {
 		return err
 	}
 	omitSensitiveApprovalReason(form)
+	if err := validateAgentFormOptions(form.Options, paths); err != nil {
+		return err
+	}
+	omitUnsafeAgentImageReferences(form)
 	if err := validateAgentDefaultValuePaths(form); err != nil {
 		return err
 	}
-	return validateAgentFormOptions(form.Options, paths)
+	return nil
+}
+
+func omitUnsafeAgentImageReferences(form *AgentFormContext) {
+	for i := range form.Fields {
+		path := form.Fields[i].Path
+		if !strings.HasSuffix(path, ".image.imageLink") {
+			continue
+		}
+		if raw, exists := form.CurrentValues[path]; exists {
+			var ref string
+			if json.Unmarshal(raw, &ref) != nil || AgentImageReference(ref) == "" {
+				delete(form.CurrentValues, path)
+			}
+		}
+		if set, exists := form.Options[path]; exists {
+			retained := set.Items[:0]
+			for _, option := range set.Items {
+				if AgentImageReference(option.Value) != "" {
+					retained = append(retained, option)
+				}
+			}
+			set.Total -= len(set.Items) - len(retained)
+			set.Items = retained
+			form.Options[path] = set
+		}
+	}
 }
 
 func validateAgentDefaultValuePaths(form *AgentFormContext) error {
