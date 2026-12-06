@@ -1611,6 +1611,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentConversationPage:
     properties:
       code:
@@ -2219,6 +2229,85 @@ definitions:
       data:
         type: string
       msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail:
+    properties:
+      messages:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage'
+        type: array
+      runs:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditRun'
+        type: array
+      unattributedTools:
+        description: UnattributedTools contains tools from earlier branches that have
+          no known run.
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage:
+    properties:
+      id:
+        type: string
+      role:
+        type: string
+      text:
+        type: string
+      tools:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditRun:
+    properties:
+      failureReason:
+        type: string
+      finishedAt:
+        type: integer
+      formAssistance:
+        type: boolean
+      id:
+        type: string
+      startedAt:
+        type: integer
+      status:
+        type: string
+      tools:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+      triggerMessageId:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditTool:
+    properties:
+      assistanceStatus:
+        description: AssistanceStatus summarizes the current preparation before its
+          continuation exists.
+        enum:
+        - waiting
+        - options-error
+        - skipped
+        type: string
+      name:
+        type: string
+      reused:
+        type: boolean
+      status:
+        enum:
+        - waiting
+        - success
+        - error
+        - canceled
+        - superseded
+        - awaitingConfirmation
+        - skipped
+        - partial
+        - unavailable
+        - unknown
         type: string
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentConversationPage:
@@ -6903,8 +6992,34 @@ paths:
       summary: List all Agent conversations
       tags:
       - Agent Admin
+  /v1/admin/agent/conversations/{id}/audit:
+    get:
+      parameters:
+      - description: Conversation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get Agent conversation execution audit as an administrator
+      tags:
+      - Agent Admin
   /v1/admin/agent/conversations/{id}/messages:
     get:
+      description: Legacy platform-admin access to active messages with full parts.
+        The audit UI uses /audit.
       parameters:
       - description: Conversation ID
         in: path

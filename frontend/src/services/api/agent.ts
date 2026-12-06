@@ -193,5 +193,52 @@ export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery) => {
   return apiV1Get<IResponse<AdminAgentSubjectPage>>('admin/agent/subjects', { searchParams })
 }
 
-export const apiAdminGetAgentConversationMessages = (conversationID: string) =>
-  apiV1Get<IResponse<UIMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)
+export interface AdminAgentAuditTool {
+  name: string
+  status:
+    | 'waiting'
+    | 'success'
+    | 'error'
+    | 'canceled'
+    | 'superseded'
+    | 'awaitingConfirmation'
+    | 'skipped'
+    | 'partial'
+    | 'unavailable'
+    | 'unknown'
+  reused?: boolean
+  assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
+}
+
+export interface AdminAgentAuditMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditRun {
+  id: string
+  triggerMessageId: string
+  formAssistance?: boolean
+  status: 'running' | 'unconfirmed' | 'completed' | 'failed' | 'canceled' | 'unknown'
+  startedAt: number
+  finishedAt?: number
+  failureReason?:
+    | 'noAnswer'
+    | 'timeout'
+    | 'responseTooLarge'
+    | 'saveFailed'
+    | 'unavailable'
+    | 'unknown'
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditDetail {
+  messages: AdminAgentAuditMessage[]
+  runs: AdminAgentAuditRun[]
+  unattributedTools?: AdminAgentAuditTool[]
+}
+
+export const apiAdminGetAgentConversationAudit = (conversationID: string) =>
+  apiV1Get<IResponse<AdminAgentAuditDetail>>(`admin/agent/conversations/${conversationID}/audit`)

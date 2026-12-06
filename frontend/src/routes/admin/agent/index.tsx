@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import type { UIMessage } from 'ai'
 import { format } from 'date-fns'
 import { ArrowLeftIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -35,102 +34,23 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-import { MarkdownRenderer } from '@/components/form/markdown-renderer'
+import { AdminAgentConversationAudit } from '@/components/agent/admin-agent-conversation-audit'
 import PageTitle from '@/components/layout/page-title'
 
 import {
   type AdminAgentConversation,
   type AdminAgentSubject,
   type AgentIdentity,
-  apiAdminGetAgentConversationMessages,
   apiAdminGetAgentConversations,
   apiAdminGetAgentSubjects,
 } from '@/services/api/agent'
-
-import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/admin/agent/')({
   component: AgentOperationsPage,
 })
 
-function getMessageText(message: UIMessage) {
-  return message.parts
-    .filter((part) => part.type === 'text')
-    .map((part) => part.text)
-    .join('')
-}
-
 function identityLabel(identity: AgentIdentity, t: ReturnType<typeof useTranslation>['t']) {
   return identity === 'admin' ? t('agentAudit.identityAdmin') : t('agentAudit.identityUser')
-}
-
-function ConversationMessages({ conversation }: { conversation: AdminAgentConversation }) {
-  const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'agent', 'conversations', conversation.id, 'messages'],
-    queryFn: () => apiAdminGetAgentConversationMessages(conversation.id).then((res) => res.data),
-  })
-
-  if (isLoading) {
-    return (
-      <p className="text-muted-foreground py-8 text-center text-sm">
-        {t('agentAudit.loadingMessages')}
-      </p>
-    )
-  }
-
-  return (
-    <ScrollArea className="h-[min(62vh,680px)] pr-4">
-      <div className="space-y-4">
-        {(data ?? []).map((message) => {
-          const text = getMessageText(message)
-          const fromUser = message.role === 'user'
-          return (
-            <div
-              key={message.id}
-              className={cn('flex', fromUser ? 'justify-end' : 'justify-start')}
-            >
-              <div
-                className={cn(
-                  'max-w-[85%] min-w-0 rounded-xl px-4 py-3 text-sm leading-6 wrap-anywhere',
-                  fromUser ? 'bg-primary text-primary-foreground' : 'bg-muted'
-                )}
-              >
-                {text ? (
-                  fromUser ? (
-                    <p className="whitespace-pre-wrap">{text}</p>
-                  ) : (
-                    <MarkdownRenderer>{text}</MarkdownRenderer>
-                  )
-                ) : (
-                  <p className="text-muted-foreground">{t('agentAudit.structuredMessage')}</p>
-                )}
-                {message.parts.some((part) => part.type.startsWith('tool-')) && (
-                  <details className="mt-3 min-w-0">
-                    <summary className="cursor-pointer text-sm">
-                      {t('agentAudit.structuredMessage')}
-                    </summary>
-                    <pre className="mt-2 max-h-80 max-w-full overflow-auto rounded-md border p-3 text-xs">
-                      {JSON.stringify(
-                        message.parts.filter((part) => part.type.startsWith('tool-')),
-                        null,
-                        2
-                      )}
-                    </pre>
-                  </details>
-                )}
-              </div>
-            </div>
-          )
-        })}
-        {!data?.length && (
-          <p className="text-muted-foreground py-8 text-center text-sm">
-            {t('agentAudit.noMessages')}
-          </p>
-        )}
-      </div>
-    </ScrollArea>
-  )
 }
 
 function SubjectConversationList({
@@ -434,7 +354,7 @@ function AgentOperationsPage() {
             </DialogDescription>
           </DialogHeader>
           {selectedSubject && selectedConversation && (
-            <ConversationMessages conversation={selectedConversation} />
+            <AdminAgentConversationAudit conversationId={selectedConversation.id} />
           )}
           {selectedSubject && !selectedConversation && (
             <SubjectConversationList

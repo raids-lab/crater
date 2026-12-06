@@ -314,6 +314,7 @@ func (mgr *AgentMgr) AdminListAgentConversations(c *gin.Context) {
 // AdminGetAgentConversationMessages returns messages from any Agent conversation.
 //
 //	@Summary		Get Agent conversation messages as an administrator
+//	@Description	Legacy platform-admin access to active messages with full parts. The audit UI uses /audit.
 //	@Tags			Agent Admin
 //	@Produce		json
 //	@Security		Bearer
@@ -327,6 +328,25 @@ func (mgr *AgentMgr) AdminGetAgentConversationMessages(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, items)
+}
+
+// AdminGetAgentConversationAudit returns the conversation transcript and safe execution summaries.
+//
+//	@Summary		Get Agent conversation execution audit as an administrator
+//	@Tags			Agent Admin
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			id	path		string	true	"Conversation ID"
+//	@Success		200	{object}	resputil.Response[service.AdminAgentAuditDetail]
+//	@Failure		403	{object}	resputil.Response[any]
+//	@Router			/v1/admin/agent/conversations/{id}/audit [get]
+func (mgr *AgentMgr) AdminGetAgentConversationAudit(c *gin.Context) {
+	detail, err := mgr.conversations.GetAuditForAdmin(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, detail)
 }
 
 func constantTimeTokenEqual(received, expected string) bool {
