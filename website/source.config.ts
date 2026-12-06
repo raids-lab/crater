@@ -15,8 +15,11 @@
  */
 
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
+import type { Nodes, Root } from 'mdast';
+import { metaSchema } from 'fumadocs-core/source/schema';
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import versions from './docs-versions.json';
 
 function getChartVersion() {
   const fromEnv = process.env.NEXT_PUBLIC_CRATER_CHART_VERSION;
@@ -33,24 +36,39 @@ function getChartVersion() {
   }
 }
 
-const chartVersion = getChartVersion();
+const developmentChartVersion = getChartVersion();
 
 // Options: https://fumadocs.vercel.app/docs/mdx/collections#define-docs
 export const docs = defineDocs({
   dir: 'content/docs',
+  meta: {
+    // Fumadocs 16 requires an explicit index for root folders.
+    schema: metaSchema.transform((meta) => ({
+      ...meta,
+      ...(meta.root && !meta.pages?.includes('index') ? { pagesIndex: 'index' } : {}),
+    })),
+  },
 });
 
 export default defineConfig({
   mdxOptions: {
     remarkPlugins: [
-      () => (tree) => {
-        const traverse = (node: any) => {
-          if (node.value && (node.type === 'code' || node.type === 'inlineCode')) {
+      () => (tree: Root, file: { path: string }) => {
+        const versionId = relative(resolve('content/docs'), file.path).split(/[\\/]/)[0];
+        const version = versions.versions.find((item) => item.id === versionId);
+        const chartVersion = versionId === 'latest'
+          ? developmentChartVersion
+          : version && 'chartVersion' in version ? version.chartVersion : undefined;
+        if (!chartVersion || chartVersion === '<chart-version>') {
+          throw new Error(`Missing Chart version for ${file.path}`);
+        }
+        const traverse = (node: Nodes) => {
+          if (node.type === 'code' || node.type === 'inlineCode') {
             if (node.value.includes('<chart-version>')) {
               node.value = node.value.replaceAll('<chart-version>', chartVersion);
             }
           }
-          if (node.children) {
+          if ('children' in node) {
             node.children.forEach(traverse);
           }
         };

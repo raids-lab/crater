@@ -256,5 +256,15 @@
   "EmbeddedDocsNotice": {
     "description": "이 문서는 현재 시스템과 함께 배포됩니다. 최신 온라인 문서에는 업데이트된 내용이 포함될 수 있지만 현재 시스템 버전과 다를 수 있습니다.",
     "viewLatest": "최신 온라인 문서 보기"
+  },
+  "DocsVersion": {
+    "stable": "안정 버전",
+    "archived": "이전 버전",
+    "development": "개발 버전",
+    "developmentNotice": "개발 버전 문서는 main 브랜치를 따라 업데이트되며 아직 출시되지 않은 기능이 포함될 수 있습니다.",
+    "releaseNotice": "이 문서는 Crater {version}에 적용됩니다.",
+    "missingPage": "선택한 버전에 해당 페이지가 없어 해당 버전의 문서 홈을 열었습니다.",
+    "latest": "최신 정식 버전 보기",
+    "searchScope": "{version} 문서 검색"
   }
 }

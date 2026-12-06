@@ -1,0 +1,17 @@
+{
+  "root": true,
+  "pages": [
+    "index",
+    "---作業とサービス---",
+    "quick-start",
+    "---イメージとデータ---",
+    "image",
+    "...file",
+    "---その他---",
+    "crater-agent",
+    "toolbox",
+    "problems"
+  ],
+  "title": "ユーザー・ガイド",
+  "icon": "UserRound"
+}

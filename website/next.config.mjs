@@ -47,6 +47,9 @@ const config = {
   basePath: "/crater",
   output: "export",
   trailingSlash: true,
+  turbopack: {
+    root: __dirname,
+  },
   images: {
     unoptimized: true,
   },

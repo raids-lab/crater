@@ -14,8 +14,8 @@ on:
     branches:
       - main
     paths:
-      - ".github/workflows/docs-auto-translate.yml"
-      - "website/content/docs/**"
+      - ".github/workflows/docs-autotranslate.yml"
+      - "website/content/docs/latest/**"
       - "website/messages/**"
       - "website/src/i18n/config.ts"
 
@@ -86,7 +86,7 @@ jobs:
           HEAD_REF="${{ github.event.after }}"
 
           # 定义需要翻译的路径模式
-          TRANSLATION_PATHS_PATTERN="^website/(content/docs/|messages/)"
+          TRANSLATION_PATHS_PATTERN="^website/(content/docs/latest/|messages/)"
 
           # 1. 获取所有新增和修改的文件 (使用 -w 忽略空格)
           ALL_CHANGED_FILES=$(git diff -w --name-only --diff-filter=AM --no-renames $BASE_REF...$HEAD_REF)
