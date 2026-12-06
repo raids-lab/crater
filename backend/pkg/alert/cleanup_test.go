@@ -14,6 +14,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 type cleanupMail struct {
@@ -35,6 +36,10 @@ func TestCleanupReminderDeliveryAndPausedMessage(t *testing.T) {
 	previousMode := gin.Mode()
 	gin.SetMode(gin.DebugMode)
 	t.Cleanup(func() { gin.SetMode(previousMode) })
+	cfg := config.GetConfig()
+	previousFields := cfg.UserFields
+	t.Cleanup(func() { cfg.UserFields = previousFields })
+	cfg.UserFields = map[string]config.UserFieldConfig{"email": {}}
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{IgnoreRelationshipsWhenMigrating: true})
 	if err != nil {

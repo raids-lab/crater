@@ -206,16 +206,16 @@ func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
 }
 
 func TestUnifiedListContractCompatibility(t *testing.T) {
-	if APIVersion != 11 || MinSupportedBackendAPIVersion != 11 {
-		t.Fatalf("paginated list contract = %d, minimum backend = %d, want 11/11", APIVersion, MinSupportedBackendAPIVersion)
+	if APIVersion != 12 || MinSupportedBackendAPIVersion != 12 {
+		t.Fatalf("paginated list contract = %d, minimum backend = %d, want 12/12", APIVersion, MinSupportedBackendAPIVersion)
 	}
-	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10} {
+	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10, 11} {
 		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
 			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
 		}
 	}
-	if got := EvaluateCompatibility(11, 8); got != CompatibilityCompatible {
-		t.Fatalf("backend API 11: got %s, want compatible", got)
+	if got := EvaluateCompatibility(12, 8); got != CompatibilityCompatible {
+		t.Fatalf("backend API 12: got %s, want compatible", got)
 	}
 }
 
