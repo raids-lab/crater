@@ -1978,6 +1978,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_UserApprovalConfigResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.UserApprovalConfigResp'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_UserBanStatusResp:
     properties:
       code:
@@ -3985,6 +3995,13 @@ definitions:
     - queueQuotaEnabled
     - schedulerExtenderEnabled
     type: object
+  internal_handler.UpdateUserApprovalConfigReq:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
   internal_handler.UpdateUserBanReq:
     properties:
       banRestrictions:
@@ -4004,6 +4021,11 @@ definitions:
         type: string
     required:
     - banned
+    type: object
+  internal_handler.UserApprovalConfigResp:
+    properties:
+      enabled:
+        type: boolean
     type: object
   internal_handler.UserBanRecordResp:
     properties:
@@ -6159,6 +6181,10 @@ paths:
           description: No Content
         "401":
           description: Unauthorized
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal Server Error
       summary: 校验 TensorBoard Ingress 访问
       tags:
       - TensorBoard
@@ -9413,6 +9439,42 @@ paths:
       summary: 更新调度插件配置
       tags:
       - SystemConfig
+  /v1/admin/system-config/user-approval:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_UserApprovalConfigResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取新用户审核开关
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 审核开关
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpdateUserApprovalConfigReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 管理员更新新用户审核开关
+      tags:
+      - SystemConfig
   /v1/admin/users:
     get:
       description: |-
@@ -9656,6 +9718,26 @@ paths:
       security:
       - Bearer: []
       summary: 更新角色
+      tags:
+      - User
+  /v1/admin/users/approval/{id}:
+    put:
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 管理员通过用户审核
       tags:
       - User
   /v1/admin/users/baseinfo:

@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -433,7 +434,7 @@ func TestUploadFileHandlerHTTPContract(t *testing.T) {
 			wantStatus: http.StatusUnauthorized, wantCode: 40102,
 			mutate: func(_ *testing.T, _ string, deps *uploadHandlerDeps) {
 				deps.authenticate = func(*gin.Context) (util.JWTMessage, error) {
-					return util.JWTMessage{}, errors.New("invalid token")
+					return util.JWTMessage{}, bizerr.Auth.TokenInvalid.New("invalid token")
 				}
 			},
 		},
