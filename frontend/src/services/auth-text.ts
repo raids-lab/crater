@@ -14,6 +14,7 @@ const fallback = {
   registrationRequired: '请先注册或使用统一身份登录',
   locked: '账号已锁定，请联系管理员',
   pending: '账号未激活，请联系管理员',
+  pendingApproval: '账号已创建，等待管理员审核',
   disabled: '账号已停用，请联系管理员',
   banned: '账号已封禁，请联系管理员',
   alreadyRegistered: '该账号已注册，请直接登录',

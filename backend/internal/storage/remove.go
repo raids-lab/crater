@@ -60,7 +60,7 @@ func RemoveFile(c *gin.Context) {
 func removeFileWithDeps(c *gin.Context, deps removeFileHandlerDeps) {
 	token, err := deps.authenticate(c)
 	if err != nil {
-		resputil.HandleError(c, bizerr.Auth.TokenInvalid.New("invalid token"))
+		resputil.HandleError(c, err)
 		return
 	}
 

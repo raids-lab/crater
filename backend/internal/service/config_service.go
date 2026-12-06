@@ -100,6 +100,7 @@ func (s *ConfigService) SetCronJobManager(cjm *cronjob.CronJobManager) {
 func defaultSystemConfigValue(key string) string {
 	switch key {
 	case model.ConfigKeyEnableGpuAnalysis,
+		model.ConfigKeyUserApprovalRequired,
 		model.ConfigKeyEnableBillingFeature,
 		model.ConfigKeyEnableBillingActive,
 		model.ConfigKeyEnableRunningSettlement,
