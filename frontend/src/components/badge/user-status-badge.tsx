@@ -23,6 +23,12 @@ const UserStatusBadge = ({ status }: { status: string }) => {
   const { t } = useTranslation()
   const phases = [
     {
+      value: ProjectStatus.Pending.toString(),
+      label: t('userApproval.pending'),
+      color: 'text-highlight-orange bg-highlight-orange/20',
+      description: t('userApproval.pendingDescription'),
+    },
+    {
       value: ProjectStatus.Inactive.toString(),
       label: t('userFields.status.inactive'),
       color: 'text-highlight-orange bg-highlight-orange/20',

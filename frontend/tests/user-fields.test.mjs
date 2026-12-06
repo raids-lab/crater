@@ -42,7 +42,7 @@ test('user role and status badges resolve labels again after changing language',
     'react/jsx-runtime': { jsx: (_, props) => props },
     'react-i18next': { useTranslation: () => ({ t }) },
     '@/services/api/auth': { Role: { Admin: 3, User: 2 } },
-    '@/services/api/account': { ProjectStatus: { Active: 2, Inactive: 3 } },
+    '@/services/api/account': { ProjectStatus: { Pending: 1, Active: 2, Inactive: 3 } },
     './phase-badge': { PhaseBadge() {} },
   }
   function loadBadge(name) {

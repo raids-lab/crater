@@ -42,6 +42,7 @@ export const ERROR_ACCOUNT_DISABLED: ErrorCode = 40304
 export const ERROR_LOGIN_METHOD_DISABLED: ErrorCode = 40305
 export const ERROR_REGISTRATION_DISABLED: ErrorCode = 40306
 export const ERROR_NO_PROJECT_ACCESS: ErrorCode = 40307
+export const ERROR_USER_PENDING_APPROVAL: ErrorCode = 40308
 
 // 404xx - Not Found
 export const ERROR_DATA_BASE_NOT_FOUND: ErrorCode = 40401

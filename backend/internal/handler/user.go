@@ -66,6 +66,7 @@ func (mgr *UserMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/:name/billing/accounts", mgr.GetUserBillingAccounts)
 	g.GET("/:name/ban", mgr.GetUserBanStatus)
 	g.PUT("/:name/ban", mgr.UpdateUserBanStatus)
+	g.Group("/approval").PUT("/:id", mgr.ApproveUser)
 }
 
 // AdminUpdateUserAttributesReq is a partial update; omitted fields are preserved.

@@ -42,6 +42,7 @@ type AuthMgr struct {
 	tokenMgr       *util.TokenManager
 	billingService *service.BillingService
 	userBanService *service.UserBanService
+	configService  *service.ConfigService
 }
 
 func NewAuthMgr(conf *RegisterConfig) Manager {
@@ -52,6 +53,7 @@ func NewAuthMgr(conf *RegisterConfig) Manager {
 		tokenMgr:       util.GetTokenMgr(),
 		billingService: conf.BillingService,
 		userBanService: conf.UserBanService,
+		configService:  conf.ConfigService,
 	}
 }
 
@@ -265,6 +267,9 @@ func (mgr *AuthMgr) handleLoginError(c *gin.Context, err error) {
 }
 
 func (mgr *AuthMgr) requireLoginUser(c context.Context, user *model.User) error {
+	if err := mgr.configService.RequireUserApproval(c, user); err != nil {
+		return err
+	}
 	if err := util.ValidatePlatformUser(user); err != nil {
 		return err
 	}
@@ -604,10 +609,17 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 
 	billingEnabled := mgr.billingService != nil && mgr.billingService.IsFeatureEnabled(c)
 	err = query.Q.Transaction(func(tx *query.Query) error {
+		required, err := service.ReadUserApprovalRequired(c, tx)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Account.WithContext(c).Where(tx.Account.ID.Eq(model.DefaultAccountID)).First(); err != nil {
 			return bizerr.Internal.AccountInitializationFailed.Wrap(err, "The default project is unavailable for account creation. "+
 				"Contact the platform "+
 				"administrator.")
+		}
+		if required {
+			user.Status = model.StatusPending
 		}
 		if err := tx.User.WithContext(c).Create(&user); err != nil {
 			return err
@@ -1054,6 +1066,10 @@ func (mgr *AuthMgr) Signup(c *gin.Context) {
 	user, err := mgr.createUser(c.Request.Context(), req.Username, &req.Password, nil)
 	if err != nil {
 		mgr.handleLoginError(c, err)
+		return
+	}
+	if err := mgr.requireLoginUser(c.Request.Context(), user); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
 

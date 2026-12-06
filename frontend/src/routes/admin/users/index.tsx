@@ -48,6 +48,7 @@ import {
 
 import { ProjectStatus } from '@/services/api/account'
 import {
+  apiAdminUserApprove,
   apiAdminUserDelete,
   apiAdminUserList,
   apiAdminUserUpdateRole,
@@ -93,6 +94,7 @@ const createToolbarConfig = (
       title: t('userTable.headers.status'),
       remoteFacets: true,
       option: [
+        { label: t('userApproval.pending'), value: ProjectStatus.Pending.toString() },
         { label: t('userFields.status.active'), value: ProjectStatus.Active.toString() },
         { label: t('userFields.status.inactive'), value: ProjectStatus.Inactive.toString() },
       ],
@@ -221,6 +223,20 @@ function UserList() {
   })
 
   const rowsActive = Boolean(rows)
+  const { mutate: approveUser, isPending: isApproving } = useMutation({
+    mutationFn: ({ owner, user }: { owner: string; user: AdminUserRow }) => {
+      requireTarget(owner, user)
+      return apiAdminUserApprove(user.id)
+    },
+    onSuccess: async (_, { user }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] }),
+      ])
+      toast.success(t('userApproval.approveSuccess', { name: user.name }))
+    },
+  })
+
   const columns = useMemo<ColumnDef<AdminUserRow>[]>(() => {
     const baseColumns: ColumnDef<AdminUserRow>[] = [
       {
@@ -354,6 +370,14 @@ function UserList() {
                 >
                   {t('userTable.editInfo')}
                 </DropdownMenuItem>
+                {user.status === ProjectStatus.Pending.toString() && (
+                  <DropdownMenuItem
+                    disabled={isApproving}
+                    onClick={() => approveUser({ owner: page, user })}
+                  >
+                    {t('userApproval.approveAction')}
+                  </DropdownMenuItem>
+                )}
                 {billingEnabled && (
                   <DropdownMenuItem
                     onClick={() => {
@@ -444,6 +468,8 @@ function UserList() {
     })
     return baseColumns
   }, [
+    approveUser,
+    isApproving,
     billingEnabled,
     fields,
     fieldLabel,
