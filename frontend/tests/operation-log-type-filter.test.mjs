@@ -14,6 +14,7 @@ const source = readFileSync(
 )
 
 const expectedGroups = [
+  ['operationLog.typeGroups.users', ['ApproveUser']],
   ['operationLog.typeGroups.jobs', ['AdminJobExec', 'DeleteJob', 'UpdateVPA']],
   [
     'operationLog.typeGroups.nodes',
@@ -61,11 +62,11 @@ function renderFilter(locale, value = 'all') {
 }
 
 for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
-  test(`${locale}: only all types and the ten existing operations are selectable`, () => {
+  test(`${locale}: user approval and existing operations are selectable by group`, () => {
     const { tree, t, labels, calls } = renderFilter(locale)
     const nodes = descendants(tree)
     const groups = nodes.filter((node) => node.type === 'DropdownMenuSub')
-    assert.equal(groups.length, 3)
+    assert.equal(groups.length, 4)
     for (const [index, [labelKey, types]] of expectedGroups.entries()) {
       assert.notEqual(t(labelKey), labelKey)
       const group = descendants(groups[index])
@@ -83,13 +84,14 @@ for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
         items.map(text),
         types.map((type) => labels[type])
       )
+      for (const type of types) assert.notEqual(labels[type], `operationLog.type.${type}`)
     }
     const items = nodes.filter((node) => node.type === 'DropdownMenuRadioItem')
     assert.deepEqual(
       items.map((node) => node.props.value),
       ['all', ...expectedGroups.flatMap(([, types]) => types)]
     )
-    assert.equal(new Set(items.map((node) => node.props.value)).size, 11)
+    assert.equal(new Set(items.map((node) => node.props.value)).size, 12)
     assert.equal(text(items[0]), t('operationLog.filters.allTypes'))
     const radio = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
     assert.equal(radio.props.value, 'all')

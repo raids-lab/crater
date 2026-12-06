@@ -25,6 +25,10 @@ type UpdateUserApprovalConfigReq struct {
 	Enabled *bool `json:"enabled" binding:"required"`
 }
 
+type ApproveUserReq struct {
+	ID uint `uri:"id" binding:"required,min=1"`
+}
+
 // GetUserApprovalConfig godoc
 //
 //	@Summary	管理员获取新用户审核开关
@@ -71,15 +75,20 @@ func (mgr *SystemConfigMgr) UpdateUserApprovalConfig(c *gin.Context) {
 //	@Tags		User
 //	@Produce	json
 //	@Security	Bearer
-//	@Param		name	path		string	true	"Username"
+//	@Param		id		path		int		true	"User ID"
 //	@Success	200		{object}	resputil.Response[string]
-//	@Router		/v1/admin/users/{name}/approval [put]
+//	@Router		/v1/admin/users/approval/{id} [put]
 func (mgr *UserMgr) ApproveUser(c *gin.Context) {
+	var request ApproveUserReq
+	if err := c.ShouldBindUri(&request); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "Provide a valid user ID."))
+		return
+	}
 	ctx := c.Request.Context()
 	claims := util.GetToken(c)
 	err := query.Q.TransactionWithContext(ctx, func(tx *query.Query) error {
 		u := tx.User
-		user, err := u.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where(u.Name.Eq(c.Param("name"))).First()
+		user, err := u.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where(u.ID.Eq(request.ID)).First()
 		if err != nil {
 			return err
 		}

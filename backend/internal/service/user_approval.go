@@ -7,6 +7,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/util"
 )
 
 // ReadUserApprovalRequired 使用传入的查询读取开关，供建号事务复用。
@@ -33,18 +34,15 @@ func (s *ConfigService) SetUserApprovalRequired(ctx context.Context, enabled boo
 
 // RequireUserApproval 按数据库中的当前用户状态和平台角色判断是否需要审核。
 func (s *ConfigService) RequireUserApproval(ctx context.Context, user *model.User) error {
+	if user.Status != model.StatusPending || user.Role == model.RoleAdmin {
+		return nil
+	}
 	required, err := s.GetUserApprovalRequired(ctx)
 	if err != nil {
 		return err
 	}
-	if user.Status != model.StatusPending {
-		return nil
-	}
 	if required {
-		if user.Role != model.RoleAdmin {
-			return bizerr.Forbidden.UserPendingApproval.New("Account created. Awaiting administrator approval.")
-		}
-		return nil
+		return bizerr.Forbidden.UserPendingApproval.New("Account created. Awaiting administrator approval.")
 	}
 	u := s.q.User
 	result, err := u.WithContext(ctx).
@@ -53,7 +51,12 @@ func (s *ConfigService) RequireUserApproval(ctx context.Context, user *model.Use
 		return bizerr.Internal.DatabaseError.Wrap(err, "User approval status could not be updated.")
 	}
 	if result.RowsAffected == 0 {
-		return bizerr.Conflict.ResourceStatusError.New("Account status changed. Sign in again.")
+		current, err := util.LoadPlatformUser(ctx, s.q, user.ID)
+		if err != nil {
+			return err
+		}
+		*user = *current
+		return nil
 	}
 	user.Status = model.StatusActive
 	return nil

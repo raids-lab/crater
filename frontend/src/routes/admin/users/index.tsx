@@ -215,7 +215,7 @@ function UserList() {
   const { mutate: approveUser, isPending: isApproving } = useMutation({
     mutationFn: ({ owner, user }: { owner: string; user: AdminUserRow }) => {
       requireTarget(owner, user)
-      return apiAdminUserApprove(user.name)
+      return apiAdminUserApprove(user.id)
     },
     onSuccess: async (_, { user }) => {
       await Promise.all([

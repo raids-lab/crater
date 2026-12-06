@@ -106,8 +106,8 @@ export const apiAdminUserListAll = (signal?: AbortSignal) =>
 export const apiAdminUserDelete = (userName: string) =>
   apiV1Delete<IResponse<string>>(`admin/users/${userName}`)
 
-export const apiAdminUserApprove = (userName: string) =>
-  apiV1Put<IResponse<string>>(`admin/users/${userName}/approval`)
+export const apiAdminUserApprove = (userId: number) =>
+  apiV1Put<IResponse<string>>(`admin/users/approval/${userId}`)
 
 export const apiAdminUpdateUserAttributes = (
   username: string,

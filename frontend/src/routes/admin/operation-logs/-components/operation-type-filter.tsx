@@ -17,6 +17,10 @@ import {
 
 const operationTypeGroups = [
   {
+    labelKey: 'operationLog.typeGroups.users',
+    types: ['ApproveUser'],
+  },
+  {
     labelKey: 'operationLog.typeGroups.jobs',
     types: ['AdminJobExec', 'DeleteJob', 'UpdateVPA'],
   },

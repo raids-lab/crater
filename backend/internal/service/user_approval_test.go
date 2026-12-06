@@ -58,7 +58,7 @@ func TestUserApprovalDecisionMatrix(t *testing.T) {
 						t.Fatal(err)
 					}
 					wantStatus := status
-					if !required && status == model.StatusPending {
+					if !required && status == model.StatusPending && role != model.RoleAdmin {
 						wantStatus = model.StatusActive
 					}
 					if stored.Status != wantStatus || user.Status != wantStatus {
@@ -99,8 +99,51 @@ func TestUserApprovalConfigDefaultsAndFailures(t *testing.T) {
 	if err := db.Migrator().DropTable(&model.SystemConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.RequireUserApproval(t.Context(), &model.User{Status: model.StatusActive, Role: model.RoleAdmin}); err == nil {
-		t.Fatal("configuration database failure allowed authentication")
+	for _, status := range []model.Status{model.StatusActive, model.StatusInactive, model.StatusPending} {
+		for _, role := range []model.Role{model.RoleUser, model.RoleAdmin} {
+			err := svc.RequireUserApproval(t.Context(), &model.User{Status: status, Role: role})
+			needsConfig := status == model.StatusPending && role != model.RoleAdmin
+			if (err != nil) != needsConfig {
+				t.Fatalf("configuration dependency: status=%s role=%s error=%v", status, role, err)
+			}
+		}
+	}
+}
+
+func TestUserApprovalConcurrentActivation(t *testing.T) {
+	svc, db := newUserApprovalTestService(t)
+	first := model.User{Name: "alice", Space: "alice", Status: model.StatusPending, Role: model.RoleUser}
+	if err := db.Create(&first).Error; err != nil {
+		t.Fatal(err)
+	}
+	second := first // Both requests read Pending before either request activates the account.
+	if err := svc.RequireUserApproval(t.Context(), &first); err != nil {
+		t.Fatal(err)
+	}
+	// The second request must also receive the current role and profile, not its stale snapshot.
+	if err := db.Model(&first).Updates(map[string]any{"role": model.RoleGuest, "nickname": "Updated"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RequireUserApproval(t.Context(), &second); err != nil {
+		t.Fatalf("already activated account could not authenticate: %v", err)
+	}
+	if second.Status != model.StatusActive || second.Role != model.RoleGuest || second.Nickname != "Updated" {
+		t.Fatalf("second request retained stale identity: %+v", second)
+	}
+}
+
+func TestUserApprovalAutomaticUpdateRejectsDeletedUser(t *testing.T) {
+	svc, db := newUserApprovalTestService(t)
+	user := model.User{Name: "alice", Space: "alice", Status: model.StatusPending, Role: model.RoleUser}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	err := svc.RequireUserApproval(t.Context(), &user)
+	if businessError, ok := bizerr.FromError(err); !ok || businessError.Code != bizerr.Auth.TokenInvalid {
+		t.Fatalf("deleted user error = %v", err)
 	}
 }
 

@@ -290,3 +290,68 @@ test('deleting an admin user invalidates the paged list and the selectors in bot
   for (const key of affected) assert.equal(client.getQueryState(key).isInvalidated, true)
   assert.equal(client.getQueryState(unrelated).isInvalidated, false)
 })
+
+test('approval sends the registered user ID when the LDAP name contains URL delimiters', async () => {
+  const user = {
+    id: 42,
+    name: 'ldap#user?name',
+    role: '2',
+    status: '1',
+    attributes: { nickname: 'LDAP user' },
+  }
+  const calls = []
+  let table
+  let approval
+  const { Route } = load('routes/admin/users/index.tsx', {
+    react: { ...React, default: React, useLayoutEffect: (effect) => effect() },
+    '@tanstack/react-router': { createFileRoute: () => (config) => config },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({}),
+      useQuery: ({ queryKey }) =>
+        queryKey[0] === 'users'
+          ? { isSuccess: true, data: { items: [user], total: 1 } }
+          : { isPending: true },
+      useMutation: ({ mutationFn }) => ({
+        mutate: (variables) => {
+          approval = mutationFn(variables)
+        },
+      }),
+    },
+    '@/services/api/auth': { Role: { Admin: 3, User: 2 } },
+    '@/services/api/account': load('services/api/account.ts'),
+    '@/services/api/admin/user': load('services/api/admin/user.ts', {
+      '@/services/client': {
+        apiV1Put: async (path) => {
+          calls.push(path)
+        },
+      },
+    }),
+    '@/hooks/use-remote-table-state': { default: () => ({ params: {}, search: '' }) },
+    '@/hooks/use-remote-row-action': load('hooks/use-remote-row-action.ts'),
+    '@/components/query-table/remote-state': { buildRemoteQueryKey: () => ['users'] },
+    '@/components/query-table/remote': {
+      RemoteDataTable: (props) => {
+        table = props
+        return null
+      },
+    },
+    jotai: { useAtomValue: () => null },
+  })
+  renderToStaticMarkup(React.createElement(Route.component))
+  const action = table.columns.find((column) => column.id === 'actions')
+  const cell = action.cell({ row: { original: user } })
+  const descendants = (node) => [
+    node,
+    ...[node?.props?.children]
+      .flat(Infinity)
+      .filter((child) => child && typeof child === 'object')
+      .flatMap(descendants),
+  ]
+  const approve = descendants(cell).find(
+    (node) => node.props?.children === 'userApproval.approveAction'
+  )
+  assert.ok(approve)
+  approve.props.onClick()
+  await approval
+  assert.deepEqual(calls, ['admin/users/approval/42'])
+})

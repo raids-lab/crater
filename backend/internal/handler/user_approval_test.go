@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,6 +83,46 @@ func TestUserApprovalLDAPAndAttributeSync(t *testing.T) {
 	}
 }
 
+func TestUserApprovalLDAPUsesRegisteredUserID(t *testing.T) {
+	const username = "ldap#user?name"
+	mgr, db := newFirstLoginHarnessForUser(t, false, false, username)
+	if err := db.AutoMigrate(&model.OperationLog{}); err != nil {
+		t.Fatal(err)
+	}
+	setUserApprovalRequired(t, mgr, true)
+	body, err := json.Marshal(map[string]string{"auth": "ldap", "username": username, "password": firstLoginPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := func() *httptest.ResponseRecorder { return authRequest(t, mgr, "login", string(body), "") }
+	requireAuthResponse(t, login(), http.StatusForbidden, bizerr.Forbidden.UserPendingApproval)
+	user := loadApprovalUser(t, db, username)
+	assertFirstLoginRowCounts(t, db, 1, 1)
+	if user.Status != model.StatusPending {
+		t.Fatalf("registered LDAP user status = %s", user.Status)
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{Username: "reviewer", RolePlatform: model.RoleAdmin})
+	})
+	(&UserMgr{}).RegisterAdmin(router.Group("/users"))
+	path := "/users/approval/" + strconv.FormatUint(uint64(user.ID), 10)
+	for range 2 {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPut, path, http.NoBody))
+		requireAuthResponse(t, w, http.StatusOK, 0)
+	}
+	requireAuthResponse(t, login(), http.StatusOK, 0)
+	assertFirstLoginRowCounts(t, db, 1, 1)
+	var logs []model.OperationLog
+	if err := db.Find(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 1 || logs[0].Target != username {
+		t.Fatalf("approval should record the registered user's name once: %+v", logs)
+	}
+}
+
 func TestUserApprovalSessionGates(t *testing.T) {
 	for _, path := range []string{"check", "refresh"} {
 		for _, required := range []bool{false, true} {
@@ -125,22 +166,26 @@ func TestUserApprovalUsesCurrentDatabaseRole(t *testing.T) {
 	}
 }
 
-func TestUserApprovalConfigFailureStopsAuthentication(t *testing.T) {
+func TestUserApprovalConfigFailureOnlyStopsPendingUsersAndRegistration(t *testing.T) {
 	mgr, db := newFirstLoginHarness(t, false, false)
 	session := firstSession(t, mgr)
 	if err := db.Migrator().DropTable(&model.SystemConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	requireAuthResponse(t, authRequest(t, mgr, "check", "", session.AccessToken), http.StatusInternalServerError, bizerr.Internal.DatabaseError)
+	requireAuthResponse(t, authRequest(t, mgr, "check", "", session.AccessToken), http.StatusOK, 0)
 	body := `{"refreshToken":"` + session.RefreshToken + `"}`
-	requireAuthResponse(t, authRequest(t, mgr, "refresh", body, ""), http.StatusInternalServerError, bizerr.Internal.DatabaseError)
-	requireAuthResponse(t, requestFirstLDAPLogin(t, mgr, firstLoginPassword), http.StatusInternalServerError, bizerr.Internal.DatabaseError)
+	requireAuthResponse(t, authRequest(t, mgr, "refresh", body, ""), http.StatusOK, 0)
+	requireAuthResponse(t, requestFirstLDAPLogin(t, mgr, firstLoginPassword), http.StatusOK, 0)
 	config.GetConfig().Auth.Normal.AllowRegister = true
 	requireAuthResponse(t, authRequest(t, mgr, "signup", `{"username":"blocked-user","password":"password"}`, ""), http.StatusInternalServerError, bizerr.Internal.DatabaseError)
 	var count int64
 	if err := db.Model(&model.User{}).Where("name = ?", "blocked-user").Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("failed signup created user: count=%d err=%v", count, err)
 	}
+	if err := db.Model(&model.User{}).Where("id = ?", session.User.ID).Update("status", model.StatusPending).Error; err != nil {
+		t.Fatal(err)
+	}
+	requireAuthResponse(t, authRequest(t, mgr, "check", "", session.AccessToken), http.StatusInternalServerError, bizerr.Internal.DatabaseError)
 }
 
 //nolint:gocyclo // Keep configuration, filtering, approval and audit rollback on one HTTP fixture.
@@ -182,8 +227,12 @@ func TestUserApprovalAdminRoutesAndAudit(t *testing.T) {
 		t.Fatalf("pending filter: %s, %v", w.Body.String(), err)
 	}
 	request(http.MethodGet, "/users?status=invalid", "", http.StatusBadRequest, bizerr.BadRequest.ParameterError)
-	request(http.MethodPut, "/users/missing/approval", "", http.StatusNotFound, bizerr.NotFound.DataBaseNotFound)
-	request(http.MethodPut, "/users/"+firstLoginUsername+"/approval", "", http.StatusOK, 0)
+	for _, id := range []string{"invalid", "0", "-1"} {
+		request(http.MethodPut, "/users/approval/"+id, "", http.StatusBadRequest, bizerr.BadRequest.ParameterError)
+	}
+	request(http.MethodPut, "/users/approval/9999", "", http.StatusNotFound, bizerr.NotFound.DataBaseNotFound)
+	approvalPath := "/users/approval/" + strconv.FormatUint(uint64(page.Data.Items[0].ID), 10)
+	request(http.MethodPut, approvalPath, "", http.StatusOK, 0)
 	if loadApprovalUser(t, db, firstLoginUsername).Status != model.StatusActive {
 		t.Fatal("approval was not saved")
 	}
@@ -197,7 +246,7 @@ func TestUserApprovalAdminRoutesAndAudit(t *testing.T) {
 	if err := db.Model(&model.User{}).Where("name = ?", firstLoginUsername).Update("status", model.StatusInactive).Error; err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPut, "/users/"+firstLoginUsername+"/approval", "", http.StatusBadRequest, bizerr.BadRequest.ParameterError)
+	request(http.MethodPut, approvalPath, "", http.StatusBadRequest, bizerr.BadRequest.ParameterError)
 	if loadApprovalUser(t, db, firstLoginUsername).Status != model.StatusInactive {
 		t.Fatal("approval reactivated a disabled user")
 	}
@@ -207,7 +256,7 @@ func TestUserApprovalAdminRoutesAndAudit(t *testing.T) {
 	if err := db.Migrator().DropTable(&model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPut, "/users/"+firstLoginUsername+"/approval", "", http.StatusInternalServerError, bizerr.Internal.DatabaseError)
+	request(http.MethodPut, approvalPath, "", http.StatusInternalServerError, bizerr.Internal.DatabaseError)
 	if loadApprovalUser(t, db, firstLoginUsername).Status != model.StatusPending {
 		t.Fatal("audit failure did not roll back approval")
 	}

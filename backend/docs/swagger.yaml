@@ -9196,26 +9196,6 @@ paths:
       summary: 删除用户
       tags:
       - User
-  /v1/admin/users/{name}/approval:
-    put:
-      parameters:
-      - description: Username
-        in: path
-        name: name
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
-      security:
-      - Bearer: []
-      summary: 管理员通过用户审核
-      tags:
-      - User
   /v1/admin/users/{name}/attributes:
     put:
       consumes:
@@ -9382,6 +9362,26 @@ paths:
       security:
       - Bearer: []
       summary: 更新角色
+      tags:
+      - User
+  /v1/admin/users/approval/{id}:
+    put:
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 管理员通过用户审核
       tags:
       - User
   /v1/admin/users/baseinfo:

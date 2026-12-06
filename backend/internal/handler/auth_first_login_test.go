@@ -121,8 +121,13 @@ func writeFirstLoginLDAP(t *testing.T, conn net.Conn, id int64, response *ber.Pa
 
 func newFirstLoginHarness(t *testing.T, billing, missingSID bool) (*AuthMgr, *gorm.DB) {
 	t.Helper()
+	return newFirstLoginHarnessForUser(t, billing, missingSID, firstLoginUsername)
+}
+
+func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, username string) (*AuthMgr, *gorm.DB) {
+	t.Helper()
 	attributes := map[string][]string{
-		authTestUsernameAttribute: {firstLoginUsername}, "cn": {"First LDAP User"},
+		authTestUsernameAttribute: {username}, "cn": {"First LDAP User"},
 		"mail": {"first-login@example.invalid"}, "primaryGroupID": {"513"},
 	}
 	if !missingSID {
