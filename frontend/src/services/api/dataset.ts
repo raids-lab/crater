@@ -140,21 +140,13 @@ export const apiGetDatasetPaged = (params: DatasetListParams, signal?: AbortSign
   })
 }
 
-export type DatasetDetailErrorHandling = 'global' | 'caller'
-
 //因为table表单的query必须要返回数组，实际上数组里只有一个数据集的数据
-export const apiGetDatasetByID = (
-  datasetID: number,
-  errorHandling: DatasetDetailErrorHandling = 'global'
-) =>
+export const apiGetDatasetByID = (datasetID: number, signal: AbortSignal) =>
   apiRequest(
-    () => apiClient.get(`v1/dataset/detail/${datasetID}`).json<IResponse<IDataset[]>>(),
+    () => apiClient.get(`v1/dataset/detail/${datasetID}`, { signal }).json<IResponse<IDataset[]>>(),
     undefined,
-    errorHandling
+    'caller'
   )
-
-// TODO: 后端需要修改接口，返回单个数据集而不是数组，管理员有单独的查询接口
-export const apiAdminGetDatasetByID = apiGetDatasetByID
 
 export const apiAdminGetDatasetPaged = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IDataset>>>('admin/dataset/alldataset', {

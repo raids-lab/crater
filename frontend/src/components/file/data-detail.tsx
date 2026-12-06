@@ -17,12 +17,13 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMatch, useRouter } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import {
   ArrowLeftIcon,
   BarChart3Icon,
   BookOpenTextIcon,
   CalendarIcon,
+  CircleAlert,
   CopyIcon,
   CpuIcon,
   DatabaseIcon,
@@ -45,10 +46,11 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -73,7 +75,7 @@ import RepositorySourceMark from '@/components/model/repository-source-mark'
 import { DataTable } from '@/components/query-table'
 
 import {
-  IDataset,
+  type IDataset,
   QueueDataset,
   QueueDatasetGetResp,
   UserDataset,
@@ -84,33 +86,31 @@ import {
   cancelSharedUserResp,
 } from '@/services/api/dataset'
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
-import { queryAdminDataByID, queryDataByID } from '@/services/query/data'
-import {
-  invalidateDatasetDetails,
-  shouldRetryDatasetDetail,
-} from '@/services/query/dataset-detail-cache'
+import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import { queryDatasetDetail } from '@/services/query/data'
+import { invalidateDatasetDetails } from '@/services/query/dataset-detail-cache'
 import { type DatasetDirectory, datasetFilesLocation } from '@/services/query/dataset-files'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useIsAdmin from '@/hooks/use-admin'
 
 import { formatFileSize } from '@/utils/file-size'
 import { formatParameterCount } from '@/utils/model-metadata'
-import { atomUserInfo } from '@/utils/store'
-import { showErrorToast } from '@/utils/toast'
+import { atomRouteCrumb, atomUserInfo } from '@/utils/store'
 
 import TooltipButton from '../button/tooltip-button'
 import { TimeDistance } from '../custom/time-distance'
 import DetailTitle from '../layout/detail-title'
 import { DataTableColumnHeader } from '../query-table/column-header'
 import { DatasetUpdateForm } from './data-update-form'
-import { followDatasetDetailRead, loadDatasetEditValues } from './dataset-edit-values'
+import { loadDatasetEditValues } from './dataset-edit-values'
 import { FileSizeComponent } from './file-size'
 
 interface SharedResourceTableProps extends DetailPageCoreProps {
-  resourceType: 'model' | 'dataset' | 'sharefile'
-  data?: IDataset
+  datasetId: number
+  resourceType?: IDataset['type']
   apiShareDatasetwithUser: (ud: UserDataset) => Promise<IResponse<string>>
   apiShareDatasetwithQueue: (qd: QueueDataset) => Promise<IResponse<string>>
   apiCancelDatasetSharewithUser: (csu: cancelSharedUserResp) => Promise<IResponse<string>>
@@ -140,61 +140,87 @@ function MetadataItem({
   )
 }
 
-export function SharedResourceTable({
-  resourceType,
-  data: loadedDataset,
+export function SharedResourceTable(props: SharedResourceTableProps) {
+  const { t } = useTranslation()
+  const { scope, isCurrentScope } = useAccountListScope()
+  const isAdminMode = useIsAdmin()
+
+  if (!Number.isSafeInteger(props.datasetId) || props.datasetId <= 0) {
+    return (
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertDescription>{t('sharedResource.detail.unavailable')}</AlertDescription>
+      </Alert>
+    )
+  }
+  if (!scope) return <p role="status">{t('common.loading')}</p>
+
+  return (
+    <ResourceDetail
+      key={JSON.stringify([props.datasetId, isAdminMode, scope])}
+      {...props}
+      scope={scope}
+      isCurrentScope={isCurrentScope}
+      isAdminMode={isAdminMode}
+    />
+  )
+}
+
+function ResourceDetail({
+  datasetId,
+  resourceType: routeResourceType,
+  scope,
+  isCurrentScope,
+  isAdminMode,
   apiShareDatasetwithUser,
   apiShareDatasetwithQueue,
   apiCancelDatasetSharewithUser,
   apiCancelDatasetSharewithQueue,
   apiDatasetDelete,
   ...props
-}: SharedResourceTableProps) {
-  const datasetId = loadedDataset?.id ?? 0
+}: SharedResourceTableProps & {
+  scope: string
+  isCurrentScope: () => boolean
+  isAdminMode: boolean
+}) {
   const { t } = useTranslation()
   const router = useRouter()
-  const matchId = useMatch({ strict: false, select: (match) => match.id })
+  const routePath = useMatch({ strict: false, select: (match) => match.pathname })
+  const setRouteCrumb = useSetAtom(atomRouteCrumb)
   const user = useAtomValue(atomUserInfo)
-  const isAdminMode = useIsAdmin()
   const queryClient = useQueryClient()
   // A save can still be pending when navigation mounts a new editor for the same dataset.
   const updateMutationKey = ['data', 'update', datasetId] as const
   const isSaving = useIsMutating({ mutationKey: updateMutationKey, exact: true }) > 0
-  const detailOptions = isAdminMode
-    ? queryAdminDataByID(datasetId, 'caller')
-    : queryDataByID(datasetId, 'caller')
-  const detail = useQuery({
-    ...detailOptions,
-    enabled: loadedDataset !== undefined,
-    retry: shouldRetryDatasetDetail,
-  })
-  const data = detail.data?.[0]
-  const editReadErrors = useRef(new WeakSet<Error>())
-  const loadEditValues = () => {
-    const query = queryClient
-      .getQueryCache()
-      .find<IResponse<IDataset[]>>({ queryKey: detailOptions.queryKey, exact: true })
-    return loadDatasetEditValues(
-      (options) =>
-        followDatasetDetailRead(detail.refetch(options), () => query?.promise).catch(
-          (error: unknown) => {
-            if (error instanceof Error) editReadErrors.current.add(error)
-            throw error
-          }
-        ),
-      resourceType
+  const detailOptions = queryDatasetDetail(
+    datasetId,
+    isAdminMode ? 'admin' : 'user',
+    scope,
+    isCurrentScope
+  )
+  const detail = useQuery(detailOptions)
+  const [validated, setValidated] = useState(false)
+  const fresh = detail.isSuccess && detail.isFetchedAfterMount
+  const data = validated || fresh ? detail.data?.[0] : undefined
+  const resourceType =
+    routeResourceType ??
+    (data?.type === 'model' || data?.type === 'sharefile' ? data.type : 'dataset')
+  useEffect(() => {
+    if (fresh) setValidated(true)
+  }, [fresh])
+
+  const name = data?.name
+  useLayoutEffect(() => {
+    if (!routePath || !name) return
+    const crumb = { pathname: routePath, label: name }
+    setRouteCrumb(crumb)
+    return () => setRouteCrumb((current) => (current === crumb ? undefined : current))
+  }, [name, routePath, setRouteCrumb])
+
+  const loadEditValues = () =>
+    loadDatasetEditValues(detail.refetch, resourceType, () =>
+      isCurrentScope() ? queryClient.getQueryState(detailOptions.queryKey) : undefined
     )
-  }
-  useEffect(() => {
-    // The editor owns the errors from its latest-data request, even after it closes.
-    if (detail.error && !editReadErrors.current.has(detail.error)) showErrorToast(detail.error)
-  }, [detail.error])
-  useEffect(() => {
-    // The breadcrumb uses the route loader's name. A description edit only needs the query.
-    if (detail.isSuccess && data?.name !== loadedDataset?.name) {
-      void router.invalidate({ filter: (match) => match.id === matchId })
-    }
-  }, [data?.name, detail.isSuccess, loadedDataset?.name, matchId, router])
 
   const dataTypeLabel = (() => {
     switch (resourceType) {
@@ -210,16 +236,18 @@ export function SharedResourceTable({
   })()
   const activeTab = props.currentTab || 'datasetinfo'
   const userDatasetData = useQuery({
-    queryKey: ['data', 'userdataset', datasetId],
-    queryFn: () => apiListUsersInDataset(datasetId),
+    ...accountListQueryOptions(['data', 'userdataset', datasetId, scope], isCurrentScope, () =>
+      apiListUsersInDataset(datasetId)
+    ),
     select: (res) => res.data,
-    enabled: activeTab === 'usershare',
+    enabled: activeTab === 'usershare' && data !== undefined,
   })
   const queueDatasetData = useQuery({
-    queryKey: ['data', 'queuedataset', datasetId],
-    queryFn: () => apiListQueuesInDataset(datasetId),
+    ...accountListQueryOptions(['data', 'queuedataset', datasetId, scope], isCurrentScope, () =>
+      apiListQueuesInDataset(datasetId)
+    ),
     select: (res) => res.data,
-    enabled: activeTab === 'accountshare',
+    enabled: activeTab === 'accountshare' && data !== undefined,
   })
   const baseStoragePath = data?.url?.replace(/\/+$/, '') ?? ''
   const [directory, setDirectory] = useState<DatasetDirectory>()
@@ -273,24 +301,23 @@ export function SharedResourceTable({
   }
 
   const queryDataset = useQuery({
-    queryKey,
-    queryFn: async ({ queryKey: [, id, root, path], signal }) => {
-      const response = await apiGetDatasetFiles(id, path, signal)
+    ...accountListQueryOptions([...queryKey, scope], isCurrentScope, async (signal) => {
+      const response = await apiGetDatasetFiles(datasetId, pathname, signal)
 
       // Older storage-server versions return the resource directory itself for
       // a root request, then list its contents only after the same directory
       // name is appended to the URL. Keep compatibility with those deployments
       // without exposing a duplicated breadcrumb to users.
-      if (path === '') {
-        const rootName = root.split('/').filter(Boolean).at(-1)
+      if (pathname === '') {
+        const rootName = baseStoragePath.split('/').filter(Boolean).at(-1)
         const [onlyEntry] = response.data ?? []
         if (response.data?.length === 1 && onlyEntry?.isdir && onlyEntry.name === rootName) {
-          return apiGetDatasetFiles(id, `/${rootName}`, signal)
+          return apiGetDatasetFiles(datasetId, `/${rootName}`, signal)
         }
       }
 
       return response
-    },
+    }),
     select: (res) => {
       return (
         res.data
@@ -564,9 +591,43 @@ export function SharedResourceTable({
     ]
   }, [baseStoragePath, datasetId, pathname, t])
 
+  const detailFailure = (
+    <Alert variant="destructive">
+      <CircleAlert />
+      <AlertDescription>
+        <p>
+          {data ? t('sharedResource.detail.refreshFailed') : t('sharedResource.detail.loadFailed')}
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={detail.isFetching}
+          onClick={() => void detail.refetch()}
+        >
+          {t('dataList.retry')}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+
+  if (!data) {
+    if (detail.isError && detail.isFetchedAfterMount) return detailFailure
+    if (detail.data?.length === 0 && (validated || detail.isFetchedAfterMount)) {
+      return (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertDescription>{t('sharedResource.detail.unavailable')}</AlertDescription>
+        </Alert>
+      )
+    }
+    return <p role="status">{t('common.loading')}</p>
+  }
+
   return (
     <DetailPage
       {...props}
+      notice={detail.isError && detailFailure}
       header={
         <DetailTitle
           icon={resourceType === 'sharefile' ? DatabaseIcon : undefined}

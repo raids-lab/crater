@@ -1,26 +1,24 @@
 import { queryOptions } from '@tanstack/react-query'
 
+import { apiGetDatasetByID } from '../api/dataset'
+import { accountListQueryOptions } from './account-list-scope'
 import {
-  type DatasetDetailErrorHandling,
-  apiAdminGetDatasetByID,
-  apiGetDatasetByID,
-} from '../api/dataset'
-import { datasetDetailKey } from './dataset-detail-cache'
+  datasetDetailKey,
+  readDatasetDetail,
+  shouldRetryDatasetDetail,
+} from './dataset-detail-cache'
 
-export const queryDataByID = (id: number, errorHandling?: DatasetDetailErrorHandling) =>
+export const queryDatasetDetail = (
+  id: number,
+  role: 'admin' | 'user',
+  scope: string,
+  isCurrentScope: () => boolean
+) =>
   queryOptions({
-    queryKey: [...datasetDetailKey(id), 'user'],
-    meta: { errorHandling },
-    queryFn: ({ meta }) =>
-      apiGetDatasetByID(id, meta?.errorHandling === 'caller' ? 'caller' : 'global'),
-    select: (res) => res.data,
-  })
-
-export const queryAdminDataByID = (id: number, errorHandling?: DatasetDetailErrorHandling) =>
-  queryOptions({
-    queryKey: [...datasetDetailKey(id), 'admin'],
-    meta: { errorHandling },
-    queryFn: ({ meta }) =>
-      apiAdminGetDatasetByID(id, meta?.errorHandling === 'caller' ? 'caller' : 'global'),
-    select: (res) => res.data,
+    ...accountListQueryOptions([...datasetDetailKey(id), role, scope], isCurrentScope, (signal) =>
+      readDatasetDetail(() => apiGetDatasetByID(id, signal))
+    ),
+    select: (response) => response.data,
+    refetchOnMount: 'always',
+    retry: shouldRetryDatasetDetail,
   })
