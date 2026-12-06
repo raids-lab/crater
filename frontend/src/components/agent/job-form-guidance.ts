@@ -89,3 +89,12 @@ export const jobFormGuidance = {
     examples: ['PYTHONUNBUFFERED=1', 'NCCL_DEBUG=WARN'],
   },
 } as const
+
+export const jobTensorboardLogDirField = {
+  path: 'tensorboardLogDir',
+  label: 'tensorboard.jobForm.logDirLabel',
+  valueType: 'string',
+  includeCurrentValue: true,
+  usageGuide: 'craterAgent.fieldGuide.tensorboardLogDir',
+  constraints: { format: 'tensorboard.jobForm.absolutePath' },
+} as const

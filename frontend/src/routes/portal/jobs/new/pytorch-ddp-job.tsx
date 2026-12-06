@@ -41,11 +41,12 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
-import { jobFormGuidance } from '@/components/agent/job-form-guidance'
+import { jobFormGuidance, jobTensorboardLogDirField } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
+import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
 import FormExportButton from '@/components/form/form-export-button'
@@ -345,6 +346,7 @@ const agentFields = defineAgentFormFields<FormSchema>()([
     valueType: 'env-array',
     description: 'Adds or updates ordinary variables by name; existing variables are preserved.',
   },
+  jobTensorboardLogDirField,
 ])
 
 const dataProcessor = (data: FormSchema) => {
@@ -397,7 +399,14 @@ function RouteComponent() {
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { mutate: createTask, isPending } = useMutation({
+  const { captureJobSubmissionScope, attachCreatedJob } = useAgentJobSubmission()
+  const {
+    mutate: createTask,
+    isPending,
+    status,
+    error,
+  } = useMutation({
+    onMutate: captureJobSubmissionScope,
     mutationFn: (values: FormSchema) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
@@ -433,7 +442,8 @@ function RouteComponent() {
         forwards: values.forwards,
       })
     },
-    onSuccess: async (_, { jobName: taskname }) => {
+    onSuccess: async (response, { jobName: taskname }, submissionScope) => {
+      attachCreatedJob(response, submissionScope)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job'] }),
         queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
@@ -516,6 +526,7 @@ function RouteComponent() {
     capability: agentFormCapabilities.pytorchJob,
     fields: agentFields,
     form,
+    submission: { status, error },
   })
 
   // 2. Define a submit handler.

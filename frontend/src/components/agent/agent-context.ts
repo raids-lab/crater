@@ -72,18 +72,41 @@ export interface AgentResourceContext {
   jobType?: string
 }
 
+export interface AgentConversationScope {
+  conversationId: string
+  userId: number
+  account: string
+}
+
+export interface AgentCreatedJob extends AgentConversationScope {
+  kind: 'job'
+  jobName: string
+  submittedAt: number
+}
+
 export interface AgentFormPatch {
   path: string
   value: unknown
   reason: string
 }
 
+export interface AgentFormFeedback {
+  fieldErrors?: { path: string; code: string }[]
+  submission?: {
+    status: 'pending' | 'failed' | 'succeeded'
+    code?: string
+    backendCode?: number
+  }
+}
+
 export interface AgentFormRuntime {
   instanceId: string
+  account?: string
   capability: AgentFormCapability
   fields: readonly AgentFormFieldDescriptor[]
   snapshot: () => Record<string, unknown>
   defaultValuePaths?: (values: Record<string, unknown>) => string[]
+  feedback?: () => AgentFormFeedback | undefined
   optionsReady: () => boolean
   optionsStatus?: () => 'loading' | 'ready' | 'error'
   retryOptions?: () => Promise<void>
@@ -109,6 +132,7 @@ export interface AgentPageContext {
     currentValues: Record<string, unknown>
     defaultValuePaths?: readonly string[]
     options?: Record<string, AgentFormOptionSet>
+    feedback?: AgentFormFeedback
   }
   resource?: Omit<AgentResourceContext, 'route'>
 }

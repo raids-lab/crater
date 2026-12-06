@@ -40,7 +40,16 @@ export function AgentWelcome({
   const locale = i18n.resolvedLanguage ?? 'zh'
   // Discovery needs the active form's field contract but never its entered values.
   const discoveryContext = pageContext?.form
-    ? { ...pageContext, form: { ...pageContext.form, currentValues: {}, options: undefined } }
+    ? {
+        ...pageContext,
+        form: {
+          ...pageContext.form,
+          currentValues: {},
+          defaultValuePaths: undefined,
+          options: undefined,
+          feedback: undefined,
+        },
+      }
     : pageContext
   const { data } = useQuery({
     queryKey: ['agent', 'capabilities', identity, accountKey, locale, discoveryContext],

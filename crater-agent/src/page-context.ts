@@ -44,6 +44,27 @@ const formOptionSchema = z.object({
   tags: z.array(z.string().max(64)).max(16).optional(),
 });
 
+const formFeedbackSchema = z.object({
+  fieldErrors: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(128),
+        code: z.string().min(1).max(32),
+        reason: z.string().max(160).optional(),
+      }),
+    )
+    .max(16)
+    .optional(),
+  submission: z
+    .object({
+      status: z.enum(["pending", "failed", "succeeded"]),
+      code: z.string().min(1).max(32).optional(),
+      backendCode: z.number().int().nonnegative().max(999999).optional(),
+      reason: z.string().max(160).optional(),
+    })
+    .optional(),
+});
+
 export const pageContextSchema = z.object({
   route: z
     .string()
@@ -71,6 +92,7 @@ export const pageContextSchema = z.object({
       fields: z.array(fieldSchema).min(1).max(64),
       currentValues: z.record(z.string(), z.unknown()),
       defaultValuePaths: z.array(z.string().min(1).max(128)).max(64).optional(),
+      feedback: formFeedbackSchema.optional(),
       options: z
         .record(
           z.string(),
@@ -99,6 +121,16 @@ export const pageContextSchema = z.object({
             Object.hasOwn(currentValues, path),
           )),
       "default value paths must refer to current fields",
+    )
+    .refine(
+      ({ feedback, fields }) =>
+        !feedback?.fieldErrors ||
+        (new Set(feedback.fieldErrors.map(({ path }) => path)).size ===
+          feedback.fieldErrors.length &&
+          feedback.fieldErrors.every(({ path }) =>
+            fields.some((field) => field.path === path),
+          )),
+      "form feedback must refer to registered fields",
     )
     .optional(),
   resource: z

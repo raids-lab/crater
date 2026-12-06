@@ -18,6 +18,8 @@ import { atomWithStorage, useResetAtom } from 'jotai/utils'
 
 import type {
   AgentActionContext,
+  AgentConversationScope,
+  AgentCreatedJob,
   AgentFormRuntime,
   AgentResourceContext,
 } from '@/components/agent/agent-context'
@@ -70,6 +72,8 @@ export const atomAgentPanelOpen = atom(false)
 export const atomAgentActionContext = atom<AgentActionContext>()
 export const atomAgentFormRuntime = atom<AgentFormRuntime>()
 export const atomAgentPageResourceContext = atom<AgentResourceContext>()
+export const atomAgentConversationScope = atom<AgentConversationScope>()
+export const atomAgentCreatedJob = atom<AgentCreatedJob>()
 const atomAgentFloatingButtonPreferences = atomWithStorage<Record<string, boolean>>(
   AGENT_FLOATING_BUTTON_PREFERENCES_KEY,
   {},

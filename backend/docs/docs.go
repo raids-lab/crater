@@ -17978,6 +17978,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "feedback": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFeedback"
+                },
                 "fields": {
                     "type": "array",
                     "items": {
@@ -17998,6 +18001,20 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentFormFeedback": {
+            "type": "object",
+            "properties": {
+                "fieldErrors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldError"
+                    }
+                },
+                "submission": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormSubmission"
                 }
             }
         },
@@ -18053,6 +18070,20 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.AgentFormFieldError": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentFormOption": {
             "type": "object",
             "properties": {
@@ -18087,6 +18118,23 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentFormSubmission": {
+            "type": "object",
+            "properties": {
+                "backendCode": {
+                    "type": "integer"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },

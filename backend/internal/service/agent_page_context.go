@@ -72,6 +72,7 @@ type AgentFormContext struct {
 	CurrentValues     map[string]json.RawMessage    `json:"currentValues"`
 	DefaultValuePaths []string                      `json:"defaultValuePaths,omitempty"`
 	Options           map[string]AgentFormOptionSet `json:"options,omitempty"`
+	Feedback          *AgentFormFeedback            `json:"feedback,omitempty"`
 }
 
 type AgentFormOptionSet struct {
@@ -204,7 +205,7 @@ func validateAgentFormContext(form *AgentFormContext) error {
 	if err := validateAgentDefaultValuePaths(form); err != nil {
 		return err
 	}
-	return nil
+	return validateAgentFormFeedback(form.Feedback, paths)
 }
 
 func omitUnsafeAgentImageReferences(form *AgentFormContext) {

@@ -88,6 +88,8 @@ import { apiFetch } from '@/services/client'
 
 import {
   atomAgentActionContext,
+  atomAgentConversationScope,
+  atomAgentCreatedJob,
   atomAgentFormRuntime,
   atomAgentPageResourceContext,
   atomAgentPanelOpen,
@@ -557,6 +559,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const actionContext = useAtomValue(atomAgentActionContext)
   const clearActionContext = useSetAtom(atomAgentActionContext)
   const formRuntime = useAtomValue(atomAgentFormRuntime)
+  const setConversationScope = useSetAtom(atomAgentConversationScope)
+  const latestCreatedJob = useAtomValue(atomAgentCreatedJob)
   const resourceContext = useAtomValue(atomAgentPageResourceContext)
   const navigate = useNavigate()
   const location = useLocation()
@@ -576,6 +580,14 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const [historyOpen, setHistoryOpen] = useState(true)
   const [conversations, setConversations] = useState<AgentConversation[]>([])
   const [activeConversationID, setActiveConversationID] = useState<string>(createConversationID)
+  const hasSelectedConversation = conversations.some(({ id }) => id === activeConversationID)
+  const createdJob =
+    identity === 'user' &&
+    latestCreatedJob?.conversationId === activeConversationID &&
+    latestCreatedJob.userId === userID &&
+    latestCreatedJob.account === queue
+      ? latestCreatedJob
+      : undefined
   const [requestLocked, setRequestLocked] = useState(false)
   const [toolExecuting, setToolExecuting] = useState(false)
   const toolExecutingRef = useRef(false)
@@ -826,6 +838,13 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         (isPendingConfirmationToolPart(part as AgentToolPart) || isAgentNavigationUnfinished(part))
     )
   )
+
+  useEffect(() => {
+    if (identity !== 'user' || !userID || !queue || !hasSelectedConversation) return
+    const scope = { userId: userID, account: queue, conversationId: activeConversationID }
+    setConversationScope(scope)
+    return () => setConversationScope((current) => (current === scope ? undefined : current))
+  }, [identity, userID, queue, activeConversationID, hasSelectedConversation, setConversationScope])
 
   useEffect(() => {
     const resizePanel = () => setPanelWidth((width) => clampPanelWidth(width))
@@ -1227,6 +1246,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         | undefined
       if (
         !formRuntime ||
+        formRuntime.account !== queueRef.current ||
         proposal?.instanceId !== formRuntime.instanceId ||
         proposal?.capabilityId !== formRuntime.capability.id ||
         proposal.schemaVersion !== formRuntime.capability.schemaVersion
@@ -1450,6 +1470,41 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                 </Button>
               </div>
             )}
+            {createdJob && (
+              <div className="space-y-2 border-b px-4 py-3 text-sm">
+                <p className="break-all">
+                  {t('craterAgent.createdJob.submitted', { jobName: createdJob.jobName })}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void navigate({
+                        to: '/portal/jobs/detail/$name',
+                        params: { name: createdJob.jobName },
+                      })
+                    }
+                  >
+                    {t('craterAgent.createdJob.view')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || awaitingConfirmation}
+                    onClick={() =>
+                      sendPrompt(
+                        t('craterAgent.createdJob.diagnosePrompt', { jobName: createdJob.jobName })
+                      )
+                    }
+                  >
+                    {t('craterAgent.createdJob.diagnose')}
+                  </Button>
+                </div>
+              </div>
+            )}
             <ScrollArea
               viewportRef={viewportRef}
               className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]]:!overflow-x-hidden [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full [&_[data-slot=scroll-area-viewport]>div]:!min-w-0"
@@ -1640,6 +1695,7 @@ function buildPageContext(
           currentValues,
           defaultValuePaths: compatibleRuntime.defaultValuePaths?.(currentValues),
           options: compatibleRuntime.options(),
+          feedback: compatibleRuntime.feedback?.(),
         }
       : undefined,
     resource:

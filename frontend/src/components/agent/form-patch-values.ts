@@ -55,6 +55,39 @@ function containsCredential(value: string) {
   return credentialText.test(value)
 }
 
+const privateMountPath =
+  /(?:^|\/)(?:\.ssh|\.gnupg|\.kube|\.aws|\.docker|\.env(?:\.[^/]+)?)(?:\/|$)/i
+
+function projectAgentMount(value: unknown) {
+  if (!isAgentVolumeMount(value)) return undefined
+  const { type, subPath, mountPath, datasetID } = value
+  if (
+    [subPath, mountPath].some((path) => privateMountPath.test(path) || containsCredential(path))
+  ) {
+    return undefined
+  }
+  return { type, subPath, mountPath, ...(datasetID === undefined ? {} : { datasetID }) }
+}
+
+export function projectAgentFormValue(
+  valueType: AgentFormFieldDescriptor['valueType'] | undefined,
+  value: unknown
+) {
+  if (valueType !== 'volume-mount-array' || !Array.isArray(value)) return value
+  const visible = value.map(projectAgentMount).filter((mount) => mount !== undefined)
+  return visible.length || !value.length ? visible : undefined
+}
+
+export function preservePrivateAgentMounts(current: unknown, updates: unknown[]) {
+  if (!Array.isArray(current)) return updates
+  const hidden = current.filter((mount) => projectAgentMount(mount) === undefined)
+  const destinations = new Set(hidden.filter(isAgentVolumeMount).map(({ mountPath }) => mountPath))
+  return [
+    ...updates.filter((mount) => !isAgentVolumeMount(mount) || !destinations.has(mount.mountPath)),
+    ...hidden,
+  ]
+}
+
 function isAgentEnvironmentVariable(value: unknown): value is { name: string; value: string } {
   return (
     isRecord(value) &&
@@ -106,7 +139,9 @@ function isAgentOption(value: unknown) {
   return isRecord(value) && typeof value.value === 'string'
 }
 
-function isAgentVolumeMount(value: unknown) {
+function isAgentVolumeMount(
+  value: unknown
+): value is { type: number; subPath: string; mountPath: string; datasetID?: number } {
   return (
     isRecord(value) &&
     typeof value.type === 'number' &&

@@ -84,6 +84,41 @@ func TestValidateAgentPageContextFormOptions(t *testing.T) {
 	}
 }
 
+func TestAgentFormFeedbackKeepsOnlyKnownReasons(t *testing.T) {
+	t.Parallel()
+	const logDir = "tensorboardLogDir"
+	page := &AgentPageContext{
+		Route: "/portal/jobs/new/jupyter-job", Action: "assist-form", Title: "Jupyter", Prompt: "help",
+		Form: &AgentFormContext{
+			InstanceID: uuid.NewString(), CapabilityID: "job.jupyter", SchemaVersion: 1, Title: "Jupyter",
+			Fields: []AgentFormFieldDescriptor{
+				{Path: logDir, Label: "Log directory", ValueType: "string"},
+				{Path: "envs", Label: "Environment", ValueType: "env-array"},
+			},
+			CurrentValues: map[string]json.RawMessage{"envs": json.RawMessage(`[{"name":"FIXTURE","value":"raw"}]`)},
+			Feedback: &AgentFormFeedback{
+				FieldErrors: []AgentFormFieldError{{Path: logDir, Code: "absolute_path", Reason: "raw field error"}},
+				Submission: &AgentFormSubmission{
+					Status: "failed", Code: "admission_failed", BackendCode: 40905, Reason: "raw submission error",
+				},
+			},
+		},
+	}
+	if err := ValidateAgentPageContext(page, AgentIdentityUser); err != nil {
+		t.Fatal(err)
+	}
+	feedback := page.Form.Feedback
+	if feedback.FieldErrors[0].Reason != agentFieldErrorReasons["absolute_path"] ||
+		feedback.Submission.Reason != agentSubmissionReasons["admission_failed"] ||
+		feedback.Submission.BackendCode != 40905 || len(page.Form.CurrentValues) != 0 {
+		t.Fatal("form context did not preserve only structured validation feedback")
+	}
+	feedback.FieldErrors[0].Path = "unregistered"
+	if err := ValidateAgentPageContext(page, AgentIdentityUser); err == nil {
+		t.Fatal("form feedback accepted an unregistered field")
+	}
+}
+
 func TestValidateAgentPageContextOmitsUnsafeImageReferences(t *testing.T) {
 	t.Parallel()
 	const path = "task.image.imageLink"

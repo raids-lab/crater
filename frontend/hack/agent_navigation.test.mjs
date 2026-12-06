@@ -315,6 +315,7 @@ test('matching route but different form capability cannot start a continuation',
 test('form application waits for durable confirmation and leaves all values untouched on 503', async () => {
   const runtime = {
     instanceId: 'instance',
+    account: 'account-a',
     capability: { id: 'job.jupyter', schemaVersion: 1 },
     apply: async (_patches, beforeApply) => {
       await beforeApply(['gpu'])
@@ -325,6 +326,7 @@ test('form application waits for durable confirmation and leaves all values unto
   let applied = 0
   let fail = true
   let switchAccount = false
+  let confirmations = 0
   const queueRef = { current: 'account-a' }
   const apply = panelHandler('applyFormPatch', {
     formRuntime: runtime,
@@ -334,6 +336,7 @@ test('form application waits for durable confirmation and leaves all values unto
     t: (key) => key,
     toast: { success: () => {} },
     saveToolOutput: async () => {
+      confirmations += 1
       if (fail) throw new Error('503')
       if (switchAccount) queueRef.current = 'account-b'
       return { status: 'accepted' }
@@ -348,6 +351,8 @@ test('form application waits for durable confirmation and leaves all values unto
   switchAccount = true
   await assert.rejects(apply('answer', part, []), /formChanged/)
   assert.equal(applied, 1, 'an account switch while saving must not apply an old proposal')
+  await assert.rejects(apply('answer', part, []), /formChanged/)
+  assert.equal(confirmations, 3, 'an old account proposal must not save another confirmation')
 })
 
 test('image builds retain manual forms and template buttons without Agent registration', async () => {

@@ -47,9 +47,121 @@ const valueSource = await readFile(
 const { outputText: valuesOutput } = ts.transpileModule(valueSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { matchesValueType, formatAgentFormPatchPreview } = await import(
-  `data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`
-)
+const {
+  matchesValueType,
+  formatAgentFormPatchPreview,
+  projectAgentFormValue,
+  preservePrivateAgentMounts,
+} = await import(`data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`)
+
+async function loadAgentModule(filename, dependencies) {
+  const source = await readFile(
+    new URL(`../src/components/agent/${filename}.ts`, import.meta.url),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  })
+  const exports = {}
+  runInNewContext(outputText, {
+    exports,
+    require: (name) => {
+      assert.ok(Object.prototype.hasOwnProperty.call(dependencies, name), name)
+      return dependencies[name]
+    },
+  })
+  return exports
+}
+
+test('form snapshots expose only mount descriptors and proposals keep hidden mounts', () => {
+  const workspace = { type: 1, subPath: 'user/project', mountPath: '/workspace' }
+  const privateMount = { type: 1, subPath: 'user/.ssh', mountPath: '/home/tester/.ssh' }
+  const mounts = [{ ...workspace, unknownImportedField: 'discarded' }, privateMount]
+  assert.deepEqual(projectAgentFormValue('volume-mount-array', mounts), [workspace])
+  assert.equal(projectAgentFormValue('volume-mount-array', [privateMount]), undefined)
+  assert.deepEqual(projectAgentFormValue('volume-mount-array', []), [])
+  const replacement = { ...workspace, subPath: 'user/other' }
+  assert.deepEqual(
+    preservePrivateAgentMounts(mounts, [
+      replacement,
+      { ...replacement, mountPath: privateMount.mountPath },
+    ]),
+    [replacement, privateMount]
+  )
+})
+
+test('form feedback maps validation and submit state without publishing raw errors', async () => {
+  const { getAgentFieldErrorCode, getAgentSubmissionFeedback } = await loadAgentModule(
+    'agent-form-feedback',
+    {
+      '@/services/error_code': { ERROR_JOB_ADMISSION_FAILED: 40905, ERROR_USER_BANNED: 40303 },
+      '@/hooks/use-job-create-billing-block': { isJobCreateBillingBlocked: () => false },
+    }
+  )
+  assert.equal(getAgentFieldErrorCode('tensorboardLogDir', { type: 'custom' }), 'absolute_path')
+  assert.equal(getAgentFieldErrorCode('nodeSelector.nodes', { type: 'custom' }), 'node_required')
+  assert.equal(
+    getAgentFieldErrorCode('volumeMounts', [
+      { mountPath: { type: 'too_small', message: 'hidden value' } },
+    ]),
+    'below_minimum'
+  )
+  assert.equal(getAgentFieldErrorCode('jobName', undefined), undefined)
+  assert.equal(getAgentSubmissionFeedback({ status: 'idle' }), undefined)
+  assert.equal(getAgentSubmissionFeedback({ status: 'pending' }).status, 'pending')
+  assert.equal(getAgentSubmissionFeedback({ status: 'success' }).status, 'succeeded')
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        getAgentSubmissionFeedback({
+          status: 'error',
+          error: { data: { code: 40905, msg: 'hidden value' }, stack: 'hidden stack' },
+        })
+      )
+    ),
+    { status: 'failed', code: 'admission_failed', backendCode: 40905 }
+  )
+})
+
+test('a job response attaches only the backend identifier to its originating chat and account', async () => {
+  const atoms = Object.fromEntries(
+    ['atomAgentConversationScope', 'atomAgentCreatedJob', 'atomUserContext', 'atomUserInfo'].map(
+      (name) => [name, Symbol(name)]
+    )
+  )
+  const origin = { userId: 7, account: 'dev', conversationId: 'conversation-A' }
+  const state = new Map([
+    [atoms.atomAgentConversationScope, origin],
+    [atoms.atomUserContext, { queue: 'dev' }],
+    [atoms.atomUserInfo, { id: 7 }],
+  ])
+  const { useAgentJobSubmission, createdAgentJob } = await loadAgentModule(
+    'use-agent-job-submission',
+    {
+      jotai: { useStore: () => state },
+      '@/utils/store': atoms,
+    }
+  )
+  const tracker = useAgentJobSubmission()
+  const captured = tracker.captureJobSubmissionScope()
+  assert.ok(captured.submittedAt > 0)
+  assert.equal(createdAgentJob(captured, { name: 'display-only' }), undefined)
+  state.set(atoms.atomAgentConversationScope, { ...origin, conversationId: 'conversation-B' })
+  const response = {
+    data: { metadata: { name: 'sg-server-generated-17' }, spec: { command: 'hidden' } },
+  }
+  tracker.attachCreatedJob(response, captured)
+  assert.deepEqual(JSON.parse(JSON.stringify(state.get(atoms.atomAgentCreatedJob))), {
+    ...origin,
+    submittedAt: captured.submittedAt,
+    kind: 'job',
+    jobName: 'sg-server-generated-17',
+  })
+  state.delete(atoms.atomAgentCreatedJob)
+  state.set(atoms.atomUserContext, { queue: 'other' })
+  tracker.attachCreatedJob(response, captured)
+  assert.equal(state.has(atoms.atomAgentCreatedJob), false)
+})
 
 test('form patch previews render every environment variable and preserve long values', () => {
   assert.equal(
@@ -115,6 +227,7 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
       { path: network, label: 'RDMA', valueType: 'boolean' },
     ],
     capability: { id: 'job.jupyter' },
+    account: 'dev',
     pathname: '/portal/jobs/new/jupyter-job',
     crypto: { randomUUID: () => 'instance' },
     t: (key) => key,

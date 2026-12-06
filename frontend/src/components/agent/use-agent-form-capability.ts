@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef } from 'react'
 import {
   type FieldPath,
@@ -23,9 +23,19 @@ import type {
 import { type Resource, apiResourceList } from '@/services/api/resource'
 import { queryBaseImages } from '@/services/query/image'
 
-import { atomAgentFormRuntime } from '@/utils/store'
+import { atomAgentFormRuntime, atomUserContext } from '@/utils/store'
 
-import { matchesValueType, mergeAgentEnvironment } from './form-patch-values'
+import {
+  type AgentSubmissionState,
+  getAgentFieldErrorCode,
+  getAgentSubmissionFeedback,
+} from './agent-form-feedback'
+import {
+  matchesValueType,
+  mergeAgentEnvironment,
+  preservePrivateAgentMounts,
+  projectAgentFormValue,
+} from './form-patch-values'
 
 interface AgentFormAdapter {
   snapshot?: () => Record<string, unknown>
@@ -43,6 +53,7 @@ interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   fields: readonly AgentFormFieldRegistration[]
   form: UseFormReturn<TValues>
   adapter?: AgentFormAdapter
+  submission?: AgentSubmissionState
 }
 
 export function defineAgentFormFields<TValues extends FieldValues>() {
@@ -56,13 +67,17 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   fields,
   form,
   adapter,
+  submission,
 }: UseAgentFormCapabilityOptions<TValues>) {
   const setRuntime = useSetAtom(atomAgentFormRuntime)
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
+  const account = useAtomValue(atomUserContext)?.queue
   const isJobForm = capability.id.startsWith('job.')
   const adapterRef = useRef(adapter)
   adapterRef.current = adapter
+  const submissionRef = useRef(submission)
+  submissionRef.current = submission
   const {
     data: resourceResponse,
     isError: resourceError,
@@ -95,6 +110,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     const imageFields = fields.filter((field) => field.path.endsWith('.image.imageLink'))
     const runtime: AgentFormRuntime = {
       instanceId: crypto.randomUUID(),
+      account,
       capability: { ...capability, route: pathname },
       fields: fields.map((field) => ({
         path: field.path,
@@ -121,7 +137,13 @@ export function useAgentFormCapability<TValues extends FieldValues>({
                 field.valueType !== 'env-array' &&
                 field.valueType !== 'script'
             )
-            .map((field) => [field.path, form.getValues(field.path as FieldPath<TValues>)])
+            .map((field) => [
+              field.path,
+              projectAgentFormValue(
+                field.valueType,
+                form.getValues(field.path as FieldPath<TValues>)
+              ),
+            ])
         )
         return boundedCurrentValues({ ...values, ...adapterRef.current?.snapshot?.() })
       },
@@ -129,9 +151,30 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         Object.entries(values)
           .filter(
             ([path, value]) =>
-              JSON.stringify(value) === JSON.stringify(get(form.formState.defaultValues, path))
+              JSON.stringify(value) ===
+              JSON.stringify(
+                projectAgentFormValue(
+                  allowedFields.get(path)?.valueType,
+                  get(form.formState.defaultValues, path)
+                )
+              )
           )
           .map(([path]) => path),
+      feedback: () => {
+        const fieldErrors = fields
+          .flatMap(({ path }) => {
+            const code = getAgentFieldErrorCode(
+              path,
+              form.getFieldState(path as FieldPath<TValues>).error
+            )
+            return code ? [{ path, code }] : []
+          })
+          .slice(0, 16)
+        const latestSubmission = getAgentSubmissionFeedback(submissionRef.current)
+        return fieldErrors.length || latestSubmission
+          ? { fieldErrors, submission: latestSubmission }
+          : undefined
+      },
       optionsReady: () =>
         !adapterRef.current?.optionsLoading &&
         !adapterRef.current?.optionsError &&
@@ -229,6 +272,11 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           } else if (allowedFields.get(path)?.valueType === 'env-array') {
             const updates = patch.value as { name: string; value: string }[]
             changes.push({ path, value: mergeAgentEnvironment(form.getValues(path), updates) })
+          } else if (allowedFields.get(path)?.valueType === 'volume-mount-array') {
+            changes.push({
+              path,
+              value: preservePrivateAgentMounts(form.getValues(path), patch.value as unknown[]),
+            })
           } else {
             changes.push({ path, value: patch.value })
           }
@@ -261,7 +309,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     }
     setRuntime(runtime)
     return () => setRuntime((current) => (current === runtime ? undefined : current))
-  }, [capability, fields, form, setRuntime, t, pathname, refetchResources, refetchImages])
+  }, [capability, fields, form, setRuntime, t, pathname, account, refetchResources, refetchImages])
 }
 
 function boundedCurrentValues(values: Record<string, unknown>): Record<string, unknown> {
