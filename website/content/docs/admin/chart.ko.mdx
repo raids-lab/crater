@@ -5,7 +5,7 @@ description: "Crater 플랫폼 Helm Chart 상세 설정 파라미터 설명. 백
 
 <ChartBadge />
 
-Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU 자원 관리, 컨테이너화된 개발 환경 및 워크플로우 오케스트레이션 기능을 제공합니다. 이 문서는 Helm 을 통해 Crater 를 배포할 때 설정 가능한 모든 항목을 상세히 설명합니다.
+Crater는 Kubernetes를 위해 설계된 종합 AI 개발 플랫폼으로, GPU 자원 관리, 컨테이너화된 개발 환경 및 워크플로우 오케스트레이션 기능을 제공합니다. 이 문서는 Helm을 통해 Crater를 배포할 때 설정 가능한 모든 항목을 상세히 설명합니다.
 
 **프로젝트 홈페이지:** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
@@ -94,7 +94,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
-| backendConfig.secrets.tlsSecretName | string | `"crater-tls-secret"`| HTTPS 용 TLS 인증서 Secret 이름 ||
+| backendConfig.secrets.tlsSecretName | string | `"crater-tls-secret"`| HTTPS용 TLS 인증서 Secret 이름 ||
 | backendConfig.secrets.tlsForwardSecretName | string | `"crater-tls-forward-secret"` | 전달용 TLS 인증서 Secret 이름 |
 | backendConfig.secrets.imagePullSecretName | string | `""` | 프라이빗 이미지를 가져오기 위한 Secret 이름 |
 
@@ -166,7 +166,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
 | modelMetadataRefresh.enabled | bool | `true` | 주기적 메타데이터 갱신 작업을 생성하며, 첫 실행에서 기존 Ready 다운로드를 자동 처리함 |
-| modelMetadataRefresh.apply | bool | `true` | 소스 메타데이터와 캐시한 Logo 를 데이터베이스에 기록함 |
+| modelMetadataRefresh.apply | bool | `true` | 소스 메타데이터와 캐시한 Logo를 데이터베이스에 기록함 |
 | modelMetadataRefresh.schedule | string | `"15 */6 * * *"` | 메타데이터 갱신 Cron 일정 |
 | modelMetadataRefresh.batchSize | int | `100` | 데이터베이스 배치 하나에서 처리하는 Ready 다운로드 레코드 수 |
 | modelMetadataRefresh.staleAfter | string | `"168h"` | 이후 실행에서는 이 기간보다 오래된 레코드만 갱신함 |
@@ -226,9 +226,9 @@ backendConfig:
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
-| tls.base.create | bool | `false`| Helm 에서 기본 인증서 Secret 생성 여부 ||
+| tls.base.create | bool | `false`| Helm에서 기본 인증서 Secret 생성 여부 ||
 | tls.base.cert | string | `""` | 기본 인증서 내용 (Base64) |
-| tls.forward.create | bool | `false`| Helm 에서 전달 인증서 Secret 생성 여부 ||
+| tls.forward.create | bool | `false`| Helm에서 전달 인증서 Secret 생성 여부 ||
 | tls.forward.cert | string | `""` | 전달 인증서 내용 (Base64) |
 
 ## 컴포넌트 이미지 버전 (images)
