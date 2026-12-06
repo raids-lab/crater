@@ -2,9 +2,13 @@ package handler
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -228,6 +232,12 @@ func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
 	); err != nil {
 		return adminUserPageQuery{}, err
 	}
+	if !utf8.ValidString(request.Search) {
+		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must be valid UTF-8")
+	}
+	if strings.ContainsRune(request.Search, '\x00') {
+		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must not contain NUL characters")
+	}
 	var err error
 	request.roles, err = parseAdminUserIntFilters(c, "role")
 	if err != nil {
@@ -306,8 +316,16 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		pattern := util.ContainsPattern(request.Search)
-		db = db.Where(field.Or(u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
+		sqlite := db.UnderlyingDB().Name() == "sqlite"
+		nicknamePredicate := `? COLLATE "C" ~ ?`
+		if sqlite {
+			nicknamePredicate = `? GLOB ?`
+		}
+		db = db.Where(field.NewUnsafeFieldRaw(
+			"(LOWER(?) LIKE ? ESCAPE ? OR "+nicknamePredicate+")",
+			u.Name.RawExpr(), util.ContainsPattern(request.Search), `\`,
+			u.Nickname.RawExpr(), nicknameSearchPattern(request.Search, sqlite),
+		))
 	}
 	if len(request.roles) > 0 {
 		db = db.Where(u.Role.In(request.roles...))
@@ -341,6 +359,42 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
+}
+
+// nicknameSearchPattern expands each rune to its Unicode simple case-fold class.
+// Both database matchers use these explicit classes instead of locale-dependent case conversion.
+func nicknameSearchPattern(search string, glob bool) string {
+	var pattern strings.Builder
+	if glob {
+		pattern.WriteByte('*')
+	}
+	for _, r := range search {
+		folded := unicode.SimpleFold(r)
+		if folded != r {
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			for ; folded != r; folded = unicode.SimpleFold(folded) {
+				pattern.WriteRune(folded)
+			}
+			pattern.WriteByte(']')
+			continue
+		}
+		if !glob {
+			pattern.WriteString(regexp.QuoteMeta(string(r)))
+			continue
+		}
+		if strings.ContainsRune("*?[", r) {
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			pattern.WriteByte(']')
+			continue
+		}
+		pattern.WriteRune(r)
+	}
+	if glob {
+		pattern.WriteByte('*')
+	}
+	return pattern.String()
 }
 
 func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
