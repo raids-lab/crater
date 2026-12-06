@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { test, type TestContext } from "node:test";
+import type { UIMessage } from "ai";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -63,7 +64,7 @@ async function fixture(
 ) {
   const requests: ModelRequest[] = [];
   const backend: string[] = [];
-  const completions: { status: string; message?: unknown }[] = [];
+  const completions: { status: string; message?: UIMessage }[] = [];
   let peak = 0;
   let active = 0;
   let disconnected = 0;
@@ -136,7 +137,17 @@ async function fixture(
     backendInternalURL: `http://127.0.0.1:${String(address.port)}`,
     internalToken,
   });
-  const chat = (policy: Partial<ExecutionPolicy> = {}, signal?: AbortSignal) =>
+  const chat = (
+    policy: Partial<ExecutionPolicy> = {},
+    signal?: AbortSignal,
+    messages: UIMessage[] = [
+      {
+        id: "q",
+        role: "user",
+        parts: [{ type: "text", text: "Read resources" }],
+      },
+    ],
+  ) =>
     routes.request("/chat", {
       method: "POST",
       headers: {
@@ -149,13 +160,7 @@ async function fixture(
         runId,
         accountId: 17,
         modelMetadata: options.modelMetadata,
-        messages: [
-          {
-            id: "q",
-            role: "user",
-            parts: [{ type: "text", text: "Read resources" }],
-          },
-        ],
+        messages,
         executionPolicy: { ...compatibilityExecutionPolicy, ...policy },
       }),
     });
@@ -181,6 +186,148 @@ function assertNoTools(request: ModelRequest | undefined) {
     request.tool_choice === "none" || request.tool_choice === undefined,
   );
 }
+
+void test("account queue: three turns keep the signed personal scope for details", async (t) => {
+  const questions = [
+    "当前账户有多少作业待入队、多少已入队？",
+    "只看我的呢？",
+    "列出这些作业和等待原因。",
+  ];
+  const history: UIMessage[] = [];
+  const env = await fixture(
+    t,
+    (step, request) => {
+      if (step % 2 === 1) {
+        const system = request.messages.find(({ role }) => role === "system");
+        assert.match(JSON.stringify(system), /只看我的呢.*mine=true/);
+        const question = request.messages.findLast(
+          ({ role }) => role === "user",
+        );
+        assert.equal(question?.content, questions[(step - 1) / 2]);
+        if (step === 5) {
+          const previousEvidence = request.messages.findLast(
+            ({ role, content }) =>
+              role === "assistant" &&
+              typeof content === "string" &&
+              content.includes("tool-get_account_queue"),
+          );
+          assert.ok(typeof previousEvidence?.content === "string");
+          assert.match(previousEvidence.content, /"mine":true/);
+        }
+        return [
+          ["get_account_queue", { mine: step > 1, limit: step === 5 ? 1 : 0 }],
+        ];
+      }
+      const response = request.messages.findLast(({ role }) => role === "tool");
+      assert.ok(typeof response?.content === "string");
+      const { data } = JSON.parse(response.content) as {
+        data: ReturnType<typeof queueReply>;
+      };
+      const prefix = data.mine ? "本人队列" : "当前账户";
+      const counts =
+        prefix +
+        "待入队 " +
+        String(data.pending) +
+        " 个，已入队 " +
+        String(data.admitted) +
+        " 个。";
+      const job = data.jobs[0];
+      if (!job) return counts;
+      assert.equal(data.detailsLimited, true);
+      assert.equal(job.reason, "QueueQuotaExceeded");
+      return (
+        counts +
+        "第 1 页展示 1 条，" +
+        job.jobName +
+        " 的近期记录显示个人可用配额不足。"
+      );
+    },
+    { toolReply: queueReply },
+  );
+
+  for (const [index, question] of questions.entries()) {
+    history.push({
+      id: "queue-question-" + String(index),
+      role: "user",
+      parts: [{ type: "text", text: question }],
+    });
+    const stream = await (await env.chat({}, undefined, history)).text();
+    const completion = env.completions[index];
+    assert.ok(completion);
+    assert.equal(completion.status, "completed");
+    const message = completion.message;
+    assert.ok(message);
+    assert.match(stream, /待入队 [13] 个，已入队 [12] 个/);
+    if (index === 2) {
+      assert.match(stream, /第 1 页展示 1 条/);
+      assert.match(stream, /近期记录显示个人可用配额不足/);
+    }
+    history.push({ ...message, metadata: { agentAccountId: 17 } });
+  }
+  assert.deepEqual(env.backend, [
+    "/api/agent/account-queue?mine=false&page=1&limit=0",
+    "/api/agent/account-queue?mine=true&page=1&limit=0",
+    "/api/agent/account-queue?mine=true&page=1&limit=1",
+  ]);
+});
+
+function queueReply(path: string) {
+  const params = new URL(path, "http://test.invalid").searchParams;
+  const mine = params.get("mine") === "true";
+  const pageSize = Number(params.get("limit"));
+  assert.equal(params.has("accountId"), false);
+  assert.equal(params.has("userId"), false);
+  return {
+    accountId: 17,
+    mine,
+    pending: mine ? 1 : 3,
+    admitted: mine ? 1 : 2,
+    observedAt: "2026-01-02T03:00:00Z",
+    page: 1,
+    pageSize,
+    hasMore: pageSize > 0,
+    detailsLimited: pageSize > 0,
+    reasonsAvailable: true,
+    jobs:
+      pageSize > 0
+        ? [
+            {
+              jobName: "my-pending",
+              phase: "Pending",
+              waitSeconds: 30,
+              requests: { cpu: "1" },
+              reason: "QueueQuotaExceeded",
+            },
+          ]
+        : [],
+  };
+}
+
+void test("account queue: failed read is explained and a read without final text fails the Run", async (t) => {
+  const failed = await fixture(
+    t,
+    (step, request) => {
+      if (step === 1) return [["get_account_queue", {}]];
+      const evidence = request.messages.findLast(({ role }) => role === "tool");
+      assert.match(JSON.stringify(evidence), /query_unavailable/);
+      return "暂时无法读取当前账户队列。";
+    },
+    { failPath: "/account-queue" },
+  );
+  const explanation = await (await failed.chat()).text();
+  assert.match(explanation, /暂时无法读取当前账户队列/);
+  assert.doesNotMatch(explanation, /private upstream details/);
+  assert.equal(failed.completions[0]?.status, "completed");
+
+  const missing = await fixture(
+    t,
+    (step) => (step === 1 ? [["get_account_queue", {}]] : ""),
+    { toolReply: queueReply },
+  );
+  const stream = await (await missing.chat()).text();
+  assert.match(stream, /已取得查询结果，但未生成最终答复/);
+  assert.equal(missing.completions[0]?.status, "failed");
+});
 
 void test("real SSE: dependent and parallel queries obey the execution cap and summarize partial evidence", async (t) => {
   const env = await fixture(

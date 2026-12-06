@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"k8s.io/klog/v2"
 
 	"k8s.io/client-go/kubernetes"
@@ -64,6 +65,7 @@ type AgentMgr struct {
 	agentKubeClient   kubernetes.Interface
 	agentKubeConfig   *rest.Config
 	admissionReader   ctrlclient.Reader
+	queueDB           *gorm.DB
 	queueWarnings     *extender.QueueWarnings
 	queueQuota        *service.QueueQuotaService
 	billing           *service.BillingService
@@ -82,6 +84,7 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 	if conf.Client != nil && conf.ServiceManager != nil {
 		tensorboards = tensorboardservice.NewTensorboardService(conf.Client, conf.ServiceManager)
 	}
+	db := query.GetDB()
 	return &AgentMgr{
 		name:              "agent",
 		service:           conf.AgentConfigService,
@@ -93,12 +96,13 @@ func NewAgentMgr(conf *RegisterConfig) Manager {
 		available: runtimeErr == nil && len(internalToken) >= 32 && len(contextSigningKey) >= 32 &&
 			internalToken != contextSigningKey,
 		llmRateByUser:   make(map[uint]*agentLLMRateState),
-		diagnostics:     service.NewAgentJobDiagnosticService(query.GetDB(), conf.KubeClient),
-		platformRead:    service.NewAgentPlatformReadService(query.GetDB(), conf.KubeClient),
+		diagnostics:     service.NewAgentJobDiagnosticService(db, conf.KubeClient),
+		platformRead:    service.NewAgentPlatformReadService(db, conf.KubeClient),
 		agentMonitor:    conf.PrometheusClient,
 		agentKubeClient: conf.KubeClient,
 		agentKubeConfig: conf.KubeConfig,
 		admissionReader: conf.Client,
+		queueDB:         db,
 		queueWarnings:   conf.QueueWarnings,
 		queueQuota:      conf.QueueQuotaService,
 		billing:         conf.BillingService,

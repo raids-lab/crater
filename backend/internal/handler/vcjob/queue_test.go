@@ -84,7 +84,7 @@ func TestQueueSnapshotScopesAndStages(t *testing.T) {
 		}
 	})
 	assertAgentQueueParity(t, db, mgr)
-	assertBoundedAgentQueueDetails(t, db, warnings)
+	assertPaginatedAgentQueueDetails(t, db, warnings)
 	lists := 0
 	for _, action := range kubeClient.Actions() {
 		if action.Matches("list", "events") {
@@ -140,12 +140,50 @@ func assertAgentQueueParity(t *testing.T, db *gorm.DB, mgr *VolcanojobMgr) {
 	})
 }
 
-func assertBoundedAgentQueueDetails(t *testing.T, db *gorm.DB, warnings *extender.QueueWarnings) {
+func assertPaginatedAgentQueueDetails(t *testing.T, db *gorm.DB, warnings *extender.QueueWarnings) {
 	t.Helper()
-	agent, err := jobqueue.ReadAgentSnapshot(t.Context(), db, warnings, 10, 1, jobqueue.AgentQueueOptions{Limit: 1})
-	if err != nil || agent.Pending != 3 || agent.Admitted != 1 || !agent.DetailsLimited || !agent.ReasonsAvailable ||
-		len(agent.Jobs) != 1 || agent.Jobs[0].JobName != "old" || agent.Jobs[0].Reason != extender.ReasonQueueQuotaExceeded {
-		t.Fatalf("bounded queue result %+v, error %v", agent, err)
+	for _, tc := range []struct {
+		name    string
+		page    int
+		jobName string
+		hasMore bool
+	}{
+		{name: "first page", page: 1, jobName: "old", hasMore: true},
+		{name: "next page", page: 2, jobName: "queued", hasMore: true},
+		{name: "last page", page: 4, jobName: "new"},
+		{name: "past the last page", page: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent, err := jobqueue.ReadAgentSnapshot(t.Context(), db, warnings, 10, 1,
+				jobqueue.AgentQueueOptions{Limit: 1, Page: tc.page})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if agent.Pending != 3 || agent.Admitted != 1 || !agent.DetailsLimited || !agent.ReasonsAvailable ||
+				agent.Page != tc.page || agent.PageSize != 1 || agent.HasMore != tc.hasMore {
+				t.Fatalf("unexpected totals or pagination: %+v", agent)
+			}
+			if tc.jobName == "" {
+				if len(agent.Jobs) != 0 {
+					t.Fatalf("expected an empty page, got %+v", agent.Jobs)
+				}
+				return
+			}
+			if len(agent.Jobs) != 1 || agent.Jobs[0].JobName != tc.jobName {
+				t.Fatalf("expected %q, got %+v", tc.jobName, agent.Jobs)
+			}
+			if tc.page == 1 {
+				assertAgentQueueWaitingJob(t, &agent.Jobs[0], agent.ObservedAt)
+			}
+		})
+	}
+}
+
+func assertAgentQueueWaitingJob(t *testing.T, job *jobqueue.AgentQueueJob, observedAt time.Time) {
+	t.Helper()
+	if job.Reason != extender.ReasonQueueQuotaExceeded || job.Resources["cpu"] != "4" ||
+		job.WaitSeconds != int64(observedAt.Sub(job.CreatedAt)/time.Second) {
+		t.Fatalf("expected cached reason, resource requests and elapsed queue time, got %+v", job)
 	}
 }
 

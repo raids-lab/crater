@@ -43,7 +43,9 @@ export function boundToolEvidence(data: unknown): ToolEvidence {
     return {
       dataAvailability:
         unavailable ||
-        (compacted.retainedItemCount === 0 && compacted.omittedItemCount !== 0)
+        (compacted.retainedItemCount === 0 &&
+          compacted.omittedItemCount !== 0 &&
+          !("pending" in compacted && "admitted" in compacted))
           ? "unavailable"
           : "partial",
       data: compacted,
@@ -85,16 +87,29 @@ function compactResult(data: unknown): Record<string, unknown> | undefined {
   }
   if (isRecord(data) && isRecord(data.job))
     return compactDiagnostic(data, maximumToolResultBytes);
-  // Keep complete JSON items and disclose omissions instead of clipping raw JSON.
-  const values = Array.isArray(data)
-    ? data
-    : isRecord(data) && Array.isArray(data.items)
-      ? data.items
-      : undefined;
-  if (!values) return undefined;
+  // Keep complete JSON records and disclose any omissions.
+  const queue =
+    isRecord(data) &&
+    Array.isArray(data.jobs) &&
+    typeof data.pending === "number" &&
+    typeof data.admitted === "number";
+  const itemsKey = queue ? "jobs" : "items";
+  const values = isRecord(data) ? data[itemsKey] : data;
+  if (!Array.isArray(values)) return undefined;
+  const metadataKeys = queue
+    ? [
+        ...itemResultMetadata,
+        "accountId",
+        "mine",
+        "pending",
+        "admitted",
+        "detailsLimited",
+        "reasonsAvailable",
+      ]
+    : itemResultMetadata;
   const metadata = isRecord(data)
     ? Object.fromEntries(
-        itemResultMetadata.flatMap((key) => {
+        metadataKeys.flatMap((key) => {
           const value = data[key];
           return value !== undefined && sizeOf(value) <= 2_048
             ? [[key, value]]
@@ -108,7 +123,7 @@ function compactResult(data: unknown): Record<string, unknown> | undefined {
     ...(Array.isArray(data)
       ? { total: values.length, omitted: values.length }
       : {}),
-    items,
+    [itemsKey]: items,
     originalItemCount: values.length,
     retainedItemCount: 0,
     omittedItemCount: values.length,

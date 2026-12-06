@@ -21,8 +21,8 @@ export function createSchedulingTools(executor: ToolExecutor): ToolSet {
     }),
     get_account_queue: read("get_account_queue", {
       description:
-        "Read active-account Pending-admission and Admitted counts, using the Portal queue stages. Set mine=true for the signed-in user's queue. Use limit for paginated job details, or provide an exact jobName. Distinguish extender warnings from unknown reasons and scheduler decisions.",
-      inputSchema: z.object({
+        "Read the signed session's active-account queue using the Portal stages: Init and Pending are waiting for admission, Inqueue is admitted, and Starting is outside the queue. Use mine=true for the signed-in user's queue, including follow-ups such as '只看我的呢'. Keep that scope for related job details and subsequent pages. The backend determines the account and user. The counts cover the selected scope. Leave limit at zero for counts only, request a positive limit for a page of job details, or supply an exact jobName. Report the displayed range when details are limited. Reasons are recent cached warnings when available. observedAt is the queue snapshot time.",
+      inputSchema: z.strictObject({
         page: pageSchema.page,
         limit: z.int().min(0).max(20).default(0),
         mine: z.boolean().default(false),

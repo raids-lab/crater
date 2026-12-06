@@ -11,7 +11,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
   const identityInstructions =
     identity === "admin"
       ? "当前是管理端会话。可读取全平台作业和节点的授权信息；只能推荐 /admin 页面，绝不得推荐 /portal 页面或冒充作业所属用户。"
-      : "当前是用户端会话。作业查询只限当前用户在活动账户下的作业；只能推荐 /portal 页面。";
+      : "当前是用户端会话。普通作业列表和诊断只限本人在活动账户下的作业。账户队列摘要可以查看整个活动账户，也可只看本人。只能推荐 /portal 页面。";
   return {
     id: "platform-guide",
     instructions: [

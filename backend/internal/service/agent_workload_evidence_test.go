@@ -22,7 +22,7 @@ func TestAgentResourceMetricsEnforcesJobScopeAndReturnsStoredProfile(t *testing.
 	db := newAgentDiagnosticTestDB(t)
 	now := time.Now().Truncate(time.Second)
 	cpu := float32(2.5)
-	for _, column := range []string{"profile_data TEXT", "running_timestamp DATETIME", "completed_timestamp DATETIME"} {
+	for _, column := range []string{"profile_data TEXT", "running_timestamp DATETIME"} {
 		if err := db.Exec("ALTER TABLE jobs ADD COLUMN " + column).Error; err != nil {
 			t.Fatal(err)
 		}

@@ -157,7 +157,7 @@ func (mgr *AgentMgr) agentJobQueue(c *gin.Context, claims *service.AgentContextC
 	if options.JobName != "" && !agentResourceName(options.JobName) {
 		return nil, bizerr.BadRequest.ParameterError.New("invalid job name")
 	}
-	return jobqueue.ReadAgentSnapshot(c.Request.Context(), query.GetDB(), mgr.queueWarnings, claims.AccountID, claims.UserID,
+	return jobqueue.ReadAgentSnapshot(c.Request.Context(), mgr.queueDB, mgr.queueWarnings, claims.AccountID, claims.UserID,
 		jobqueue.AgentQueueOptions{Page: options.Page, Limit: options.Limit, Mine: options.Mine, JobName: options.JobName})
 }
 

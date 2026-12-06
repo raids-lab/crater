@@ -72,7 +72,7 @@ export function createJobsTools(
       description:
         identity === "admin"
           ? "Read a bounded diagnostic snapshot for one specified Crater job as an administrator. This is read-only and does not include raw logs. For a bounded list of jobs, use get_job_diagnostic_snapshots instead."
-          : "Read a bounded diagnostic snapshot for one specified current-user Crater job. This never reads another user's job or raw logs. For a bounded list of jobs, use get_job_diagnostic_snapshots instead.",
+          : "Read a bounded diagnostic snapshot for one specified job owned by the signed-in user in the active account. This excludes raw logs. For a bounded list of jobs, use get_job_diagnostic_snapshots instead.",
       inputSchema: z.object({ jobName: resourceNameSchema }),
       path: ({ jobName }) =>
         `/api/agent/jobs/${encodeURIComponent(jobName)}/diagnostic`,
@@ -81,7 +81,7 @@ export function createJobsTools(
       description:
         identity === "admin"
           ? "Read diagnostic snapshots for a previously selected, bounded list of up to 10 authorized Crater jobs as an administrator. Use exactly the job names returned by the bounded list query and never expand the set from total counts."
-          : "Read diagnostic snapshots for a previously selected, bounded list of up to 10 current-user Crater jobs. Use exactly the job names returned by the bounded list query and never expand the set from total counts.",
+          : "Read diagnostic snapshots for a previously selected, bounded list of up to 10 jobs owned by the signed-in user in the active account. Use exactly the job names returned by the bounded list query and never expand the set from total counts.",
       inputSchema: z.object({
         jobNames: z.array(resourceNameSchema).min(1).max(10),
       }),

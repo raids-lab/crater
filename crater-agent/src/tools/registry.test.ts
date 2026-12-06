@@ -9,6 +9,7 @@ import { pageContextSchema } from "../page-context.js";
 import { boundToolResult, selectSkillTools } from "./registry.js";
 import { formPatchesSchema } from "../form-patches.js";
 import { boundRunCompletion } from "../routes/chat.js";
+import { boundToolEvidence } from "./result.js";
 
 void test("frontend, Go backend, and runtime use the same navigation form contract", async () => {
   const root = new URL("../../../", import.meta.url);
@@ -91,6 +92,61 @@ void test("job lists skip exact counts unless requested", async (t) => {
   const fourth = urls[3];
   assert.ok(fourth);
   assert.equal(new URL(fourth).searchParams.get("scope"), "active");
+});
+
+void test("account queue tool only accepts the signed scope options and bounded details", () => {
+  const queue = selectSkillTools(
+    selectSkill("user").activeTools,
+    config,
+    "signed-context",
+    "user",
+  ).get_account_queue;
+  assert.ok(queue?.execute);
+  const schema = queue.inputSchema as z.ZodType;
+  assert.deepEqual(schema.parse({}), { mine: false, page: 1, limit: 0 });
+  assert.deepEqual(
+    schema.parse({ mine: true, page: 2, limit: 20, jobName: " queued-job " }),
+    { mine: true, page: 2, limit: 20, jobName: "queued-job" },
+  );
+  for (const input of [
+    { accountId: 42 },
+    { userId: 42 },
+    { mine: "true" },
+    { page: 0 },
+    { limit: -1 },
+    { limit: 21 },
+    { limit: 1.5 },
+    { jobName: "" },
+  ]) {
+    assert.equal(schema.safeParse(input).success, false, JSON.stringify(input));
+  }
+});
+
+void test("oversized queue details retain authoritative counts and pagination", () => {
+  const snapshot = {
+    accountId: 17,
+    mine: true,
+    pending: 34,
+    admitted: 12,
+    observedAt: "2026-01-02T03:00:00Z",
+    page: 2,
+    pageSize: 1,
+    hasMore: true,
+    detailsLimited: true,
+    reasonsAvailable: false,
+  };
+  const evidence = boundToolEvidence({
+    ...snapshot,
+    jobs: [{ requests: { cpu: "1".repeat(50_000) } }],
+  });
+  assert.equal(evidence.dataAvailability, "partial");
+  assert.partialDeepStrictEqual(evidence.data, {
+    ...snapshot,
+    jobs: [],
+    truncated: true,
+    retainedItemCount: 0,
+    omittedItemCount: 1,
+  });
 });
 
 void test("oversized node arrays keep whole items and disclose omitted records", () => {
