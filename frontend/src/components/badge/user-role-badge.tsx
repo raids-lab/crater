@@ -13,58 +13,41 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { t } from 'i18next'
 import { useTranslation } from 'react-i18next'
 
 import { Role } from '@/services/api/auth'
 
 import { PhaseBadge } from './phase-badge'
 
-export const userRoles = [
+export const getUserRoles = (t: (key: string) => string) => [
   {
     value: Role.Admin.toString(),
-    get label() {
-      return t('accountDetail.form.userRole.admin')
-    },
+    label: t(`userTable.roles.${Role.Admin}`),
     color: 'text-highlight-purple bg-highlight-purple/20',
-    get description() {
-      return t('accountDetail.role.adminDescription')
-    },
+    description: t('userFields.roleDescription.admin'),
   },
   {
     value: Role.User.toString(),
-    get label() {
-      return t('accountDetail.form.userRole.normal')
-    },
+    label: t(`userTable.roles.${Role.User}`),
     color: 'text-highlight-blue bg-highlight-blue/20',
-    get description() {
-      return t('accountDetail.role.userDescription')
-    },
+    description: t('userFields.roleDescription.user'),
   },
 ]
 
-const getUserRoleLabel = (
-  phase: string
-): {
-  label: string
-  color: string
-  description: string
-} => {
-  const foundPhase = userRoles.find((p) => p.value === phase)
-  if (foundPhase) {
-    return foundPhase
-  } else {
-    return {
-      label: t('accountDetail.role.unknown'),
-      color: 'text-highlight-slate bg-highlight-slate/20',
-      description: t('accountDetail.role.unknownDescription'),
-    }
-  }
-}
-
 const UserRoleBadge = ({ role }: { role: string }) => {
-  useTranslation()
-  return <PhaseBadge phase={role} getPhaseLabel={getUserRoleLabel} />
+  const { t } = useTranslation()
+  return (
+    <PhaseBadge
+      phase={role}
+      getPhaseLabel={(phase) =>
+        getUserRoles(t).find((item) => item.value === phase) ?? {
+          label: t('userFields.unknown'),
+          color: 'text-highlight-slate bg-highlight-slate/20',
+          description: t('userFields.roleDescription.unknown'),
+        }
+      }
+    />
+  )
 }
 
 export default UserRoleBadge

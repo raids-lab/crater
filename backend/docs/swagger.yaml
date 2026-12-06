@@ -604,6 +604,9 @@ definitions:
       id:
         description: ID
         type: integer
+      identity:
+        description: 身份或职务（与权限角色无关）
+        type: string
       name:
         description: 账号
         type: string
@@ -1324,6 +1327,18 @@ definitions:
       data:
         items:
           $ref: '#/definitions/internal_handler.ApprovalOrderResp'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.DatasetUserCandidate'
         type: array
       msg:
         type: string
@@ -2166,6 +2181,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-map_string_int64:
     properties:
       code:
@@ -2518,6 +2543,19 @@ definitions:
         type: string
       stage:
         type: string
+    type: object
+  github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    properties:
+      editable:
+        type: boolean
+      labels:
+        additionalProperties:
+          type: string
+        type: object
+      ldapManaged:
+        type: boolean
+      showToAll:
+        type: boolean
     type: object
   github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail:
     properties:
@@ -2916,40 +2954,19 @@ definitions:
     type: object
   internal_handler.AdminUpdateUserAttributesReq:
     properties:
-      avatar:
-        description: 头像
-        type: string
       containerSysAdminEnabled:
         type: boolean
       email:
-        description: 邮箱
-        type: string
-      expiredAt:
-        description: 过期时间
-        type: string
-      gid:
-        description: GID
         type: string
       group:
-        description: 课题组
         type: string
-      id:
-        description: ID
-        type: integer
-      name:
-        description: 账号
+      identity:
         type: string
       nickname:
-        description: 昵称，如果没有指定，则与账号相同
         type: string
       phone:
-        description: 电话
         type: string
       teacher:
-        description: 老师
-        type: string
-      uid:
-        description: UID and GID are used for Filesystem
         type: string
     type: object
   internal_handler.ApprovalOrderResp:
@@ -3196,6 +3213,15 @@ definitions:
         type: string
       userInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
+  internal_handler.DatasetUserCandidate:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      nickname:
+        type: string
     type: object
   internal_handler.DeleteProjectResp:
     properties:
@@ -4090,6 +4116,11 @@ definitions:
       enabled:
         type: boolean
     type: object
+  internal_handler.UserAvatarUpdateReq:
+    properties:
+      avatar:
+        type: string
+    type: object
   internal_handler.UserBanRecordResp:
     properties:
       action:
@@ -4141,6 +4172,10 @@ definitions:
       createdAt:
         description: 创建时间
         type: string
+      email:
+        type: string
+      expiredAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
@@ -4150,11 +4185,17 @@ definitions:
       id:
         description: 用户ID
         type: integer
+      identity:
+        type: string
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
       nickname:
         description: 用户昵称
+        type: string
+      phone:
         type: string
       role:
         allOf:
@@ -4221,12 +4262,16 @@ definitions:
         type: string
       containerSysAdminEnabled:
         type: boolean
+      createdAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
       id:
         description: 用户ID
         type: integer
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
@@ -5410,6 +5455,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/v1.MicroTime'
         description: Time of the last occurrence observed
+    type: object
+  map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    additionalProperties:
+      $ref: '#/definitions/github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
     type: object
   map_string_int64:
     additionalProperties:
@@ -9574,6 +9623,20 @@ paths:
       summary: 管理员更新新用户审核开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
+      tags:
+      - SystemConfig
   /v1/admin/users:
     get:
       description: |-
@@ -10889,7 +10952,7 @@ paths:
         name: attributes
         required: true
         schema:
-          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserAttribute'
+          $ref: '#/definitions/internal_handler.UserAvatarUpdateReq'
       produces:
       - application/json
       responses:
@@ -11225,7 +11288,7 @@ paths:
         "200":
           description: 成功返回值描述
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate'
         "400":
           description: Request parameter error
           schema:
@@ -13917,6 +13980,20 @@ paths:
       security:
       - Bearer: []
       summary: 获取模型与数据集下载额度
+      tags:
+      - SystemConfig
+  /v1/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
       tags:
       - SystemConfig
   /v1/tensorboard:

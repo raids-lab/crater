@@ -20,7 +20,8 @@ const (
 	// v9 adds the optional node CPU model.
 	// v10 adds administrator scope and acknowledgement to job exec.
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
-	APIVersion = 11
+	// v12 adds user field configuration and configurable profile visibility.
+	APIVersion = 12
 
 	// MinSupportedCLIAPIVersion is the oldest CLI API contract the backend supports.
 	// v7 and older CLIs use separate lock and review operations for job approval,

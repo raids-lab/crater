@@ -1310,6 +1310,7 @@ type ProjectGetReq struct {
 }
 
 type UserProjectGetResp struct {
+	Nickname   string                                  `json:"-"`
 	ID         uint                                    `json:"id"`
 	Name       string                                  `json:"name"`
 	Role       string                                  `json:"role"`
@@ -2026,12 +2027,16 @@ func (mgr *AccountMgr) getUsersInAccountPage(
 			total = count
 		}
 		return reader.Distinct().
-			Select(u.ID, u.Name, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
+			Select(u.ID, u.Name, u.Nickname, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
 			Order(pagination.SortFields(request.Sort, accountMembersSortFields, "users.id ASC")...).
 			Offset(offset).Limit(limit).Scan(&items)
 	})
 	if err != nil {
 		return nil, 0, bizerr.Internal.DatabaseError.Wrap(err, readError)
+	}
+	for i := range items {
+		attributes := items[i].Attributes.Data()
+		items[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, items[i].ID, items[i].Name, items[i].Nickname, &attributes))
 	}
 	return items, total, nil
 }
@@ -2119,7 +2124,7 @@ func (mgr *AccountMgr) buildAccountBillingMemberResp(
 		IssueAmountOverride:         issueAmountOverride,
 		UserID:                      user.ID,
 		Username:                    user.Name,
-		Nickname:                    user.Attributes.Data().Nickname,
+		Nickname:                    user.Nickname,
 		PeriodFreeBalance:           service.ToDisplayPoints(userAccount.PeriodFreeBalance),
 		ExtraBalance:                service.ToDisplayPoints(user.ExtraBalance),
 		TotalAvailable:              service.ToDisplayPoints(userAccount.PeriodFreeBalance + user.ExtraBalance),
@@ -2205,6 +2210,10 @@ func (mgr *AccountMgr) getUsersOutOfAccount(c *gin.Context, accountID uint) ([]U
 	exec := u.WithContext(c).Where(u.ID.NotIn(uids...)).Distinct()
 	if err := exec.Scan(&resp); err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to get users out of account")
+	}
+	for i := range resp {
+		attributes := resp[i].Attributes.Data()
+		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	return resp, nil
 }
