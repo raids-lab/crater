@@ -107,6 +107,47 @@ func TestServingBillingReplayAndFinalSettlement(t *testing.T) {
 	}
 }
 
+func TestServingCompletedPodUsageScope(t *testing.T) {
+	svc, db := servingBillingFixture(t)
+	start := time.Unix(100, 0)
+	end := start.Add(45 * time.Minute)
+	pod := model.ServingUsage{
+		PodUID: "completed-pod", DeploymentID: "completed-deployment", Namespace: "test-namespace",
+		ServiceName: "qwen", UserID: 1, AccountID: 2, StartedAt: start, ObservedUntil: end, EndedAt: &end,
+		Resources: datatypes.NewJSONType(corev1.ResourceList{}),
+	}
+	must(t, db.Create(&pod).Error)
+	summary, err := svc.ServingBilling(t.Context(), pod.DeploymentID, pod.UserID, pod.AccountID)
+	must(t, err)
+	if len(summary.PodRuns) != 1 || summary.PodSeconds != 45*60 {
+		t.Fatalf("unexpected Pod usage summary: %+v", summary)
+	}
+	history := summary.PodRuns[0]
+	if history.UID != pod.PodUID || !history.StartedAt.Equal(start) || !history.EndedAt.Equal(end) {
+		t.Fatalf("invalid Pod run: %+v", history)
+	}
+	run, err := svc.ServingPodUsage(t.Context(), pod.DeploymentID, pod.UserID, pod.AccountID, pod.Namespace, pod.PodUID)
+	must(t, err)
+	if run == nil || !run.StartedAt.Equal(start) || !run.EndedAt.Equal(end) {
+		t.Fatalf("unexpected historical usage: %+v", run)
+	}
+	for _, scope := range []struct {
+		id, namespace string
+		user, account uint
+	}{
+		{id: "replacement", namespace: pod.Namespace, user: pod.UserID, account: pod.AccountID},
+		{id: pod.DeploymentID, namespace: "other-namespace", user: pod.UserID, account: pod.AccountID},
+		{id: pod.DeploymentID, namespace: pod.Namespace, user: 7, account: pod.AccountID},
+		{id: pod.DeploymentID, namespace: pod.Namespace, user: pod.UserID, account: 7},
+	} {
+		run, err := svc.ServingPodUsage(t.Context(), scope.id, scope.user, scope.account, scope.namespace, pod.PodUID)
+		must(t, err)
+		if run != nil {
+			t.Fatalf("historical Pod escaped deployment scope %+v: %+v", scope, run)
+		}
+	}
+}
+
 func TestServingBillingDisabledPeriodDoesNotBecomeDebt(t *testing.T) {
 	svc, db := servingBillingFixture(t)
 	start := time.Now().UTC().Truncate(time.Second)

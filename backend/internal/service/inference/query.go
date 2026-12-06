@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/klog/v2"
 
 	"github.com/google/uuid"
 
@@ -47,13 +48,7 @@ func (mgr *Service) listKthenaServices(
 	for i := range items {
 		resp, err := inferenceServiceSummary(&items[i])
 		if err != nil {
-			resp = &KthenaServiceResp{Name: kthena.DisplayName(&items[i]), ID: items[i].GetLabels()[kthena.PodDeploymentLabel],
-				Namespace:      items[i].GetNamespace(),
-				Phase:          "Invalid",
-				TotalResources: corev1.ResourceList{},
-				Diagnostics: []KthenaDiagnostic{{Level: "error",
-					Reason:  "InvalidSpecification",
-					Message: "Deployment configuration is invalid; inspect its resources"}}}
+			resp = invalidInferenceSummary(&items[i])
 		} else {
 			for _, pod := range runtimePods[items[i].GetName()] {
 				resp.RuntimePods = append(resp.RuntimePods, kthenaRuntimePodFromPod(pod))
@@ -68,24 +63,79 @@ func (mgr *Service) listKthenaServices(
 }
 
 func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) (*KthenaServiceResp, error) {
-	response, err := inferenceServiceSummary(obj)
-	if err != nil {
-		return nil, err
-	}
-	resources, err := kthena.ReadRouting(ctx, mgr.client, obj)
-	if err != nil {
-		return nil, err
+	response, specErr := inferenceServiceSummary(obj)
+	if specErr != nil {
+		response = invalidInferenceSummary(obj)
 	}
 	pods, err := kthena.DeploymentPods(ctx, mgr.kubeClient, obj)
 	if err != nil {
 		return nil, err
 	}
+	response.Pods = make([]KthenaPod, 0, len(pods))
 	for i := range pods {
-		response.RuntimePods = append(response.RuntimePods, kthenaRuntimePodFromPod(&pods[i]))
+		pod := projectServingPod(&pods[i])
+		response.RuntimePods = append(response.RuntimePods, pod.KthenaRuntimePod)
+		response.Pods = append(response.Pods, pod)
+	}
+	if specErr != nil {
+		return response, nil
+	}
+	response.Configuration = &KthenaConfiguration{Engine: response.Engine}
+	for i := range response.Roles {
+		role := &response.Roles[i]
+		response.Configuration.Roles = append(response.Configuration.Roles, KthenaRoleConfiguration{
+			Name: role.Name, Image: role.Entry.Image, Instances: role.Instances,
+			NodesPerInstance: role.NodesPerInstance, TensorParallel: role.TensorParallel,
+		})
+	}
+	resources, err := kthena.ReadRouting(ctx, mgr.client, obj)
+	if err != nil {
+		return nil, err
 	}
 	response.Access = buildKthenaAccess(obj, resources)
 	applyServingObservation(response)
+	if response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0) {
+		mgr.addServingHistory(ctx, obj, response)
+	}
 	return response, nil
+}
+
+func (mgr *Service) addServingHistory(ctx context.Context, obj *unstructured.Unstructured, response *KthenaServiceResp) {
+	if mgr.billing == nil {
+		return
+	}
+	userID, accountID, ok := servingUsagePrincipal(obj)
+	if response.ID == "" || !ok {
+		return
+	}
+	history, err := mgr.billing.ServingBilling(ctx, response.ID, userID, accountID)
+	if err != nil {
+		klog.ErrorS(err, "read deployment runtime history", "deploymentID", response.ID)
+		response.HistoryUnavailable = true
+		return
+	}
+	if history.MeteredPods > 0 {
+		response.History = &history
+	}
+}
+
+func servingUsagePrincipal(obj *unstructured.Unstructured) (userID, accountID uint, ok bool) {
+	labels := obj.GetLabels()
+	user, userErr := strconv.ParseUint(labels[kthena.UserIDLabel], 10, strconv.IntSize)
+	account, accountErr := strconv.ParseUint(labels[kthena.AccountIDLabel], 10, strconv.IntSize)
+	return uint(user), uint(account), userErr == nil && accountErr == nil && user > 0 && account > 0
+}
+
+func invalidInferenceSummary(obj *unstructured.Unstructured) *KthenaServiceResp {
+	owner, userInfo := kthenaServiceOwner(obj)
+	return &KthenaServiceResp{
+		Name: kthena.DisplayName(obj), ID: obj.GetLabels()[kthena.PodDeploymentLabel],
+		Namespace: obj.GetNamespace(), Owner: owner, UserInfo: userInfo, Phase: "Invalid",
+		CreationTimestamp: obj.GetCreationTimestamp().Time, TotalResources: corev1.ResourceList{},
+		Diagnostics: []KthenaDiagnostic{{
+			Level: "error", Reason: "InvalidSpecification", Message: "Deployment configuration is invalid; inspect its resources",
+		}},
+	}
 }
 
 func inferenceServiceSummary(obj *unstructured.Unstructured) (*KthenaServiceResp, error) {
@@ -117,7 +167,9 @@ func inferenceServiceSummary(obj *unstructured.Unstructured) (*KthenaServiceResp
 		Replicas:          deployment.Replicas,
 		DesiredReplicas:   desiredServingReplicas(obj),
 		Roles:             deployment.Roles,
+		Engine:            deployment.Engine,
 		TotalResources:    deployment.TotalResources(),
+		InstanceResources: deployment.GroupResources(),
 		Queue:             obj.GetAnnotations()["scheduling.volcano.sh/queue-name"],
 		Phase:             phase,
 		CreationTimestamp: obj.GetCreationTimestamp().Time,

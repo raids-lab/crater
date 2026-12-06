@@ -1,25 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { useSetAtom } from 'jotai'
 import {
   ActivityIcon,
+  AlertCircleIcon,
   BoxIcon,
   CalendarIcon,
+  ChartNoAxesCombinedIcon,
   CircleStopIcon,
+  ClipboardListIcon,
+  ListChecksIcon,
   ServerIcon,
   TerminalIcon,
   Trash2Icon,
+  UserRoundIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 
 import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
-import ResourceBadges from '@/components/badge/resource-badges'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { DeploymentConfiguration } from '@/components/inference/deployment-configuration'
+import { DeploymentEvents } from '@/components/inference/deployment-events'
 import { DeploymentInvocation } from '@/components/inference/deployment-invocation'
+import { DeploymentMonitoring } from '@/components/inference/deployment-monitoring'
+import { DeploymentRuntime } from '@/components/inference/deployment-runtime'
+import UserLabel from '@/components/label/user-label'
 import DetailPage, {
   detailLinkOptions,
   detailValidateSearch,
@@ -45,13 +55,14 @@ import {
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
+import { atomBreadcrumb } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
 export const Route = createFileRoute('/portal/inference-services/$id')({
   component: DeploymentDetail,
-
+  loader: ({ params }) => ({ crumb: params.id }),
   validateSearch: detailValidateSearch,
 })
 
@@ -63,11 +74,23 @@ function DeploymentDetail() {
   const queryClient = useQueryClient()
   const keys = useInferenceKeys()
   const [action, setAction] = useState<'stop' | 'delete' | null>(null)
+  const setBreadcrumb = useSetAtom(atomBreadcrumb)
   const query = useQuery({
     queryKey: keys.detail(id),
     queryFn: async () => (await apiGetKthenaService(id)).data,
     refetchInterval: REFETCH_INTERVAL,
   })
+  const name = query.data?.name
+  useEffect(() => {
+    if (!name) return
+    setBreadcrumb([
+      { href: '/portal/inference-services', label: t('navigation.modelDeployments') },
+      { href: `/portal/inference-services/${id}`, label: name },
+    ])
+    return () => {
+      setBreadcrumb([])
+    }
+  }, [id, name, setBreadcrumb, t])
   const deploymentAction = useMutation({
     mutationFn: (requested: 'stop' | 'delete') =>
       requested === 'stop' ? apiStopKthenaService(id) : apiDeleteKthenaService(id),
@@ -76,7 +99,7 @@ function DeploymentDetail() {
       if (requested === 'stop') {
         toast.success(t('kthena.stop.requested'))
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.detail(id), exact: true }),
+          queryClient.invalidateQueries({ queryKey: keys.detail(id) }),
           queryClient.invalidateQueries({ queryKey: keys.scope, exact: true }),
         ])
         return
@@ -94,58 +117,93 @@ function DeploymentDetail() {
   if (query.isPending) return <Loading />
   if (!query.data) {
     return (
-      <PageTitle title={id} description={query.error?.message}>
-        <Button variant="outline" onClick={() => void query.refetch()}>
-          {t('common.refresh')}
-        </Button>
-      </PageTitle>
+      <div className="space-y-4">
+        <PageTitle title={id} />
+        <Alert variant="destructive">
+          <AlertCircleIcon />
+          <AlertDescription>
+            {t('kthena.detail.unavailable')}
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              {t('common.refresh')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
     )
   }
   const service = query.data
   const stopping = service.phase === 'Stopping'
   const stopped = service.phase === 'Suspended'
+  const availableTabs = ['configuration', 'events', 'invoke', ...(stopped ? [] : ['monitor'])]
   const deleting = service.phase === 'Deleting'
   const stopAction = action === 'stop'
+  const modelLabel = [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     <>
       <DetailPage
-        currentTab={tab === 'invoke' ? tab : 'deployment'}
+        currentTab={tab && availableTabs.includes(tab) ? tab : 'deployment'}
         setCurrentTab={(value) => void navigate(detailLinkOptions(value))}
-        infoLayout="stacked"
+        scrollPage
+        tabsClassName="max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&_p]:block [&_[role=tab]]:flex-none"
         header={
-          <PageTitle title={service.name} description={t('kthena.detail.description')}>
-            <Button variant="outline" asChild>
-              <Link to="/portal/inference-services">{t('kthena.actions.back')}</Link>
-            </Button>
+          <PageTitle
+            title={service.name}
+            className="sm:h-auto sm:items-start [&_p]:wrap-anywhere [&_p]:whitespace-normal"
+          >
             {!stopping && !stopped && !deleting && (
               <Button
                 variant="outline"
                 onClick={() => setAction('stop')}
                 disabled={deploymentAction.isPending}
               >
-                <CircleStopIcon className="size-4" />
+                <CircleStopIcon />
                 {t('kthena.stop.title')}
               </Button>
             )}
             <Button
-              variant="destructive"
+              variant="outline"
+              className="text-destructive"
               onClick={() => setAction('delete')}
               disabled={deleting || deploymentAction.isPending}
             >
-              <Trash2Icon className="size-4" />
+              <Trash2Icon />
               {t('kthena.actions.delete')}
             </Button>
           </PageTitle>
         }
         info={[
-          { icon: BoxIcon, title: t('kthena.table.model'), value: service.servedModel },
+          {
+            icon: BoxIcon,
+            title: t('kthena.table.model'),
+            value: <span title={modelLabel}>{modelLabel || '—'}</span>,
+            className: 'sm:col-span-2 [&>span:first-of-type]:shrink-0',
+          },
+          { icon: ServerIcon, title: t('kthena.table.queue'), value: service.queue || '—' },
+          {
+            icon: UserRoundIcon,
+            title: t('kthena.detail.owner'),
+            value: service.userInfo?.username ? (
+              <UserLabel info={service.userInfo} />
+            ) : (
+              service.owner || '—'
+            ),
+          },
           {
             icon: ActivityIcon,
             title: t('kthena.table.status'),
             value: <KthenaStatusBadge service={service} />,
           },
-          { icon: ServerIcon, title: t('kthena.table.queue'), value: service.queue },
+          {
+            icon: BoxIcon,
+            title: t('kthena.singleNode.readyReplicas'),
+            value:
+              stopping || stopped
+                ? (service.readyReplicas ?? '—')
+                : `${service.readyReplicas ?? '—'} / ${service.desiredReplicas}`,
+          },
           {
             icon: CalendarIcon,
             title: t('kthena.table.createdAt'),
@@ -156,60 +214,49 @@ function DeploymentDetail() {
           {
             key: 'deployment',
             icon: ServerIcon,
-            label: t('kthena.singleNode.deployment'),
+            label: t('kthena.detail.basicTab'),
             children: (
-              <Card className="max-w-3xl">
-                <CardContent className="space-y-4">
-                  <dl className="grid gap-5 sm:grid-cols-[minmax(9rem,1fr)_2fr]">
-                    <div className="space-y-2">
-                      <dt className="text-muted-foreground text-sm">
-                        {t('kthena.singleNode.readyReplicas')}
-                      </dt>
-                      <dd className="text-2xl leading-none font-semibold tabular-nums">
-                        {service.readyReplicas ?? '—'} /{' '}
-                        {stopping || stopped ? 0 : service.desiredReplicas}
-                      </dd>
-                    </div>
-                    <div className="space-y-2 sm:border-l sm:pl-6">
-                      <dt className="text-muted-foreground text-sm">
-                        {t('kthena.detail.runtimeResources')}
-                      </dt>
-                      <dd>
-                        {stopping || stopped ? (
-                          <span className="text-sm">
-                            {t(
-                              stopping
-                                ? 'kthena.stop.resourcesReleasing'
-                                : 'kthena.stop.resourcesReleased'
-                            )}
-                          </span>
-                        ) : (
-                          <ResourceBadges resources={service.totalResources} />
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                  {query.error && (
-                    <p role="alert" className="text-destructive text-sm">
+              <div className="space-y-4">
+                {query.isError && (
+                  <Alert variant="destructive">
+                    <AlertCircleIcon />
+                    <AlertDescription className="wrap-anywhere">
                       {query.error.message}
-                    </p>
-                  )}
-                  {service.diagnostics?.map((item) => (
-                    <p key={item.reason} className="text-muted-foreground text-sm">
-                      {item.reason === 'RoutingResourcesMissing'
-                        ? t('kthena.singleNode.routingPending')
-                        : item.message}
-                    </p>
-                  ))}
-                </CardContent>
-              </Card>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <DeploymentRuntime
+                  key={keys.detail(id).join(':')}
+                  service={service}
+                  updatedAt={query.dataUpdatedAt}
+                  refresh={() => void query.refetch()}
+                />
+              </div>
             ),
+          },
+          {
+            key: 'configuration',
+            icon: ClipboardListIcon,
+            label: t('kthena.detail.configTab'),
+            children: <DeploymentConfiguration service={service} />,
+          },
+          {
+            key: 'events',
+            icon: ListChecksIcon,
+            label: t('kthena.detail.eventsTab'),
+            children: <DeploymentEvents id={id} />,
+          },
+          {
+            key: 'monitor',
+            icon: ChartNoAxesCombinedIcon,
+            label: t('kthena.detail.monitorTab'),
+            hidden: stopped,
+            children: <DeploymentMonitoring id={id} pods={service.pods ?? []} />,
           },
           {
             key: 'invoke',
             icon: TerminalIcon,
             label: t('kthena.detail.tabs.invoke'),
-            scrollable: true,
             children: <DeploymentInvocation service={service} />,
           },
         ]}
@@ -226,7 +273,9 @@ function DeploymentDetail() {
               {t(stopAction ? 'kthena.stop.title' : 'kthena.delete.title')}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t(stopAction ? 'kthena.stop.description' : 'kthena.delete.description', { name })}
+              {t(stopAction ? 'kthena.stop.description' : 'kthena.delete.description', {
+                name: service.name,
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

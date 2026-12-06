@@ -59,6 +59,16 @@ export function KthenaInferenceSettings() {
             </AlertDescription>
           </Alert>
         )}
+        {update.isError && (
+          <Alert variant="destructive">
+            <AlertDescription className="wrap-anywhere">
+              {update.error instanceof Error ? update.error.message : t('common.error')}
+              <Button variant="outline" size="sm" onClick={() => update.mutate(update.variables)}>
+                {t('common.refresh')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="flex items-center justify-between gap-3 rounded-lg border p-4 shadow-sm">
           <div className="space-y-0.5">
             <Label htmlFor="allow-model-deployment" className="text-base">

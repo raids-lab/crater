@@ -27,6 +27,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/jobevents"
 )
 
 //nolint:gochecknoinits // This is the standard way to register a gin handler.
@@ -119,14 +120,14 @@ func (mgr *APIServerMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET(":namespace/pods/:name/containers/:container/log/stream", mgr.StreamPodContainerLog)
 
 	// New ingress routes
-	g.GET(":namespace/pods/:name/ingresses", mgr.GetPodIngresses)
-	g.POST(":namespace/pods/:name/ingresses", mgr.CreatePodIngress)
-	g.DELETE(":namespace/pods/:name/ingresses", mgr.DeletePodIngress)
+	g.GET(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.GetPodIngresses)
+	g.POST(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.CreatePodIngress)
+	g.DELETE(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.DeletePodIngress)
 
 	// New nodeport routes
-	g.GET(":namespace/pods/:name/nodeports", mgr.GetPodNodeports)
-	g.POST(":namespace/pods/:name/nodeports", mgr.CreatePodNodeport)
-	g.DELETE(":namespace/pods/:name/nodeports", mgr.DeletePodNodeport)
+	g.GET(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.GetPodNodeports)
+	g.POST(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.CreatePodNodeport)
+	g.DELETE(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.DeletePodNodeport)
 }
 
 // GetJobNameFromPod retrieves the job name from a pod's owner references
@@ -758,7 +759,9 @@ func (mgr *APIServerMgr) GetPodContainers(c *gin.Context) {
 		}
 	}
 
-	// TODO(liyilong): Check if the user has permission to view the pod.
+	if !allowJobTool(c, &pod) {
+		return
+	}
 
 	var resourceRequestMap = make(map[string]v1.ResourceList)
 	for i := range pod.Spec.InitContainers {
@@ -837,17 +840,17 @@ func (mgr *APIServerMgr) GetPodEvents(c *gin.Context) {
 		return
 	}
 
-	// get events
-	events, err := mgr.kubeClient.CoreV1().Events(req.Namespace).List(c, metav1.ListOptions{
-		FieldSelector: fmt.Sprintf("involvedObject.name=%s", req.PodName),
-		TypeMeta:      metav1.TypeMeta{Kind: "Pod"},
-	})
+	pod, ok := getJobToolPod(c, mgr.kubeClient, req.Namespace, req.PodName)
+	if !ok {
+		return
+	}
+	events, err := jobevents.ListForUID(c.Request.Context(), mgr.kubeClient, pod.Namespace, pod.UID)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
 
-	resputil.Success(c, events.Items)
+	resputil.Success(c, events)
 }
 
 type (

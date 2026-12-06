@@ -6,6 +6,7 @@ import (
 
 	"github.com/raids-lab/crater/internal/kthena/kthenatest"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	controllerfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -56,6 +57,23 @@ func TestKthenaServiceToRespIncludesOwnerUserInfo(t *testing.T) {
 	}
 	if resp.UserInfo.Username != testServingUsername {
 		t.Fatalf("response userInfo.username = %q, want "+testServingUsername+"", resp.UserInfo.Username)
+	}
+}
+
+func TestServingPausedDeploymentPreservesInstanceResources(t *testing.T) {
+	t.Parallel()
+	root := kthenatest.Root(t, kthenatest.Request(t))
+	if err := unstructured.SetNestedField(root.Object, int64(0), "spec", "replicas"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := inferenceServiceSummary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.TotalResources.Cpu().Value() != 0 || resp.InstanceResources.Cpu().Value() != 2 ||
+		resp.InstanceResources.Memory().Value() != 4<<30 ||
+		resp.InstanceResources.Name(corev1.ResourceName("nvidia.com/gpu"), "").Value() != 1 {
+		t.Fatalf("stopped deployment has total %v and per-instance requests %v", resp.TotalResources, resp.InstanceResources)
 	}
 }
 

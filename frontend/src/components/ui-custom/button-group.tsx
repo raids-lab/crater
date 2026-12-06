@@ -15,7 +15,7 @@
  */
 
 // https://github.com/shadcn-ui/ui/discussions/4283#discussioncomment-10643099
-import { Children, ReactElement, cloneElement } from 'react';
+import { Children, type ReactNode, cloneElement, isValidElement } from 'react';
 import { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
@@ -28,7 +28,7 @@ type ButtonProps = React.ComponentProps<"button"> &
 interface ButtonGroupProps {
   className?: string;
   orientation?: 'horizontal' | 'vertical';
-  children: ReactElement<ButtonProps>[];
+  children: ReactNode;
 }
 
 export const ButtonGroup = ({
@@ -36,7 +36,7 @@ export const ButtonGroup = ({
   orientation = 'horizontal',
   children,
 }: ButtonGroupProps) => {
-  const totalButtons = Children.count(children);
+  const buttons = Children.toArray(children).filter(isValidElement<ButtonProps>);
   const isHorizontal = orientation === 'horizontal';
   const isVertical = orientation === 'vertical';
 
@@ -51,9 +51,9 @@ export const ButtonGroup = ({
         className
       )}
     >
-      {Children.map(children, (child, index) => {
+      {buttons.map((child, index) => {
         const isFirst = index === 0;
-        const isLast = index === totalButtons - 1;
+        const isLast = index === buttons.length - 1;
 
         return cloneElement(child, {
           className: cn(

@@ -101,6 +101,7 @@ func defaultSystemConfigValue(key string) string {
 	switch key {
 	case model.ConfigKeyEnableGpuAnalysis,
 		model.ConfigKeyEnableKthenaInference,
+		model.ConfigKeyUserApprovalRequired,
 		model.ConfigKeyEnableBillingFeature,
 		model.ConfigKeyEnableBillingActive,
 		model.ConfigKeyEnableRunningSettlement,

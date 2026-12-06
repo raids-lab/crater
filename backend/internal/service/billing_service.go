@@ -686,6 +686,9 @@ func (s *BillingService) runRunningSettlementTickOnce(ctx context.Context, settl
 
 func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID uint, unitPrice int64) error {
 	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
+		if err := lockServingBillingTimeline(tx, true); err != nil {
+			return err
+		}
 		txQuery := query.Use(tx)
 		resourceQuery := txQuery.Resource
 		resource, err := resourceQuery.WithContext(ctx).

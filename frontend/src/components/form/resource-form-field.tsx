@@ -80,7 +80,8 @@ export function ResourceFormPricePreview<T extends FieldValues>({
   gpuModelPath,
   rdmaPath,
   vgpuPath,
-}: ResourceFormFieldsProps<T>) {
+  serving = false,
+}: ResourceFormFieldsProps<T> & { serving?: boolean }) {
   const gpuCount = form.watch(gpuCountPath)
   const cpu = form.watch(cpuPath)
   const memory = form.watch(memoryPath)
@@ -118,13 +119,19 @@ export function ResourceFormPricePreview<T extends FieldValues>({
     return [{ resourceList }]
   }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
 
-  return <BillingPricePreview entries={billingEntry} />
+  return <BillingPricePreview entries={billingEntry} serving={serving} />
 }
 
 export function ResourceFormFields<T extends FieldValues>({
   inlinePricePreview = true,
+  gpuOptions,
+  minimum = 0,
   ...props
-}: ResourceFormFieldsProps<T> & { inlinePricePreview?: boolean }) {
+}: ResourceFormFieldsProps<T> & {
+  inlinePricePreview?: boolean
+  gpuOptions?: ComboboxItem<Resource>[]
+  minimum?: number
+}) {
   const { form, cpuPath, memoryPath, gpuCountPath, gpuModelPath, rdmaPath, vgpuPath } = props
   const { t } = useTranslation()
   const gpuCount = form.watch(gpuCountPath)
@@ -134,7 +141,7 @@ export function ResourceFormFields<T extends FieldValues>({
 
     return {
       ...registration,
-      min: 0,
+      min: minimum,
       step: 1,
       onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
         if (blockedNonNegativeIntegerInputKeys.has(event.key)) {
@@ -155,6 +162,7 @@ export function ResourceFormFields<T extends FieldValues>({
   const { data: resources } = useQuery({
     queryKey: ['resources', 'list'],
     queryFn: () => apiResourceList(true),
+    enabled: gpuOptions === undefined,
     select: (res) => {
       return res.data
         .sort((a, b) => {
@@ -171,7 +179,9 @@ export function ResourceFormFields<T extends FieldValues>({
         )
     },
   })
-  const resourceOptions = resources ?? []
+  const resourceOptions = gpuOptions ?? resources ?? []
+  const gpuLimit = gpuOptions?.find((item) => item.value === form.watch(gpuModelPath))?.detail
+    ?.amountSingleMax
 
   return (
     <>
@@ -218,7 +228,11 @@ export function ResourceFormFields<T extends FieldValues>({
                 <FormLabelMust />
               </FormLabel>
               <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(gpuCountPath)} />
+                <Input
+                  type="number"
+                  max={gpuLimit}
+                  {...registerNonNegativeIntegerInput(gpuCountPath)}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -229,7 +243,7 @@ export function ResourceFormFields<T extends FieldValues>({
         control={form.control}
         name={gpuModelPath}
         render={({ field }) => (
-          <FormItem hidden={gpuCount === 0}>
+          <FormItem hidden={minimum === 0 && gpuCount === 0}>
             <FormLabel>
               {t('resourceForm.gpuModelLabel')}
               <FormLabelMust />
@@ -249,6 +263,7 @@ export function ResourceFormFields<T extends FieldValues>({
                   </div>
                 )}
                 current={field.value ?? ''}
+                disabled={gpuOptions?.length === 0}
                 handleSelect={(value) => {
                   field.onChange(value)
                   if (rdmaPath) {

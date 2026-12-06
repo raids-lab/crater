@@ -11,6 +11,41 @@ import (
 	"github.com/raids-lab/crater/internal/kthena"
 )
 
+func projectServingPod(pod *corev1.Pod) KthenaPod {
+	result := KthenaPod{
+		KthenaRuntimePod: kthenaRuntimePodFromPod(pod), UID: string(pod.UID), Namespace: pod.Namespace,
+		NodeName: pod.Spec.NodeName, IP: pod.Status.PodIP, Phase: pod.Status.Phase,
+		Resources: kthena.PodRequests(&pod.Spec), CreatedAt: pod.CreationTimestamp.Time,
+		Containers: make([]KthenaContainer, 0, len(pod.Spec.Containers)+len(pod.Spec.InitContainers)),
+	}
+	result.Containers = appendContainerStates(result.Containers, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, true)
+	result.Containers = appendContainerStates(result.Containers, pod.Spec.Containers, pod.Status.ContainerStatuses, false)
+	return result
+}
+
+func appendContainerStates(
+	result []KthenaContainer, containers []corev1.Container, statuses []corev1.ContainerStatus, init bool,
+) []KthenaContainer {
+	for i := range containers {
+		container := &containers[i]
+		item := KthenaContainer{
+			Name: container.Name, Image: container.Image, Resources: container.Resources.Requests,
+			IsInitContainer: init,
+		}
+		if index := slices.IndexFunc(statuses, func(status corev1.ContainerStatus) bool { return status.Name == container.Name }); index >= 0 {
+			status := &statuses[index]
+			item.State, item.Ready, item.RestartCount = *status.State.DeepCopy(), status.Ready, status.RestartCount
+			if item.State.Terminated != nil {
+				item.State.Terminated.ContainerID = ""
+			}
+		} else {
+			item.State.Waiting = &corev1.ContainerStateWaiting{}
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
 func kthenaRuntimePodFromPod(pod *corev1.Pod) KthenaRuntimePod {
 	ready := isPodReady(pod)
 	stage, reason, message := runtimePodStage(pod, ready)
@@ -88,6 +123,10 @@ func blockedContainer(statuses []corev1.ContainerStatus) (reason, message string
 }
 
 func applyServingObservation(response *KthenaServiceResp) {
+	groups, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods)
+	if response.Pods != nil {
+		response.RuntimeGroups = groups
+	}
 	if response.Phase == kthenaPhaseSuspended && len(response.RuntimePods) != 0 {
 		response.Phase = kthenaPhaseStopping
 	}
@@ -96,7 +135,6 @@ func applyServingObservation(response *KthenaServiceResp) {
 		response.ReadyReplicas = &ready
 		return
 	}
-	_, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods)
 	response.ReadyReplicas = &ready
 
 	if response.Access.RouteName == "" || response.Access.ServerName == "" {

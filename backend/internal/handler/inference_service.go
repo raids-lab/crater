@@ -36,6 +36,7 @@ func newInferenceService(conf *RegisterConfig) *inference.Service {
 		APIReader:     conf.APIReader,
 		DB:            query.Q,
 		KubeClient:    conf.KubeClient,
+		Metrics:       conf.PrometheusClient,
 		ConfigService: conf.ConfigService, AdmissionBans: conf.UserBanService, Billing: conf.BillingService, Quota: conf.QueueQuotaService,
 		WithAdmission: service.WithWorkloadAdmission,
 		Namespace:     config.GetConfig().Namespaces.Job})
@@ -50,6 +51,11 @@ func (mgr *KthenaMgr) RegisterProtected(g *gin.RouterGroup) {
 	services.POST("", mgr.requireKthenaInferenceEnabled, mgr.UserCreateKthenaService)
 	services.GET("", mgr.UserListKthenaServices)
 	services.GET(":id", mgr.UserGetKthenaService)
+	services.GET(":id/events", mgr.UserKthenaEvents)
+	services.GET(":id/statistics", mgr.UserKthenaStatistics)
+	services.GET(":id/pods/:pod/metrics", mgr.UserKthenaPodMetrics)
+	services.GET(":id/pods/:pod/containers/:container/log", mgr.UserKthenaPodLog)
+	services.GET(":id/pods/:pod/containers/:container/log/stream", mgr.UserKthenaPodLogStream)
 	services.POST(":id/openai/v1/chat/completions", mgr.UserProxyKthenaService)
 	services.POST(":id/stop", mgr.UserStopKthenaService)
 	services.DELETE(":id", mgr.UserDeleteKthenaService)
@@ -59,6 +65,11 @@ func (mgr *KthenaMgr) RegisterAdmin(g *gin.RouterGroup) {
 	services := g.Group("inference-services")
 	services.GET("", mgr.AdminListKthenaServices)
 	services.GET(":id", mgr.AdminGetKthenaService)
+	services.GET(":id/events", mgr.AdminKthenaEvents)
+	services.GET(":id/statistics", mgr.AdminKthenaStatistics)
+	services.GET(":id/pods/:pod/metrics", mgr.AdminKthenaPodMetrics)
+	services.GET(":id/pods/:pod/containers/:container/log", mgr.AdminKthenaPodLog)
+	services.GET(":id/pods/:pod/containers/:container/log/stream", mgr.AdminKthenaPodLogStream)
 	services.DELETE(":id", mgr.AdminDeleteKthenaService)
 }
 
@@ -260,4 +271,172 @@ func (mgr *KthenaMgr) UserKthenaStatus(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, status)
+}
+
+// UserKthenaEvents godoc
+//
+//	@Summary	List events for a model deployment
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Success	200	{object}	resputil.Response[[]inference.KthenaEvent]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/events [get]
+func (mgr *KthenaMgr) UserKthenaEvents(c *gin.Context) {
+	mgr.kthenaEvents(c, false)
+}
+
+// AdminKthenaEvents godoc
+//
+//	@Summary	List events for a model deployment as admin
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Success	200	{object}	resputil.Response[[]inference.KthenaEvent]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/admin/kthena/inference-services/{id}/events [get]
+func (mgr *KthenaMgr) AdminKthenaEvents(c *gin.Context) {
+	mgr.kthenaEvents(c, true)
+}
+
+// UserKthenaPodMetrics godoc
+//
+//	@Summary	Read resource monitoring for a deployment Pod
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodMetrics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/metrics [get]
+func (mgr *KthenaMgr) UserKthenaPodMetrics(c *gin.Context) {
+	mgr.kthenaPodMetrics(c, false)
+}
+
+// AdminKthenaPodMetrics godoc
+//
+//	@Summary	Read resource monitoring for a deployment Pod as admin
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodMetrics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/metrics [get]
+func (mgr *KthenaMgr) AdminKthenaPodMetrics(c *gin.Context) {
+	mgr.kthenaPodMetrics(c, true)
+}
+
+// UserKthenaPodLog godoc
+//
+//	@Summary	Read logs for a deployment Pod container
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Param		previous	query	bool	false	"Read the previous container incarnation"
+//	@Success	200	{object}	resputil.Response[string]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log [get]
+func (mgr *KthenaMgr) UserKthenaPodLog(c *gin.Context) {
+	mgr.kthenaPodLog(c, false, false)
+}
+
+// AdminKthenaPodLog godoc
+//
+//	@Summary	Read logs for a deployment Pod container as admin
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Param		previous	query	bool	false	"Read the previous container incarnation"
+//	@Success	200	{object}	resputil.Response[string]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log [get]
+func (mgr *KthenaMgr) AdminKthenaPodLog(c *gin.Context) {
+	mgr.kthenaPodLog(c, true, false)
+}
+
+// UserKthenaPodLogStream godoc
+//
+//	@Summary	Follow logs for a deployment Pod container
+//	@Tags		kthena
+//	@Produce	application/octet-stream
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Success	200	{string}	string
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream [get]
+func (mgr *KthenaMgr) UserKthenaPodLogStream(c *gin.Context) {
+	mgr.kthenaPodLog(c, false, true)
+}
+
+// AdminKthenaPodLogStream godoc
+//
+//	@Summary	Follow logs for a deployment Pod container as admin
+//	@Tags		kthena
+//	@Produce	application/octet-stream
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Success	200	{string}	string
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream [get]
+func (mgr *KthenaMgr) AdminKthenaPodLogStream(c *gin.Context) {
+	mgr.kthenaPodLog(c, true, true)
+}
+
+// UserKthenaStatistics godoc
+//
+//	@Summary	Read historical resource statistics for a completed deployment Pod
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		uid	query	string	true	"Completed Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodStatistics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or completed Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/statistics [get]
+func (mgr *KthenaMgr) UserKthenaStatistics(c *gin.Context) {
+	mgr.kthenaStatistics(c, false)
+}
+
+// AdminKthenaStatistics godoc
+//
+//	@Summary	Read historical resource statistics for a completed deployment Pod
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		uid	query	string	true	"Completed Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodStatistics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or completed Pod not found"
+//	@Router		/v1/admin/kthena/inference-services/{id}/statistics [get]
+func (mgr *KthenaMgr) AdminKthenaStatistics(c *gin.Context) {
+	mgr.kthenaStatistics(c, true)
 }

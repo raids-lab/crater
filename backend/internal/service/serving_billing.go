@@ -120,30 +120,83 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 	return cost, err
 }
 
-// ServingBillingSummary is scoped by immutable deployment identity and account.
+// ServingBillingSummary summarizes recorded Pod occupancy and settlements for one deployment.
 type ServingBillingSummary struct {
-	BilledPoints  float64    `json:"billedPoints"`
-	LastSettledAt *time.Time `json:"lastSettledAt"`
-	MeteredPods   int64      `json:"meteredPods"`
+	BilledPoints      float64         `json:"billedPoints"`
+	LastSettledAt     *time.Time      `json:"lastSettledAt,omitempty"`
+	MeteredPods       int64           `json:"meteredPods"`
+	FirstPodStartedAt *time.Time      `json:"firstPodStartedAt,omitempty"`
+	LastPodEndedAt    *time.Time      `json:"lastPodEndedAt,omitempty"`
+	PodSeconds        int64           `json:"podSeconds"`
+	PodRuns           []ServingPodRun `json:"podRuns,omitempty"`
+}
+
+// ServingPodRun identifies a completed Pod and its recorded occupancy window.
+type ServingPodRun struct {
+	UID       string    `json:"uid"`
+	StartedAt time.Time `json:"startedAt"`
+	EndedAt   time.Time `json:"endedAt"`
+}
+
+func (s *BillingService) servingUsageScope(ctx context.Context, deploymentID string, userID, accountID uint) *gorm.DB {
+	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).
+		Model(&model.ServingUsage{}).
+		Where("deployment_id = ? AND user_id = ? AND account_id = ?", deploymentID, userID, accountID)
+}
+
+// ServingPodUsage finds one completed Pod within an authorized deployment.
+func (s *BillingService) ServingPodUsage(
+	ctx context.Context, deploymentID string, userID, accountID uint, namespace, podUID string,
+) (*ServingPodRun, error) {
+	var usage model.ServingUsage
+	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
+		Where("namespace = ? AND pod_uid = ? AND ended_at > started_at", namespace, podUID).
+		Select("pod_uid, started_at, ended_at").Take(&usage).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ServingPodRun{UID: usage.PodUID, StartedAt: usage.StartedAt, EndedAt: *usage.EndedAt}, nil
 }
 
 func (s *BillingService) ServingBilling(
 	ctx context.Context, deploymentID string, userID, accountID uint,
 ) (ServingBillingSummary, error) {
-	var aggregate struct {
-		Total       int64
-		MeteredPods int64
-	}
-	scope := s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).
-		Model(&model.ServingUsage{}).
-		Where("deployment_id = ? AND user_id = ? AND account_id = ?", deploymentID, userID, accountID)
-	if err := scope.Session(&gorm.Session{}).
-		Select("COALESCE(SUM(billed_points_total), 0) AS total, COUNT(*) AS metered_pods").Scan(&aggregate).Error; err != nil {
+	var usage []model.ServingUsage
+	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
+		Select("pod_uid, started_at, observed_until, ended_at, last_settled_at, billed_points_total").
+		Order("started_at DESC, pod_uid").Find(&usage).Error
+	if err != nil {
 		return ServingBillingSummary{}, err
 	}
-	var latest model.ServingUsage
-	err := scope.Session(&gorm.Session{}).Select("last_settled_at").
-		Where("last_settled_at IS NOT NULL").Order("last_settled_at DESC").Limit(1).Find(&latest).Error
-	return ServingBillingSummary{BilledPoints: ToDisplayPoints(aggregate.Total),
-		LastSettledAt: latest.LastSettledAt, MeteredPods: aggregate.MeteredPods}, err
+	summary := ServingBillingSummary{MeteredPods: int64(len(usage))}
+	var billed int64
+	for i := range usage {
+		pod := &usage[i]
+		billed += pod.BilledPointsTotal
+		// Newest-first order leaves the earliest recorded start in the summary.
+		if !pod.StartedAt.IsZero() {
+			summary.FirstPodStartedAt = &pod.StartedAt
+		}
+		until := pod.ObservedUntil
+		if pod.EndedAt != nil {
+			until = *pod.EndedAt
+			if !pod.StartedAt.IsZero() && until.After(pod.StartedAt) {
+				summary.PodRuns = append(summary.PodRuns, ServingPodRun{UID: pod.PodUID, StartedAt: pod.StartedAt, EndedAt: until})
+			}
+			if summary.LastPodEndedAt == nil || pod.EndedAt.After(*summary.LastPodEndedAt) {
+				summary.LastPodEndedAt = pod.EndedAt
+			}
+		}
+		if !pod.StartedAt.IsZero() && until.After(pod.StartedAt) {
+			summary.PodSeconds += int64(until.Sub(pod.StartedAt) / time.Second)
+		}
+		if pod.LastSettledAt != nil && (summary.LastSettledAt == nil || pod.LastSettledAt.After(*summary.LastSettledAt)) {
+			summary.LastSettledAt = pod.LastSettledAt
+		}
+	}
+	summary.BilledPoints = ToDisplayPoints(billed)
+	return summary, nil
 }

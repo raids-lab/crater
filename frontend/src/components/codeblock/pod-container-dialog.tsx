@@ -17,6 +17,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -65,50 +66,65 @@ export function ContainerSelect({
   currentContainer,
   setCurrentContainer,
   containers,
+  compact = false,
 }: {
   currentContainer: ContainerInfo
   setCurrentContainer: (container: ContainerInfo) => void
   containers: ContainerInfo[]
+  compact?: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <Select
-      defaultValue={currentContainer.name}
+      value={currentContainer.name}
       onValueChange={(name) => {
         const container = containers.find((container) => container.name === name)
         if (container) {
           setCurrentContainer(container)
         } else {
-          toast.error('Container not found.')
+          toast.error(t('podLogs.noContainers'))
         }
       }}
     >
-      <SelectTrigger className="h-14 w-full data-[size=default]:h-14">
-        <SelectValue placeholder="请选择 Container" />
+      <SelectTrigger
+        aria-label={t('podLogs.selectContainer')}
+        className={cn('min-w-0', compact ? 'max-w-full' : 'h-14 w-full data-[size=default]:h-14')}
+      >
+        <SelectValue placeholder={t('podLogs.selectContainer')} />
       </SelectTrigger>
       <SelectContent>
         {containers.map((container) => (
           <SelectItem key={container.name} value={container.name}>
-            <div className="text-muted-foreground flex items-center gap-3">
-              <div
-                className={cn('flex size-8 items-center justify-center rounded-full font-normal', {
-                  'bg-primary/15': !container.isInitContainer,
-                  'bg-purple-500/15': container.isInitContainer,
-                })}
-              >
-                <BoxIcon
-                  className={cn('size-5', {
-                    'text-primary': !container.isInitContainer,
-                    'text-purple-500': container.isInitContainer,
-                  })}
-                />
+            {compact ? (
+              <span className="font-mono" title={container.image}>
+                {container.name}
+              </span>
+            ) : (
+              <div className="text-muted-foreground flex items-center gap-3">
+                <div
+                  className={cn(
+                    'flex size-8 items-center justify-center rounded-full font-normal',
+                    {
+                      'bg-primary/15': !container.isInitContainer,
+                      'bg-purple-500/15': container.isInitContainer,
+                    }
+                  )}
+                >
+                  <BoxIcon
+                    className={cn('size-5', {
+                      'text-primary': !container.isInitContainer,
+                      'text-purple-500': container.isInitContainer,
+                    })}
+                  />
+                </div>
+                <div className="flex flex-col items-start gap-0.5">
+                  <p className="text-foreground">{container.name}</p>
+                  <p className="truncate font-mono text-xs" data-description>
+                    {shortestImageName(container.image)}
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col items-start gap-0.5">
-                <p className="text-foreground">{container.name}</p>
-                <p className="truncate font-mono text-xs" data-description>
-                  {shortestImageName(container.image)}
-                </p>
-              </div>
-            </div>
+            )}
           </SelectItem>
         ))}
       </SelectContent>
@@ -130,6 +146,7 @@ export const TableCellForm = ({
     content: React.ReactNode
   }[]
 }) => {
+  const { t } = useTranslation()
   const containerStatus: ContainerStatus = useMemo(() => {
     if (selectedContainer.state.running) {
       return ContainerStatus.Running
@@ -142,13 +159,13 @@ export const TableCellForm = ({
 
   return (
     <div className="grid grid-cols-1 content-start gap-2 px-1 text-sm sm:grid-cols-3 sm:gap-4">
-      <p className="text-muted-foreground">状态</p>
+      <p className="text-muted-foreground">{t('podLogs.state')}</p>
       <div className="group flex flex-row items-center justify-start gap-1 sm:col-span-2">
         <ContainerStatusBadge containerStatus={containerStatus} />
       </div>
-      <p className="text-muted-foreground">名称</p>
+      <p className="text-muted-foreground">{t('podLogs.name')}</p>
       <p className="font-mono break-all sm:col-span-2">{selectedContainer.name}</p>
-      <p className="text-muted-foreground">镜像</p>
+      <p className="text-muted-foreground">{t('podLogs.image')}</p>
       <p
         className="overflow-hidden font-mono break-words whitespace-normal sm:col-span-2"
         title={selectedContainer.image}
@@ -163,42 +180,41 @@ export const TableCellForm = ({
       ))}
       {!!selectedContainer.resources && (
         <>
-          <div className="text-muted-foreground">申请资源</div>
+          <div className="text-muted-foreground">{t('kthena.detail.requestedResources')}</div>
           <div className="sm:col-span-2">
             <ResourceBadges
               namespace={namespace}
               podName={podName}
               resources={selectedContainer.resources}
-              showEdit={true}
             />
           </div>
         </>
       )}
-      <div className="text-muted-foreground">重启次数</div>
+      <div className="text-muted-foreground">{t('podLogs.restarts')}</div>
       <div className="font-mono sm:col-span-2">{selectedContainer.restartCount}</div>
       {selectedContainer.state.terminated && (
         <>
-          <div className="text-muted-foreground">退出代码</div>
+          <div className="text-muted-foreground">{t('podLogs.exitCode')}</div>
           <div className="font-mono sm:col-span-2">
             {selectedContainer.state.terminated.exitCode}
           </div>
-          <div className="text-muted-foreground">退出原因</div>
+          <div className="text-muted-foreground">{t('podLogs.exitReason')}</div>
           <div className="font-mono break-all whitespace-normal sm:col-span-2">
             {selectedContainer.state.terminated.reason}
           </div>
           {!!selectedContainer.state.terminated.message && (
             <>
-              <div className="text-muted-foreground">退出消息</div>
+              <div className="text-muted-foreground">{t('podLogs.exitMessage')}</div>
               <div className="font-mono break-all whitespace-normal sm:col-span-2">
                 {selectedContainer.state.terminated.message}
               </div>
             </>
           )}
-          <div className="text-muted-foreground">开始时间</div>
+          <div className="text-muted-foreground">{t('podLogs.startedAt')}</div>
           <div className="sm:col-span-2">
             <TimeDistance date={selectedContainer.state.terminated.startedAt} />
           </div>
-          <div className="text-muted-foreground">结束时间</div>
+          <div className="text-muted-foreground">{t('podLogs.finishedAt')}</div>
           <div className="sm:col-span-2">
             <TimeDistance date={selectedContainer.state.terminated.finishedAt} />
           </div>
@@ -208,7 +224,7 @@ export const TableCellForm = ({
         <>
           {!!selectedContainer.state.waiting.reason && (
             <>
-              <div className="text-muted-foreground">等待原因</div>
+              <div className="text-muted-foreground">{t('podLogs.waitReason')}</div>
               <div className="font-mono break-all whitespace-normal sm:col-span-2">
                 {selectedContainer.state.waiting.reason}
               </div>
@@ -216,7 +232,7 @@ export const TableCellForm = ({
           )}
           {!!selectedContainer.state.waiting.message && (
             <>
-              <div className="text-muted-foreground">等待消息</div>
+              <div className="text-muted-foreground">{t('podLogs.waitMessage')}</div>
               <div className="font-mono break-all whitespace-normal sm:col-span-2">
                 {selectedContainer.state.waiting.message}
               </div>

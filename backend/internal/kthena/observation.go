@@ -45,7 +45,30 @@ func DeploymentPods(ctx context.Context, kube kubernetes.Interface, serving *uns
 	if err != nil {
 		return nil, err
 	}
-	return pods.Items, nil
+	var owned []corev1.Pod
+	for i := range pods.Items {
+		if OwnsPod(serving, &pods.Items[i]) {
+			owned = append(owned, pods.Items[i])
+		}
+	}
+	return owned, nil
+}
+
+// OwnsPod checks both the immutable Crater deployment ID and the Kthena controller identity.
+func OwnsPod(serving *unstructured.Unstructured, pod *corev1.Pod) bool {
+	owner := metav1.GetControllerOf(pod)
+	id := serving.GetLabels()[PodDeploymentLabel]
+	return owner != nil && owner.UID != "" && owner.UID == serving.GetUID() &&
+		owner.APIVersion == ServingGVK.GroupVersion().String() && owner.Kind == ServingKind &&
+		owner.Name == serving.GetName() && pod.Namespace == serving.GetNamespace() &&
+		pod.Labels[ServingNameLabel] == serving.GetName() && id != "" && pod.Labels[PodDeploymentLabel] == id
+}
+
+// IsServingPod keeps the generic job tools from operating on inference workloads.
+func IsServingPod(pod *corev1.Pod) bool {
+	owner := metav1.GetControllerOf(pod)
+	return pod.Labels[ManagedByLabel] == ManagedByValue ||
+		(owner != nil && owner.Kind == ServingKind && owner.APIVersion == ServingGVK.GroupVersion().String())
 }
 
 // ListPods batches Pod observations for the deployments in a list.
@@ -56,13 +79,13 @@ func ListPods(
 		return nil, nil
 	}
 
-	deploymentIDs := make(map[string]string, len(deployments))
+	owners := make(map[string]*unstructured.Unstructured, len(deployments))
 	for i := range deployments {
 		if id := deployments[i].GetLabels()[PodDeploymentLabel]; id != "" {
-			deploymentIDs[deployments[i].GetName()] = id
+			owners[deployments[i].GetName()] = &deployments[i]
 		}
 	}
-	if len(deploymentIDs) == 0 {
+	if len(owners) == 0 {
 		return nil, nil
 	}
 	pods, err := kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
@@ -75,7 +98,7 @@ func ListPods(
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		name := pod.Labels[ServingNameLabel]
-		if id := deploymentIDs[name]; id == "" || id != pod.Labels[PodDeploymentLabel] {
+		if owner := owners[name]; owner == nil || !OwnsPod(owner, pod) {
 			continue
 		}
 		result[name] = append(result[name], pod)

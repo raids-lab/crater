@@ -233,6 +233,109 @@ func TestPostgresServingBillingSwitchDuringObservationGap(t *testing.T) {
 	}
 }
 
+func TestPostgresServingPriceChangeSerializesFinalObservation(t *testing.T) {
+	for _, state := range []string{"new usage", "settled through last observation"} {
+		t.Run(state, func(t *testing.T) {
+			db := servingPostgres(t)
+			svc := seedServingBilling(t, db)
+			start := time.Now().UTC().Truncate(time.Second).Add(-15 * time.Minute)
+			resources := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}
+			// The batch locks an unrelated training account. It cannot serialize this Pod's charge.
+			must(t, db.Create(&model.UserAccount{UserID: 1, AccountID: 3, PeriodFreeBalance: 100 * BillingPointScale}).Error)
+			must(t, db.Create(&model.Job{
+				JobName: "training", UserID: 1, AccountID: 3, Status: batch.Running,
+				RunningTimestamp: start, Resources: datatypes.NewJSONType(resources),
+			}).Error)
+			usage := model.ServingUsage{
+				PodUID: "pod-price-change", DeploymentID: "deployment", UserID: 1, AccountID: 2,
+				StartedAt: start, ObservedUntil: start.Add(5 * time.Minute),
+				Resources: datatypes.NewJSONType(resources),
+			}
+			if state != "new usage" {
+				must(t, svc.ObserveServingUsage(t.Context(), &usage))
+				must(t, db.Transaction(func(tx *gorm.DB) error {
+					_, err := settleRunningJobsAtTx(t.Context(), tx, usage.AccountID, usage.ObservedUntil)
+					return err
+				}))
+			}
+			var old model.Resource
+			must(t, db.First(&old, "resource_name = ?", "cpu").Error)
+			const newPrice = 120 * BillingPointScale
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			changeReady := make(chan time.Time, 1)
+			release := make(chan struct{})
+			must(t, db.Callback().Create().Before("gorm:create").Register("test:pause_price_change", func(tx *gorm.DB) {
+				if change, ok := tx.Statement.Dest.(*model.ServingPriceChange); ok {
+					changeReady <- change.EffectiveAt.Truncate(time.Microsecond)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}))
+			priceDone := make(chan error, 1)
+			go func() { priceDone <- svc.UpdateResourceUnitPrice(ctx, old.ID, newPrice) }()
+			var effectiveAt time.Time
+			select {
+			case effectiveAt = <-changeReady:
+			case err := <-priceDone:
+				t.Fatalf("price transaction ended before recording the change: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			end := effectiveAt.Add(15 * time.Minute)
+			usage.ObservedUntil, usage.EndedAt = end, &end
+			observed := make(chan error, 1)
+			go func() { observed <- svc.ObserveServingUsage(ctx, &usage) }()
+			waitForServingTimelineObserver(t, ctx, db, observed)
+			close(release)
+			must(t, <-priceDone)
+			must(t, <-observed)
+			must(t, svc.ObserveServingUsage(ctx, &usage))
+			var stored model.ServingUsage
+			must(t, db.First(&stored, "pod_uid = ?", usage.PodUID).Error)
+			var change model.ServingPriceChange
+			must(t, db.First(&change).Error)
+			want := calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: old.UnitPrice}, change.EffectiveAt.Sub(start)) +
+				calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: newPrice}, end.Sub(change.EffectiveAt))
+			if stored.BilledPointsTotal != want || stored.LastSettledAt == nil || !stored.LastSettledAt.Equal(end) {
+				t.Fatalf("final usage billed %d, settled at %v; want %d through %v", stored.BilledPointsTotal, stored.LastSettledAt, want, end)
+			}
+			var balance model.UserAccount
+			must(t, db.First(&balance, "user_id = ? AND account_id = ?", usage.UserID, usage.AccountID).Error)
+			if balance.PeriodFreeBalance != 100*BillingPointScale-want {
+				t.Fatalf("remaining balance = %d, charged = %d", balance.PeriodFreeBalance, want)
+			}
+		})
+	}
+}
+
+func waitForServingTimelineObserver(t *testing.T, ctx context.Context, db *gorm.DB, observed <-chan error) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-observed:
+			t.Fatalf("observer finished while price change was uncommitted: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+			var waiting bool
+			must(t, db.WithContext(ctx).Raw(`
+				SELECT EXISTS (SELECT 1 FROM pg_locks
+					WHERE locktype = 'advisory' AND mode = 'ShareLock' AND NOT granted
+					AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+					AND classid = ? AND objid = ? AND objsubid = 1)
+			`, servingBillingTimelineLockKey>>32, servingBillingTimelineLockKey&0xffffffff).Scan(&waiting).Error)
+			if waiting {
+				return
+			}
+		}
+	}
+}
+
 func TestPostgresServingReclaimSerializesCreation(t *testing.T) {
 	db := servingPostgres(t)
 	must(t, db.AutoMigrate(&model.Dataset{}))

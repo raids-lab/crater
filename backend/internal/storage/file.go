@@ -68,13 +68,19 @@ func CheckJWTToken(c *gin.Context) (util.JWTMessage, error) {
 	authHeader := c.Request.Header.Get("Authorization")
 	t := strings.Split(authHeader, " ")
 	if len(t) < 2 || t[0] != "Bearer" {
-		return tmp, fmt.Errorf("invalid token")
+		return tmp, bizerr.Auth.TokenInvalid.New("Invalid session. Sign in again.")
 	}
 	authToken := t[1]
 	token, err := util.GetTokenMgr().CheckToken(authToken)
 	if err != nil {
+		return tmp, util.TokenValidationError(err)
+	}
+	user, err := util.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID)
+	if err != nil {
 		return tmp, err
 	}
+	token.RolePlatform = user.Role
+	token.Username = user.Name
 	return token, nil
 }
 
@@ -179,7 +185,7 @@ func WebDav(c *gin.Context) {
 	checkfs()
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	param := strings.TrimPrefix(c.Request.URL.Path, "/api/ss")
@@ -245,7 +251,7 @@ func AlloweOption(c *gin.Context) {
 func Download(c *gin.Context) {
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	path := strings.TrimPrefix(c.Request.URL.Path, "/api/ss/download/")
@@ -379,7 +385,7 @@ func GetFiles(c *gin.Context) {
 	var data []Files
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	param := strings.TrimPrefix(c.Request.URL.Path, "/api/ss/files")
@@ -412,7 +418,7 @@ func GetFilesWithRWAcc(c *gin.Context) {
 	var data []Files
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	param := strings.TrimPrefix(c.Request.URL.Path, "/api/ss/rwfiles")
@@ -454,7 +460,7 @@ func GetAllFiles(c *gin.Context) {
 	var data []Files
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	if jwttoken.RolePlatform != model.RoleAdmin {
@@ -525,7 +531,7 @@ func GetDatasetFiles(c *gin.Context) {
 	var data []Files
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	var datasetReq DatasetRequest
@@ -695,7 +701,7 @@ func checkSpace() {
 func DeleteFile(c *gin.Context) {
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	param := strings.TrimPrefix(c.Request.URL.Path, "/api/ss/delete/")
@@ -790,7 +796,7 @@ type AccountSpaceResp struct {
 func GetUserSpace(c *gin.Context) {
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	if jwttoken.RolePlatform != model.RoleAdmin {
@@ -816,7 +822,7 @@ func GetUserSpace(c *gin.Context) {
 func GetAccountSpace(c *gin.Context) {
 	jwttoken, err := CheckJWTToken(c)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 	a := query.Account

@@ -93,6 +93,7 @@ func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
 			pod := &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "current-pod", Namespace: serving.GetNamespace(),
+					OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(serving, kthena.ServingGVK)},
 					Labels: map[string]string{
 						kthena.ServingNameLabel:           serving.GetName(),
 						kthena.PodDeploymentLabel:         serving.GetLabels()[kthena.PodDeploymentLabel],
@@ -131,7 +132,7 @@ func TestKthenaListUsesLivePodsForReadyCount(t *testing.T) {
 					got.ReadyReplicas, got.Phase, tc.wantReady, tc.wantPhase)
 			}
 			detail, err := mgr.Detail(t.Context(), serving)
-			if err != nil || detail.Phase != got.Phase || detail.Access.RouteName != got.Access.RouteName ||
+			if err != nil || len(got.Pods) != 0 || len(detail.Pods) != 1 || detail.Phase != got.Phase || detail.Access.RouteName != got.Access.RouteName ||
 				detail.ReadyReplicas == nil || *detail.ReadyReplicas != tc.wantReady {
 				t.Fatalf("detail returned %+v, %v; want the same phase, ready count and route as list", detail, err)
 			}

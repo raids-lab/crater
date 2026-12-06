@@ -88,10 +88,8 @@ func (mgr *Service) createNativeKthenaServiceLocked(
 	if err := mgr.submitWithStorage(ctx, serving, req); err != nil {
 		return nil, err
 	}
-	for _, obj := range kthena.BuildNetworking(serving, req) {
-		if err := mgr.client.Create(ctx, obj); err != nil {
-			return nil, mgr.rollbackKthenaCreation(ctx, serving, err)
-		}
+	if err := mgr.ensureKthenaNetworking(ctx, serving, req); err != nil {
+		return nil, mgr.rollbackKthenaCreation(ctx, serving, err)
 	}
 
 	return serving, nil

@@ -38,7 +38,7 @@ export const TimeDistance = ({
   const [locale, setLocale] = useState<Locale>(zhCN)
 
   useEffect(() => {
-    switch (i18n.language) {
+    switch ((i18n.resolvedLanguage ?? i18n.language)?.split(/[-_]/)[0]) {
       case 'zh':
         setLocale(zhCN)
         break
@@ -51,7 +51,7 @@ export const TimeDistance = ({
       default:
         setLocale(enUS)
     }
-  }, [i18n.language])
+  }, [i18n.language, i18n.resolvedLanguage])
 
   useEffect(() => {
     if (!date) {

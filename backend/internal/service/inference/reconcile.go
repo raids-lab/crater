@@ -11,6 +11,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -53,30 +55,44 @@ func (mgr *Service) reconcileKthenaNetworking(ctx context.Context, serving *unst
 		Port:        deployment.Port,
 		ServedModel: deployment.ServedModel,
 	}
+	return mgr.ensureKthenaNetworking(ctx, serving, req)
+}
+
+func (mgr *Service) ensureKthenaNetworking(ctx context.Context, serving *unstructured.Unstructured, req *domain.DeploymentSpec) error {
+	reader := mgr.apiReader
+	if reader == nil {
+		reader = mgr.client
+	}
 	for _, desired := range kthena.BuildNetworking(serving, req) {
-		current := &unstructured.Unstructured{}
-		current.SetGroupVersionKind(desired.GroupVersionKind())
-		err := mgr.client.Get(ctx, client.ObjectKeyFromObject(desired), current)
-		if apierrors.IsNotFound(err) {
-			if err := mgr.client.Create(ctx, desired); err != nil {
+		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			current := &unstructured.Unstructured{}
+			current.SetGroupVersionKind(desired.GroupVersionKind())
+			key := client.ObjectKeyFromObject(desired)
+			err := reader.Get(ctx, key, current)
+			if apierrors.IsNotFound(err) {
+				if err = mgr.client.Create(ctx, desired.DeepCopy()); !apierrors.IsAlreadyExists(err) {
+					return err
+				}
+				// Creation and reconciliation can both observe a missing child.
+				err = reader.Get(ctx, key, current)
+			}
+			if err != nil {
 				return err
 			}
-			continue
-		}
+			if !kthena.OwnedBy(current, serving) {
+				return apierrors.NewAlreadyExists(schema.GroupResource{Group: desired.GroupVersionKind().Group, Resource: desired.GetKind()}, key.Name)
+			}
+			base := current.DeepCopy()
+			if err := kthena.RepairNetworking(current, desired); err != nil {
+				return err
+			}
+			if reflect.DeepEqual(base.Object["spec"], current.Object["spec"]) {
+				return nil
+			}
+			return mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+		})
 		if err != nil {
 			return err
-		}
-		if !kthena.OwnedBy(current, serving) {
-			return bizerr.Conflict.ResourceAlreadyExists.New("routing resource is owned by another deployment")
-		}
-		base := current.DeepCopy()
-		if err := kthena.RepairNetworking(current, desired); err != nil {
-			return err
-		}
-		if !reflect.DeepEqual(base.Object["spec"], current.Object["spec"]) {
-			if err := mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

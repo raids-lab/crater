@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/internal/util"
@@ -154,6 +156,69 @@ func TestKthenaNativeCreationConflictRollsBackOnlyNewRoot(t *testing.T) {
 				preserved); err != nil ||
 				preserved.GetUID() != foreign.GetUID() {
 				t.Fatal("foreign resource changed")
+			}
+		})
+	}
+}
+
+func TestKthenaCreateAndReconcileReuseConcurrentlyCreatedChildren(t *testing.T) {
+	bindingField := map[schema.GroupVersionKind]string{kthena.ServerGVK: "model", kthena.RouteGVK: "modelName"}
+	for _, action := range []string{"create", "reconcile"} {
+		t.Run(action, func(t *testing.T) {
+			req := kthenatest.Request(t)
+			c := kthenatest.Client()
+			root := kthenatest.Root(t, req)
+			if action == "reconcile" {
+				if err := c.Create(t.Context(), root); err != nil {
+					t.Fatal(err)
+				}
+			}
+			raced := 0
+			mgr := &Service{namespace: root.GetNamespace(), apiReader: c, client: interceptor.NewClient(c, interceptor.Funcs{
+				Create: func(ctx context.Context, raw client.WithWatch, object client.Object, opts ...client.CreateOption) error {
+					child := object.(*unstructured.Unstructured)
+					if child.GroupVersionKind() == kthena.ServingGVK {
+						child.SetUID(root.GetUID())
+						return raw.Create(ctx, child, opts...)
+					}
+					// A second writer creates this child after the first Get miss.
+					other := child.DeepCopy()
+					if err := unstructured.SetNestedField(other.Object, "competing-write", "spec", bindingField[child.GroupVersionKind()]); err != nil {
+						return err
+					}
+					if err := raw.Create(ctx, other); err != nil {
+						return err
+					}
+					raced++
+					return raw.Create(ctx, child, opts...)
+				},
+			})}
+			var err error
+			if action == "create" {
+				root, err = mgr.createNativeKthenaServiceLocked(t.Context(), req, util.JWTMessage{UserID: 1, AccountID: 2})
+			} else {
+				err = mgr.reconcileKthenaNetworking(t.Context(), root)
+			}
+			if err != nil || raced != 2 {
+				t.Fatalf("action %s: raced on %d children, error %v", action, raced, err)
+			}
+			if err := c.Get(t.Context(), client.ObjectKeyFromObject(root), root); err != nil {
+				t.Fatalf("deployment disappeared: %v", err)
+			}
+			for _, expected := range kthena.BuildNetworking(root, req) {
+				current := expected.DeepCopy()
+				if err := c.Get(t.Context(), client.ObjectKeyFromObject(expected), current); err != nil {
+					t.Fatal(err)
+				}
+				if !kthena.OwnedBy(current, root) {
+					t.Fatalf("wrong owner for %s", current.GetKind())
+				}
+				key := bindingField[expected.GroupVersionKind()]
+				want, _, _ := unstructured.NestedString(expected.Object, "spec", key)
+				got, _, _ := unstructured.NestedString(current.Object, "spec", key)
+				if got != want {
+					t.Fatalf("%s model binding = %q, want %q", current.GetKind(), got, want)
+				}
 			}
 		})
 	}

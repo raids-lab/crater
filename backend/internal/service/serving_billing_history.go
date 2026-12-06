@@ -37,12 +37,13 @@ func lockServingBillingTimeline(tx *gorm.DB, exclusive bool) error {
 	if tx.Name() != "postgres" {
 		return nil
 	}
-	const key int64 = 0x43524154455242
 	if exclusive {
-		return tx.Exec("SELECT pg_advisory_xact_lock(?)", key).Error
+		return tx.Exec("SELECT pg_advisory_xact_lock(?)", servingBillingTimelineLockKey).Error
 	}
-	return tx.Exec("SELECT pg_advisory_xact_lock_shared(?)", key).Error
+	return tx.Exec("SELECT pg_advisory_xact_lock_shared(?)", servingBillingTimelineLockKey).Error
 }
+
+const servingBillingTimelineLockKey int64 = 0x43524154455242
 
 func chargeEnabledServingIntervals(
 	ctx context.Context,

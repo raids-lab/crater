@@ -71,7 +71,7 @@ function RouteComponent() {
 const useUserSidebarGroups = (): NavGroupProps[] => {
   const { t } = useTranslation()
   const user = useAtomValue(atomUserInfo)
-  const { data: kthenaInferenceStatus } = useInferenceStatus()
+  const kthenaInference = useInferenceStatus()
 
   return [
     {
@@ -129,7 +129,10 @@ const useUserSidebarGroups = (): NavGroupProps[] => {
           url: '/portal/templates',
           icon: ShoppingBagIcon,
         },
-        ...(kthenaInferenceStatus?.enabled || kthenaInferenceStatus?.hasDeployments
+        ...(kthenaInference.isPending ||
+        kthenaInference.isError ||
+        kthenaInference.data?.enabled ||
+        kthenaInference.data?.hasDeployments
           ? [
               {
                 title: t('navigation.modelDeployments'),

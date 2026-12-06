@@ -36,7 +36,7 @@ Crater's CI process is divided into five main categories based on different buil
 
 - **Dependency Images** are responsible for building and pushing Docker images related to build tools (buildx-client, envd-client, nerdctl-client), providing necessary runtime environments for application builds. These images also support multi-platform builds and are managed uniformly through GHCR.
 
-- **Documentation Website** handles documentation building, quality checks, and automated deployment. The PR check stage verifies successful documentation builds and checks image format standards; the deployment stage automatically builds Next.js websites and deploys them to GitHub Pages; meanwhile, it ensures documentation quality and multi-language synchronization through automatic correction and translation mechanisms.
+- **Documentation Website** handles documentation building, quality checks, and automated deployment. The PR check stage verifies successful documentation builds and checks image format standards; the deployment stage automatically builds Next.js websites and deploys them to GitHub Pages; automatic translation synchronizes multi-language documentation.
 
 - **Helm Chart** is responsible for Chart validation and publishing. The PR check stage validates Chart syntax, templates, and version format/consistency; the publish stage runs only for formal tags, packaging Charts and pushing them to the GHCR OCI repository, providing users with standardized deployment solutions.
 
@@ -418,7 +418,7 @@ The documentation website is built with Next.js and deployed on GitHub Pages, co
 
 ### Overview
 
-The documentation website's CI/CD process includes both CI (Continuous Integration) and CD (Continuous Deployment) parts. The CI part includes PR checks, automatic correction, and automatic translation: the PR check stage executes before code merge, performing build verification and image format checks; the automatic correction stage automatically corrects documentation format during PRs; the automatic translation stage automatically translates documentation and creates translation PRs after code merge. The CD part includes documentation deployment: automatically building Next.js websites and deploying them to GitHub Pages after code merge. Inputs are documentation source code (Markdown, MDX, configuration files, etc.), and outputs are static websites deployed on GitHub Pages.
+The documentation website's CI/CD process includes both CI (Continuous Integration) and CD (Continuous Deployment) parts. The CI part includes PR checks and automatic translation: the PR check stage executes before code merge, performing build verification and image format checks; the automatic translation stage automatically translates documentation and creates translation PRs after code merge. The CD part includes documentation deployment: automatically building Next.js websites and deploying them to GitHub Pages after code merge. Inputs are documentation source code (Markdown, MDX, configuration files, etc.), and outputs are static websites deployed on GitHub Pages.
 
 Unlike frontend/backend and dependency images, the documentation website includes not only CI (build and verification) but also CD (automatic deployment), achieving a fully automated process from code changes to production environment.
 
@@ -426,13 +426,12 @@ Taking creating a PR that updates the documentation website as an example, the e
 
 1. **When PR is created**: When the PR modifies files under `website/src/**` or `website/content/**` directories, the documentation CI runs the following stages:
    - **PR Check** (`docs-build.yml`): Builds the Next.js website to verify successful build and checks whether newly added or modified images are in WebP format
-   - **Automatic Correction** (`docs-autocorrect.yml` and `docs-autocorrect-fix.yml`): Checks documentation formatting. For internal PRs, it directly commits corrections; for Fork PRs, it runs a read-only lint check and reports issues in the workflow output
 
 2. **After PR merge**: When the PR is merged to the main branch, two workflows are triggered:
    - **Documentation Deployment** (`docs-deploy.yml`): Builds the Next.js website including Pagefind search index and deploys it to GitHub Pages, automatically updating the documentation website
    - **Automatic Translation** (`docs-autotranslate.yml`): Intelligently filters files that need translation based on file change types and PR labels, runs translation scripts, and creates PRs containing translation results (branch name: `feature/auto-translate-{run_id}`)
 
-3. **After translation PR is created**: The PR created by automatic translation triggers PR check and automatic correction workflows, but since the translation PR's commit message starts with `chore(i18n):`, the automatic translation workflow's loop prevention mechanism skips this PR to avoid infinite loops.
+3. **After translation PR is created**: The PR created by automatic translation triggers the PR check workflow.
 
 4. **After translation PR merge**: After the translation PR is merged to the main branch, the documentation deployment workflow is triggered to update the documentation website. Since the commit message starts with `chore(i18n):`, it will not trigger the automatic translation workflow again.
 
@@ -473,26 +472,6 @@ The deployment stage uses `actions/deploy-pages@v4` to deploy build artifacts to
 ```
 
 After deployment, the documentation website is automatically updated, and users can access the latest version of the documentation through the GitHub Pages URL.
-
-### Automatic Correction
-
-Automatic correction uses the `autocorrect` tool to check documentation format, triggered when creating Pull Requests and listening to changes in `website/src/**` and `website/content/**`. The workflow is split by PR source so Fork PR code never runs with a write-capable token.
-
-For internal PRs (from the same repository), automatic correction directly fixes files and commits changes:
-
-```yaml
-- name: Fix changed files
-  uses: huacnlee/autocorrect-action@v2
-  with:
-    args: autocorrect-input --fix
-
-- name: Commit changes
-  uses: stefanzweifel/git-auto-commit-action@v5
-```
-
-For Fork PRs (from external repositories), `docs-autocorrect.yml` runs on the low-privilege `pull_request` event with read-only repository access. It checks only changed documentation files and reports formatting issues in the workflow output, and contributors fix them themselves. Internal PR auto-fixes run separately in `docs-autocorrect-fix.yml` under `pull_request_target`, guarded so it never checks out a Fork PR branch.
-
-Automatic correction excludes `*.*.mdx` files (multi-language files) to avoid affecting translation files.
 
 ### Automatic Translation
 

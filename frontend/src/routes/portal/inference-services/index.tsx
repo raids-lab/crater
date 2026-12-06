@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { t } from 'i18next'
-import { PlusIcon } from 'lucide-react'
+import { AlertCircleIcon, PlusIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
@@ -22,7 +22,6 @@ import { REFETCH_INTERVAL } from '@/lib/constants'
 
 export const Route = createFileRoute('/portal/inference-services/')({
   component: DeploymentsPage,
-  loader: () => ({ crumb: t('navigation.modelDeployments') }),
 })
 
 function DeploymentsPage() {
@@ -66,8 +65,13 @@ function DeploymentsPage() {
       },
       {
         id: 'resources',
-        header: t('kthena.detail.runtimeResources'),
-        cell: ({ row }) => <ResourceBadges resources={row.original.totalResources} />,
+        header: t('kthena.detail.requestedResources'),
+        cell: ({ row }) => {
+          const service = row.original
+          if (service.phase === 'Stopping') return t('kthena.stop.resourcesReleasing')
+          if (service.phase === 'Suspended') return t('kthena.stop.resourcesReleased')
+          return <ResourceBadges resources={service.totalResources} />
+        },
       },
       {
         accessorKey: 'createdAt',
@@ -80,21 +84,37 @@ function DeploymentsPage() {
     [t]
   )
   return (
-    <DataTable
-      storageKey="single-node-deployments"
-      query={query}
-      columns={columns}
-      withI18n
-      info={{ title: t('navigation.modelDeployments'), description: t('kthena.list.description') }}
-    >
-      {feature.data?.enabled && (
-        <Button asChild>
-          <Link to="/portal/inference-services/actions/new">
-            <PlusIcon className="size-4" />
-            {t('kthena.form.title')}
-          </Link>
-        </Button>
+    <div className="space-y-4">
+      {feature.isError && (
+        <Alert variant="destructive">
+          <AlertCircleIcon />
+          <AlertDescription>
+            {t('kthena.form.statusUnavailable')}
+            <Button variant="outline" size="sm" onClick={() => void feature.refetch()}>
+              {t('common.refresh')}
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
-    </DataTable>
+      <DataTable
+        storageKey="single-node-deployments"
+        query={{ ...query, refetch: () => void Promise.all([query.refetch(), feature.refetch()]) }}
+        columns={columns}
+        withI18n
+        info={{
+          title: t('navigation.modelDeployments'),
+          description: t('kthena.list.description'),
+        }}
+      >
+        {feature.isSuccess && feature.data.enabled && (
+          <Button asChild>
+            <Link to="/portal/inference-services/actions/new">
+              <PlusIcon className="size-4" />
+              {t('kthena.form.title')}
+            </Link>
+          </Button>
+        )}
+      </DataTable>
+    </div>
   )
 }

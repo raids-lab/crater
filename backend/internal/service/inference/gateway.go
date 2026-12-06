@@ -22,10 +22,12 @@ import (
 )
 
 const (
-	maxRequestBytes    = 4 << 20
-	gatewayConcurrency = 64
-	inferenceTimeout   = 10 * time.Minute
-	routerEndpoint     = "http://" + RouterService + "." + RouterNamespace + ".svc/v1/chat/completions"
+	maxRequestBytes      = 4 << 20
+	gatewayConcurrency   = 64
+	inferenceTimeout     = 10 * time.Minute
+	requestReadTimeout   = 30 * time.Second
+	responseWriteTimeout = 30 * time.Second
+	routerEndpoint       = "http://" + RouterService + "." + RouterNamespace + ".svc/v1/chat/completions"
 )
 
 // Request usage is independent from Pod resource-time billing. Content and credentials never enter the hook.
@@ -38,9 +40,11 @@ type RequestUsage struct {
 	Completed                        bool
 }
 type Gateway struct {
-	client *http.Client
-	slots  chan struct{}
-	finish func(*RequestUsage)
+	client       *http.Client
+	slots        chan struct{}
+	readTimeout  time.Duration
+	writeTimeout time.Duration
+	finish       func(*RequestUsage)
 }
 
 func newGateway() *Gateway {
@@ -50,7 +54,9 @@ func newGateway() *Gateway {
 				ResponseHeaderTimeout: 2 * time.Minute, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: gatewayConcurrency},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		slots: make(chan struct{}, gatewayConcurrency),
+		slots:        make(chan struct{}, gatewayConcurrency),
+		readTimeout:  requestReadTimeout,
+		writeTimeout: responseWriteTimeout,
 		finish: func(u *RequestUsage) {
 			klog.InfoS(
 				"Inference request finished",
@@ -134,8 +140,20 @@ func (g *Gateway) forward(
 		usage.Status = http.StatusTooManyRequests
 		return bizerr.RateLimit.TooManyRequests.New("inference gateway is busy")
 	}
-	raw, err := io.ReadAll(io.LimitReader(body, maxRequestBytes+1))
+	ctx, cancel := context.WithTimeout(ctx, inferenceTimeout)
+	defer cancel()
+	controller := http.NewResponseController(writer)
+	raw, err := readGatewayBody(ctx, controller, body, g.readTimeout)
 	if err != nil {
+		var timed net.Error
+		if errors.As(err, &timed) && timed.Timeout() {
+			usage.Status = http.StatusRequestTimeout
+			return bizerr.RequestTimeout.RequestTimeout.Wrap(err, "timed out reading inference request body")
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			usage.Status = 499
+			return ctx.Err()
+		}
 		usage.Status = http.StatusBadRequest
 		return bizerr.BadRequest.InvalidRequest.Wrap(err, "read inference request")
 	}
@@ -148,8 +166,6 @@ func (g *Gateway) forward(
 		usage.Status = http.StatusBadRequest
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, inferenceTimeout)
-	defer cancel()
 	upstream, err := http.NewRequestWithContext(ctx, http.MethodPost, routerEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		return err
@@ -175,10 +191,36 @@ func (g *Gateway) forward(
 	}
 	defer response.Body.Close()
 	usage.Status = response.StatusCode
-	usage.Completed = forwardKthenaResponse(writer, response) == nil
+	usage.Completed = forwardKthenaResponse(ctx, writer, response, g.writeTimeout) == nil
 	// Headers have been sent. A disconnected stream is recorded in the completion hook.
 	return nil
 }
+
+func readGatewayBody(ctx context.Context, controller *http.ResponseController, body io.Reader, timeout time.Duration) ([]byte, error) {
+	err := controller.SetReadDeadline(inferenceIODeadline(ctx, timeout))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, maxRequestBytes+1))
+	if err != nil || len(raw) > maxRequestBytes {
+		// Preserve the deadline if net/http drains the unread tail while sending an error.
+		return raw, err
+	}
+	err = controller.SetReadDeadline(time.Time{})
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func inferenceIODeadline(ctx context.Context, timeout time.Duration) time.Time {
+	deadline := time.Now().Add(timeout)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		return limit
+	}
+	return deadline
+}
+
 func bindServingModel(body []byte, modelName, routerModel string) ([]byte, error) {
 	if len(bytes.TrimSpace(body)) == 0 || strings.TrimSpace(modelName) == "" {
 		return nil, bizerr.BadRequest.InvalidRequest.New("request body and deployment model are required")
@@ -203,23 +245,38 @@ func bindServingModel(body []byte, modelName, routerModel string) ([]byte, error
 	return json.Marshal(payload)
 }
 
-func forwardKthenaResponse(writer http.ResponseWriter, response *http.Response) error {
+func forwardKthenaResponse(ctx context.Context, writer http.ResponseWriter, response *http.Response, timeout time.Duration) error {
 	for _, name := range []string{"Content-Type", "Cache-Control", "Retry-After"} {
 		if value := response.Header.Get(name); value != "" {
 			writer.Header().Set(name, value)
 		}
 	}
 	writer.WriteHeader(response.StatusCode)
+	controller := http.NewResponseController(writer)
+	// Gin's Flush method drops the network error. Use the underlying writer after Gin commits the headers.
+	flusher := controller
+	if wrapped, ok := writer.(interface{ Unwrap() http.ResponseWriter }); ok {
+		flusher = http.NewResponseController(wrapped.Unwrap())
+	}
 	const responseBufferSize = 32 * 1024
 	buffer := make([]byte, responseBufferSize)
 	for {
 		n, err := response.Body.Read(buffer)
 		if n > 0 {
+			if deadlineErr := controller.SetWriteDeadline(inferenceIODeadline(ctx, timeout)); deadlineErr != nil &&
+				!errors.Is(deadlineErr, http.ErrNotSupported) {
+				return deadlineErr
+			}
 			if _, writeErr := writer.Write(buffer[:n]); writeErr != nil {
 				return writeErr
 			}
-			if flusher, ok := writer.(http.Flusher); ok {
-				flusher.Flush()
+			if flushErr := flusher.Flush(); flushErr != nil && !errors.Is(flushErr, http.ErrNotSupported) {
+				return flushErr
+			}
+			// The upstream can pause between chunks of a healthy SSE stream.
+			if deadlineErr := controller.SetWriteDeadline(time.Time{}); deadlineErr != nil &&
+				!errors.Is(deadlineErr, http.ErrNotSupported) {
+				return deadlineErr
 			}
 		}
 		if err == io.EOF {

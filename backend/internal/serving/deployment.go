@@ -3,6 +3,7 @@ package serving
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -103,18 +104,20 @@ func validateSingleNodeRole(r *RoleSpec) error {
 	return nil
 }
 
+var supportedGPUs = []string{
+	"nvidia.com/gpu", "nvidia.com/a10", "nvidia.com/a30", "nvidia.com/a40", "nvidia.com/a100",
+	"nvidia.com/a800", "nvidia.com/h100", "nvidia.com/h200", "nvidia.com/h800", "nvidia.com/l4",
+	"nvidia.com/l40", "nvidia.com/l40s", "nvidia.com/t4", "nvidia.com/v100", "nvidia.com/v100-32gb",
+	"nvidia.com/2080ti", "nvidia.com/rtx6000", "nvidia.com/b200",
+}
+
 // SupportedGPU limits the runtime to supported NVIDIA accelerator resources registered in the platform inventory.
 func SupportedGPU(name string) bool {
-	prefix, sku, ok := strings.Cut(name, "/")
-	if !ok || prefix != "nvidia.com" {
-		return false
-	}
-	switch sku {
-	case "gpu", "a10", "a30", "a40", "a100", "a800", "h100", "h200", "h800",
-		"l4", "l40", "l40s", "t4", "v100", "v100-32gb", "2080ti", "rtx6000", "b200":
-		return true
-	}
-	return false
+	return slices.Contains(supportedGPUs, name)
+}
+
+func SupportedGPUModels() []string {
+	return slices.Clone(supportedGPUs)
 }
 func PinnedImage(image string) bool {
 	if strings.TrimSpace(image) != image || strings.ContainsAny(image, " \t\n") {

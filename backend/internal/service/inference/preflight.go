@@ -38,8 +38,9 @@ type ServingCreation struct {
 }
 
 type ServingStatus struct {
-	Enabled        bool `json:"enabled"`
-	HasDeployments bool `json:"hasDeployments"`
+	Enabled            bool     `json:"enabled"`
+	HasDeployments     bool     `json:"hasDeployments"`
+	SupportedGPUModels []string `json:"supportedGpuModels,omitempty"`
 }
 
 func (mgr *Service) singleNodeServingSpec(
@@ -139,7 +140,7 @@ func (s *Service) Enabled(ctx context.Context) bool {
 }
 func (s *Service) Status(ctx context.Context, token util.JWTMessage) (ServingStatus, error) {
 	if s.Enabled(ctx) {
-		return ServingStatus{Enabled: true}, nil
+		return ServingStatus{Enabled: true, SupportedGPUModels: serving.SupportedGPUModels()}, nil
 	}
 	items, err := kthena.ListDeployments(ctx, s.client, s.namespace, servingOwnerLabels(token))
 	if err != nil && !kthena.APIAbsent(err) {

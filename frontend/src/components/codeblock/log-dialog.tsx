@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Pause, Play, PlayCircle, Square } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useResizeObserver } from 'usehooks-ts'
 import { useCopyToClipboard } from 'usehooks-ts'
@@ -32,10 +33,16 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 
-import { ContainerInfo, apiGetPodContainerLog } from '@/services/api/tool'
-import { apiClient } from '@/services/client'
+import {
+  ContainerInfo,
+  type PodContainerLogQueryReq,
+  apiGetPodContainerLog,
+} from '@/services/api/tool'
+import { apiClient, apiV1Get } from '@/services/client'
+import type { IResponse } from '@/services/types'
 
 import { logger } from '@/utils/loglevel'
+import { showErrorToast } from '@/utils/toast'
 
 import TooltipButton from '../button/tooltip-button'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
@@ -47,6 +54,21 @@ import {
 } from './pod-container-dialog'
 
 const DEFAULT_TAIL_LINES = 500
+// Terminal logs use ESC to introduce ANSI formatting codes.
+// eslint-disable-next-line no-control-regex
+const terminalStyles = new RegExp('\\u001B\\[[0-?]*[ -/]*[@-~]', 'g')
+const displayLog = (log: string) => log.replace(terminalStyles, '')
+
+function scrollLogToEnd(content: HTMLDivElement | null) {
+  const viewport = content?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+  if (viewport) viewport.scrollTop = viewport.scrollHeight
+}
+
+export interface PodLogSource {
+  path: string
+  uid: string
+  queryScope: readonly unknown[]
+}
 
 // 辅助函数：正确解码包含UTF-8字符的base64字符串
 const decodeBase64ToUtf8 = (base64: string): string => {
@@ -63,20 +85,24 @@ const decodeBase64ToUtf8 = (base64: string): string => {
     return new TextDecoder('utf-8').decode(bytes)
   } catch (error) {
     logger.error('Base64解码失败:', error)
-    return '日志解码失败'
+    throw new Error('invalid log encoding')
   }
 }
 
 export function LogCard({
   namespacedName,
   selectedContainer,
+  source,
 }: {
   namespacedName: PodNamespacedName
   selectedContainer: ContainerInfo
+  source?: PodLogSource
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
   const [timestamps, setTimestamps] = useState(false)
+  const [showPrevious, setShowPrevious] = useState(false)
   const [copied, setCopied] = useState(false)
   const [, copy] = useCopyToClipboard()
   const refRoot = useRef<HTMLDivElement | null>(null)
@@ -89,44 +115,67 @@ export function LogCard({
   const [streaming, setStreaming] = useState(false) // 新增：控制是否处于流式模式
   const [streamingPaused, setStreamingPaused] = useState(false) // 新增：控制流是否暂停
   const [streamedLogs, setStreamedLogs] = useState<string[]>([]) // 新增：存储流式日志
+  const pauseAutoScroll = useRef(false)
   const streamAbortController = useRef<AbortController | null>(null) // 新增：用于取消 fetch 请求
 
-  const { data: logText, refetch } = useQuery({
+  const logPath = source
+    ? `${source.path}/containers/${encodeURIComponent(selectedContainer.name)}/log`
+    : `namespaces/${namespacedName.namespace}/pods/${namespacedName.name}/containers/${selectedContainer.name}/log`
+  const identity = source
+    ? [...source.queryScope, source.path, source.uid]
+    : [namespacedName.namespace, namespacedName.name]
+  const restarted = selectedContainer.restartCount > 0
+  const previous = restarted && (!!selectedContainer.state.waiting || showPrevious)
+  const fetchLog = (options: PodContainerLogQueryReq) =>
+    source
+      ? apiV1Get<IResponse<string>>(logPath, { searchParams: { uid: source.uid, ...options } })
+      : apiGetPodContainerLog(
+          namespacedName.namespace,
+          namespacedName.name,
+          selectedContainer.name,
+          options
+        )
+  const logQuery = useQuery({
     queryKey: [
       'logtext',
-      namespacedName.namespace,
-      namespacedName.name,
+      ...identity,
       selectedContainer.name,
       'log',
       tailLines,
       timestamps,
+      previous,
     ],
     queryFn: () =>
-      apiGetPodContainerLog(namespacedName.namespace, namespacedName.name, selectedContainer.name, {
+      fetchLog({
         tailLines: tailLines,
         timestamps: timestamps,
         follow: false,
-        previous: false,
+        previous,
       }),
     select: (res) => {
-      // 使用改进的方法解码base64字符串为UTF-8文本
-      return decodeBase64ToUtf8(res.data)
+      try {
+        return decodeBase64ToUtf8(res.data)
+      } catch {
+        throw new Error(t('podLogs.decodeFailed'))
+      }
     },
     enabled:
-      !selectedContainer.state.waiting &&
+      (!selectedContainer.state.waiting || previous) &&
       !!namespacedName.namespace &&
       !!namespacedName.name &&
       !!selectedContainer?.name &&
       !!tailLines,
   })
+  const { data: logText, refetch } = logQuery
 
   const { mutate: downloadAllLog } = useMutation({
     mutationFn: () =>
-      apiGetPodContainerLog(namespacedName.namespace, namespacedName.name, selectedContainer.name, {
+      fetchLog({
         timestamps: timestamps,
         follow: false,
-        previous: false,
+        previous,
       }),
+    onError: showErrorToast,
     onSuccess: (res) => {
       // 使用改进的方法解码base64字符串为UTF-8文本
       const logText = decodeBase64ToUtf8(res.data)
@@ -139,27 +188,28 @@ export function LogCard({
       a.href = url
       a.download = filename
       a.click()
+      URL.revokeObjectURL(url)
     },
   })
 
   const copyCode = () => {
     if (!logText) {
-      toast.warning('没有日志可供复制')
+      toast.warning(t('podLogs.empty'))
       return
     }
     copy(logText)
       .then(() => {
         setCopied(true)
-        toast.success('已复制到剪贴板')
+        toast.success(t('podLogs.copied'))
       })
       .catch(() => {
-        toast.error('复制失败')
+        toast.error(t('podLogs.copyFailed'))
       })
   }
 
   const handleDownload = () => {
     if (!logText) {
-      toast.warning('没有日志可供下载')
+      toast.warning(t('podLogs.empty'))
       return
     }
     downloadAllLog()
@@ -169,20 +219,19 @@ export function LogCard({
     setTailLines(DEFAULT_TAIL_LINES)
     setCopied(false)
     setTimestamps(false)
-    void queryClient.invalidateQueries({ queryKey: ['logtext'] })
+    void queryClient.invalidateQueries({ queryKey: ['logtext', ...identity] })
   }
 
   // scroll to bottom when init
-  const [showLog, setShowLog] = useState(false)
   useEffect(() => {
     if (tailLines === DEFAULT_TAIL_LINES) {
-      logAreaRef.current?.scrollIntoView(false)
-    }
-    setShowLog(true)
-    return () => {
-      setShowLog(false)
+      scrollLogToEnd(logAreaRef.current)
     }
   }, [logText, tailLines])
+
+  useEffect(() => {
+    if (streaming && !pauseAutoScroll.current) scrollLogToEnd(logAreaRef.current)
+  }, [streamedLogs, streaming])
 
   const showMore = useMemo(() => {
     if (logText) {
@@ -202,16 +251,18 @@ export function LogCard({
       stopStreaming()
     }
 
+    const abortController = new AbortController()
     try {
-      const abortController = new AbortController()
       streamAbortController.current = abortController
 
-      // 构建流式日志的 URL
-      const baseUrl = `v1/namespaces/${namespacedName.namespace}/pods/${namespacedName.name}/containers/${selectedContainer.name}/log/stream`
       const params = new URLSearchParams({
         timestamps: timestamps.toString(),
       })
-      const url = `${baseUrl}?${params}`
+      if (source) {
+        params.set('uid', source.uid)
+        params.set('tailLines', String(tailLines))
+      }
+      const url = `v1/${logPath}/stream?${params}`
 
       // Keep streaming responses while sharing normal access-token renewal.
       const response = await apiClient.get(url, {
@@ -228,11 +279,12 @@ export function LogCard({
 
       const reader = response.body?.getReader()
       if (!reader) {
-        throw new Error('无法获取响应流')
+        throw new Error(t('podLogs.streamMissing'))
       }
 
+      setStreamedLogs([])
       setStreaming(true)
-      toast.info('流式日志连接成功')
+      toast.info(t('podLogs.liveConnected'))
 
       // 读取流数据
       const decoder = new TextDecoder()
@@ -260,13 +312,6 @@ export function LogCard({
               // 后端发送的是 base64 编码的数据，直接解码
               const logLine = decodeBase64ToUtf8(line.trim())
               setStreamedLogs((prev) => [...prev, logLine])
-
-              // 自动滚动到底部（如果没有暂停）
-              if (!streamingPaused) {
-                setTimeout(() => {
-                  logAreaRef.current?.scrollIntoView(false)
-                }, 0)
-              }
             } catch (error) {
               logger.error('处理流式日志失败:', error, 'Line:', line)
             }
@@ -284,14 +329,15 @@ export function LogCard({
         }
       }
     } catch (error) {
-      if (error instanceof Error && error.name !== 'AbortError') {
-        logger.error('流式日志连接失败:', error)
-        toast.error('流式日志连接已断开')
-        refetch()
+      if (!abortController.signal.aborted) {
+        showErrorToast(error)
+        void refetch()
       }
     } finally {
-      setStreaming(false)
-      streamAbortController.current = null
+      if (streamAbortController.current === abortController) {
+        setStreaming(false)
+        streamAbortController.current = null
+      }
     }
   }
 
@@ -299,58 +345,55 @@ export function LogCard({
     if (streamAbortController.current) {
       streamAbortController.current.abort()
       streamAbortController.current = null
-      toast.info('已停止流式日志')
+      toast.info(t('podLogs.liveStopped'))
     }
     setStreaming(false)
     setStreamedLogs([]) // 清空之前的日志
+    pauseAutoScroll.current = false
     setStreamingPaused(false)
   }
 
   // 组件卸载时清理资源
   useEffect(() => {
     return () => {
-      stopStreaming()
+      streamAbortController.current?.abort()
     }
   }, [])
-
-  // 确保流模式和普通模式切换时清理/重置
-  useEffect(() => {
-    if (streaming) {
-      // 切换到流模式时清空缓存的流日志
-      setStreamedLogs([])
-    }
-  }, [streaming])
 
   return (
     <Card
       className="dark:bg-muted/30 bg-sidebar relative h-full overflow-hidden rounded-md p-1 md:col-span-2 xl:col-span-3 dark:border"
       ref={refRoot}
     >
-      {showLog ? (
+      {!logQuery.isLoading ? (
         <>
           <ScrollArea style={{ width, height }}>
             <div ref={logAreaRef}>
               {showMore && (
                 <div className="flex justify-center pt-5 select-none">
                   <Button size="sm" onClick={handleShowMore}>
-                    显示更多
+                    {t('podLogs.showMore')}
                   </Button>
                 </div>
               )}
               <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
-                {streaming ? streamedLogs.join('') : logText}
+                {streaming
+                  ? displayLog(streamedLogs.join(''))
+                  : (logText && displayLog(logText)) ||
+                    (logQuery.error?.message ??
+                      t(selectedContainer.state.waiting ? 'podLogs.waiting' : 'podLogs.empty'))}
               </pre>
             </div>
             <ScrollBar orientation="horizontal" />
           </ScrollArea>
           <ButtonGroup className="border-input bg-background text-foreground absolute top-5 right-5 rounded-md border">
             <TooltipButton
-              tooltipContent="刷新"
+              tooltipContent={t('common.refresh')}
               onClick={handleRefresh}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              title="刷新"
+              title={t('common.refresh')}
             >
               <RefreshCcw className="size-4" />
             </TooltipButton>
@@ -359,7 +402,9 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={timestamps ? '隐藏时间戳' : '显示时间戳'}
+              tooltipContent={
+                timestamps ? t('podLogs.hideTimestamps') : t('podLogs.showTimestamps')
+              }
             >
               {timestamps ? (
                 <CalendarOff className="size-4" />
@@ -367,12 +412,27 @@ export function LogCard({
                 <CalendarArrowDown className="size-4" />
               )}
             </TooltipButton>
+            {restarted && !selectedContainer.state.waiting && (
+              <TooltipButton
+                onClick={() => {
+                  if (streamAbortController.current) stopStreaming()
+                  setShowPrevious((value) => !value)
+                }}
+                aria-pressed={previous}
+                className="border-0 border-r"
+                variant="ghost"
+                size="sm"
+                tooltipContent={t(previous ? 'podLogs.current' : 'podLogs.previous')}
+              >
+                {t(previous ? 'podLogs.current' : 'podLogs.previous')}
+              </TooltipButton>
+            )}
             <TooltipButton
               onClick={copyCode}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent="复制"
+              tooltipContent={t('podLogs.copy')}
             >
               {copied ? <CopyCheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
             </TooltipButton>
@@ -381,16 +441,21 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent="下载"
+              tooltipContent={t('podLogs.download')}
             >
               <DownloadIcon className="size-4" />
             </TooltipButton>
             <TooltipButton
-              onClick={() => setStreamingPaused(!streamingPaused)}
+              onClick={() => {
+                pauseAutoScroll.current = !pauseAutoScroll.current
+                setStreamingPaused(pauseAutoScroll.current)
+              }}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={streamingPaused ? '继续自动滚动' : '暂停自动滚动'}
+              tooltipContent={
+                streamingPaused ? t('podLogs.resumeScroll') : t('podLogs.pauseScroll')
+              }
               hidden={!streaming}
             >
               {streamingPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
@@ -400,7 +465,9 @@ export function LogCard({
               className="hover:text-primary border-0 focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={streaming ? '停止实时日志' : '启动实时日志'}
+              tooltipContent={streaming ? t('podLogs.stopLive') : t('podLogs.startLive')}
+              aria-label={streaming ? t('podLogs.stopLive') : t('podLogs.startLive')}
+              disabled={previous || !!selectedContainer.state.waiting}
             >
               {streaming ? (
                 <Square className="size-4" /> // 停止图标

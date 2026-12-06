@@ -19,6 +19,7 @@ import {
   ERROR_TOKEN_EXPIRED,
   ERROR_TOKEN_INVALID,
   ERROR_USER_BANNED,
+  ERROR_USER_PENDING_APPROVAL,
 } from './error_code.ts'
 import {
   LEGACY_ERROR_INVALID_CREDENTIALS,
@@ -75,6 +76,8 @@ export function getAuthErrorMessage(error: unknown): string {
         return authText('disabled')
       case ERROR_USER_BANNED:
         return authText('banned')
+      case ERROR_USER_PENDING_APPROVAL:
+        return authText('pendingApproval')
       case ERROR_RESOURCE_ALREADY_EXISTS:
         return authText('alreadyRegistered')
       case LEGACY_ERROR_LEGACY_TOKEN_NOT_SUPPORTED:
