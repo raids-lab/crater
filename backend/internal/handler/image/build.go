@@ -9,6 +9,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
@@ -277,6 +278,10 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 	}
 
 	if err := mgr.imagePacker.CreateFromDockerfile(c, buildkitData); err != nil {
+		if _, ok := bizerr.FromError(err); ok {
+			resputil.HandleError(c, err)
+			return
+		}
 		klog.Errorf("create imagepack failed, err:%+v", err)
 		resputil.Error(c, "create imagepack failed", resputil.NotSpecified)
 		return

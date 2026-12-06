@@ -22,6 +22,7 @@ import { zhCN } from 'date-fns/locale'
 import { useAtom } from 'jotai'
 import { ChevronsUpDown } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import {
@@ -47,6 +48,7 @@ import { atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
 export function TeamSwitcher() {
+  const { t } = useTranslation()
   const { isMobile } = useSidebar()
 
   const [account, setAccount] = useAtom(atomUserContext)
@@ -76,13 +78,13 @@ export function TeamSwitcher() {
     return [expiredAt, expiredAt.getTime() - Date.now()]
   }, [currentQueue])
 
-  const { mutate: switchQueue } = useMutation({
-    mutationFn: (project: QueueBasic) => apiQueueSwitch(project.name),
-    onSuccess: ({ context }, { nickname: name }) => {
-      setAccount(context)
-      toast.success(`已切换至账户 ${name}`)
-      void queryClient.invalidateQueries()
-    },
+  const { mutate: switchQueue, isPending: isSwitchingQueue } = useMutation({
+    mutationFn: (project: QueueBasic) =>
+      apiQueueSwitch(project.name, (context) => {
+        setAccount(context)
+        toast.success(`已切换至账户 ${project.nickname}`)
+        void queryClient.invalidateQueries()
+      }),
     onError: (error) => {
       showErrorToast(error)
     },
@@ -152,10 +154,13 @@ export function TeamSwitcher() {
             side={isMobile ? 'bottom' : 'right'}
             sideOffset={4}
           >
-            <DropdownMenuLabel className="text-muted-foreground text-xs">账户</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {t('teamSwitcher.account')}
+            </DropdownMenuLabel>
             {queues?.map((queue) => (
               <DropdownMenuItem
-                key={queue.nickname}
+                key={queue.name}
+                disabled={isSwitchingQueue}
                 onClick={() => {
                   if (currentQueue?.name !== queue.name) {
                     switchQueue(queue)

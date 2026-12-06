@@ -75,7 +75,7 @@ func (r *VcJobReconciler) updateMissingVCJobRecord(
 ) error {
 	updates := make(map[string]any)
 	saved := record.Attributes.Data()
-	if attributes := keepVCJobProfilePods(key, saved, nil, pods); attributes != saved {
+	if attributes := observedVCJobSnapshot(key, saved, nil, pods); attributes != saved {
 		record.Attributes = datatypes.NewJSONType(attributes)
 		updates["attributes"] = record.Attributes
 	}

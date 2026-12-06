@@ -66,11 +66,12 @@ type UserFormValues = z.infer<ReturnType<typeof userFormSchema>>
 
 interface UserEditDialogProps {
   open: boolean
+  checkTarget: () => void
   onOpenChange: (open: boolean) => void
   user: AdminUserRow | null
 }
 
-export function UserEditDialog({ open, onOpenChange, user }: UserEditDialogProps) {
+export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEditDialogProps) {
   const { t } = useTranslation()
   const {
     fields,
@@ -113,6 +114,7 @@ export function UserEditDialog({ open, onOpenChange, user }: UserEditDialogProps
 
   const { mutate: updateUser, isPending } = useMutation({
     mutationFn: (values: UserFormValues) => {
+      checkTarget()
       if (!user) throw new Error('No user selected')
       const updateData: IAdminUpdateUserAttributesReq = {
         ...(form.formState.dirtyFields.containerSysAdminEnabled
@@ -127,6 +129,7 @@ export function UserEditDialog({ open, onOpenChange, user }: UserEditDialogProps
     onSuccess: () => {
       toast.success(t('userEditDialog.successToast'))
       queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] })
+      queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
       onOpenChange(false)
     },
     onError: showErrorToast,

@@ -17,6 +17,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
+import { HTTPError } from 'ky'
 import {
   CheckCircle,
   ClipboardListIcon,
@@ -43,7 +44,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-import { ApprovalOrderStatusBadge } from '@/components/badge/approvalorder-badge'
+import { JobApprovalSummary } from '@/components/approval-order/job-approval-summary'
+import {
+  LargeFileUploadDetails,
+  LargeFileUploadSessionDetails,
+} from '@/components/approval-order/large-file-upload-details'
+import {
+  ApprovalOrderStatusBadge,
+  ApprovalOrderType,
+  ApprovalOrderTypeBadge,
+} from '@/components/badge/approvalorder-badge'
 import NodeStatusBadge from '@/components/badge/node-status-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
 import JobOrderList from '@/components/job/detail/job-order-list'
@@ -53,7 +63,7 @@ import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import {
   type ApprovalOrder,
   adminGetApprovalOrder,
-  listJobApprovalOrders,
+  isLiveUploadOrder,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
 import {
@@ -62,12 +72,17 @@ import {
   apiJobGetPods,
   getJobStateType,
 } from '@/services/api/vcjob'
+import { queryJobApprovalOrders } from '@/services/query/job'
 import { queryNodes } from '@/services/query/node'
+import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
 
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 
+import { formatApprovedLockDuration } from '@/utils/approval-order-history'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { configGrafanaJobAtom } from '@/utils/store/config'
+
+import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import { DurationDialog } from '../../jobs/-components/duration-dialog'
 
@@ -105,14 +120,21 @@ function RouteComponent() {
       return res.data
     },
     enabled: orderId > 0,
+    refetchInterval: (query) => (isLiveUploadOrder(query.state.data) ? 2_000 : false),
   })
 
   // Fetch job detail if it's a job
-  const { data: jobDetail } = useQuery({
+  const {
+    data: jobDetail,
+    isLoading: isJobLoading,
+    isError: isJobError,
+  } = useQuery({
     queryKey: ['job', 'detail', order?.name, 'admin'],
     queryFn: () => apiAdminGetJobDetail(order!.name),
     select: (res) => res.data,
     enabled: !!order && order.type === 'job',
+    refetchInterval: ({ state: { error } }) =>
+      error instanceof HTTPError && error.response.status === 404 ? false : REFETCH_INTERVAL,
   })
 
   const jobStatus = useMemo(() => {
@@ -128,12 +150,11 @@ function RouteComponent() {
   const fromTime = jobDetail?.startedAt ? new Date(jobDetail.startedAt).toISOString() : 'now-3h'
   const toTime = jobDetail?.completedAt ? new Date(jobDetail.completedAt).toISOString() : 'now'
 
-  const { data: ordersData } = useQuery({
-    queryKey: ['approvalorders', 'byName', order?.name],
-    queryFn: () => listJobApprovalOrders(order!.name),
-    select: (res) => res.data,
-    enabled: !!order && order.type === 'job',
-  })
+  const { data: ordersData, isLoading: isHistoryLoading } = useQuery(
+    queryJobApprovalOrders(order?.type === 'job' ? order.name : undefined, {
+      includeWithdrawn: true,
+    })
+  )
 
   // Fetch nodes
   const { data: allNodes } = useQuery(queryNodes())
@@ -171,6 +192,7 @@ function RouteComponent() {
     queryClient.invalidateQueries({ queryKey: ['admin', 'approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['approvalorders'] })
     queryClient.invalidateQueries({ queryKey: ['portal', 'approvalorders'] })
+    void invalidateApprovalOrderLists(queryClient)
   }
 
   const approveMutation = useMutation({
@@ -212,9 +234,10 @@ function RouteComponent() {
 
   const reviewerName = useMemo(() => {
     if (!order) return '-'
+    if (order.withdrawn) return '—'
     const hasReviewer = order.reviewer && order.reviewer.username
 
-    if (order.status !== 'Pending' && !hasReviewer) {
+    if (order.status !== 'Pending' && order.status !== 'Queued' && !hasReviewer) {
       return '系统'
     }
 
@@ -268,22 +291,14 @@ function RouteComponent() {
   if (!order) {
     return <div className="text-muted-foreground p-6 text-center">工单不存在或已被删除</div>
   }
+  const isLargeFileUpload = order.type === ApprovalOrderType.LargeFileUpload
+  const approveLabel = isLargeFileUpload
+    ? t('fileActions.largeUpload.approve')
+    : order.type === 'job'
+      ? '批准并锁定'
+      : '批准'
 
-  const approvedLock = order.content?.approvedLock
-  let approvedLockDuration: string | undefined
-  if (approvedLock?.isPermanent) {
-    approvedLockDuration = t('ApprovalOrderTable.detail.approvedLockPermanent')
-  } else if (approvedLock?.durationMinutes != null) {
-    const hours = Math.floor(approvedLock.durationMinutes / 60)
-    const minutes = approvedLock.durationMinutes % 60
-    if (hours === 0) {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationMinutes', { minutes })
-    } else if (minutes === 0) {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationHours', { hours })
-    } else {
-      approvedLockDuration = t('ApprovalOrderTable.detail.durationHoursMinutes', { hours, minutes })
-    }
-  }
+  const approvedLockDuration = formatApprovedLockDuration(t, order.content?.approvedLock)
 
   return (
     <>
@@ -309,22 +324,32 @@ function RouteComponent() {
                     拒绝
                   </Button>
                   <Button onClick={handleApprove} disabled={isProcessing}>
-                    {order.type === 'job' ? '批准并锁定' : '批准'}
+                    {approveLabel}
                   </Button>
                 </>
               )}
-              <Button variant="secondary" onClick={handleViewDetail}>
-                {detailButtonText}
-              </Button>
+              {!isLargeFileUpload && (
+                <Button variant="secondary" onClick={handleViewDetail}>
+                  {detailButtonText}
+                </Button>
+              )}
             </div>
           </div>
         }
         info={[
-          { title: '类型', icon: Type, value: order.type },
+          {
+            title: '类型',
+            icon: Type,
+            value: isLargeFileUpload ? (
+              <ApprovalOrderTypeBadge type={ApprovalOrderType.LargeFileUpload} />
+            ) : (
+              order.type
+            ),
+          },
           {
             title: '状态',
             icon: CheckCircle,
-            value: <ApprovalOrderStatusBadge status={order.status} />,
+            value: <ApprovalOrderStatusBadge status={order.status} withdrawn={order.withdrawn} />,
           },
           { title: '创建者', icon: User, value: creatorName },
           {
@@ -341,6 +366,16 @@ function RouteComponent() {
             scrollable: true,
             children: (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {order.type === 'job' && (
+                  <JobApprovalSummary
+                    order={order}
+                    orders={ordersData}
+                    historyLoading={isHistoryLoading}
+                    job={isJobError ? undefined : jobDetail}
+                    jobLoading={isJobLoading}
+                    jobStatus={jobStatus}
+                  />
+                )}
                 {order.type === 'job' && order.status === 'Pending' && (
                   <Card className="md:col-span-2">
                     <CardHeader>
@@ -389,9 +424,14 @@ function RouteComponent() {
                   </CardHeader>
                   <CardContent className="space-y-2">
                     <div className="flex flex-col gap-1">
-                      <span className="text-muted-foreground text-sm">申请原因</span>
+                      <span className="text-muted-foreground text-sm">
+                        {isLargeFileUpload ? t('fileActions.largeUpload.reason') : '申请原因'}
+                      </span>
                       <p className="font-medium">{order.content?.approvalorderReason || '-'}</p>
                     </div>
+                    {isLargeFileUpload && order.content?.largeFileUpload && (
+                      <LargeFileUploadDetails upload={order.content.largeFileUpload} />
+                    )}
                     {order.content?.approvalorderExtensionHours > 0 && (
                       <div className="flex justify-between border-t pt-2">
                         <span className="text-muted-foreground text-sm">延长时间</span>
@@ -402,12 +442,14 @@ function RouteComponent() {
                         </span>
                       </div>
                     )}
-                    {approvedLockDuration && (
+                    {order.type === 'job' && order.status === 'Approved' && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-muted-foreground text-sm">
                           {t('ApprovalOrderTable.detail.approvedLockDuration')}
                         </span>
-                        <span>{approvedLockDuration}</span>
+                        <span>
+                          {approvedLockDuration ?? t('ApprovalOrderTable.history.unrecorded')}
+                        </span>
                       </div>
                     )}
                   </CardContent>
@@ -421,7 +463,10 @@ function RouteComponent() {
                     <div className="flex justify-between">
                       <span className="text-muted-foreground text-sm">当前状态</span>
                       <span className="font-medium">
-                        <ApprovalOrderStatusBadge status={order.status} />
+                        <ApprovalOrderStatusBadge
+                          status={order.status}
+                          withdrawn={order.withdrawn}
+                        />
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -432,6 +477,12 @@ function RouteComponent() {
                       <span className="text-muted-foreground text-sm">审核备注</span>
                       <p className="text-sm">{order.reviewNotes || '暂无'}</p>
                     </div>
+                    {order.uploadSession && order.content?.largeFileUpload && (
+                      <LargeFileUploadSessionDetails
+                        session={order.uploadSession}
+                        totalBytes={order.content.largeFileUpload.sizeBytes}
+                      />
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -441,7 +492,7 @@ function RouteComponent() {
             key: 'order',
             icon: ClipboardListIcon,
             label: '相关工单',
-            children: <JobOrderList jobName={order.name} />,
+            children: <JobOrderList jobName={order.name} currentOrderId={order.id} />,
             scrollable: true,
             hidden: !ordersData || ordersData.length === 0,
           },
@@ -477,6 +528,8 @@ function RouteComponent() {
           open={isDelayDialogOpen}
           setOpen={onDelayDialogOpenChange}
           submitLock={submitApprovalLock}
+          onSuccess={() => void refetch()}
+          setExtend={selectedJob.locked}
           defaultDays={Math.floor(selectedExtHours / 24)}
           defaultHours={selectedExtHours % 24}
         />

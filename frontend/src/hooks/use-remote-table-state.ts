@@ -5,10 +5,14 @@ import type {
   SortingState,
   Updater,
 } from '@tanstack/react-table'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useDebounceValue, useLocalStorage } from 'usehooks-ts'
 
-import { normalizeRemoteTableParams } from '@/components/query-table/remote-state'
+import {
+  confirmedRemotePageTotal,
+  getClampedPageIndex,
+  normalizeRemoteTableParams,
+} from '@/components/query-table/remote-state'
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -105,3 +109,30 @@ export default function useRemoteTableState(
 }
 
 export type RemoteTableState = ReturnType<typeof useRemoteTableState>
+
+export function useClampPageIndex(
+  pageIndex: number,
+  pageSize: number,
+  total: number | undefined,
+  setPageIndex: (pageIndex: number) => void
+) {
+  useEffect(() => {
+    const next = getClampedPageIndex(pageIndex, pageSize, total)
+    if (next !== pageIndex) setPageIndex(next)
+  }, [pageIndex, pageSize, setPageIndex, total])
+}
+
+export function useClampRemoteTablePage(
+  { pagination: { pageIndex, pageSize }, params, search, setPagination }: RemoteTableState,
+  query: Parameters<typeof confirmedRemotePageTotal>[0]
+) {
+  const total =
+    search.trim() === (params.search ?? '')
+      ? confirmedRemotePageTotal(query, params.page, params.page_size)
+      : undefined
+  const setPageIndex = useCallback(
+    (next: number) => setPagination((current) => ({ ...current, pageIndex: next })),
+    [setPagination]
+  )
+  useClampPageIndex(pageIndex, pageSize, total, setPageIndex)
+}

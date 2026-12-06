@@ -126,6 +126,9 @@ func TestOrderReadWithResourceDetails(t *testing.T) {
 		case "/api/v1/approvalorder/18":
 			_, _ = io.WriteString(w, `{"code":0,"data":{"id":18,"name":"deleted-job","type":"job","status":"Approved"}}`)
 		case "/api/v1/approvalorder":
+			if q := r.URL.Query(); q.Has("page") || q.Get("type") != "job" || q.Has("search") {
+				t.Errorf("unexpected personal job history request %s", r.URL)
+			}
 			_, _ = io.WriteString(w, `{"code":0,"data":[
 				`+personalOrder+`,
 				{"id":9,"name":"my-job","type":"job","status":"Approved","createdAt":"2026-11-07T01:00:00Z","content":{"approvalorderExtensionHours":8,"approvedLock":{"durationMinutes":180}}},

@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   CircleHelpIcon,
   DownloadIcon,
@@ -26,7 +25,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import SelectBox from '@/components/custom/select-box'
+import { AdminUserSelect } from '@/components/form/admin-user-select'
 import SimpleTooltip from '@/components/label/simple-tooltip'
 import {
   AlertDialog,
@@ -39,7 +38,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui-custom/alert-dialog'
 
-import { apiAdminUserList } from '@/services/api/admin/user'
 import { IAdminModelDownloadLimitConfig } from '@/services/api/system-config'
 
 interface ModelDownloadLimitSettingsProps {
@@ -67,17 +65,6 @@ export function ModelDownloadLimitSettings({
   const [whitelistUserIds, setWhitelistUserIds] = useState<string[]>([])
   const [pendingConfig, setPendingConfig] = useState<IAdminModelDownloadLimitConfig | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
-
-  const { data: userOptions = [] } = useQuery({
-    queryKey: ['admin', 'userlist'],
-    queryFn: apiAdminUserList,
-    select: (res) =>
-      res.data.map((user) => ({
-        value: String(user.id),
-        label: user.attributes.nickname || user.name,
-        labelNote: user.name,
-      })),
-  })
 
   useEffect(() => {
     if (!config) return
@@ -255,9 +242,8 @@ export function ModelDownloadLimitSettings({
                   })}
                 </Badge>
               </div>
-              <SelectBox
+              <AdminUserSelect
                 className="bg-background min-h-10"
-                options={userOptions}
                 value={whitelistUserIds}
                 onChange={setWhitelistUserIds}
                 withDialogOverlay={false}

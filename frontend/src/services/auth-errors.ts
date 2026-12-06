@@ -1,5 +1,6 @@
 import { HTTPError, TimeoutError } from 'ky'
 
+import { AuthStorageUnavailable } from './auth-storage-lock.ts'
 import { authText } from './auth-text.ts'
 import {
   ERROR_ACCOUNT_DISABLED,
@@ -30,6 +31,12 @@ import type { IErrorResponse } from './types'
 // Keep authentication hints short and user-facing. Technical diagnostics remain
 // available in the API response instead of being printed beneath the form.
 export function getAuthErrorMessage(error: unknown): string {
+  if (
+    error instanceof AuthStorageUnavailable ||
+    (error instanceof DOMException && error.name === 'SecurityError')
+  ) {
+    return authText('storageUnavailable')
+  }
   if (error instanceof TimeoutError) {
     return authText('timeout')
   }

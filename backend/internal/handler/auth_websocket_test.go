@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -80,5 +82,38 @@ func TestAuthenticationWebSocketClientsUseCurrentPermissions(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestProtectedRequestUsesHTTPContextForPermissionReads(t *testing.T) {
+	mgr, db := newFirstLoginHarness(t, false, false)
+	session := firstSession(t, mgr)
+	type requestKey struct{}
+	ctx := context.WithValue(t.Context(), requestKey{}, true)
+	tables := make(map[string]bool)
+	if err := db.Callback().Query().Before("gorm:query").Register("test:permission_context", func(tx *gorm.DB) {
+		tables[tx.Statement.Table] = true
+		if tx.Statement.Context != ctx {
+			t.Errorf("permission read on %s lost its HTTP context", tx.Statement.Table)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	router := gin.New()
+	router.GET("/protected", middleware.AuthProtected(mgr.userBanService), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/protected", http.NoBody)
+	request.Header.Set("Authorization", "Bearer "+session.AccessToken)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("unexpected response: %d %s", response.Code, response.Body.String())
+	}
+	for _, table := range []string{"users", "accounts", "user_accounts"} {
+		if !tables[table] {
+			t.Fatalf("expected permission lookup on %s; saw %v", table, tables)
+		}
 	}
 }

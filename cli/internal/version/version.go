@@ -21,10 +21,14 @@ import (
 )
 
 const (
-	// v10 adds user field configuration and configurable profile visibility.
-	APIVersion = 10
-	// User fields requires the v10 configuration endpoint.
-	MinSupportedBackendAPIVersion    = 10
+	// v9 adds the optional node CPU model.
+	// v10 adds administrator scope and acknowledgement to job exec.
+	// v11 consolidates optionally paginated database lists with legacy complete reads.
+	// v12 adds user field configuration and configurable profile visibility.
+	APIVersion = 12
+	// Job order approval requires the v8 approve-and-lock endpoint, and the
+	// unified list pagination contract requires v11; user fields requires v12.
+	MinSupportedBackendAPIVersion    = 12
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

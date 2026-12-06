@@ -100,17 +100,31 @@ func requireLoginTime(t *testing.T, db *gorm.DB, user *model.User, profileUpdate
 
 func requireListedUserTimes(t *testing.T, mgr *AuthMgr, user *model.User) {
 	t.Helper()
-	// The admin list returns the actual creation time and current login time.
-	listRecorder := httptest.NewRecorder()
-	ctx, _ := gin.CreateTestContext(listRecorder)
-	ctx.Request = httptest.NewRequest("GET", "/v1/admin/users", http.NoBody)
-	(&UserMgr{billingService: mgr.billingService}).ListUser(ctx)
-	recorder := listRecorder.Body.Bytes()
-	var list resputil.Response[[]UserResp]
-	if err := json.Unmarshal(recorder, &list); err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Data) != 1 || !list.Data[0].CreatedAt.Equal(user.CreatedAt) || list.Data[0].LastLoginAt == nil || !list.Data[0].LastLoginAt.Equal(*user.LastLoginAt) {
-		t.Fatalf("user list did not return account times: %s", recorder)
+	// The complete and paged admin lists expose canonical names and actual account times.
+	for _, suffix := range []string{"", "?page=1&page_size=10"} {
+		listRecorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(listRecorder)
+		ctx.Request = httptest.NewRequest("GET", "/v1/admin/users"+suffix, http.NoBody)
+		(&UserMgr{billingService: mgr.billingService}).AdminListUsers(ctx)
+		var rows []UserResp
+		if suffix == "" {
+			var list resputil.Response[[]UserResp]
+			if err := json.Unmarshal(listRecorder.Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			rows = list.Data
+		} else {
+			var page resputil.Response[resputil.Page[UserResp]]
+			if err := json.Unmarshal(listRecorder.Body.Bytes(), &page); err != nil {
+				t.Fatal(err)
+			}
+			if page.Data.Total != 1 {
+				t.Fatalf("unexpected page: %s", listRecorder.Body.String())
+			}
+			rows = page.Data.Items
+		}
+		if len(rows) != 1 || !rows[0].CreatedAt.Equal(user.CreatedAt) || rows[0].LastLoginAt == nil || !rows[0].LastLoginAt.Equal(*user.LastLoginAt) || rows[0].Attributes.Data().Nickname != user.Nickname {
+			t.Fatalf("user list did not return canonical name and account times: %s", listRecorder.Body.String())
+		}
 	}
 }

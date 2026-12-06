@@ -15,6 +15,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const test = require("node:test");
 
 const { resolveBinaryPath, targetFor } = require("../lib/platform.cjs");
@@ -39,14 +40,15 @@ test("rejects unsupported targets with an actionable message", () => {
 });
 
 test("resolves the executable relative to the platform package", () => {
+  const packages = path.join(__dirname, "packages");
   const resolved = resolveBinaryPath(
     "linux",
     "x64",
-    (request) => `/packages/${request}`,
+    (request) => path.join(packages, request),
   );
   assert.equal(
     resolved,
-    "/packages/@raids-lab/crater-cli-linux-x64/bin/crater",
+    path.join(packages, "@raids-lab", "crater-cli-linux-x64", "bin", "crater"),
   );
 });
 

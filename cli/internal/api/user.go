@@ -1,6 +1,9 @@
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 type AdminUser struct {
 	raw          json.RawMessage
@@ -14,20 +17,28 @@ type AdminUser struct {
 	Attributes   *UserAttribute `json:"attributes,omitempty"`
 }
 
-func (c *Client) ListAdminUsers(base bool) ([]AdminUser, error) {
-	path := AdminUsersPrefix
-	if base {
-		path += "/baseinfo"
+func (c *Client) ListAdminUsers(options *ListOptions, role, status uint8) (Page[AdminUser], error) {
+	params := map[string]string{"sort": "-id"}
+	if role != 0 {
+		params["role"] = strconv.Itoa(int(role))
 	}
+	if status != 0 {
+		params["status"] = strconv.Itoa(int(status))
+	}
+	page, err := fetchResourceList(c, AdminUsersPrefix, params, options, func(user AdminUser) uint { return user.ID }, "")
+	if err == nil && page.Items == nil {
+		return Page[AdminUser]{}, page.validationError("invalid user list: expected an array")
+	}
+	return page, err
+}
+
+func (c *Client) ListBaseUsers() ([]AdminUser, error) {
 	var result Response[[]AdminUser]
 	resp, err := c.httpClient.R().
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
-		Get(path)
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+		Get(AdminUsersPrefix + "/baseinfo")
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	return result.Data, nil

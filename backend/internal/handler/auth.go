@@ -211,12 +211,12 @@ func (mgr *AuthMgr) Check(c *gin.Context) {
 		resputil.HandleError(c, util.TokenValidationError(err))
 		return
 	}
-	user, err := mgr.loadSessionUser(c, claims.UserID)
+	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	accountContext, _, err := loadLoginContext(c, user, claims.AccountID)
+	accountContext, _, err := loadLoginContext(c.Request.Context(), user, claims.AccountID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -227,7 +227,7 @@ func (mgr *AuthMgr) Check(c *gin.Context) {
 }
 
 func (mgr *AuthMgr) performAuthentication(
-	c *gin.Context,
+	c context.Context,
 	method AuthMethod,
 	username, password string,
 	attr *model.UserAttribute,
@@ -335,7 +335,7 @@ func loadLoginContext(c context.Context, user *model.User, projectID uint) (Acco
 }
 
 func (mgr *AuthMgr) respondLogin(c *gin.Context, user *model.User, projectID uint, recordLogin bool) {
-	accountContext, claims, err := loadLoginContext(c, user, projectID)
+	accountContext, claims, err := loadLoginContext(c.Request.Context(), user, projectID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -409,24 +409,24 @@ func (mgr *AuthMgr) Login(c *gin.Context) {
 	}
 
 	var attributes model.UserAttribute
-	allowRegister, err := mgr.performAuthentication(c, req.AuthMethod, username, password, &attributes)
+	allowRegister, err := mgr.performAuthentication(c.Request.Context(), req.AuthMethod, username, password, &attributes)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
 
 	// Check if the user exists, and should create user or return error
-	user, err := mgr.getOrCreateUser(c, &req, &attributes, allowRegister)
+	user, err := mgr.getOrCreateUser(c.Request.Context(), &req, &attributes, allowRegister)
 	if err != nil {
 		mgr.handleLoginError(c, err)
 		return
 	}
 
-	if err := mgr.requireLoginUser(c, user); err != nil {
+	if err := mgr.requireLoginUser(c.Request.Context(), user); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	if err = mgr.updateUserIfNeeded(c, user, &attributes, req.AuthMethod); err != nil {
+	if err = mgr.updateUserIfNeeded(c.Request.Context(), user, &attributes, req.AuthMethod); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "User profile synchronization could not be completed. Retry "+
 			"or contact the "+
 			"platform administrator."))
@@ -655,7 +655,7 @@ func accountCreationError(err error) error {
 		"platform administrator.")
 }
 
-func (mgr *AuthMgr) normalAuth(c *gin.Context, username, password string) error {
+func (mgr *AuthMgr) normalAuth(c context.Context, username, password string) error {
 	// Local registration uses bcrypt, which supports at most 72 password bytes.
 	// Reject longer input rather than accepting credentials with a truncated suffix.
 	if len(password) > maxLocalPasswordBytes {
@@ -1038,7 +1038,7 @@ func (mgr *AuthMgr) Signup(c *gin.Context) {
 	}
 
 	u := query.User
-	_, err := u.WithContext(c).Where(u.Name.Eq(req.Username)).First()
+	_, err := u.WithContext(c.Request.Context()).Where(u.Name.Eq(req.Username)).First()
 	if err == nil {
 		resputil.HandleError(c, bizerr.Conflict.ResourceAlreadyExists.New("This username is already registered. Sign in or choose another "+
 			"username."))
@@ -1051,7 +1051,7 @@ func (mgr *AuthMgr) Signup(c *gin.Context) {
 		return
 	}
 
-	user, err := mgr.createUser(c, req.Username, &req.Password, nil)
+	user, err := mgr.createUser(c.Request.Context(), req.Username, &req.Password, nil)
 	if err != nil {
 		mgr.handleLoginError(c, err)
 		return
@@ -1082,12 +1082,12 @@ func (mgr *AuthMgr) RefreshToken(c *gin.Context) {
 		resputil.HandleError(c, util.TokenValidationError(err))
 		return
 	}
-	user, err := mgr.loadSessionUser(c, claims.UserID)
+	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	_, current, err := loadLoginContext(c, user, claims.AccountID)
+	_, current, err := loadLoginContext(c.Request.Context(), user, claims.AccountID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -1123,13 +1123,13 @@ func (mgr *AuthMgr) SwitchQueue(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Provide the name of a project to switch to."))
 		return
 	}
-	user, err := mgr.loadSessionUser(c, util.GetToken(c).UserID)
+	user, err := mgr.loadSessionUser(c.Request.Context(), util.GetToken(c).UserID)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
 	q := query.Account
-	project, err := q.WithContext(c).Where(q.Name.Eq(request.Queue)).First()
+	project, err := q.WithContext(c.Request.Context()).Where(q.Name.Eq(request.Queue)).First()
 	if err != nil {
 		resputil.HandleError(c, loginQueueError(err))
 		return

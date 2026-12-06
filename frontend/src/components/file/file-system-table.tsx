@@ -16,7 +16,7 @@
 // i18n-processed-v1.1.0
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@radix-ui/react-tooltip'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { ColumnDef, Row } from '@tanstack/react-table'
 import { useAtomValue, useSetAtom } from 'jotai'
 import {
@@ -27,6 +27,7 @@ import {
   Folder,
   FolderOutputIcon,
   FolderPlusIcon,
+  ListIcon,
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -50,6 +51,7 @@ import { Label } from '@/components/ui/label'
 import { TimeDistance } from '@/components/custom/time-distance'
 import { FileSizeComponent } from '@/components/file/file-size'
 import FileUpload from '@/components/file/file-upload'
+import { LargeFileUploadRequestDialog } from '@/components/file/large-file-upload-request-dialog'
 import { getFolderTitle } from '@/components/file/lazy-file-tree'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
@@ -65,17 +67,23 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
+import { ButtonGroup } from '@/components/ui-custom/button-group'
 
-import { IAccount, apiAdminAccountList } from '@/services/api/account'
+import type { IAccount } from '@/services/api/account'
 import { AccessMode } from '@/services/api/auth'
 import { FileItem, MoveFile, apiFileDelete, apiMkdir, apiMoveFile } from '@/services/api/file'
 import { BaseUserInfo, apiGetBaseUserInfo } from '@/services/api/user'
 import { apiXMLDownload } from '@/services/client'
+import { queryAdminAccounts } from '@/services/query/account'
 import { IResponse } from '@/services/types'
 
 import useIsAdmin from '@/hooks/use-admin'
 
-import { FILE_SIZE_LIMITS, isFileSizeExceeded } from '@/utils/file-size'
+import {
+  FILE_SIZE_LIMITS,
+  FILE_UPLOAD_GATEWAY_MAX_MIB,
+  isFileSizeExceeded,
+} from '@/utils/file-size'
 import { atomBreadcrumb, atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
@@ -114,6 +122,7 @@ const getToolbarConfig = (t: (key: string) => string): DataTableToolbarConfig =>
 interface SpacefileTableProps {
   apiGetFiles: (path: string) => Promise<IResponse<FileItem[] | undefined>>
   path: string
+  enableLargeFileUpload?: boolean
 }
 
 const FileActions = ({
@@ -321,7 +330,11 @@ const FileActions = ({
   )
 }
 
-export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
+export default function FileSystem({
+  apiGetFiles,
+  path,
+  enableLargeFileUpload,
+}: SpacefileTableProps) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -403,13 +416,7 @@ export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
   }, [userInfoQuery.data])
 
   const accountInfoQuery = useQuery({
-    queryKey: ['accounts', 'baseinfo'],
-    queryFn: () => {
-      return apiAdminAccountList()
-    },
-    select: (res) => {
-      return res.data
-    },
+    ...queryAdminAccounts(),
     staleTime: 5 * 60 * 1000,
     enabled: isAdmin,
   })
@@ -679,7 +686,29 @@ export default function FileSystem({ apiGetFiles, path }: SpacefileTableProps) {
           >
             <ArrowLeftIcon className="size-4" />
           </TooltipButton>
-          <FileUpload uploadPath={path} disabled={isRoot}></FileUpload>
+          {enableLargeFileUpload && path.split('/')[0] === 'user' ? (
+            <ButtonGroup>
+              <FileUpload
+                uploadPath={path}
+                disabled={isRoot}
+                uploadHelp={t('fileActions.largeUpload.uploadTooltip', {
+                  limit: Math.min(
+                    FILE_UPLOAD_GATEWAY_MAX_MIB,
+                    FILE_SIZE_LIMITS.MAX_FILE_SIZE / (1024 * 1024)
+                  ),
+                })}
+              />
+              <LargeFileUploadRequestDialog targetDir={path} />
+              <Button asChild variant="outline" size="sm">
+                <Link to="/portal/files/upload-tasks">
+                  <ListIcon />
+                  {t('fileActions.largeUpload.tasks.title')}
+                </Link>
+              </Button>
+            </ButtonGroup>
+          ) : (
+            <FileUpload uploadPath={path} disabled={isRoot} />
+          )}
           <Dialog>
             <DialogTrigger asChild>
               <TooltipButton

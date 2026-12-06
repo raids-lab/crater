@@ -86,10 +86,7 @@ func (c *Client) GetPodContainers(namespace, pod string) ([]PodContainerInfo, er
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(podContainerPath(namespace, pod, "", ""))
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	if result.Data.Containers == nil {
@@ -110,10 +107,7 @@ func (c *Client) GetPodLogs(namespace, pod, container string, options PodLogOpti
 		SetSuccessResult(&result).
 		SetErrorResult(&result).
 		Get(podContainerPath(namespace, pod, container, "log"))
-	if err != nil {
-		return nil, &NetworkError{Cause: err}
-	}
-	if err := errorFromResponse(resp, result.Code, result.Message); err != nil {
+	if err := errorFromRequest(resp, err, result.Code, result.Message); err != nil {
 		return nil, err
 	}
 	logs, err := base64.StdEncoding.DecodeString(result.Data)

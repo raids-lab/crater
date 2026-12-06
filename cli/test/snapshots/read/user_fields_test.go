@@ -78,7 +78,7 @@ func runUserFieldsSnapshots(t *testing.T, language string) {
 					fmt.Fprint(w, `{"code":0,"data":{"group":{"labels":{"en":"Graduation year","zh":"毕业年份"},"showToAll":false},"phone":{"labels":{},"showToAll":false}}}`)
 				}
 			case "/api/v1/admin/users":
-				fmt.Fprint(w, `{"code":0,"data":[{"id":1,"name":"alice","nickname":"Alice","role":2,"status":2,"newField":{"kept":true},"attributes":{"group":"2029","phone":null}}]}`)
+				fmt.Fprint(w, `{"code":0,"data":{"items":[{"id":1,"name":"alice","nickname":"Alice","role":2,"status":2,"newField":{"kept":true},"attributes":{"group":"2029","phone":null}}],"total":1,"page":1,"page_size":15}}`)
 			default:
 				t.Errorf("unexpected path %s", r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)

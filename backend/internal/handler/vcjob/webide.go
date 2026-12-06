@@ -100,6 +100,7 @@ func (mgr *VolcanojobMgr) CreateWebIDEJob(c *gin.Context) {
 		baseURL,
 		&req.CreateJobCommon,
 		waitingToleranceSeconds,
+		c.Request.UserAgent(),
 	)
 
 	// 5. Create the pod spec
@@ -187,7 +188,7 @@ func (mgr *VolcanojobMgr) GetWebIDESecret(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	job, err := getJob(c, req.JobName, &token)
+	job, err := getJob(c.Request.Context(), req.JobName, &token)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return

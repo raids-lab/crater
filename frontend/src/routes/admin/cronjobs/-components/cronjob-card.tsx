@@ -65,12 +65,20 @@ export interface CronJobCardProps {
   jobName: string
   jobType: string
   status: CronJobConfigStatus
+  scheduled?: boolean
+  nextRun?: string
+  timezone?: string
   spec: string
   params: Record<string, number | string | string[]>
   onUpdate: () => void
 }
 
 const HIDDEN_PARAMS = ['jobTypes']
+
+// robfig/cron lets a CRON_TZ= or TZ= prefix override the scheduler's time zone for a single spec
+const SPEC_TIMEZONE_PREFIX = /^(?:CRON_TZ|TZ)=(\S+)\s+/
+
+const getSpecTimezone = (spec: string) => spec.match(SPEC_TIMEZONE_PREFIX)?.[1]
 
 const DAY_PARAMS = ['batchDays', 'interactiveDays']
 const MINUTE_PARAMS = ['timeRange', 'waitTime', 'waitMinitues']
@@ -123,6 +131,9 @@ export default function CronJobCard({
   jobName,
   jobType,
   status,
+  scheduled,
+  nextRun,
+  timezone,
   spec,
   params,
   onUpdate,
@@ -134,6 +145,9 @@ export default function CronJobCard({
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const isSuspended = status === CronJobConfigStatus.Suspended
+  const isMissingFromScheduler = !isSuspended && scheduled === false
+  const specTimezone = getSpecTimezone(cronSpec)
+  const effectiveTimezone = specTimezone ?? timezone
   const visibleParams = Object.entries(jobParams).filter(
     ([key, value]) => !HIDDEN_PARAMS.includes(key) && !Array.isArray(value)
   )
@@ -213,7 +227,7 @@ export default function CronJobCard({
   }
 
   const getScheduleSummary = (spec: string) => {
-    const value = spec.replace(/^CRON_TZ=\S+\s+/, '')
+    const value = spec.replace(SPEC_TIMEZONE_PREFIX, '')
     const everyMinutes = value.match(/^\*\/(\d+) \* \* \* \*$/)
     if (everyMinutes) {
       return t('cronPolicy.scheduleEveryMinutes', { count: Number(everyMinutes[1]) })
@@ -280,6 +294,9 @@ export default function CronJobCard({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {hasChanges && <Badge variant="secondary">{t('cronPolicy.unsaved')}</Badge>}
+            {isMissingFromScheduler && (
+              <Badge variant="destructive">{t('cronPolicy.notScheduled')}</Badge>
+            )}
             <CronJobStatusBadge status={status} />
           </div>
         </div>
@@ -288,7 +305,14 @@ export default function CronJobCard({
           <CalendarClockIcon className="text-primary size-4 shrink-0" />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{getScheduleSummary(cronSpec)}</p>
-            <p className="text-muted-foreground truncate font-mono text-xs">{cronSpec}</p>
+            <p className="text-muted-foreground truncate font-mono text-xs">
+              {effectiveTimezone ? `${cronSpec} · ${effectiveTimezone}` : cronSpec}
+            </p>
+            {nextRun && !isSuspended && (
+              <p className="text-muted-foreground truncate text-xs">
+                {t('cronPolicy.nextRun', { time: new Date(nextRun).toLocaleString() })}
+              </p>
+            )}
           </div>
         </div>
 
@@ -350,6 +374,13 @@ export default function CronJobCard({
                   placeholder="*/5 * * * *"
                 />
                 <p className="text-muted-foreground text-xs">{getScheduleSummary(cronSpec)}</p>
+                {effectiveTimezone && (
+                  <p className="text-muted-foreground text-xs">
+                    {specTimezone
+                      ? t('cronPolicy.timezoneHintSpec', { timezone: specTimezone })
+                      : t('cronPolicy.timezoneHint', { timezone })}
+                  </p>
+                )}
               </div>
 
               {visibleParams.length > 0 && (

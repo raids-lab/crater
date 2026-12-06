@@ -192,7 +192,7 @@ func TestCreateApprovalOrderRejectsStatusChangeWithoutExtendingLock(t *testing.T
 			// Change status after the initial check and eligibility lookup, before creation.
 			statusChanged := false
 			if err := db.Callback().Query().After("gorm:query").Register("test:restart_before_creation", func(tx *gorm.DB) {
-				if tx.Statement.Table == "approval_orders" && !statusChanged {
+				if tx.Statement.Table == query.ApprovalOrder.TableName() && !statusChanged {
 					statusChanged = true
 					if err := db.Model(&model.Job{}).Where("id = ?", 1).Update("status", batch.Restarting).Error; err != nil {
 						t.Fatal(err)
@@ -229,7 +229,7 @@ func TestCreateApprovalOrderInsertFailureRollsBackLock(t *testing.T) {
 
 	insertAttempted := false
 	if err := db.Callback().Create().Before("gorm:create").Register("test:fail_order_insert", func(tx *gorm.DB) {
-		if tx.Statement.Table == "approval_orders" {
+		if tx.Statement.Table == query.ApprovalOrder.TableName() {
 			insertAttempted = true
 			_ = tx.AddError(bizerr.Internal.DatabaseError.New("injected approval order insert failure"))
 		}

@@ -51,6 +51,23 @@ func TestUserFieldsProjectCandidatePrivacy(t *testing.T) {
 			if (attr.Phone != nil) != tc.visible || attr.Nickname != "project candidate" {
 				t.Fatalf("unexpected profile: %+v", attr)
 			}
+
+			c.Request = httptest.NewRequest(http.MethodGet, "/?page=1&page_size=1", http.NoBody)
+			request, err := bindAccountMembersPageQuery(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			members, total, err := (&AccountMgr{}).getUsersInAccountPage(c, model.DefaultAccountID, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if total != 1 || len(members) != 1 {
+				t.Fatalf("unexpected members: %+v, total=%d, err=%v", members, total, err)
+			}
+			member := members[0].Attributes.Data()
+			if (member.Phone != nil) != tc.visible || member.Nickname != "project candidate" {
+				t.Fatalf("paged member disclosed wrong profile: %+v", member)
+			}
 		})
 	}
 }
@@ -73,6 +90,10 @@ func TestUserFieldsDatasetCandidatesUseCanonicalColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: user.ID, RolePlatform: model.RoleAdmin})
+		c.Next()
+	})
 	r.GET("/dataset/:datasetId/usersNotIn", (&DatasetMgr{}).ListUsersOutOfDataset)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dataset/1/usersNotIn", http.NoBody))

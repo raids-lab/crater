@@ -142,38 +142,6 @@ func modelDownloadSubmissionMigration() *gormigrate.Migration {
 	}
 }
 
-func agentFoundationMigration() *gormigrate.Migration {
-	return &gormigrate.Migration{
-		ID: "202610291500",
-		Migrate: func(tx *gorm.DB) error {
-			for _, value := range []any{
-				&model.UserLLMConfig{},
-				&model.AgentConversation{},
-				&model.AgentRun{},
-				&model.AgentMessage{},
-			} {
-				if err := createTableIfMissing(tx, value); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Rollback: func(tx *gorm.DB) error {
-			for _, value := range []any{
-				&model.AgentMessage{},
-				&model.AgentRun{},
-				&model.AgentConversation{},
-				&model.UserLLMConfig{},
-			} {
-				if err := dropTableIfPresent(tx, value); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-	}
-}
-
 func createTableIfMissing(db *gorm.DB, value any) error {
 	if db.Migrator().HasTable(value) {
 		return nil
@@ -236,7 +204,69 @@ func dropIndexIfPresent(db *gorm.DB, table string, value any, name string) error
 	return migrator.DropIndex(value, name)
 }
 
-//nolint:gocyclo // ignore cyclomatic complexity
+func createDatasetReclaimIndexes(tx *gorm.DB) error {
+	for _, statement := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_path ON datasets ((" + model.ReclaimPathSQL("url") + ") text_pattern_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_model_downloads_reclaim_path ON model_downloads " +
+			"((" + model.ReclaimPathSQL("path") + ") text_pattern_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_info ON datasets USING gin (reclaim_info jsonb_path_ops)",
+		"CREATE INDEX IF NOT EXISTS idx_datasets_reclaim_operation ON datasets " +
+			"((reclaim_info->'operation'->>'storageKey'), (reclaim_info->'operation'->>'batchId')) " +
+			"WHERE reclaim_info->'operation'->>'storageKey' IS NOT NULL",
+	} {
+		if err := tx.Exec(statement).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func datasetReclaimMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202611241335",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range []string{"ReclaimIdleSince", "ReclaimInfo"} {
+				if err := addColumnIfMissing(tx, "datasets", &model.Dataset{}, field); err != nil {
+					return err
+				}
+			}
+			// 存量资源的空闲起点由首次占用扫描确定。
+			if err := tx.Exec(`UPDATE datasets SET reclaim_info = '{"needsBaseline": true}'::jsonb
+				WHERE type IN ('model', 'dataset') AND reclaim_info = '{}'::jsonb`).Error; err != nil {
+				return err
+			}
+			return createDatasetReclaimIndexes(tx)
+		},
+		Rollback: func(tx *gorm.DB) error {
+			var protected int64
+			err := tx.Unscoped().Model(&model.Dataset{}).
+				Where("reclaim_info->'operation'->>'state' IN ('Queued','Deleting','CleanupFailed')").
+				Count(&protected).Error
+			if err != nil {
+				return err
+			}
+			if protected != 0 {
+				return fmt.Errorf("finish outstanding idle data reclaim operations before rolling back")
+			}
+			for _, index := range []string{
+				"idx_datasets_reclaim_path", "idx_model_downloads_reclaim_path",
+				"idx_datasets_reclaim_info", "idx_datasets_reclaim_operation",
+			} {
+				if err := tx.Exec("DROP INDEX IF EXISTS " + index).Error; err != nil {
+					return err
+				}
+			}
+			for _, field := range []string{"ReclaimInfo", "ReclaimIdleSince"} {
+				if err := dropColumnIfPresent(tx, "datasets", &model.Dataset{}, field); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+//nolint:gocyclo // The migration registry initializes the existing schema and seed data.
 func main() {
 	db := query.GetDB()
 
@@ -1721,7 +1751,33 @@ func main() {
 			},
 		},
 		userContainerSysAdminMigration(),
-		agentFoundationMigration(),
+		{
+			ID: "202610291500",
+			Migrate: func(tx *gorm.DB) error {
+				if err := createTableIfMissing(tx, &model.UserLLMConfig{}); err != nil {
+					return err
+				}
+				if err := createTableIfMissing(tx, &model.AgentConversation{}); err != nil {
+					return err
+				}
+				if err := createTableIfMissing(tx, &model.AgentRun{}); err != nil {
+					return err
+				}
+				return createTableIfMissing(tx, &model.AgentMessage{})
+			},
+			Rollback: func(tx *gorm.DB) error {
+				if err := dropTableIfPresent(tx, &model.AgentMessage{}); err != nil {
+					return err
+				}
+				if err := dropTableIfPresent(tx, &model.AgentRun{}); err != nil {
+					return err
+				}
+				if err := dropTableIfPresent(tx, &model.AgentConversation{}); err != nil {
+					return err
+				}
+				return dropTableIfPresent(tx, &model.UserLLMConfig{})
+			},
+		},
 		approvalOrderReviewerMigration(),
 		userLastLoginMigration(),
 		{
@@ -1765,8 +1821,15 @@ func main() {
 				return nil
 			},
 		},
+		fileUploadTableMigration("202611290001", &model.FileUploadSession{}),
+		fileUploadColumnsMigration("202611290002", "SHA256", "StagingKey"),
+		fileUploadColumnsMigration("202611290003", "QueuedAt", "LeaseUntil"),
+		fileUploadTableMigration("202611290004", &model.FileUploadEvent{}),
+		agentRunActionMigration(),
+		datasetReclaimMigration(),
+		jobClientInfoMigration(),
+		uploadRecoveryMigration(),
 	})
-
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
 			&model.User{},
@@ -1788,6 +1851,8 @@ func main() {
 			&model.ImageUser{},
 			&model.CudaBaseImage{},
 			&model.ApprovalOrder{},
+			&model.FileUploadSession{},
+			&model.FileUploadEvent{},
 			&model.ResourceNetwork{},
 			&model.ResourceVGPU{},
 			&model.ModelDownload{},
@@ -1808,6 +1873,13 @@ func main() {
 			&model.AgentMessage{},
 		)
 		if err != nil {
+			return err
+		}
+
+		if err := createDatasetReclaimIndexes(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
 			return err
 		}
 
@@ -2015,6 +2087,31 @@ func userContainerSysAdminMigration() *gormigrate.Migration {
 	}
 }
 
+func agentRunActionMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612011200",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range []string{"TriggerToolCallID", "AccountID", "Context"} {
+				if err := addColumnIfMissing(tx, "agent_runs", &model.AgentRun{}, field); err != nil {
+					return err
+				}
+			}
+			return createIndexIfMissing(tx, "agent_runs", &model.AgentRun{}, "TriggerToolCallID")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropIndexIfPresent(tx, "agent_runs", &model.AgentRun{}, "TriggerToolCallID"); err != nil {
+				return err
+			}
+			for _, field := range []string{"Context", "AccountID", "TriggerToolCallID"} {
+				if err := dropColumnIfPresent(tx, "agent_runs", &model.AgentRun{}, field); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
 func approvalOrderReviewerMigration() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202611121600",
@@ -2029,6 +2126,93 @@ func approvalOrderReviewerMigration() *gormigrate.Migration {
 			// Keep NULL: restoring zero IDs would violate the reviewer foreign key.
 			// No schema change is needed when rolling back the Go representation.
 			return nil
+		},
+	}
+}
+
+func fileUploadTableMigration(id string, table any) *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: id,
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, table)
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Migrator().DropTable(table)
+		},
+	}
+}
+
+func fileUploadColumnsMigration(id string, columns ...string) *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: id,
+		Migrate: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if migrator.HasColumn(session, column) {
+					continue
+				}
+				if err := migrator.AddColumn(session, column); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			session := &model.FileUploadSession{}
+			migrator := tx.Migrator()
+			for _, column := range columns {
+				if err := migrator.DropColumn(session, column); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func createUploadHistoryIndex(tx *gorm.DB) error {
+	return tx.Exec("CREATE INDEX IF NOT EXISTS idx_upload_task_history ON approval_orders (creator_id, created_at DESC, id DESC) " +
+		"WHERE type = 'large-file-upload' AND deleted_at IS NULL").Error
+}
+
+func uploadRecoveryMigration() *gormigrate.Migration {
+	m := fileUploadColumnsMigration("202612060001", "LastProgressAt", "StageReservedBytes", "StageReservedAt",
+		"VerificationAttempt", "VerifyUntil", "FailureReason")
+	addColumns := m.Migrate
+	m.Migrate = func(tx *gorm.DB) error {
+		if err := addColumns(tx); err != nil {
+			return err
+		}
+		if err := createUploadHistoryIndex(tx); err != nil {
+			return err
+		}
+		// Preserve the retention window and capacity already consumed by pre-upgrade sessions.
+		return tx.Model(&model.FileUploadSession{}).
+			Where("confirmed_bytes > 0 AND status <> ? AND last_progress_at IS NULL", model.FileUploadSessionCompleted).
+			UpdateColumns(map[string]any{"last_progress_at": gorm.Expr("updated_at"), "stage_reserved_bytes": gorm.Expr("confirmed_bytes")}).Error
+	}
+	dropColumns := m.Rollback
+	m.Rollback = func(tx *gorm.DB) error {
+		if err := tx.Exec("DROP INDEX IF EXISTS idx_upload_task_history").Error; err != nil {
+			return err
+		}
+		return dropColumns(tx)
+	}
+	return m
+}
+
+func jobClientInfoMigration() *gormigrate.Migration {
+	type Job struct {
+		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:作业创建客户端元数据"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612011900",
+		Migrate: func(tx *gorm.DB) error {
+			return addColumnIfMissing(tx, "jobs", &Job{}, "ClientInfo")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropColumnIfPresent(tx, "jobs", &Job{}, "ClientInfo")
 		},
 	}
 }

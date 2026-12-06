@@ -18,18 +18,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { t } from 'i18next'
-import { CalendarIcon, LockIcon, Trash2Icon } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { LockIcon, Trash2Icon } from 'lucide-react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
@@ -37,7 +29,9 @@ import NodeBadges from '@/components/badge/node-badges'
 import ResourceBadges from '@/components/badge/resource-badges'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { jobClientColumn } from '@/components/job/job-client-column'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
+import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
 import { getRemoteJobToolbarConfig } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import UserLabel from '@/components/label/user-label'
@@ -57,6 +51,7 @@ import {
 } from '@/services/api/vcjob'
 
 import useJobTableState from '@/hooks/use-job-table-state'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 
 import { isBillingVisibleForAdmin } from '@/utils/billing-visibility'
 import { logger } from '@/utils/loglevel'
@@ -71,6 +66,8 @@ export const getHeader = (key: string): string => {
       return t('jobs.headers.jobName')
     case 'jobType':
       return t('jobs.headers.jobType')
+    case 'clientInfo':
+      return t('jobs.clientType')
     case 'queue':
       return t('jobs.headers.queue')
     case 'owner':
@@ -92,12 +89,9 @@ export const getHeader = (key: string): string => {
   }
 }
 
-const AdminJobOverview = () => {
+const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {}) => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [selectedJobs, setSelectedJobs] = useState<IJobInfo[]>([])
-  const [isLockDialogOpen, setIsLockDialogOpen] = useState(false)
-  const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const { data: billingStatus } = useQuery({
     queryKey: ['admin', 'system-config', 'billing-status'],
     queryFn: () => apiAdminGetBillingStatus().then((res) => res.data),
@@ -118,6 +112,14 @@ const AdminJobOverview = () => {
     queryFn: async ({ signal }) => (await apiAdminGetJobList(tableState.params, signal)).data,
     placeholderData: keepPreviousData,
   })
+  const [selectedJobs, setSelectedJobs, checkLockTargets] = useRemoteRowAction(
+    JSON.stringify(tableState.params),
+    vcjobQuery,
+    (items, jobs: IJobInfo[]) => {
+      const names = new Set(items.map((row) => row.jobName))
+      return jobs.length > 0 && jobs.every((job) => names.has(job.jobName))
+    }
+  )
   const facetsQuery = useQuery({
     queryKey: buildFacetQueryKey('admin-jobs', tableState.params),
     queryFn: async ({ signal }) => (await apiAdminGetJobFacets(tableState.params, signal)).data,
@@ -152,6 +154,8 @@ const AdminJobOverview = () => {
           return t('jobs.headers.jobName')
         case 'jobType':
           return t('jobs.headers.jobType')
+        case 'clientInfo':
+          return t('jobs.clientType')
         case 'queue':
           return t('jobs.headers.queue')
         case 'owner':
@@ -180,6 +184,7 @@ const AdminJobOverview = () => {
         ),
         cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
       },
+      jobClientColumn(),
       {
         accessorKey: 'jobName',
         header: ({ column }) => (
@@ -301,10 +306,14 @@ const AdminJobOverview = () => {
   return (
     <>
       <RemoteDataTable
-        info={{
-          title: t('adminJobOverview.title'),
-          description: t('adminJobOverview.description'),
-        }}
+        info={
+          hideHeading
+            ? undefined
+            : {
+                title: t('adminJobOverview.title'),
+                description: t('adminJobOverview.description'),
+              }
+        }
         query={vcjobQuery}
         state={tableState}
         columns={vcjobColumns}
@@ -347,53 +356,32 @@ const AdminJobOverview = () => {
             handleSubmit: (rows) => {
               const jobInfos = rows.map((row) => row.original)
               setSelectedJobs(jobInfos)
-              setIsLockDialogOpen(true)
             },
             isDanger: false,
           },
         ]}
       >
-        <Select
-          value={days.toString()}
-          onValueChange={(value) => {
+        <JobDateRangeSelect
+          days={days}
+          allowAll
+          onChange={(value) => {
             tableState.setColumnFilters((current) => [
               ...current.filter(({ id }) => id !== 'days'),
-              { id: 'days', value: [value] },
+              { id: 'days', value: [String(value)] },
             ])
           }}
-        >
-          <SelectTrigger className="bg-background h-9 pr-2 pl-3">
-            <CalendarIcon />
-            <SelectValue placeholder={days.toString()} />
-          </SelectTrigger>
-          <SelectContent side="top">
-            {[7, 14, 30, 90, -1].map((pageSize) => (
-              <SelectItem key={pageSize} value={`${pageSize}`}>
-                {pageSize === -1
-                  ? t('jobs.select.all')
-                  : t('jobs.select.recentDays', { days: pageSize })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       </RemoteDataTable>
 
-      {/* Duration Dialog for locking/unlocking jobs (batch operation) */}
-      <DurationDialog
-        jobs={selectedJobs}
-        open={isLockDialogOpen}
-        setOpen={setIsLockDialogOpen}
-        onSuccess={refetchTaskList}
-      />
-
-      {/* Duration Dialog for extending locked jobs (batch operation) */}
-      <DurationDialog
-        jobs={selectedJobs}
-        open={isExtendDialogOpen}
-        setOpen={setIsExtendDialogOpen}
-        onSuccess={refetchTaskList}
-        setExtend={true}
-      />
+      {selectedJobs && (
+        <DurationDialog
+          jobs={selectedJobs}
+          open
+          setOpen={(open) => !open && setSelectedJobs(null)}
+          onSuccess={refetchTaskList}
+          checkTarget={checkLockTargets}
+        />
+      )}
     </>
   )
 }

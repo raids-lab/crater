@@ -2,10 +2,13 @@ package handler
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
@@ -14,6 +17,7 @@ import (
 	"github.com/raids-lab/crater/dao/query"
 
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
@@ -52,7 +56,7 @@ func (mgr *UserMgr) RegisterProtected(g *gin.RouterGroup) {
 }
 
 func (mgr *UserMgr) RegisterAdmin(g *gin.RouterGroup) {
-	g.GET("", mgr.ListUser)
+	g.GET("", mgr.AdminListUsers)
 	g.GET("/billing/summary", mgr.ListUserBillingSummary)
 	g.GET("/baseinfo", mgr.ListUserBaseInfo)
 	g.DELETE("/:name", mgr.DeleteUser)
@@ -190,59 +194,177 @@ func (mgr *UserMgr) DeleteUser(c *gin.Context) {
 	resputil.Success(c, "")
 }
 
-// ListUser godoc
-//
-//	@Summary		列出用户信息
-//	@Description	列出用户信息（包含私人配额、平台注册时间 createdAt 和可空的最后登录时间 lastLoginAt）
-//	@Tags			User
-//	@Accept			json
-//	@Produce		json
-//	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[[]UserResp]	"成功获取用户信息"
-//	@Failure		400	{object}	resputil.Response[any]	"请求参数错误"
-//	@Failure		500	{object}	resputil.Response[any]	"其他错误"
-//	@Router			/v1/admin/users [get]
-func (mgr *UserMgr) ListUser(c *gin.Context) {
-	u := query.User
-	users, err := u.WithContext(c).
-		Select(u.ID, u.Name, u.Nickname, u.Role, u.Status, u.ExtraBalance, u.Attributes,
-			u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions, u.CreatedAt, u.LastLoginAt).
-		Order(u.ID.Desc()).
-		Find()
+const (
+	adminUserDefaultSort    = "-createdAt"
+	adminUserMaxFilterValue = 3
+)
+
+type adminUserPageQuery struct {
+	Page     int    `form:"page,default=1" binding:"min=1"`
+	PageSize int    `form:"page_size,default=10" binding:"min=1,max=200"`
+	Search   string `form:"search"`
+	Sort     string `form:"sort"`
+
+	roles    []uint8
+	statuses []uint8
+	banned   []bool
+}
+
+var adminUserSortFields = map[string]string{
+	"id":        "id",
+	"name":      "name",
+	"role":      "role",
+	"status":    "status",
+	"createdAt": "created_at",
+	"updatedAt": "updated_at",
+}
+
+func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
+	var request adminUserPageQuery
+	if err := pagination.PrepareBoundPageQuery(
+		c.ShouldBindQuery(&request), "invalid user list query", &request.Search,
+		request.Page, request.PageSize, &request.Sort, adminUserDefaultSort, adminUserSortFields,
+	); err != nil {
+		return adminUserPageQuery{}, err
+	}
+	var err error
+	request.roles, err = parseAdminUserIntFilters(c, "role")
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("list users failed, detail: %v", err), resputil.NotSpecified)
+		return adminUserPageQuery{}, err
+	}
+	request.statuses, err = parseAdminUserIntFilters(c, "status")
+	if err != nil {
+		return adminUserPageQuery{}, err
+	}
+	request.banned, err = parseAdminUserBannedFilters(c)
+	if err != nil {
+		return adminUserPageQuery{}, err
+	}
+	unfiltered := request.Search == "" && len(request.roles) == 0 && len(request.statuses) == 0 && len(request.banned) == 0
+	if !pagination.Requested(c.Request.URL.Query()) && c.Query("sort") == "" && unfiltered {
+		request.Sort = "-id" // The original complete user list used descending ID.
+	}
+	return request, nil
+}
+
+func parseAdminUserIntFilters(c *gin.Context, key string) ([]uint8, error) {
+	values := c.QueryArray(key)
+	result := make([]uint8, 0, len(values))
+	for _, value := range values {
+		parsed, err := strconv.ParseUint(value, 10, 8)
+		if err != nil || parsed < 1 || parsed > adminUserMaxFilterValue {
+			return nil, bizerr.BadRequest.ParameterError.New(fmt.Sprintf("invalid %s filter %q", key, value))
+		}
+		result = append(result, uint8(parsed))
+	}
+	return result, nil
+}
+
+func parseAdminUserBannedFilters(c *gin.Context) ([]bool, error) {
+	values := c.QueryArray("banned")
+	result := make([]bool, 0, 2)
+	for _, value := range values {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return nil, bizerr.BadRequest.ParameterError.New(fmt.Sprintf("invalid banned filter %q", value))
+		}
+		if !slices.Contains(result, parsed) {
+			result = append(result, parsed)
+		}
+	}
+	return result, nil
+}
+
+// AdminListUsers returns administrator-visible users using the shared page protocol.
+//
+//	@Summary	管理员获取用户分页
+//	@Description	按统一分页协议获取用户列表，搜索、筛选、排序和分页在数据库中执行
+//	@Description	Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
+//	@Tags		User
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		page	query	int	false	"Page number"
+//	@Param		page_size	query	int	false	"Page size, 1-200"
+//	@Param		search	query	string	false	"Search username or nickname"
+//	@Param		role	query	int	false	"Filter by role; repeatable"
+//	@Param		status	query	int	false	"Filter by status; repeatable"
+//	@Param		banned	query	bool	false	"Filter by current ban status; repeatable"
+//	@Param		sort	query	string	false	"Sort fields"
+//	@Success	200	{object}	resputil.Response[resputil.Page[UserResp]]
+//	@Router		/v1/admin/users [get]
+func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
+	request, err := bindAdminUserPageQuery(c)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	resp := make([]UserResp, 0, len(users))
-	for i := range users {
-		extraBalance := 0.0
-		if mgr.isBillingFeatureEnabled(c) {
-			extraBalance = service.ToDisplayPoints(users[i].ExtraBalance)
-		}
-		attributes := users[i].Attributes.Data()
-		attributes.Nickname = users[i].Nickname
-		banned := service.IsUserBanned(users[i].BannedTimestamp)
-		resp = append(resp, UserResp{
-			CreatedAt:                users[i].CreatedAt,
-			LastLoginAt:              users[i].LastLoginAt,
-			ContainerSysAdminEnabled: users[i].ContainerSysAdminEnabled,
-			ID:                       users[i].ID,
-			Name:                     users[i].Name,
-			Role:                     users[i].Role,
-			Status:                   users[i].Status,
-			ExtraBalance:             extraBalance,
-			Attributes:               datatypes.NewJSONType(attributes),
-			Banned:                   banned,
-			PermanentBanned:          service.IsUserPermanentlyBanned(users[i].BannedTimestamp),
-			BannedTimestamp:          users[i].BannedTimestamp,
-			BanRestrictions: service.EffectiveUserBanRestrictions(
-				banned,
-				users[i].BanRestrictions.Data(),
-			),
-		})
+
+	u := query.User
+	db := u.WithContext(c.Request.Context()).Select(
+		u.ID, u.Name, u.Nickname, u.Role, u.Status, u.ExtraBalance, u.Attributes, u.CreatedAt, u.LastLoginAt,
+		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
+	)
+	if request.Search != "" {
+		pattern := util.ContainsPattern(request.Search)
+		db = db.Where(field.Or(u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
 	}
-	klog.Infof("list users success, count: %d", len(resp))
-	resputil.Success(c, resp)
+	if len(request.roles) > 0 {
+		db = db.Where(u.Role.In(request.roles...))
+	}
+	if len(request.statuses) > 0 {
+		db = db.Where(u.Status.In(request.statuses...))
+	}
+	if len(request.banned) == 1 {
+		now := utils.GetLocalTime()
+		if request.banned[0] {
+			db = db.Where(u.BannedTimestamp.Gt(now))
+		} else {
+			db = db.Where(field.Or(u.BannedTimestamp.IsNull(), u.BannedTimestamp.Lte(now)))
+		}
+	}
+	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
+	db = db.Order(pagination.SortFields(request.Sort, adminUserSortFields, "id DESC")...)
+	users, total, err := pagination.FindPage(db, offset, limit)
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list users failed"))
+		return
+	}
+
+	billingEnabled := len(users) > 0 && mgr.isBillingFeatureEnabled(c)
+	items := make([]UserResp, 0, len(users))
+	for _, user := range users {
+		items = append(items, buildUserResponse(user, billingEnabled))
+	}
+	if limit < 0 {
+		resputil.Success(c, items)
+		return
+	}
+	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
+}
+
+func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
+	attributes := user.Attributes.Data()
+	attributes.Nickname = user.Nickname
+	banned := service.IsUserBanned(user.BannedTimestamp)
+	extraBalance := 0.0
+	if billingEnabled {
+		extraBalance = service.ToDisplayPoints(user.ExtraBalance)
+	}
+	return UserResp{
+		ContainerSysAdminEnabled: user.ContainerSysAdminEnabled,
+		ID:                       user.ID,
+		Name:                     user.Name,
+		Role:                     user.Role,
+		Status:                   user.Status,
+		ExtraBalance:             extraBalance,
+		Attributes:               datatypes.NewJSONType(attributes),
+		CreatedAt:                user.CreatedAt,
+		LastLoginAt:              user.LastLoginAt,
+		Banned:                   banned,
+		PermanentBanned:          service.IsUserPermanentlyBanned(user.BannedTimestamp),
+		BannedTimestamp:          user.BannedTimestamp,
+		BanRestrictions:          service.EffectiveUserBanRestrictions(banned, user.BanRestrictions.Data()),
+	}
 }
 
 func (mgr *UserMgr) ListUserBillingSummary(c *gin.Context) {
@@ -554,8 +676,8 @@ func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {
 	}
 	fields := config.GetConfig().UserFieldPresentation()
 	for key, value := range req {
-		field, ok := fields[key]
-		if !ok || !field.Editable {
+		presentation, ok := fields[key]
+		if !ok || !presentation.Editable {
 			resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Field is not enabled or editable: "+key))
 			return
 		}

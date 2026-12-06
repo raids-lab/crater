@@ -33,6 +33,10 @@ import {
 
 import { Tree, TreeDataItem } from '@/components/file/lazy-file-tree'
 
+import { useResourcePathPolicy } from '@/hooks/use-resource-path-policy'
+
+import { isBlockedResourcePath } from '@/utils/resource-path-policy'
+
 import { cn } from '@/lib/utils'
 
 export const FileSelectDialog = ({
@@ -42,6 +46,10 @@ export const FileSelectDialog = ({
   allowSelectFile = true,
   isrw = false,
   title,
+  description,
+  rootPath,
+  triggerLabel,
+  resourcePath = false,
 }: {
   value?: string
   handleSubmit: (path: TreeDataItem) => void
@@ -49,13 +57,20 @@ export const FileSelectDialog = ({
   allowSelectFile?: boolean
   isrw?: boolean
   title?: string
+  description?: string
+  rootPath?: string
+  triggerLabel?: string
+  resourcePath?: boolean
 }) => {
   const { t } = useTranslation()
+  const policy = useResourcePathPolicy(resourcePath)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [content, setContent] = useState<TreeDataItem | undefined>()
+  const blocked =
+    resourcePath && !!content && isBlockedResourcePath(content.id, policy.blockedPaths)
 
   const handleSelect = () => {
-    if (content) {
+    if (content && !blocked) {
       handleSubmit(content)
       toast.info(t('fileSelectDialog.selectedFile', { id: content.id }))
       setIsDialogOpen(false)
@@ -66,11 +81,19 @@ export const FileSelectDialog = ({
 
   return (
     <div>
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <Dialog
+        open={isDialogOpen}
+        onOpenChange={(next) => {
+          if (next && rootPath) setContent(undefined)
+          setIsDialogOpen(next)
+        }}
+      >
         <DialogTrigger asChild>
           <Button
+            type="button"
             variant="outline"
-            role="file-select"
+            role={triggerLabel ? undefined : 'file-select'}
+            aria-label={triggerLabel}
             className={cn(
               'focus:outline-primary w-full justify-between pr-4 pl-3 font-normal text-ellipsis whitespace-nowrap',
               !value && 'text-muted-foreground'
@@ -92,25 +115,37 @@ export const FileSelectDialog = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{title || t('fileSelectDialog.title')}</DialogTitle>
-            <DialogDescription>{t('fileSelectDialog.description')}</DialogDescription>
+            <DialogDescription>
+              {description ?? t('fileSelectDialog.description')}
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             <div className="border-input relative flex h-80 flex-col gap-2 rounded-md border shadow-xs">
               <Tree
                 className="h-full w-full shrink-0"
                 isrw={isrw}
+                rootPath={rootPath}
+                foldersOnly={!!rootPath && !allowSelectFile}
                 onSelectChange={(item) => {
                   setContent(item)
                 }}
               />
             </div>
           </div>
+          {blocked && (
+            <p role="alert" className="text-destructive text-sm">
+              {t('resourceMount.blocked')}
+            </p>
+          )}
+          {resourcePath && policy.unavailable && (
+            <p role="status">{t('resourceMount.policyUnavailable')}</p>
+          )}
           <DialogFooter className="gap-2 sm:justify-end sm:space-x-0">
             <Button
               type="button"
               className="w-full"
               onClick={handleSelect}
-              disabled={!content || (!allowSelectFile && !content.isdir)}
+              disabled={!content || blocked || (!allowSelectFile && !content.isdir)}
             >
               {t('fileSelectDialog.confirmSelection', { name: content?.name })}
             </Button>

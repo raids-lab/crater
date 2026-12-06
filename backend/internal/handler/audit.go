@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -14,11 +16,23 @@ import (
 	"github.com/raids-lab/crater/internal/util"
 )
 
-const unknownOperatorValue = "unknown"
+const (
+	unknownOperatorValue = "unknown"
+	operationLogTimeout  = 5 * time.Second
+)
+
+func recordLLMConfigOperation(c *gin.Context, opType, scope string, keySubmitted, success bool) {
+	event := newLLMConfigAuditEvent(opType, scope, util.GetToken(c).UserID, keySubmitted, success)
+	RecordOperationLog(c, opType, event.Target, event.Status, event.Message, event.Details)
+}
 
 // RecordOperationLog 记录操作日志的辅助函数
 func RecordOperationLog(c *gin.Context, opType, target, status, message string, details map[string]any) {
-	operator, role := GetOperatorInfo(c)
+	// The action has already occurred. Bound the operator lookup and insert
+	// independently of the client connection.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), operationLogTimeout)
+	defer cancel()
+	operator, role := auditOperator(ctx, util.GetToken(c))
 
 	// Convert map to datatypes.JSON
 	jsonDetails := datatypes.JSON("{}")
@@ -31,17 +45,13 @@ func RecordOperationLog(c *gin.Context, opType, target, status, message string, 
 		}
 	}
 
-	err := service.OpLog.Create(c, operator, role, opType, target, jsonDetails, status, message)
+	err := service.OpLog.Create(ctx, operator, role, opType, target, jsonDetails, status, message)
 	if err != nil {
 		klog.Errorf("Failed to create operation log: %v", err)
 	}
 }
 
-// GetOperatorInfo 从 Context 中提取操作人和角色
-func GetOperatorInfo(c *gin.Context) (operator, role string) {
-	claims := util.GetToken(c)
-	ctx := c.Request.Context()
-
+func auditOperator(ctx context.Context, claims util.JWTMessage) (operator, role string) {
 	role = unknownOperatorValue
 	if claims.RolePlatform != 0 {
 		role = claims.RolePlatform.String()

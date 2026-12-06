@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { linkOptions } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
@@ -32,6 +32,7 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { type FC, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -47,33 +48,37 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 
+import { AgentActionButton } from '@/components/agent/agent-action-button'
 import VisibilityBadge, { Visibility, visibilityTypes } from '@/components/badge/visibility-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
 import ImageLabel from '@/components/label/image-label'
 import TooltipLink from '@/components/label/tooltip-link'
 import UserLabel from '@/components/label/user-label'
-import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { RemoteDataTable } from '@/components/query-table/remote'
+import { type RemoteTableParams, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
 import {
   ImageInfoResponse,
   ImageLinkPair,
-  ListImageResponse,
   UpdateDescription,
   UpdateImageArch,
   UpdateImageTag,
   apiUserChangeImageDescription,
   apiUserChangeImagePublicStatus,
   apiUserDeleteImageList,
-  apiUserListImage,
+  apiUserListImagePage,
   apiUserUpdateImageArchs,
   apiUserUpdateImageTags,
   getHeader,
 } from '@/services/api/imagepack'
-import { IResponse } from '@/services/types'
+import { invalidateImageLists } from '@/services/query/pagination-cache'
+import { IPage, IResponse } from '@/services/types'
 
 import useIsAdmin from '@/hooks/use-admin'
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
+import useRemoteTableState from '@/hooks/use-remote-table-state'
 
 import { logger } from '@/utils/loglevel'
 import { atomUserInfo } from '@/utils/store'
@@ -90,13 +95,13 @@ import { ValidDialog } from './valid-dialog'
 const adminDetailLinkOptions = linkOptions({
   to: '/admin/env/registry/$name',
   params: { name: '' },
-  search: { tab: '' },
+  search: { tab: '', id: undefined as number | undefined },
 })
 
 const portalDetailLinkOptions = linkOptions({
   to: '/portal/env/registry/$name',
   params: { name: '' },
-  search: { tab: '' },
+  search: { tab: '', id: undefined as number | undefined },
 })
 
 const toolbarConfig: DataTableToolbarConfig = {
@@ -108,6 +113,7 @@ const toolbarConfig: DataTableToolbarConfig = {
       key: 'imageShareStatus',
       title: '可见性',
       option: visibilityTypes,
+      remoteFacets: true,
     },
   ],
   getHeader: getHeader,
@@ -125,7 +131,7 @@ enum Dialogs {
 export const Component: FC = () => {
   return (
     <ImageListTable
-      apiListImage={apiUserListImage}
+      apiListImage={apiUserListImagePage}
       apiDeleteImageList={apiUserDeleteImageList}
       apiChangeImagePublicStatus={apiUserChangeImagePublicStatus}
       apiChangeImageDescription={apiUserChangeImageDescription}
@@ -135,7 +141,10 @@ export const Component: FC = () => {
 }
 
 interface ImageListTableProps {
-  apiListImage: () => Promise<IResponse<ListImageResponse>>
+  apiListImage: (
+    params: RemoteTableParams,
+    signal?: AbortSignal
+  ) => Promise<IResponse<IPage<ImageInfoResponse>>>
   apiDeleteImageList: (idList: number[]) => Promise<IResponse<string>>
   apiChangeImagePublicStatus: (id: number) => Promise<IResponse<string>>
   apiChangeImageDescription: (data: UpdateDescription) => Promise<IResponse<string>>
@@ -151,27 +160,41 @@ export const ImageListTable: FC<ImageListTableProps> = ({
 }) => {
   const queryClient = useQueryClient()
   const [openUploadSheet, setOpenUploadSheet] = useState(false)
-  const [openCheckDialog, setCheckOpenDialog] = useState(false)
-  const [selectedLinkPairs, setSelectedLinkPairs] = useState<ImageLinkPair[]>([])
   const isAdminView = useIsAdmin()
+  const tableState = useRemoteTableState(`imagelink_${isAdminMode ? 'admin' : 'user'}`, {
+    sorting: [{ id: 'createdAt', desc: true }],
+  })
 
   const user = useAtomValue(atomUserInfo)
-  const imageInfo = useQuery({
-    queryKey: ['imagelink', 'list'],
-    queryFn: () => apiListImage(),
-    select: (res) =>
-      res.data.imageList.map((i) => ({
-        ...i,
-        visibility: i.imageShareStatus,
-        isPublic: i.imageShareStatus == Visibility.Public,
-        image: `${i.imageLink} (${i.description})`,
-      })),
+  const imageInfo = useQuery<IPage<ImageInfoResponse>, Error>({
+    queryKey: buildRemoteQueryKey(`imagelink-${isAdminMode ? 'admin' : 'user'}`, tableState.params),
+    queryFn: async ({ signal }) => {
+      const response = await apiListImage(tableState.params, signal)
+      return {
+        ...response.data,
+        items: response.data.items.map((item) => ({
+          ...item,
+          visibility: item.imageShareStatus,
+          isPublic: item.imageShareStatus == Visibility.Public,
+          image: `${item.imageLink} (${item.description})`,
+        })),
+      }
+    },
+    placeholderData: keepPreviousData,
   })
+  const [selectedLinkPairs, setSelectedLinkPairs, checkImageTargets] = useRemoteRowAction(
+    JSON.stringify([isAdminMode, tableState.params]),
+    imageInfo,
+    (items, links: ImageLinkPair[]) =>
+      links.every((link) =>
+        items.some((row) => row.ID === link.id && row.imageLink === link.imageLink)
+      )
+  )
 
   const refetchImagePackList = async () => {
     try {
       // 并行发送所有异步请求
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['imagelink', 'list'] })])
+      await invalidateImageLists(queryClient)
     } catch (error) {
       logger.error('更新查询失败', error)
     }
@@ -218,7 +241,11 @@ export const ImageListTable: FC<ImageListTableProps> = ({
       accessorKey: 'image',
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('image')} />,
       cell: ({ row }) => {
-        if (row.original.imageBuildSource == 1) {
+        if (
+          row.original.imageBuildSource === 1 &&
+          row.original.imageBuildID &&
+          (isAdminView || row.original.userInfo.username === user?.name)
+        ) {
           return (
             <TooltipLink
               name={
@@ -230,6 +257,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
               }
               {...(isAdminView ? adminDetailLinkOptions : portalDetailLinkOptions)}
               params={{ name: row.original.imagepackName }}
+              search={{ tab: '', id: row.original.imageBuildID }}
               tooltip={`查看镜像详情`}
             />
           )
@@ -247,6 +275,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
     {
       id: 'archs',
       accessorKey: 'archs',
+      enableSorting: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('archs')} />,
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
@@ -317,13 +346,14 @@ export const ImageListTable: FC<ImageListTableProps> = ({
 
   return (
     <>
-      <DataTable
+      <RemoteDataTable
         info={{
           title: '镜像列表',
           description: '展示可用的公共或私有镜像，在作业提交时可供选择',
         }}
-        storageKey="imagelink"
         query={imageInfo}
+        state={tableState}
+        getRowId={(row) => String(row.ID)}
         columns={columns}
         toolbarConfig={toolbarConfig}
         className="col-span-3"
@@ -395,17 +425,20 @@ export const ImageListTable: FC<ImageListTableProps> = ({
                   creator: row.original.userInfo,
                 }))
               )
-              setCheckOpenDialog(true)
             },
             isDanger: false,
           },
         ]}
       >
-        <Dialog open={openCheckDialog} onOpenChange={setCheckOpenDialog}>
+        <Dialog
+          open={Boolean(selectedLinkPairs)}
+          onOpenChange={(open) => !open && setSelectedLinkPairs(null)}
+        >
           <DialogContent>
             <ValidDialog
-              linkPairs={selectedLinkPairs}
+              linkPairs={selectedLinkPairs ?? []}
               onDeleteLinks={(invalidPairs: ImageLinkPair[]) => {
+                checkImageTargets()
                 deleteUserImageList(
                   isAdminMode
                     ? invalidPairs.map((pair) => pair.id)
@@ -418,16 +451,27 @@ export const ImageListTable: FC<ImageListTableProps> = ({
           </DialogContent>
         </Dialog>
         {!isAdminMode ? (
-          <Button
-            variant="default"
-            className="flex items-center gap-2"
-            onClick={() => setOpenUploadSheet(true)}
-          >
-            <ImportIcon />
-            导入镜像
-          </Button>
+          <div className="flex gap-2">
+            <AgentActionButton
+              context={{
+                action: 'assist-form',
+                title: '镜像导入助手',
+                prompt: '说明镜像地址和用途，Agent 将指导导入并可在表单中提出填写建议。',
+                route: '/portal/env/images',
+              }}
+              label="AI 辅助导入"
+            />
+            <Button
+              variant="default"
+              className="flex items-center gap-2"
+              onClick={() => setOpenUploadSheet(true)}
+            >
+              <ImportIcon />
+              导入镜像
+            </Button>
+          </div>
         ) : null}
-      </DataTable>
+      </RemoteDataTable>
       <ImageUploadForm
         isOpen={openUploadSheet}
         onOpenChange={setOpenUploadSheet}
@@ -463,6 +507,7 @@ const Actions: FC<ActionsProps> = ({
   onChangeTags,
   onChangeArchs,
 }) => {
+  const { t } = useTranslation()
   const [openDialog, setOpenDialog] = useState(false)
   const [openShareSheet, setOpenShareSheet] = useState(false)
   const [dialog, setDialog] = useState<Dialogs | undefined>(undefined)
@@ -473,12 +518,14 @@ const Actions: FC<ActionsProps> = ({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="h-8 w-8 p-0">
-              <span className="sr-only">操作</span>
+              <span className="sr-only">{t('common.openMenu')}</span>
               <DotsHorizontalIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuLabel className="text-muted-foreground text-xs">操作</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {t('common.actions')}
+            </DropdownMenuLabel>
             <DropdownMenuItem
               onClick={() => {
                 navigator.clipboard
@@ -493,7 +540,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <CopyIcon className="text-blue-600" />
-              复制链接
+              {t('common.copyLink')}
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => {
@@ -502,7 +549,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <CheckCheck className="text-green-600" />
-              检验有效性
+              {t('imageActions.check')}
             </DropdownMenuItem>
             {isAdminMode && (
               <DropdownMenuItem
@@ -517,7 +564,9 @@ const Actions: FC<ActionsProps> = ({
                 ) : (
                   <Globe className="text-green-600" />
                 )}
-                {imageInfo.isPublic === true ? '设为私有' : '设为公共'}
+                {imageInfo.isPublic === true
+                  ? t('imageActions.makePrivate')
+                  : t('imageActions.makePublic')}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
@@ -527,7 +576,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <ListTodo className="text-green-600" />
-              镜像分享
+              {t('imageActions.share')}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={isDisabled}
@@ -537,7 +586,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <Tags className="text-cyan-600" />
-              修改标签
+              {t('imageActions.labels')}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={isDisabled || imageInfo.imageBuildSource === 1}
@@ -547,7 +596,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <SquareCheckBig className="text-indigo-600" />
-              设置架构
+              {t('imageActions.architecture')}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={isDisabled}
@@ -557,7 +606,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <ListCheck className="text-orange-600" />
-              重命名
+              {t('common.rename')}
             </DropdownMenuItem>
 
             <DropdownMenuItem
@@ -568,7 +617,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <Trash2Icon className="text-red-600" />
-              删除镜像
+              {t('common.delete')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
@@ -157,6 +158,25 @@ type Config struct {
 	// Storage contains persistent volume claim and path prefix configurations.
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
+		LargeFileUpload struct {
+			// Limits cover active upload sessions across storage replicas.
+			MaxActivePerUser int `json:"maxActivePerUser,omitempty"`
+			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
+			// MaxMiBPerSecond caps each stream. Zero uses the default.
+			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
+			// Shared staging budgets apply even on storage without directory quotas.
+			MaxStagingGiBPerUser       int `json:"maxStagingGiBPerUser,omitempty"`
+			MaxStagingGiBTotal         int `json:"maxStagingGiBTotal,omitempty"`
+			VerificationTimeoutMinutes int `json:"verificationTimeoutMinutes,omitempty"`
+		} `json:"largeFileUpload,omitempty"`
+
+		Reclaim struct {
+			Enabled          bool   `json:"enabled,omitempty"`
+			StorageKey       string `json:"storageKey,omitempty"`
+			StorageServerURL string `json:"storageServerURL,omitempty"`
+		} `json:"reclaim,omitempty"`
+		// BlockedPublicPaths adds exact logical roots excluded from user resource selection.
+		BlockedPublicPaths []string `json:"blockedPublicPaths,omitempty"`
 		// Quota configures how CephFS directory quotas are read and written.
 		Quota struct {
 			// Enabled explicitly enables CephFS usage and quota management.
@@ -682,6 +702,15 @@ const (
 	defaultStorageQuotaToolboxLabelSelector = "app=rook-ceph-tools"
 	defaultStorageQuotaCephFSName           = "cephfs"
 )
+
+// UploadVerificationTimeout bounds one checksum and publication attempt.
+func (c *Config) UploadVerificationTimeout() time.Duration {
+	minutes := c.Storage.LargeFileUpload.VerificationTimeoutMinutes
+	if minutes <= 0 {
+		minutes = 120
+	}
+	return time.Duration(minutes) * time.Minute
+}
 
 func (c *Config) StorageQuotaRookNamespace() string {
 	if value := strings.TrimSpace(c.Storage.Quota.RookNamespace); value != "" {

@@ -2,13 +2,16 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/storage"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/storagequota"
@@ -83,6 +86,7 @@ func main() {
 		_ = config.GetConfig()
 	}
 	if mode == storageModeFull {
+		reclaim.Configure(config.GetConfig())
 		query.SetDefault(query.GetDB())
 	}
 
@@ -99,12 +103,27 @@ func main() {
 		klog.Fatalf("failed to create storage root directory %s: %v", rootDir, err)
 	}
 	storage.SetRootDir(rootDir)
+	if len(os.Args) == 4 && os.Args[1] == "verify-upload" {
+		id, err := strconv.ParseUint(os.Args[2], 10, strconv.IntSize)
+		if err != nil || mode != storageModeFull {
+			klog.Fatal("invalid upload verification job")
+		}
+		// Bound orphaned workers as well when their supervisor exits.
+		stop := time.AfterFunc(config.GetConfig().UploadVerificationTimeout(), func() { os.Exit(1) })
+		defer stop.Stop()
+		if err := storage.VerifyUploadClaim(query.GetDB(), uint(id), os.Args[3]); err != nil {
+			klog.Fatal(err)
+		}
+		return
+	}
 
 	r := gin.Default()
 	if mode == storageModeQuotaAgent {
 		storage.RegisterQuotaRoutes(r)
 	} else {
 		go storage.StartCheckSpace()
+		go storage.StartResumableUploadCleanup()
+		go storage.RunUploadVerifications()
 		storage.RegisterRoutes(r)
 	}
 

@@ -126,3 +126,20 @@ Avoid rendering full backend config into ss-config.
 -}}
 {{- $config | toYaml -}}
 {{- end -}}
+
+{{- define "crater.reclaimOwnerEnv" -}}
+- name: CRATER_RECLAIM_POD_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
+- name: CRATER_RECLAIM_POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: CRATER_RECLAIM_POD_UID
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.uid
+- name: CRATER_RECLAIM_CONTAINER
+  value: {{ . | quote }}
+{{- end }}

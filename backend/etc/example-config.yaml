@@ -103,6 +103,26 @@ postgres:
 # Persistent volume claim and path prefix configurations
 # Required: All PVC names and prefix paths must be specified
 storage:
+  largeFileUpload:
+    maxActivePerUser: 1
+    maxActiveTotal: 5
+    maxMiBPerSecond: 32
+    # Capacity reserved before writing an approved upload. Pause retains the reservation.
+    maxStagingGiBPerUser: 100
+    maxStagingGiBTotal: 1024
+    verificationTimeoutMinutes: 120
+  reclaim:
+    # Enable after both components are upgraded and all access to this shared root is through Crater.
+    # The webdav-deployment must mount the same backing root at /crater on its webdav container.
+    # Use the same stable storage identifier in the backend and the full storage server.
+    # Keep storageKey set to protect in-progress deletions when pausing new reclamation.
+    enabled: false
+    storageKey: ""
+    # Leave empty to use the shared webdav service in the job namespace.
+    storageServerURL: ""
+  # Additional exact logical roots; subdirectories remain allowed.
+  # For legacy collections: [public/LLM, public/DataSets, public/cv_datasets].
+  blockedPublicPaths: []
   quota:
     # CephFS-only feature. Keep false for NFS and other storage backends.
     enabled: false

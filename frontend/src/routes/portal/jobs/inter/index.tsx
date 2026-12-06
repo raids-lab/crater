@@ -24,6 +24,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 
+import { AgentActionButton } from '@/components/agent/agent-action-button'
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
 import NodeBadges from '@/components/badge/node-badges'
@@ -33,15 +34,17 @@ import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
 import CodeServerIcon from '@/components/icon/code-server-icon'
 import JupyterIcon from '@/components/icon/jupyter-icon'
+import { jobClientColumn } from '@/components/job/job-client-column'
 import JobResourceSummary from '@/components/job/job-resource-summary'
 import ListedNewJobButton from '@/components/job/new-job-button'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
+import { QueueShortcut } from '@/components/job/queue/navigation'
 import { getHeader, getRemoteJobToolbarConfig } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import SimpleTooltip from '@/components/label/simple-tooltip'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
-import { buildFacetQueryKey, buildRemoteQueryKey } from '@/components/query-table/remote-state'
+import { buildFacetQueryKey } from '@/components/query-table/remote-state'
 
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
@@ -54,7 +57,13 @@ import {
   getDisplayJobPhase,
   interactiveJobTypes,
 } from '@/services/api/vcjob'
+import {
+  accountListQueryKey,
+  accountListQueryOptions,
+  assertAccountListScope,
+} from '@/services/query/account-list-scope'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useJobTableState from '@/hooks/use-job-table-state'
 
 import { isBillingVisibleForUser } from '@/utils/billing-visibility'
@@ -74,6 +83,19 @@ export const Route = createFileRoute('/portal/jobs/inter/')({
 type JobTableRow = IJobInfo
 
 function RouteComponent() {
+  const { scope, isCurrentScope } = useAccountListScope()
+  if (!scope) return null
+
+  return <InteractiveJobs key={scope} scope={scope} isCurrentScope={isCurrentScope} />
+}
+
+function InteractiveJobs({
+  scope,
+  isCurrentScope,
+}: {
+  scope: string
+  isCurrentScope: () => boolean
+}) {
   const { t: translate } = useTranslation()
   const queryClient = useQueryClient()
   const { data: billingStatus } = useQuery({
@@ -81,19 +103,31 @@ function RouteComponent() {
     queryFn: () => apiGetBillingStatus().then((res) => res.data),
   })
   const billingVisible = isBillingVisibleForUser(billingStatus)
-  const tableState = useJobTableState('portal_job_interactive', {
+  const tableState = useJobTableState(`portal_job_interactive-${scope}`, {
     sorting: [{ id: 'createdAt', desc: true }],
   })
 
+  const listKey = accountListQueryKey(['remote-list', 'jobs-interactive'], scope)
+  const [facetNamespace, facetResource, facetFilters] = buildFacetQueryKey(
+    'jobs-interactive',
+    tableState.params
+  )
+  const facetKey = accountListQueryKey([facetNamespace, facetResource], scope)
   const interactiveQuery = useQuery({
-    queryKey: buildRemoteQueryKey('jobs-interactive', tableState.params),
-    queryFn: async ({ signal }) => (await apiJobInteractiveList(tableState.params, signal)).data,
+    ...accountListQueryOptions(
+      [...listKey, tableState.params],
+      isCurrentScope,
+      async (signal) => (await apiJobInteractiveList(tableState.params, signal)).data
+    ),
     placeholderData: keepPreviousData,
     refetchInterval: REFETCH_INTERVAL,
   })
   const facetsQuery = useQuery({
-    queryKey: buildFacetQueryKey('jobs-interactive', tableState.params),
-    queryFn: async ({ signal }) => (await apiJobInteractiveFacets(tableState.params, signal)).data,
+    ...accountListQueryOptions(
+      [...facetKey, facetFilters],
+      isCurrentScope,
+      async (signal) => (await apiJobInteractiveFacets(tableState.params, signal)).data
+    ),
   })
   const toolbarConfig = getRemoteJobToolbarConfig(facetsQuery.data, interactiveJobTypes)
 
@@ -101,8 +135,8 @@ function RouteComponent() {
     try {
       // 隔 200ms 并行发送所有异步请求
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['remote-list', 'jobs-interactive'] }),
-        queryClient.invalidateQueries({ queryKey: ['remote-list-facets', 'jobs-interactive'] }),
+        queryClient.invalidateQueries({ queryKey: listKey }),
+        queryClient.invalidateQueries({ queryKey: facetKey }),
         new Promise((resolve) => setTimeout(resolve, 200)).then(() =>
           queryClient.invalidateQueries({ queryKey: ['job'] })
         ),
@@ -119,7 +153,10 @@ function RouteComponent() {
   }
 
   const { mutate: deleteTask } = useMutation({
-    mutationFn: apiJobDelete,
+    mutationFn: (jobName: string) => {
+      assertAccountListScope(isCurrentScope)
+      return apiJobDelete(jobName)
+    },
     onSuccess: async () => {
       await refetchTaskList()
       toast.success(translate('jobs.successMessage'))
@@ -135,6 +172,7 @@ function RouteComponent() {
         ),
         cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
       },
+      jobClientColumn(),
       {
         accessorKey: 'name',
         header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('name')} />,
@@ -308,6 +346,16 @@ function RouteComponent() {
       ]}
     >
       <div className="flex flex-row gap-3">
+        <QueueShortcut />
+        <AgentActionButton
+          context={{
+            action: 'choose-job-type',
+            title: '选择交互式作业',
+            prompt: '说明开发或调试目标，Agent 将推荐 Jupyter 或 Web IDE 并提供页面跳转。',
+            route: '/portal/jobs/inter',
+          }}
+          label="AI 帮我选择"
+        />
         <DocsButton title="查看文档" url="quick-start/interactive" />
         <ListedNewJobButton mode="inter" />
       </div>

@@ -18,7 +18,7 @@
 import * as AccordionPrimitive from '@radix-ui/react-accordion'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronRight, FileDigitIcon, FolderIcon, type LucideIcon } from 'lucide-react'
-import React, { useEffect, useMemo, useRef } from 'react'
+import React, { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useResizeObserver } from 'usehooks-ts'
 
@@ -58,6 +58,8 @@ type TreeProps = React.HTMLAttributes<HTMLDivElement> & {
   onSelectChange?: (item: TreeDataItem | undefined) => void
   className?: string
   isrw?: boolean
+  rootPath?: string
+  foldersOnly?: boolean
 }
 
 const Tree = ({
@@ -65,6 +67,8 @@ const Tree = ({
   initialSlelectedItemId,
   onSelectChange,
   isrw,
+  rootPath,
+  foldersOnly,
   className,
   ...props
 }: TreeProps & {
@@ -90,6 +94,7 @@ const Tree = ({
     select: (res) => {
       const items =
         res.data
+          ?.filter((item) => (!rootPath || item.name === rootPath) && (!foldersOnly || item.isdir))
           ?.map((r) => {
             return {
               name: r.name,
@@ -124,6 +129,7 @@ const Tree = ({
                 data={item}
                 ref={ref}
                 isrw={isrw}
+                foldersOnly={foldersOnly}
                 selectedItemId={selectedItemId}
                 handleSelectChange={handleSelectChange}
               />
@@ -151,6 +157,7 @@ const TreeItem = ({
   data,
   currentPath,
   isrw,
+  foldersOnly,
   selectedItemId,
   handleSelectChange,
   className,
@@ -166,22 +173,9 @@ const TreeItem = ({
       name: level === 0 ? getFolderTitle(t, data.name) : data.name,
       icon: data.isdir ? FolderIcon : FileDigitIcon,
       isdir: data.isdir,
-      hasChildren: data.isdir && data.size > 0,
+      hasChildren: data.isdir,
     }
   }, [currentPath, data, level, t])
-
-  useEffect(() => {
-    if (data.isdir && data.size > 0) {
-      // create default childrens with length of data.size
-      const newChildren: FileItem[] = Array.from({ length: data.size }, () => ({
-        isdir: false,
-        name: '',
-        size: 0,
-        modifytime: '',
-      }))
-      setChildren(newChildren)
-    }
-  }, [data])
 
   const [children, setChildren] = React.useState<FileItem[]>([])
   const [childrenInitialized, setChildrenInitialized] = React.useState(false)
@@ -190,15 +184,17 @@ const TreeItem = ({
     mutationFn: () => (isrw ? apiGetRWFiles(currentPath) : apiGetFiles(currentPath)),
     onSuccess: (fileList) => {
       const children =
-        fileList.data?.sort((a, b) => {
-          if (a.isdir && !b.isdir) {
-            return -1 // a在b之前
-          } else if (!a.isdir && b.isdir) {
-            return 1 // a在b之后
-          } else {
-            return a.name.localeCompare(b.name)
-          }
-        }) ?? []
+        fileList.data
+          ?.filter((child) => !foldersOnly || child.isdir)
+          .sort((a, b) => {
+            if (a.isdir && !b.isdir) {
+              return -1 // a在b之前
+            } else if (!a.isdir && b.isdir) {
+              return 1 // a在b之后
+            } else {
+              return a.name.localeCompare(b.name)
+            }
+          }) ?? []
       if (children) {
         setChildren(children)
         setChildrenInitialized(true)
@@ -240,6 +236,7 @@ const TreeItem = ({
                         key={index}
                         data={data}
                         isrw={isrw}
+                        foldersOnly={foldersOnly}
                         currentPath={`${currentPath}/${data.name}`}
                         selectedItemId={selectedItemId}
                         handleSelectChange={handleSelectChange}
@@ -269,16 +266,17 @@ const Leaf = ({
   item,
   isSelected,
   ...props
-}: React.HTMLAttributes<HTMLDivElement> & {
-  ref?: React.RefObject<HTMLDivElement>
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: React.RefObject<HTMLButtonElement>
   item: TreeDataItem
   isSelected?: boolean
 }) => {
   return (
-    <div
+    <button
       ref={ref}
+      type="button"
       className={cn(
-        'before:bg-muted/80 flex cursor-pointer items-center px-2 py-2 before:absolute before:right-1 before:left-0 before:-z-10 before:h-[1.75rem] before:w-full before:opacity-0 hover:before:opacity-100',
+        'before:bg-muted/80 flex w-full cursor-pointer items-center px-2 py-2 text-left before:absolute before:right-1 before:left-0 before:-z-10 before:h-[1.75rem] before:w-full before:opacity-0 hover:before:opacity-100',
         className,
         isSelected &&
           'text-accent-foreground before:border-l-accent-foreground/50 before:bg-accent before:border-l-2 before:opacity-100 dark:before:border-0'
@@ -287,7 +285,7 @@ const Leaf = ({
     >
       <item.icon className="text-accent-foreground/50 mr-2 size-4 shrink-0" aria-hidden="true" />
       <span className="grow truncate text-sm">{item.name}</span>
-    </div>
+    </button>
   )
 }
 Leaf.displayName = 'Leaf'

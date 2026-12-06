@@ -15,7 +15,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import {
   ActivityIcon,
   BarChartBigIcon,
@@ -30,6 +30,7 @@ import {
   GpuIcon,
   HistoryIcon,
   LayoutGridIcon,
+  MonitorIcon,
   RedoDotIcon,
   SaveIcon,
   SquareIcon,
@@ -37,12 +38,13 @@ import {
   UserRoundIcon,
   XIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 
+import { AgentActionButton } from '@/components/agent/agent-action-button'
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
 import TooltipButton from '@/components/button/tooltip-button'
@@ -52,6 +54,7 @@ import { TimeDistance } from '@/components/custom/time-distance'
 import CodeServerIcon from '@/components/icon/code-server-icon'
 import JupyterIcon from '@/components/icon/jupyter-icon'
 import PrefixLinkButton from '@/components/job/detail/job-link-button'
+import { JobClientLabel } from '@/components/job/job-client-column'
 import SimpleTooltip from '@/components/label/simple-tooltip'
 import UserLabel from '@/components/label/user-label'
 import DetailPage from '@/components/layout/detail-page'
@@ -72,7 +75,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { listJobApprovalOrders } from '@/services/api/approvalorder'
 import { apiJobBillingDetail } from '@/services/api/billing'
 import { apiGetPodIngresses } from '@/services/api/tool'
 import {
@@ -89,6 +91,7 @@ import {
   getJobStateType,
   isSingleJob,
 } from '@/services/api/vcjob'
+import { queryJobApprovalOrders } from '@/services/query/job'
 
 import useIsAdmin from '@/hooks/use-admin'
 import useFixedLayout from '@/hooks/use-fixed-layout'
@@ -96,6 +99,7 @@ import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
 import { hasNvidiaGPU } from '@/utils/resource'
+import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 import { getDaysDifference } from '@/utils/time'
 
@@ -109,10 +113,12 @@ import { SSHPortDialog } from './s-s-h-port-dialog'
 export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { jobName: string }) {
   useFixedLayout()
   const isAdmin = useIsAdmin()
+  const jobUrl = useAtomValue(globalJobUrl)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const router = useRouter()
   const grafanaJob = useAtomValue(configGrafanaJobAtom)
+  const setAgentPageResourceContext = useSetAtom(atomAgentPageResourceContext)
   const { t } = useTranslation()
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false)
 
@@ -131,9 +137,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
   const { data: ordersData } = useQuery({
-    queryKey: ['approvalorders', 'byName', jobName],
-    queryFn: () => listJobApprovalOrders(jobName),
-    select: (res) => res.data,
+    ...queryJobApprovalOrders(jobName),
     enabled: !!data,
   })
 
@@ -213,6 +217,21 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
     return getJobStateType(data.status)
   }, [data])
 
+  useEffect(() => {
+    if (!data) {
+      setAgentPageResourceContext(undefined)
+      return
+    }
+    setAgentPageResourceContext({
+      kind: 'job',
+      route: window.location.pathname,
+      jobName: data.jobName,
+      status: data.status,
+      jobType: data.jobType,
+    })
+    return () => setAgentPageResourceContext(undefined)
+  }, [data, setAgentPageResourceContext])
+
   if (isLoading || !data) {
     return <></>
   }
@@ -231,6 +250,22 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
         >
           {
             <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
+              <AgentActionButton
+                context={{
+                  action: 'diagnose-job',
+                  title: 'Crater-Agent',
+                  prompt: '分析当前作业的状态、异常或终止原因，也可继续询问重建建议。',
+                  route: window.location.pathname,
+                  resource: {
+                    kind: 'job',
+                    route: window.location.pathname,
+                    jobName: data.jobName,
+                    status: data.status,
+                    jobType: data.jobType,
+                  },
+                }}
+                label={t('craterAgent.assist')}
+              />
               {data.status === JobPhase.Running && (
                 <>
                   {isSingleJob(data.jobType) && (
@@ -380,6 +415,15 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           icon: ActivityIcon,
           value: <JobPhaseLabel jobPhase={data.status} podGroupPhase={data.podGroupPhase} />,
         },
+        ...(jobUrl === 'vcjobs'
+          ? [
+              {
+                title: t('jobs.clientType'),
+                icon: MonitorIcon,
+                value: <JobClientLabel clientInfo={data.clientInfo} withVersion />,
+              },
+            ]
+          : []),
         {
           title: '累计消耗',
           icon: CoinsIcon,

@@ -1,10 +1,10 @@
-import { UseQueryResult, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { EllipsisVerticalIcon as DotsHorizontalIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -29,8 +29,10 @@ import UserStatusBadge from '@/components/badge/user-status-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
 import { UserPointsTooltip } from '@/components/custom/user-points-tooltip'
 import UserLabel from '@/components/label/user-label'
-import { DataTable } from '@/components/query-table'
+import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { RemoteDataTable } from '@/components/query-table/remote'
+import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import {
   AlertDialog,
@@ -56,6 +58,8 @@ import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { USER_BAN_STATUS_REFETCH_INTERVAL } from '@/services/api/user-ban'
 import { userFieldKeys, visibleUserFields } from '@/services/user-fields'
 
+import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
+import useRemoteTableState from '@/hooks/use-remote-table-state'
 import { useUserFields } from '@/hooks/use-user-fields'
 
 import { atomUserInfo } from '@/utils/store'
@@ -76,16 +80,18 @@ const createToolbarConfig = (
   t: TFunction,
   labels: Record<string, string>
 ): DataTableToolbarConfig => ({
-  filterInput: { placeholder: t('userFields.searchPlaceholder'), key: 'name' },
+  globalSearch: { enabled: true, placeholder: t('accountDetail.table.filter.searchUser') },
   filterOptions: [
     {
       key: 'role',
       title: t('userTable.headers.role'),
       option: roles.map((role) => ({ ...role, label: t(`userTable.roles.${role.value}`) })),
+      remoteFacets: true,
     },
     {
       key: 'status',
       title: t('userTable.headers.status'),
+      remoteFacets: true,
       option: [
         { label: t('userFields.status.active'), value: ProjectStatus.Active.toString() },
         { label: t('userFields.status.inactive'), value: ProjectStatus.Inactive.toString() },
@@ -94,6 +100,7 @@ const createToolbarConfig = (
     {
       key: 'banned',
       title: t('userBan.status.header'),
+      remoteFacets: true,
       option: [
         { label: t('userBan.status.banned'), value: 'true' },
         { label: t('userBan.status.normal'), value: 'false' },
@@ -119,13 +126,7 @@ function UserList() {
   const fieldLabels = Object.fromEntries(userFieldKeys.map((key) => [key, fieldLabel(key)]))
   const queryClient = useQueryClient()
   const userInfo = useAtomValue(atomUserInfo)
-  const [editUser, setEditUser] = useState<AdminUserRow | null>(null)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [adjustUser, setAdjustUser] = useState<AdminUserRow | null>(null)
-  const [adjustDialogOpen, setAdjustDialogOpen] = useState(false)
-  const [banUser, setBanUser] = useState<AdminUserRow | null>(null)
-  const [banDialogOpen, setBanDialogOpen] = useState(false)
-  const [banDialogMode, setBanDialogMode] = useState<UserBanDialogMode>('ban')
+  const tableState = useRemoteTableState('admin_user')
   const toolbarConfig = createToolbarConfig(t, fieldLabels)
 
   const { data: billingStatus } = useQuery({
@@ -134,103 +135,92 @@ function UserList() {
   })
   const billingEnabled = billingStatus?.featureEnabled ?? false
 
-  const userQuery = useQuery({
-    queryKey: ['admin', 'userlist'],
-    queryFn: apiAdminUserList,
-    refetchInterval: USER_BAN_STATUS_REFETCH_INTERVAL,
-    select: (res): AdminUserRow[] =>
-      res.data.map((item) => ({
-        containerSysAdminEnabled: item.containerSysAdminEnabled,
-        id: item.id,
-        name: item.name,
-        createdAt: item.createdAt,
-        lastLoginAt: item.lastLoginAt,
-        role: item.role.toString(),
-        status: item.status.toString(),
-        banned: item.banned,
-        permanentBanned: item.permanentBanned,
-        bannedTimestamp: item.bannedTimestamp,
-        banRestrictions: item.banRestrictions,
-        extraBalance: item.extraBalance,
-        attributes: item.attributes,
-      })),
-  })
-
   const billingSummaryQuery = useQuery({
     queryKey: ['admin', 'users', 'billing-summary'],
     queryFn: () => apiAdminGetUserBillingSummary().then((res) => res.data),
     enabled: billingEnabled,
   })
 
-  const refetchUsers = userQuery.refetch
-  const refetchBilling = billingSummaryQuery.refetch
-
-  const mergedUserQuery = useMemo(
-    () =>
-      ({
-        data: (userQuery.data ?? []).map((user) => {
-          const summary = (billingSummaryQuery.data ?? []).find((item) => item.userId === user.id)
-          return {
-            ...user,
-            extraBalance: summary?.extraBalance ?? user.extraBalance,
-            periodFreeTotal: summary?.periodFreeTotal,
-            totalIssueAmount: summary?.totalIssueAmount,
-            totalAvailable: summary?.totalAvailable,
-          }
-        }),
-        isLoading:
-          fieldQuery.isPending ||
-          userQuery.isLoading ||
-          (billingEnabled && billingSummaryQuery.isLoading),
-        isError: userQuery.isError,
-        error: userQuery.isError
-          ? new Error(t('userFields.loadUsersError'))
-          : billingEnabled && billingSummaryQuery.isError
-            ? new Error(t('userFields.loadBillingError'))
-            : null,
-        dataUpdatedAt: Math.max(userQuery.dataUpdatedAt, billingSummaryQuery.dataUpdatedAt),
-        refetch: async () => {
-          const [result] = await Promise.all([
-            refetchUsers(),
-            ...(billingEnabled ? [refetchBilling()] : []),
-          ])
-          return result
-        },
-      }) as unknown as UseQueryResult<AdminUserRow[], Error>,
-    [
-      billingEnabled,
-      t,
-      fieldQuery.isPending,
-      billingSummaryQuery.data,
-      billingSummaryQuery.dataUpdatedAt,
-      billingSummaryQuery.isLoading,
-      billingSummaryQuery.isError,
-      refetchBilling,
-      userQuery.data,
-      userQuery.dataUpdatedAt,
-      userQuery.isLoading,
-      userQuery.isError,
-      refetchUsers,
-    ]
+  const summariesByUser = useMemo(
+    () => new Map(billingSummaryQuery.data?.map((entry) => [entry.userId, entry])),
+    [billingSummaryQuery.data]
   )
 
+  const userQuery = useQuery({
+    queryKey: buildRemoteQueryKey('admin-users', tableState.params),
+    queryFn: ({ signal }) => apiAdminUserList(tableState.params, signal),
+    refetchInterval: USER_BAN_STATUS_REFETCH_INTERVAL,
+    select: (res) => ({
+      ...res.data,
+      items: res.data.items.map((item): AdminUserRow => {
+        const summary = summariesByUser.get(item.id)
+        return {
+          ...item,
+          role: item.role.toString(),
+          status: item.status.toString(),
+          extraBalance: summary?.extraBalance ?? item.extraBalance,
+          periodFreeTotal: summary?.periodFreeTotal,
+          totalIssueAmount: summary?.totalIssueAmount,
+          totalAvailable: summary?.totalAvailable,
+        }
+      }),
+    }),
+    placeholderData: keepPreviousData,
+    enabled: !fieldQuery.isPending && !fieldQuery.isError,
+  })
+
+  const page = JSON.stringify(tableState.params)
+  const rows =
+    userQuery.isSuccess && !userQuery.isPlaceholderData ? userQuery.data.items : undefined
+  const [dialog, setDialog, checkDialogTarget] = useRemoteRowAction(
+    page,
+    userQuery,
+    (items, action: { kind: 'edit' | 'adjust' | UserBanDialogMode; user: AdminUserRow }) =>
+      items.some((row) => row.id === action.user.id && row.name === action.user.name)
+  )
+  const currentRows = useRef<{ page: string; users: AdminUserRow[] } | undefined>(undefined)
+  useLayoutEffect(() => {
+    currentRows.current = rows && { page, users: rows }
+    return () => {
+      currentRows.current = undefined
+    }
+  }, [page, rows])
+
+  const isPresent = (user: AdminUserRow, users?: AdminUserRow[]) =>
+    users?.some((row) => row.id === user.id && row.name === user.name)
+  const requireTarget = (owner: string, user: AdminUserRow) => {
+    const current = currentRows.current
+    if (current?.page !== owner || !isPresent(user, current.users)) {
+      throw new DOMException('User list changed', 'AbortError')
+    }
+  }
   const { mutate: deleteUser } = useMutation({
-    mutationFn: apiAdminUserDelete,
-    onSuccess: async (_, userName) => {
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] })
-      toast.success(t('userTable.deleteSuccess', { name: userName }))
+    mutationFn: ({ owner, user }: { owner: string; user: AdminUserRow }) => {
+      requireTarget(owner, user)
+      return apiAdminUserDelete(user.name)
+    },
+    onSuccess: async (_, { user }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] }),
+        queryClient.invalidateQueries({ queryKey: ['usersOutOfProject'] }),
+      ])
+      toast.success(t('userTable.deleteSuccess', { name: user.name }))
     },
   })
 
   const { mutate: updateRole } = useMutation({
-    mutationFn: ({ userName, role }: { userName: string; role: Role }) =>
-      apiAdminUserUpdateRole(userName, role),
+    mutationFn: ({ owner, user, role }: { owner: string; user: AdminUserRow; role: Role }) => {
+      requireTarget(owner, user)
+      return apiAdminUserUpdateRole(user.name, role)
+    },
     onSuccess: async (_, variables) => {
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'userlist'] })
-      toast.success(t('userTable.roleUpdateSuccess', { name: variables.userName }))
+      await queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-users'] })
+      toast.success(t('userTable.roleUpdateSuccess', { name: variables.user.name }))
     },
   })
 
+  const rowsActive = Boolean(rows)
   const columns = useMemo<ColumnDef<AdminUserRow>[]>(() => {
     const baseColumns: ColumnDef<AdminUserRow>[] = [
       {
@@ -247,6 +237,7 @@ function UserList() {
       ...visibleUserFields(fields).map(
         (key): ColumnDef<AdminUserRow> => ({
           id: key,
+          enableSorting: key === 'createdAt',
           accessorFn: (row) =>
             key === 'createdAt' || key === 'lastLoginAt' ? row[key] : row.attributes[key],
           header: ({ column }) => <DataTableColumnHeader column={column} title={fieldLabel(key)} />,
@@ -295,6 +286,7 @@ function UserList() {
           />
         ),
         filterFn: (row, id, value) => (value as string[]).includes(String(row.getValue(id))),
+        enableSorting: false,
       },
     ]
 
@@ -309,21 +301,26 @@ function UserList() {
         ),
         cell: ({ row }) =>
           row.original.totalAvailable === undefined ? (
-            <Button variant="ghost" onClick={() => void refetchBilling()}>
-              {t('userFields.billingUnavailable')}
-            </Button>
+            <span className="text-muted-foreground">
+              {t(
+                billingSummaryQuery.isPending
+                  ? 'common.loading'
+                  : 'accountDetail.table.billing.unavailable'
+              )}
+            </span>
           ) : (
             <UserPointsTooltip
               userName={row.original.name}
-              totalPoints={row.original.totalAvailable ?? 0}
-              extraPoints={row.original.extraBalance ?? 0}
-              periodFreePoints={row.original.periodFreeTotal ?? 0}
-              effectiveIssueAmount={row.original.totalIssueAmount ?? 0}
+              totalPoints={row.original.totalAvailable}
+              extraPoints={row.original.extraBalance}
+              periodFreePoints={row.original.periodFreeTotal}
+              effectiveIssueAmount={row.original.totalIssueAmount}
               showInlineBreakdown
               inlineVariant="minimal"
               fetchDetail
             />
           ),
+        enableSorting: false,
       })
     }
 
@@ -334,10 +331,15 @@ function UserList() {
         const user = row.original
         const isSelf = user.name === userInfo?.name
         return (
-          <AlertDialog>
-            <DropdownMenu>
+          <AlertDialog key={JSON.stringify([page, rowsActive])}>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-8 w-8 p-0" title={t('common.moreOptions')}>
+                <Button
+                  variant="ghost"
+                  className="h-8 w-8 p-0"
+                  disabled={!rowsActive}
+                  title={t('common.moreOptions')}
+                >
                   <DotsHorizontalIcon className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -347,8 +349,7 @@ function UserList() {
                 </DropdownMenuLabel>
                 <DropdownMenuItem
                   onClick={() => {
-                    setEditUser(user)
-                    setEditDialogOpen(true)
+                    setDialog({ kind: 'edit', user })
                   }}
                 >
                   {t('userTable.editInfo')}
@@ -356,11 +357,10 @@ function UserList() {
                 {billingEnabled && (
                   <DropdownMenuItem
                     onClick={() => {
-                      setAdjustUser(user)
-                      setAdjustDialogOpen(true)
+                      setDialog({ kind: 'adjust', user })
                     }}
                   >
-                    {t('userTable.adjustBalance.action', { defaultValue: '调整额外点数' })}
+                    {t('userTable.adjustBalance.action')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSub>
@@ -372,7 +372,7 @@ function UserList() {
                           key={role.value}
                           value={role.value}
                           onClick={() =>
-                            updateRole({ userName: user.name, role: Number(role.value) as Role })
+                            updateRole({ owner: page, user, role: Number(role.value) as Role })
                           }
                         >
                           {t(`userTable.roles.${role.value}`)}
@@ -385,9 +385,7 @@ function UserList() {
                   <>
                     <DropdownMenuItem
                       onClick={() => {
-                        setBanUser(user)
-                        setBanDialogMode('unban')
-                        setBanDialogOpen(true)
+                        setDialog({ kind: 'unban', user })
                       }}
                     >
                       {t('userBan.actions.unban')}
@@ -395,9 +393,7 @@ function UserList() {
                     {!user.permanentBanned && (
                       <DropdownMenuItem
                         onClick={() => {
-                          setBanUser(user)
-                          setBanDialogMode('extend')
-                          setBanDialogOpen(true)
+                          setDialog({ kind: 'extend', user })
                         }}
                       >
                         {t('userBan.actions.extend')}
@@ -408,9 +404,7 @@ function UserList() {
                   <DropdownMenuItem
                     disabled={isSelf}
                     onClick={() => {
-                      setBanUser(user)
-                      setBanDialogMode('ban')
-                      setBanDialogOpen(true)
+                      setDialog({ kind: 'ban', user })
                     }}
                   >
                     {t('userBan.actions.ban')}
@@ -437,7 +431,7 @@ function UserList() {
                   variant="destructive"
                   onClick={() => {
                     if (isSelf) showErrorToast(t('userTable.selfDeleteError'))
-                    else deleteUser(user.name)
+                    else deleteUser({ owner: page, user })
                   }}
                 >
                   {t('common.delete')}
@@ -451,13 +445,16 @@ function UserList() {
     return baseColumns
   }, [
     billingEnabled,
+    fields,
+    fieldLabel,
+    billingSummaryQuery.isPending,
     deleteUser,
+    page,
+    rowsActive,
+    setDialog,
     t,
     updateRole,
     userInfo?.name,
-    fields,
-    fieldLabel,
-    refetchBilling,
   ])
 
   if (fieldQuery.isError) {
@@ -471,26 +468,40 @@ function UserList() {
 
   return (
     <>
-      <DataTable
+      <RemoteDataTable
+        briefChildren={billingEnabled && <StatisticsQueryStatus query={billingSummaryQuery} />}
         info={{ title: t('userTable.title'), description: t('userTable.description') }}
-        storageKey="admin_user"
-        withI18n
-        query={mergedUserQuery}
+        query={userQuery}
+        state={tableState}
         columns={columns}
+        getRowId={(row) => String(row.id)}
         toolbarConfig={toolbarConfig}
       />
-      <UserEditDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} user={editUser} />
-      <UserAdjustBalanceDialog
-        open={adjustDialogOpen}
-        onOpenChange={setAdjustDialogOpen}
-        user={adjustUser}
-      />
-      <UserBanDialog
-        open={banDialogOpen}
-        onOpenChange={setBanDialogOpen}
-        user={banUser}
-        mode={banDialogMode}
-      />
+      {dialog?.kind === 'edit' && (
+        <UserEditDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          checkTarget={checkDialogTarget}
+        />
+      )}
+      {dialog?.kind === 'adjust' && billingEnabled && (
+        <UserAdjustBalanceDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          checkTarget={checkDialogTarget}
+        />
+      )}
+      {dialog && dialog.kind !== 'edit' && dialog.kind !== 'adjust' && (
+        <UserBanDialog
+          open
+          onOpenChange={() => setDialog(null)}
+          user={dialog.user}
+          mode={dialog.kind}
+          checkTarget={checkDialogTarget}
+        />
+      )}
     </>
   )
 }

@@ -42,8 +42,10 @@ idempotent and deployment stops instead of starting against an incompatible
 schema if a migration fails.
 
 Pull requests validate the Agent source, runtime image, and Helm templates.
-After a change is merged, GitHub Actions publishes the multi-architecture Agent
-image and the versioned Helm chart to GHCR. The repository intentionally does
+After a relevant change is merged into `main`, GitHub Actions publishes the
+multi-architecture Agent development image to GHCR. The Crater Helm chart is
+published only when an exact `vX.Y.Z` tag is pushed and its version matches
+`Chart.yaml`. The repository intentionally does
 not hold production cluster credentials; a GitOps controller or environment
 deployment workflow must apply the published chart to a production cluster.
 

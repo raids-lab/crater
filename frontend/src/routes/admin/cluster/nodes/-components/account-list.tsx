@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 // i18n-processed-v1.1.0
-import { useQuery } from '@tanstack/react-query'
-import React from 'react'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -26,20 +26,39 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import { apiAdminAccountList } from '@/services/api/account'
-import { IAccount } from '@/services/api/account'
+import type { IAccount } from '@/services/api/account'
 
 interface AccountSelectProps {
+  accounts: UseQueryResult<IAccount[]>
   value: string
   onChange: (value: string) => void
 }
 
-const AccountSelect: React.FC<AccountSelectProps> = ({ value, onChange }) => {
+export default function AccountSelect({ accounts, value, onChange }: AccountSelectProps) {
   const { t } = useTranslation()
-  const { data } = useQuery({
-    queryKey: ['admin', 'accounts'],
-    queryFn: apiAdminAccountList,
-  })
+  if (accounts.isError) {
+    return (
+      <div role="alert" className="flex items-center gap-2 text-sm">
+        {t('dataList.loadError')}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={accounts.isFetching}
+          onClick={() => void accounts.refetch()}
+        >
+          {t('dataList.retry')}
+        </Button>
+      </div>
+    )
+  }
+  if (accounts.isPending || accounts.data.length === 0) {
+    return (
+      <p role="status" className="text-muted-foreground text-sm">
+        {t(accounts.isPending ? 'common.loading' : 'accountSelect.empty')}
+      </p>
+    )
+  }
 
   return (
     <Select value={value} onValueChange={onChange}>
@@ -47,16 +66,12 @@ const AccountSelect: React.FC<AccountSelectProps> = ({ value, onChange }) => {
         <SelectValue placeholder={t('accountSelect.placeholder')} />
       </SelectTrigger>
       <SelectContent>
-        {data?.data
-          .filter((account: IAccount) => account.name !== 'default')
-          .map((account: IAccount) => (
-            <SelectItem key={account.name} value={account.name.toString()}>
-              {account.nickname}
-            </SelectItem>
-          ))}
+        {accounts.data.map((account) => (
+          <SelectItem key={account.name} value={account.name}>
+            {account.nickname || account.name}
+          </SelectItem>
+        ))}
       </SelectContent>
     </Select>
   )
 }
-
-export default AccountSelect

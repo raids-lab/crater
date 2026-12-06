@@ -20,6 +20,7 @@ import (
 	"github.com/raids-lab/crater/pkg/ceph"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/monitor"
+	"github.com/raids-lab/crater/pkg/storagequota"
 	"github.com/raids-lab/crater/pkg/util"
 )
 
@@ -176,6 +177,10 @@ func reconcileUserSpaceSize(
 		)
 		if err != nil {
 			return fmt.Errorf("read usage: %w", err)
+		}
+		size, err = storagequota.PersonalUsage(tx, user.ID, size)
+		if err != nil {
+			return fmt.Errorf("read staged upload usage: %w", err)
 		}
 		if err := upsertUserSpaceSize(tx, &user, size); err != nil {
 			return err

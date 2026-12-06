@@ -45,6 +45,15 @@ export enum JobType {
   OpenMPI = 'openmpi',
 }
 
+export type JobClientType = 'cli' | 'web' | 'unknown'
+
+export interface JobClientInfo {
+  type?: JobClientType
+  version?: string
+  os?: string
+  browser?: string
+}
+
 export const isInteracitveJob = (jobType: JobType) => {
   return jobType === JobType.Jupyter || jobType === JobType.WebIDE
 }
@@ -59,7 +68,9 @@ export interface IJobInfo {
   owner: string
   userInfo: IUserInfo
   jobType: JobType
+  clientInfo?: JobClientInfo | null
   queue: string
+  accountName: string
   status: JobPhase
   podGroupPhase?: PodGroupPhase
   createdAt: string
@@ -141,6 +152,15 @@ export const apiJobAllFacets = (params: RemoteTableParams, signal?: AbortSignal)
     searchParams: buildFacetSearchParams(toJobProtocol(params)),
     signal,
   })
+
+interface ActiveJobCounts {
+  running: number
+  waiting: number
+  activeUsers: number
+}
+
+export const apiJobActiveCounts = (signal?: AbortSignal) =>
+  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', { signal })
 
 export enum JobPhase {
   Prequeue = 'Prequeue',
@@ -443,6 +463,7 @@ export interface IJupyterDetail {
   userInfo: IUserInfo
   jobName: string
   jobType: JobType
+  clientInfo?: JobClientInfo | null
   retry: string
   queue: string
   status: JobPhase
@@ -746,17 +767,6 @@ export interface CronJobRecord {
   }
 }
 
-export interface CronJobRecordListReq {
-  name?: string[]
-  startTime?: string
-  endTime?: string
-  status?: string
-}
-
-export interface CronJobRecordListResp {
-  records: CronJobRecord[]
-}
-
 export const apiAdminCronJobNameList = () =>
   apiV1Post<IResponse<string[]>>('admin/operations/cronjob/config/name')
 
@@ -765,8 +775,21 @@ export const apiAdminCronJobRecordTimeRange = () =>
     'admin/operations/cronjob/record/time'
   )
 
-export const apiAdminCronJobRecordList = (param: CronJobRecordListReq) =>
-  apiV1Post<IResponse<CronJobRecordListResp>>('admin/operations/cronjob/record/list', param)
+export const apiAdminCronJobRecordPage = (
+  params: RemoteTableParams,
+  options: { startTime?: string; endTime?: string; scopeNames?: string[] },
+  signal?: AbortSignal
+) => {
+  const searchParams = buildRemoteSearchParams(params)
+  if (options.startTime) searchParams.set('start_time', options.startTime)
+  if (options.endTime) searchParams.set('end_time', options.endTime)
+  for (const name of options.scopeNames ?? []) searchParams.append('scope_name', name)
+
+  return apiV1Get<IResponse<IPage<CronJobRecord>>>('admin/operations/cronjob/record/list', {
+    searchParams,
+    signal,
+  })
+}
 
 export interface DeleteCronJobRecordsReq {
   id?: number[]
@@ -786,6 +809,9 @@ export interface GetCronjobConfigStatusRespItem {
   name: string
   status: CronJobConfigStatusType
   entry_id: number
+  scheduled?: boolean
+  next_run?: string
+  timezone: string
 }
 
 export type GetCronjobConfigStatusResp = Record<string, GetCronjobConfigStatusRespItem>
