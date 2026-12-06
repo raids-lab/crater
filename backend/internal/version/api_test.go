@@ -50,13 +50,19 @@ func TestAdminJobExecContractVersion(t *testing.T) {
 }
 
 func TestApprovalOrderSortContractVersion(t *testing.T) {
-	if APIVersion != 12 || MinSupportedCLIAPIVersion != 12 {
-		t.Fatalf("approval order sort contract = %d, minimum CLI = %d, want 12/12", APIVersion, MinSupportedCLIAPIVersion)
+	if APIVersion != 13 || MinSupportedCLIAPIVersion != 13 {
+		t.Fatalf("approval order sort contract = %d, minimum CLI = %d, want 13/13", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
 
 func TestCPUModelContractRemainsAvailable(t *testing.T) {
 	if APIVersion < 9 || MinSupportedCLIAPIVersion < 8 {
 		t.Fatalf("CPU model contract = %d, minimum CLI = %d, want >=9/>=8", APIVersion, MinSupportedCLIAPIVersion)
+	}
+}
+
+func TestUserFieldsContractVersion(t *testing.T) {
+	if APIVersion < 12 {
+		t.Fatal("user field configuration requires backend API v12 or newer")
 	}
 }

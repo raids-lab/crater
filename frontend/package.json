@@ -15,7 +15,8 @@
     "test:pagination": "node --experimental-strip-types --test src/services/query/pagination-cache.test.ts",
     "fix": "eslint . --fix",
     "eslint": "eslint . --max-warnings 0",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:user-fields": "node --experimental-strip-types --test tests/user-fields.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.97",

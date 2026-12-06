@@ -125,7 +125,7 @@ WebSocket 子协议为 `crater.exec.v1`。目标选择通过 `pod`、`container`
 
 后端定期发送 ping 保持空闲会话，写操作有超时。CLI 的 stdin/尺寸同步网络写入失败会停止相应发送协程，接收侧继续读取输出和最终退出帧；本地 stdin 读取失败或用户取消仍关闭会话。断连与取消会关闭 socket、stdin pipe 和尺寸队列，取消 Kubernetes exec；CLI 完成后取消输入读取并恢复终端。JSON 捕获限制在命令层实施，普通模式流式输出。
 
-后端与 CLI 的 `APIVersion` 为 12。API v9 提供节点详情的可选 `cpuModel` 字段，API v10 引入管理员作业 exec 的作用域和确认，API v11 提供数据库列表分页。旧后端缺少 `cpuModel` 时 CLI 将型号显示为 -。工单列表默认按创建时间、ID 依次倒序。CLI 在所有读取模式中显式请求 `sort=-createdAt`，API v11 后端已支持此排序和分页，因此 `MinSupportedBackendAPIVersion` 为 11。API v11 CLI 在全量读取后仍按状态重排，v12 后端将 `MinSupportedCLIAPIVersion` 设为 12。`job exec` 继续使用 API v7 引入的 WebSocket 接口。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
+后端与 CLI 的 `APIVersion` 为 13。API v9 提供节点详情的可选 `cpuModel` 字段，API v10 引入管理员作业 exec 的作用域和确认，API v11 提供数据库列表分页。旧后端缺少 `cpuModel` 时 CLI 将型号显示为 -。API v12 增加用户字段配置接口。API v13 将工单列表默认顺序统一为创建时间倒序，同一时间按 ID 倒序。CLI 在所有读取模式中显式请求 `sort=-createdAt`。API v12 后端支持该排序和用户字段接口，因此 `MinSupportedBackendAPIVersion` 为 12。v12 及更早 CLI 在全量读取后仍按状态重排，v13 后端将 `MinSupportedCLIAPIVersion` 设为 13。`job exec` 继续使用 API v7 引入的 WebSocket 接口。SSH 使用既有地址接口。`crater compatibility` 是单独执行的诊断命令，其他命令直接调用各自的接口并处理返回的错误。
 
 ## 列表分页
 

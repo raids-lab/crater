@@ -15,6 +15,8 @@
  */
 import type { ChatStatus, UIMessage } from 'ai'
 
+import type { AgentChatMessage } from '@/services/api/agent'
+
 export type AgentResponseOutcome = 'complete' | 'stopped' | 'failed'
 export type AgentProgressPhase =
   | AgentResponseOutcome
@@ -27,6 +29,12 @@ export type AgentProgressPhase =
 export type AgentResponseProgress = {
   phase: AgentProgressPhase
   messageID?: string
+  detail?: string
+}
+
+export function getSavedAgentFailure(message: AgentChatMessage): AgentResponseProgress | undefined {
+  if (message.role !== 'assistant' || message.run?.status !== 'failed') return undefined
+  return { phase: 'failed', messageID: message.id, detail: message.run.error }
 }
 
 const confirmationTools = new Set([

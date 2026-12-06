@@ -205,27 +205,27 @@ func TestAtomicJobApprovalContractCompatibility(t *testing.T) {
 	}
 }
 
-func TestUnifiedListContractCompatibility(t *testing.T) {
-	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10} {
+func TestUserFieldsContractCompatibility(t *testing.T) {
+	for _, backendVersion := range []int{3, 4, 5, 6, 7, 8, 9, 10, 11} {
 		if got := EvaluateCompatibility(backendVersion, 3); got != CompatibilityBackendTooOld {
 			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
 		}
 	}
-	if got := EvaluateCompatibility(11, 8); got != CompatibilityCompatible {
-		t.Fatalf("backend API 11: got %s, want compatible", got)
+	if got := EvaluateCompatibility(12, 8); got != CompatibilityCompatible {
+		t.Fatalf("backend API 12: got %s, want compatible", got)
 	}
 }
 
 func TestApprovalOrderSortContractCompatibility(t *testing.T) {
-	if APIVersion != 12 || MinSupportedBackendAPIVersion != 11 {
-		t.Fatalf("approval order sort contract = %d, minimum backend = %d, want 12/11", APIVersion, MinSupportedBackendAPIVersion)
+	if APIVersion != 13 || MinSupportedBackendAPIVersion != 12 {
+		t.Fatalf("approval order sort contract = %d, minimum backend = %d, want 13/12", APIVersion, MinSupportedBackendAPIVersion)
 	}
-	if got := EvaluateCompatibility(12, 12); got != CompatibilityCompatible {
-		t.Fatalf("backend API 12: got %s, want compatible", got)
+	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
+		t.Fatalf("backend API 13: got %s, want compatible", got)
 	}
-	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}, {11, 11}} {
-		if got := evaluateCompatibility(client.api, client.minimumBackend, 12, 12); got != CompatibilityCLITooOld {
-			t.Fatalf("CLI API %d with backend API 12: got %s, want CLI too old", client.api, got)
+	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}, {11, 11}, {12, 12}} {
+		if got := evaluateCompatibility(client.api, client.minimumBackend, 13, 13); got != CompatibilityCLITooOld {
+			t.Fatalf("CLI API %d with backend API 13: got %s, want CLI too old", client.api, got)
 		}
 	}
 }

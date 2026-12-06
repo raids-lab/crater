@@ -69,4 +69,9 @@ type PrometheusInterface interface {
 
 	// GetLeastUsedGPUJobList returns the least used GPU job list
 	GetLeastUsedGPUJobList(podName, _time, util string) int
+
+	// QueryGPUUsageWindows evaluates the cleanup and reminder windows at the same instant.
+	QueryGPUUsageWindows(ctx context.Context, namespace string, cleanupMinutes, reminderMinutes, limit int, at time.Time) (
+		cleanup, reminder GPUUsageWindow, err error,
+	)
 }
