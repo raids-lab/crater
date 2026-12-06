@@ -46,6 +46,9 @@ export const FileSelectDialog = ({
   allowSelectFile = true,
   isrw = false,
   title,
+  description,
+  rootPath,
+  triggerLabel,
   resourcePath = false,
 }: {
   value?: string
@@ -54,6 +57,9 @@ export const FileSelectDialog = ({
   allowSelectFile?: boolean
   isrw?: boolean
   title?: string
+  description?: string
+  rootPath?: string
+  triggerLabel?: string
   resourcePath?: boolean
 }) => {
   const { t } = useTranslation()
@@ -75,11 +81,19 @@ export const FileSelectDialog = ({
 
   return (
     <div>
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <Dialog
+        open={isDialogOpen}
+        onOpenChange={(next) => {
+          if (next && rootPath) setContent(undefined)
+          setIsDialogOpen(next)
+        }}
+      >
         <DialogTrigger asChild>
           <Button
+            type="button"
             variant="outline"
-            role="file-select"
+            role={triggerLabel ? undefined : 'file-select'}
+            aria-label={triggerLabel}
             className={cn(
               'focus:outline-primary w-full justify-between pr-4 pl-3 font-normal text-ellipsis whitespace-nowrap',
               !value && 'text-muted-foreground'
@@ -101,13 +115,17 @@ export const FileSelectDialog = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{title || t('fileSelectDialog.title')}</DialogTitle>
-            <DialogDescription>{t('fileSelectDialog.description')}</DialogDescription>
+            <DialogDescription>
+              {description ?? t('fileSelectDialog.description')}
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             <div className="border-input relative flex h-80 flex-col gap-2 rounded-md border shadow-xs">
               <Tree
                 className="h-full w-full shrink-0"
                 isrw={isrw}
+                rootPath={rootPath}
+                foldersOnly={!!rootPath && !allowSelectFile}
                 onSelectChange={(item) => {
                   setContent(item)
                 }}

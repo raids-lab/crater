@@ -107,7 +107,7 @@ func TestApprovalOrderSortBeforePagination(t *testing.T) {
 	statuses := []model.ApprovalOrderStatus{
 		model.ApprovalOrderStatusPending, model.ApprovalOrderStatusPending,
 		model.ApprovalOrderStatusPending, model.ApprovalOrderStatusApproved,
-		model.ApprovalOrderStatusRejected, model.ApprovalOrderStatusCancelled, "LegacyUnknown",
+		model.ApprovalOrderStatusRejected, model.ApprovalOrderStatusCancelled, "LegacyUnknown", model.ApprovalOrderStatusQueued,
 	}
 	for index, status := range statuses {
 		stamp := created.Add(time.Duration(index) * time.Hour)
@@ -118,7 +118,7 @@ func TestApprovalOrderSortBeforePagination(t *testing.T) {
 			stamp = created.Add(8 * time.Hour)
 		}
 		requireListSuccess(t, db.Create(&model.ApprovalOrder{
-			Model: gorm.Model{ID: []uint{901, 902, 903, 904, 905, 906, 907}[index], CreatedAt: stamp},
+			Model: gorm.Model{ID: []uint{901, 902, 903, 904, 905, 906, 907, 908}[index], CreatedAt: stamp},
 			Name:  "priority-fixture", CreatorID: 1, Status: status,
 		}).Error)
 	}
@@ -127,9 +127,9 @@ func TestApprovalOrderSortBeforePagination(t *testing.T) {
 		sort string
 		want []uint
 	}{
-		{"", []uint{905, 907, 906, 904, 903, 902, 901}},
-		{"status,-createdAt", []uint{903, 902, 901, 904, 905, 906, 907}},
-		{"-status,createdAt", []uint{907, 906, 905, 904, 901, 903, 902}},
+		{"", []uint{905, 908, 907, 906, 904, 903, 902, 901}},
+		{"status,-createdAt", []uint{903, 902, 901, 908, 904, 905, 906, 907}},
+		{"-status,createdAt", []uint{907, 906, 905, 904, 908, 901, 903, 902}},
 	} {
 		var got []uint
 		for page := 1; page <= 4; page++ {
@@ -139,7 +139,7 @@ func TestApprovalOrderSortBeforePagination(t *testing.T) {
 			var response resputil.Response[resputil.Page[ApprovalOrderResp]]
 			requireListSuccess(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 			requireListField(t, "recorder.Code", recorder.Code, http.StatusOK)
-			requireListField(t, "response.Data.Total", response.Data.Total, 7)
+			requireListField(t, "response.Data.Total", response.Data.Total, 8)
 			for _, item := range response.Data.Items {
 				got = append(got, item.ID)
 			}
@@ -165,7 +165,7 @@ func TestApprovalOrderSortBeforePagination(t *testing.T) {
 		got = append(got, row.ID)
 	}
 	requireListField(t, "recorder.Code", recorder.Code, http.StatusOK)
-	requireListSlice(t, got, []uint{905, 907, 906, 904, 903, 902, 901})
+	requireListSlice(t, got, []uint{905, 908, 907, 906, 904, 903, 902, 901})
 }
 
 func TestAdminApprovalOrderDefaultSortBeforePagination(t *testing.T) {
@@ -177,7 +177,7 @@ func TestAdminApprovalOrderDefaultSortBeforePagination(t *testing.T) {
 		model.ApprovalOrderStatusPending, model.ApprovalOrderStatusPending,
 		model.ApprovalOrderStatusApproved, model.ApprovalOrderStatusApproved,
 		model.ApprovalOrderStatusApproved, model.ApprovalOrderStatusRejected,
-		model.ApprovalOrderStatusCancelled, "LegacyUnknown",
+		model.ApprovalOrderStatusCancelled, "LegacyUnknown", model.ApprovalOrderStatusQueued,
 	} {
 		if err := db.Create(&model.ApprovalOrder{
 			Model: gorm.Model{ID: id, CreatedAt: base.Add(time.Duration(index) * time.Hour)},
@@ -191,10 +191,11 @@ func TestAdminApprovalOrderDefaultSortBeforePagination(t *testing.T) {
 		query, want string
 		total       int64
 	}{
-		{"page=1", "[107 106]", 8},
-		{"page=2", "[105 104]", 8},
-		{"page=4", "[101 100]", 8},
-		{"page=1&sort=-createdAt", "[107 106]", 8},
+		{"page=1", "[108 107]", 9},
+		{"page=2", "[106 105]", 9},
+		{"page=4", "[102 101]", 9},
+		{"page=1&sort=-createdAt", "[108 107]", 9},
+		{"page=1&status=Queued", "[108]", 1},
 		{"page=1&status=Approved&type=job", "[104 103]", 3},
 	} {
 		t.Run(tc.query, func(t *testing.T) {

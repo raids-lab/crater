@@ -39,7 +39,11 @@ import {
 import { CopyButton } from '@/components/button/copy-button'
 import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
-import { type ApprovalOrder, apiGetApprovalOrderPage } from '@/services/api/approvalorder'
+import {
+  type ApprovalOrder,
+  apiGetApprovalOrderPage,
+  isLiveUploadOrder,
+} from '@/services/api/approvalorder'
 import type { IPage } from '@/services/types'
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
@@ -65,6 +69,7 @@ function RouteComponent() {
     queryKey: buildRemoteQueryKey('approval-orders-me', tableState.params),
     queryFn: ({ signal }) =>
       apiGetApprovalOrderPage(tableState.params, false, signal).then((res) => res.data),
+    refetchInterval: ({ state }) => (state.data?.items.some(isLiveUploadOrder) ? 2_000 : false),
     placeholderData: keepPreviousData,
   })
 

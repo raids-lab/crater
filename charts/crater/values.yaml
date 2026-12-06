@@ -400,6 +400,13 @@ backendConfig:
   storage:
     # -- Additional exact public collection paths to block when registering or mounting resources. Subdirectories remain available.
     blockedPublicPaths: []
+    largeFileUpload:
+      # -- Maximum GiB reserved for one user's resumable uploads, including paused uploads.
+      maxStagingGiBPerUser: 100
+      # -- Maximum GiB reserved across all resumable uploads.
+      maxStagingGiBTotal: 1024
+      # -- Hard verification deadline per file, including copying and publication.
+      verificationTimeoutMinutes: 120
     reclaim:
       # -- Allow administrator-confirmed idle data reclaim after the database migration and backend and storage-server upgrade.
       enabled: true
