@@ -18,7 +18,7 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { apiClient, apiRequest, apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
@@ -141,12 +141,12 @@ export const apiGetDatasetPaged = (params: DatasetListParams, signal?: AbortSign
 }
 
 //因为table表单的query必须要返回数组，实际上数组里只有一个数据集的数据
-export const apiGetDatasetByID = (datasetID: number) =>
-  apiV1Get<IResponse<IDataset[]>>(`dataset/detail/${datasetID}`)
-
-// TODO: 后端需要修改接口，返回单个数据集而不是数组，管理员有单独的查询接口
-export const apiAdminGetDatasetByID = (datasetID: number) =>
-  apiV1Get<IResponse<IDataset[]>>(`dataset/detail/${datasetID}`)
+export const apiGetDatasetByID = (datasetID: number, signal: AbortSignal) =>
+  apiRequest(
+    () => apiClient.get(`v1/dataset/detail/${datasetID}`, { signal }).json<IResponse<IDataset[]>>(),
+    undefined,
+    'caller'
+  )
 
 export const apiAdminGetDatasetPaged = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IDataset>>>('admin/dataset/alldataset', {
