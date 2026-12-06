@@ -1,0 +1,36 @@
+---
+title: Configure User Registration Approval
+description: Manage registration and first-time LDAP approval, access checks, and upgrade or rollback procedures
+---
+
+User registration approval is available in **Platform Settings** and is disabled by default (`USER_APPROVAL_REQUIRED=false`).
+
+## Approval workflow and user states
+
+- **Pending (`1`)**: When approval is enabled, standard registration and first-time LDAP sign-in create a local user and default project membership. Administrator approval is required before sign-in succeeds.
+- **Active (`2`)**: An administrator approves the user on the **User Management** page to enable sign-in. Platform administrators are exempt from approval.
+- **Inactive (`3`)**: Disabled users cannot sign in or access platform endpoints.
+
+Approval targets the platform user ID, including for LDAP usernames containing `#` or `?`. The feature reuses the existing user status field and requires no database schema migration.
+
+## Toggle transitions and policy boundary
+
+- **Confirmation**: Disabling approval opens a confirmation dialog. Canceling sends no update, controls are disabled while saving, and failures trigger a reload of the server state.
+- **Disable and re-enable behavior**: New registrations become active when approval is disabled. Pending standard users activate on their next authentication. Re-enabling approval does not revoke access already granted.
+- **Effective boundary**: Registration and automatic activation use the setting they read. In-flight requests that have already read the previous value complete under that policy; subsequent reads use the new value. For a strict cutover, pause standard registration, first-time LDAP sign-in, and pending-user authentication at the entry point, drain in-flight requests, then change the setting and resume access.
+
+## Access enforcement and audit logging
+
+The main API, Storage service, and TensorBoard entry point check current database user status and role. A pending administrator demoted to a standard user is denied access with existing login tokens and TensorBoard cookies. Active users access their own TensorBoard under their current identity.
+
+User approval, automatic activation, and approval-setting changes each commit their operation log in the same transaction as the corresponding update. A failed audit write rolls back that update. **Operation Logs** supports these filters:
+
+- **Approve user** (`ApproveUser`): Administrator approval of a user.
+- **Update User Approval Config** (`UpdateUserApprovalConfig`): Operator, role, previous value, new value, and timestamp.
+- **Auto Activate User** (`AutoActivateUser`): Operator `system`, user ID, username, source `approval_disabled`, the policy used (`approvalRequired=false`), and timestamp.
+
+## Upgrade and rollback
+
+- **Upgrade order**: Older releases such as v1.4.5 ignore the new setting and continue creating active users. Enable approval after all Backend and Storage replicas are upgraded, TensorBoard authorization uses the new Backend, and verification succeeds. Keep approval disabled during mixed-version operation. To restrict admission during rollout, pause standard registration and first-time LDAP sign-in until the upgrade completes.
+- **Before rollback**: Keep approval enabled and individually approve pending users who should gain access. Preserve other users as pending, record their list, and restrict their access at the entry point until they can be approved after upgrading again. Disabling approval would activate pending users on authentication, so keep it enabled while preserving the pending list.
+- **Executing rollback**: Pause standard registration and related sign-in entry points, then drain in-flight requests before rolling back. Older releases ignore the setting and lack the approval interface. If approval remains required, keep those entry points paused until upgrading again and enabling approval.

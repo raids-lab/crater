@@ -177,7 +177,13 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/crater/main.go
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases ## Run lint, docs, and isolated service tests.
+pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+
+.PHONY: test-cron-cleanup
+test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -count=1 ./pkg/alert ./pkg/cleaner ./pkg/monitor ./pkg/cronjob ./internal/handler/operations \
+		-run '^Test(Cleanup|GPUUsageWindow|KubernetesPrecondition|LowGPUAny|SavedCleanupPolicy)'
 
 .PHONY: test-llm-config-audit
 test-llm-config-audit: ## Test secret-free LLM audit metadata without database initialization.
