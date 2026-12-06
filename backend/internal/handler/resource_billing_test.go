@@ -4,13 +4,19 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	v1 "k8s.io/api/core/v1"
+	kresource "k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -71,6 +77,86 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 				assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", resource.ID, 0)
 			}
 		})
+	}
+}
+
+func TestResourceBillingPriceUpdateAndSyncThroughAdminRoutes(t *testing.T) {
+	db := newBillingHandlerTestDB(t, "resource_price_put_and_sync")
+	if err := db.AutoMigrate(&model.Resource{}); err != nil {
+		t.Fatal(err)
+	}
+	configs := []model.SystemConfig{
+		{Key: model.ConfigKeyEnableBillingFeature, Value: "true"},
+		{Key: model.ConfigKeyEnableBillingActive, Value: "false"},
+	}
+	if err := db.Create(&configs).Error; err != nil {
+		t.Fatal(err)
+	}
+	cpu := model.Resource{ResourceName: "cpu", Label: "CPU", UnitPrice: service.BillingPointScale}
+	if err := db.Create(&cpu).Error; err != nil {
+		t.Fatal(err)
+	}
+	mgr := &ResourceMgr{
+		billingService: service.NewBillingService(query.Use(db)),
+		kubeClient: fake.NewSimpleClientset(&v1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: "billing-test-node"},
+			Status:     v1.NodeStatus{Allocatable: v1.ResourceList{v1.ResourceCPU: kresource.MustParse("8")}},
+		}),
+	}
+	router := gin.New()
+	mgr.RegisterProtected(router.Group("/v1/resources"))
+	admin := router.Group("/v1/admin/resources", func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: 1, RolePlatform: model.RoleAdmin})
+	}, middleware.AuthAdmin())
+	mgr.RegisterAdmin(admin)
+	requestResourceBillingWrite(t, router, http.MethodPut,
+		fmt.Sprintf("/v1/admin/resources/%d/billing/unit-price", cpu.ID), `{"unitPrice":2.50}`)
+	assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 2.5)
+	assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", cpu.ID, 0)
+	var saved model.Resource
+	if err := db.First(&saved, cpu.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.UnitPrice != service.BillingPointScale*5/2 {
+		t.Fatalf("stored price = %d", saved.UnitPrice)
+	}
+	for _, active := range []bool{true, false} {
+		if err := db.Model(&model.SystemConfig{}).Where("key = ?", model.ConfigKeyEnableBillingActive).
+			Update("value", strconv.FormatBool(active)).Error; err != nil {
+			t.Fatal(err)
+		}
+		userPrice := 0.0
+		if active {
+			userPrice = 2.5
+		}
+		assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 2.5)
+		assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", cpu.ID, userPrice)
+	}
+	requestResourceBillingWrite(t, router, http.MethodPost, "/v1/admin/resources/sync", "")
+	assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 2.5)
+	if err := db.First(&saved, cpu.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Amount != 8 {
+		t.Fatalf("synced CPU amount = %d, want 8", saved.Amount)
+	}
+}
+
+func requestResourceBillingWrite(t *testing.T, router http.Handler, method, path, body string) {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("%s %s returned %d: %s", method, path, recorder.Code, recorder.Body.String())
+	}
+	var response resputil.Response[any]
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != resputil.OK {
+		t.Fatalf("%s %s failed: %+v", method, path, response)
 	}
 }
 

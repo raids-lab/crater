@@ -44,6 +44,9 @@ importers:
       '@polkadot/util-crypto':
         specifier: ^13.5.4
         version: 13.5.4(@polkadot/util@13.5.4)
+      '@noble/hashes':
+        specifier: 1.8.0
+        version: 1.8.0
       '@radix-ui/react-accordion':
         specifier: ^1.2.11
         version: 1.2.11(@types/react-dom@19.1.7(@types/react@19.1.9))(@types/react@19.1.9)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
