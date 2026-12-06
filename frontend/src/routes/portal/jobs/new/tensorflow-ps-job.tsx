@@ -42,10 +42,12 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { jobFormGuidance, jobTensorboardLogDirField } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
+import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
 import FormExportButton from '@/components/form/form-export-button'
@@ -260,80 +262,106 @@ const agentFields = defineAgentFormFields<FormSchema>()([
   },
   {
     path: 'ps.replicas',
+    ...jobFormGuidance.replicas,
     label: 'craterAgent.formFields.psReplicas',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'ps.image.imageLink',
+    ...jobFormGuidance.image,
     label: 'craterAgent.formFields.psImage',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'ps.resource.cpu',
+    ...jobFormGuidance.cpu,
     label: 'craterAgent.formFields.psCpu',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'ps.resource.memory',
+    ...jobFormGuidance.memory,
     label: 'craterAgent.formFields.psMemory',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'ps.command',
+    ...jobFormGuidance.parallelCommand,
     label: 'craterAgent.formFields.psCommand',
+    valueType: 'script',
+  },
+  {
+    path: 'ps.workingDir',
+    ...jobFormGuidance.workingDir,
+    label: 'craterAgent.formFields.workingDirectory',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'worker.replicas',
+    ...jobFormGuidance.replicas,
     label: 'craterAgent.formFields.workerReplicas',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.image.imageLink',
+    ...jobFormGuidance.image,
     label: 'craterAgent.formFields.workerImage',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.cpu',
+    ...jobFormGuidance.cpu,
     label: 'craterAgent.formFields.workerCpu',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.memory',
+    ...jobFormGuidance.memory,
     label: 'craterAgent.formFields.workerMemory',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.gpu.count',
+    ...jobFormGuidance.gpuCount,
     label: 'craterAgent.formFields.workerAcceleratorCount',
     valueType: 'number',
     includeCurrentValue: true,
   },
   {
     path: 'worker.resource.gpu.model',
+    ...jobFormGuidance.gpuModel,
     label: 'craterAgent.formFields.workerAcceleratorModel',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'worker.command',
+    ...jobFormGuidance.parallelCommand,
     label: 'craterAgent.formFields.workerCommand',
+    valueType: 'script',
+  },
+  {
+    path: 'worker.workingDir',
+    ...jobFormGuidance.workingDir,
+    label: 'craterAgent.formFields.workingDirectory',
     valueType: 'string',
     includeCurrentValue: true,
   },
   {
     path: 'volumeMounts',
+    ...jobFormGuidance.mounts,
     label: 'craterAgent.formFields.volumeMounts',
     valueType: 'volume-mount-array',
+    includeCurrentValue: true,
   },
   { path: 'forwards', label: 'craterAgent.formFields.portForwarding', valueType: 'forward-array' },
   {
@@ -354,7 +382,21 @@ const agentFields = defineAgentFormFields<FormSchema>()([
     valueType: 'string',
     includeCurrentValue: true,
   },
-  { path: 'nodeSelector.nodes', label: 'craterAgent.formFields.nodes', valueType: 'string-array' },
+  {
+    path: 'nodeSelector.nodes',
+    ...jobFormGuidance.nodes,
+    label: 'craterAgent.formFields.nodes',
+    valueType: 'string-array',
+    includeCurrentValue: true,
+  },
+  {
+    path: 'envs',
+    ...jobFormGuidance.environment,
+    label: 'craterAgent.formFields.environmentVariables',
+    valueType: 'env-array',
+    description: 'Adds or updates ordinary variables by name; existing variables are preserved.',
+  },
+  jobTensorboardLogDirField,
 ])
 
 const dataProcessor = (data: FormSchema) => {
@@ -407,7 +449,14 @@ function RouteComponent() {
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { mutate: createTask, isPending } = useMutation({
+  const { captureJobSubmissionScope, attachCreatedJob } = useAgentJobSubmission()
+  const {
+    mutate: createTask,
+    isPending,
+    status,
+    error,
+  } = useMutation({
+    onMutate: captureJobSubmissionScope,
     mutationFn: (values: FormSchema) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
@@ -443,7 +492,8 @@ function RouteComponent() {
         forwards: values.forwards,
       })
     },
-    onSuccess: async (_, { jobName: taskname }) => {
+    onSuccess: async (response, { jobName: taskname }, submissionScope) => {
+      attachCreatedJob(response, submissionScope)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job'] }),
         queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
@@ -526,6 +576,7 @@ function RouteComponent() {
     capability: agentFormCapabilities.tensorflowJob,
     fields: agentFields,
     form,
+    submission: { status, error },
   })
 
   // 2. Define a submit handler.

@@ -1,8 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef } from 'react'
-import type { FieldPath, FieldPathValue, FieldValues, UseFormReturn } from 'react-hook-form'
+import {
+  type FieldPath,
+  type FieldPathValue,
+  type FieldValues,
+  type UseFormReturn,
+  get,
+} from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -10,25 +16,49 @@ import type {
   AgentFormFieldDescriptor,
   AgentFormOption,
   AgentFormOptionSet,
+  AgentFormPatch,
   AgentFormRuntime,
 } from '@/components/agent/agent-context'
 
 import { type Resource, apiResourceList } from '@/services/api/resource'
 import { queryBaseImages } from '@/services/query/image'
 
-import { atomAgentFormRuntime } from '@/utils/store'
+import { atomAgentFormRuntime, atomUserContext } from '@/utils/store'
 
-import { matchesValueType } from './form-patch-values'
+import {
+  type AgentSubmissionState,
+  getAgentFieldErrorCode,
+  getAgentSubmissionFeedback,
+} from './agent-form-feedback'
+import {
+  matchesValueType,
+  mergeAgentEnvironment,
+  preservePrivateAgentMounts,
+  projectAgentFormValue,
+} from './form-patch-values'
+
+interface AgentFormAdapter {
+  snapshot?: () => Record<string, unknown>
+  options?: () => Record<string, AgentFormOptionSet>
+  optionsLoading?: boolean
+  optionsError?: boolean
+  retryOptions?: () => Promise<unknown>
+  preparePatches?: (patches: readonly AgentFormPatch[]) => Promise<readonly AgentFormPatch[]>
+}
+
+type AgentFormFieldRegistration = AgentFormFieldDescriptor & { includeCurrentValue?: boolean }
 
 interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   capability: AgentFormCapability
-  fields: readonly AgentFormFieldDescriptor[]
+  fields: readonly AgentFormFieldRegistration[]
   form: UseFormReturn<TValues>
+  adapter?: AgentFormAdapter
+  submission?: AgentSubmissionState
 }
 
 export function defineAgentFormFields<TValues extends FieldValues>() {
   return <TPath extends FieldPath<TValues>>(
-    fields: readonly (AgentFormFieldDescriptor & { path: TPath })[]
+    fields: readonly (AgentFormFieldRegistration & { path: TPath })[]
   ) => fields
 }
 
@@ -36,11 +66,18 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   capability,
   fields,
   form,
+  adapter,
+  submission,
 }: UseAgentFormCapabilityOptions<TValues>) {
   const setRuntime = useSetAtom(atomAgentFormRuntime)
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
+  const account = useAtomValue(atomUserContext)?.queue
   const isJobForm = capability.id.startsWith('job.')
+  const adapterRef = useRef(adapter)
+  adapterRef.current = adapter
+  const submissionRef = useRef(submission)
+  submissionRef.current = submission
   const {
     data: resourceResponse,
     isError: resourceError,
@@ -73,25 +110,86 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     const imageFields = fields.filter((field) => field.path.endsWith('.image.imageLink'))
     const runtime: AgentFormRuntime = {
       instanceId: crypto.randomUUID(),
+      account,
       capability: { ...capability, route: pathname },
-      fields: fields.map((field) => ({ ...field, label: t(field.label) })),
-      snapshot: () =>
-        Object.fromEntries(
+      fields: fields.map((field) => ({
+        path: field.path,
+        label: t(field.label),
+        valueType: field.valueType,
+        description: field.description,
+        usageGuide: field.usageGuide ? t(field.usageGuide) : undefined,
+        examples: field.examples,
+        dependencies: field.dependencies ? t(field.dependencies) : undefined,
+        constraints: field.constraints
+          ? {
+              ...field.constraints,
+              unit: field.constraints.unit ? t(field.constraints.unit) : undefined,
+              format: field.constraints.format ? t(field.constraints.format) : undefined,
+            }
+          : undefined,
+      })),
+      snapshot: () => {
+        const values = Object.fromEntries(
           fields
-            .filter((field) => field.includeCurrentValue)
-            .map((field) => [field.path, form.getValues(field.path as FieldPath<TValues>)])
-        ),
+            .filter(
+              (field) =>
+                field.includeCurrentValue &&
+                field.valueType !== 'env-array' &&
+                field.valueType !== 'script'
+            )
+            .map((field) => [
+              field.path,
+              projectAgentFormValue(
+                field.valueType,
+                form.getValues(field.path as FieldPath<TValues>)
+              ),
+            ])
+        )
+        return boundedCurrentValues({ ...values, ...adapterRef.current?.snapshot?.() })
+      },
+      defaultValuePaths: (values) =>
+        Object.entries(values)
+          .filter(
+            ([path, value]) =>
+              JSON.stringify(value) ===
+              JSON.stringify(
+                projectAgentFormValue(
+                  allowedFields.get(path)?.valueType,
+                  get(form.formState.defaultValues, path)
+                )
+              )
+          )
+          .map(([path]) => path),
+      feedback: () => {
+        const fieldErrors = fields
+          .flatMap(({ path }) => {
+            const code = getAgentFieldErrorCode(
+              path,
+              form.getFieldState(path as FieldPath<TValues>).error
+            )
+            return code ? [{ path, code }] : []
+          })
+          .slice(0, 16)
+        const latestSubmission = getAgentSubmissionFeedback(submissionRef.current)
+        return fieldErrors.length || latestSubmission
+          ? { fieldErrors, submission: latestSubmission }
+          : undefined
+      },
       optionsReady: () =>
+        !adapterRef.current?.optionsLoading &&
+        !adapterRef.current?.optionsError &&
         (gpuFields.length === 0 ||
           (resourcesRef.current !== undefined && !resourceErrorRef.current)) &&
         (imageFields.length === 0 || (imagesRef.current !== undefined && !imageErrorRef.current)),
       optionsStatus: () => {
         if (
+          adapterRef.current?.optionsError ||
           (gpuFields.length > 0 && resourceErrorRef.current) ||
           (imageFields.length > 0 && imageErrorRef.current)
         )
           return 'error'
         if (
+          adapterRef.current?.optionsLoading ||
           (gpuFields.length > 0 && resourcesRef.current === undefined) ||
           (imageFields.length > 0 && imagesRef.current === undefined)
         )
@@ -100,6 +198,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
       },
       retryOptions: async () => {
         await Promise.all([
+          adapterRef.current?.retryOptions?.(),
           ...(gpuFields.length > 0 ? [refetchResources()] : []),
           ...(imageFields.length > 0 ? [refetchImages()] : []),
         ])
@@ -113,7 +212,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           ? [t('craterAgent.gpuDependenciesReset')]
           : [],
       options: () => {
-        const options: Record<string, AgentFormOptionSet> = {}
+        const options: Record<string, AgentFormOptionSet> = adapterRef.current?.options?.() ?? {}
         const gpuItems = resourcesRef.current
           ?.filter((resource) => resource.amountSingleMax > 0 && resource.name.length <= 512)
           .map((resource) => ({
@@ -132,25 +231,27 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           (200 * 1024) / Math.max(1, gpuFields.length + imageFields.length)
         )
         for (const field of gpuFields) {
-          if (gpuItems) options[field.path] = boundedOptions(gpuItems, perFieldBudget)
+          options[field.path] = boundedOptions(gpuItems, resourceErrorRef.current, perFieldBudget)
         }
         for (const field of imageFields) {
-          if (imageItems) options[field.path] = boundedOptions(imageItems, perFieldBudget)
+          options[field.path] = boundedOptions(imageItems, imageErrorRef.current, perFieldBudget)
         }
         return options
       },
       apply: async (patches, beforeApply) => {
-        const validatedPatches = patches.map((patch) => {
-          const field = allowedFields.get(patch.path)
-          if (!field || !matchesValueType(patch.value, field.valueType)) return undefined
-          return { patch, path: patch.path as FieldPath<TValues> }
-        })
-        if (validatedPatches.some((patch) => patch === undefined)) return []
+        if (
+          patches.some((patch) => {
+            const field = allowedFields.get(patch.path)
+            return !field || !matchesValueType(patch.value, field.valueType)
+          })
+        )
+          return []
 
+        const preparePatches = adapterRef.current?.preparePatches
+        const prepared = preparePatches ? await preparePatches(patches) : patches
         const changes: { path: FieldPath<TValues>; value: unknown }[] = []
-        for (const validated of validatedPatches) {
-          if (!validated) continue
-          const { patch, path } = validated
+        for (const patch of prepared) {
+          const path = patch.path as FieldPath<TValues>
           if (path.endsWith('.resource.gpu.model')) {
             const options = resourcesRef.current
               ?.filter((resource) => resource.amountSingleMax > 0)
@@ -167,6 +268,14 @@ export function useAgentFormCapability<TValues extends FieldValues>({
                 imageLink: selected.detail?.imageLink ?? selected.value,
                 archs: selected.detail?.archs ?? [],
               },
+            })
+          } else if (allowedFields.get(path)?.valueType === 'env-array') {
+            const updates = patch.value as { name: string; value: string }[]
+            changes.push({ path, value: mergeAgentEnvironment(form.getValues(path), updates) })
+          } else if (allowedFields.get(path)?.valueType === 'volume-mount-array') {
+            changes.push({
+              path,
+              value: preservePrivateAgentMounts(form.getValues(path), patch.value as unknown[]),
             })
           } else {
             changes.push({ path, value: patch.value })
@@ -200,7 +309,22 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     }
     setRuntime(runtime)
     return () => setRuntime((current) => (current === runtime ? undefined : current))
-  }, [capability, fields, form, setRuntime, t, pathname, refetchResources, refetchImages])
+  }, [capability, fields, form, setRuntime, t, pathname, account, refetchResources, refetchImages])
+}
+
+function boundedCurrentValues(values: Record<string, unknown>): Record<string, unknown> {
+  // Match the Go page context's per-value and aggregate JSON limits.
+  const encoder = new TextEncoder()
+  let totalBytes = 0
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => {
+      if (value === undefined) return false
+      const bytes = encoder.encode(JSON.stringify(value)).length
+      if (bytes > 8 * 1024 || totalBytes + bytes > 32 * 1024) return false
+      totalBytes += bytes
+      return true
+    })
+  )
 }
 
 function imageOptionScore(option: AgentFormOption): number {
@@ -212,7 +336,13 @@ function imageOptionScore(option: AgentFormOption): number {
   )
 }
 
-function boundedOptions(items: AgentFormOption[], byteBudget: number): AgentFormOptionSet {
+function boundedOptions(
+  items: AgentFormOption[] | undefined,
+  error: boolean,
+  byteBudget: number
+): AgentFormOptionSet {
+  if (error) return { items: [], total: 0, status: 'error' }
+  if (!items) return { items: [], total: 0, status: 'loading' }
   const selected: AgentFormOption[] = []
   const encoder = new TextEncoder()
   let usedBytes = 0

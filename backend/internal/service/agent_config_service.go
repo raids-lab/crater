@@ -29,7 +29,8 @@ const (
 
 type EffectiveLLMConfig struct {
 	LLMConfig
-	Source LLMConfigSource
+	Source      LLMConfigSource
+	UsingBackup bool
 }
 
 type PersonalLLMConfigStatus struct {
@@ -121,7 +122,7 @@ func (s *AgentConfigService) ResolveEffectiveConfig(
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load platform LLM configuration")
 	}
 	if isCompleteLLMConfig(platform) {
-		return &EffectiveLLMConfig{LLMConfig: *platform, Source: LLMConfigSourcePlatform}, nil
+		return &EffectiveLLMConfig{LLMConfig: *platform, Source: LLMConfigSourcePlatform, UsingBackup: found}, nil
 	}
 	return nil, bizerr.ServiceError.ServiceUnavailable.New(
 		"LLM is not configured. Configure a personal model or contact an administrator.",
@@ -248,8 +249,12 @@ func (s *AgentConfigService) getPersonalConfig(
 	userID uint,
 ) (*LLMConfig, bool, error) {
 	record, found, err := s.getPersonalConfigRecord(ctx, userID)
-	if err != nil || !found || strings.TrimSpace(record.EncryptedAPIKey) == "" {
+	if err != nil || !found {
 		return nil, false, err
+	}
+	config := &LLMConfig{BaseURL: record.BaseURL, ModelName: record.ModelName}
+	if strings.TrimSpace(record.EncryptedAPIKey) == "" {
+		return config, true, nil
 	}
 	keys, err := s.agentDecryptionKeys()
 	if err != nil {
@@ -262,7 +267,8 @@ func (s *AgentConfigService) getPersonalConfig(
 	if err != nil {
 		return nil, false, bizerr.Internal.ServiceError.Wrap(err, "failed to decrypt personal API key")
 	}
-	return &LLMConfig{BaseURL: record.BaseURL, APIKey: apiKey, ModelName: record.ModelName}, true, nil
+	config.APIKey = apiKey
+	return config, true, nil
 }
 
 func validatePersonalLLMConfig(cfg *LLMConfig) error {

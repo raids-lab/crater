@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/constants"
 )
 
 const autoApprovalReason = "without review, approved by system"
@@ -196,6 +198,7 @@ type ApprovalOrderResp struct {
 	Type          model.ApprovalOrderType    `json:"type"`
 	Status        model.ApprovalOrderStatus  `json:"status"`
 	Withdrawn     bool                       `json:"withdrawn,omitempty"`
+	Editable      *bool                      `json:"editable,omitempty"`
 	Content       model.ApprovalOrderContent `json:"content"`
 	UploadSession *FileUploadSessionResp     `json:"uploadSession,omitempty"`
 	ReviewNotes   string                     `json:"reviewNotes"`
@@ -245,7 +248,7 @@ type ApprovalOrderreq struct {
 // swagger
 //
 //	@Summary		创建审批工单
-//	@Description	创建新的审批工单
+//	@Description	创建新的审批工单，作业工单关联本人在活动账户中的作业
 //	@Tags			approvalorder
 //	@Accept			json
 //	@Produce		json
@@ -253,6 +256,7 @@ type ApprovalOrderreq struct {
 //	@Param			body body ApprovalOrderreq true "审批工单信息"
 //	@Success		200 {object} resputil.Response[any] "大文件上传返回包含工单 id 的对象，其他类型返回消息"
 //	@Failure		400 {object} resputil.Response[any] "请求参数错误"
+//	@Failure		404 {object} resputil.Response[any] "关联作业未找到"
 //	@Failure		500 {object} resputil.Response[any] "服务器错误"
 //	@Router			/v1/approvalorder [post]
 func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
@@ -273,26 +277,6 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 	if req.Type == model.ApprovalOrderTypeLargeFileUpload {
 		mgr.createLargeFileUploadOrder(c, &req, token.UserID)
 		return
-	}
-
-	if req.Type == model.ApprovalOrderTypeJob {
-		// Reject inactive jobs before attempting automatic approval.
-		jobDB := query.Job
-		job, err := jobDB.WithContext(c.Request.Context()).Where(jobDB.JobName.Eq(req.Name)).First()
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "job not found"))
-				return
-			}
-			klog.Errorf("failed to query job for approval order, userID: %d, jobName: %s, err: %v",
-				token.UserID, req.Name, err)
-			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to query target job"))
-			return
-		}
-		if !mgr.isJobRunning(job.Status) {
-			resputil.HandleError(c, errApprovalOrderJobInactive)
-			return
-		}
 	}
 
 	// 2. 检查是否满足自动审批条件
@@ -316,12 +300,8 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 		CreatorID: token.UserID,
 	}
 
-	if err := mgr.createApprovalOrder(c.Request.Context(), query.Q, &order, canAutoApprove); err != nil {
-		if errors.Is(err, errApprovalOrderJobInactive) || errors.Is(err, gorm.ErrRecordNotFound) {
-			resputil.HandleError(c, errApprovalOrderJobInactive)
-			return
-		}
-		if errors.Is(err, bizerr.Conflict.Base) || errors.Is(err, bizerr.BadRequest.Base) {
+	if err := mgr.createApprovalOrder(c.Request.Context(), query.Q, token.AccountID, &order, canAutoApprove); err != nil {
+		if errors.Is(err, bizerr.Conflict.Base) || errors.Is(err, bizerr.BadRequest.Base) || errors.Is(err, bizerr.NotFound.Base) {
 			resputil.HandleError(c, err)
 			return
 		}
@@ -329,6 +309,7 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to create approval order"))
 		return
 	}
+	recordApprovalOrderOperation(c, constants.OpTypeSubmitApprovalOrder, &order, "")
 
 	message := "create approvalorder successfully"
 	if order.Status == model.ApprovalOrderStatusApproved {
@@ -340,8 +321,39 @@ func (mgr *ApprovalOrderMgr) CreateApprovalOrder(c *gin.Context) {
 
 var errApprovalOrderJobInactive = bizerr.BadRequest.ParameterError.New("cannot create approval order for an inactive job")
 
+func (mgr *ApprovalOrderMgr) checkApprovalOrderJob(
+	ctx context.Context, q *query.Query, userID, accountID uint, name string, lock bool,
+) error {
+	job, err := loadOwnedApprovalJob(ctx, q, userID, accountID, name, lock)
+	if err != nil {
+		return err
+	}
+	if !mgr.isJobRunning(job.Status) {
+		return errApprovalOrderJobInactive
+	}
+	return nil
+}
+
+func loadOwnedApprovalJob(
+	ctx context.Context, q *query.Query, userID, accountID uint, name string, lock bool,
+) (*model.Job, error) {
+	j := q.Job
+	target := j.WithContext(ctx).Where(j.JobName.Eq(name), j.UserID.Eq(userID), j.AccountID.Eq(accountID))
+	if lock {
+		target = target.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	job, err := target.First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, bizerr.NotFound.DataBaseNotFound.Wrap(err, "job not found in the active account")
+	}
+	if err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load target job")
+	}
+	return job, nil
+}
+
 func (mgr *ApprovalOrderMgr) createApprovalOrder(
-	ctx context.Context, q *query.Query, order *model.ApprovalOrder, canAutoApprove bool,
+	ctx context.Context, q *query.Query, accountID uint, order *model.ApprovalOrder, canAutoApprove bool,
 ) error {
 	if order.Type != model.ApprovalOrderTypeJob {
 		return q.ApprovalOrder.WithContext(ctx).Create(order)
@@ -350,14 +362,8 @@ func (mgr *ApprovalOrderMgr) createApprovalOrder(
 	return q.TransactionWithContext(ctx, func(tx *query.Query) error {
 		// Hold the job row lock through the status check, lock extension, and order
 		// insertion so a rejected or failed request cannot leave an unrecorded extension.
-		j := tx.Job
-		job, err := j.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(j.JobName.Eq(order.Name)).First()
-		if err != nil {
+		if err := mgr.checkApprovalOrderJob(ctx, tx, order.CreatorID, accountID, order.Name, true); err != nil {
 			return err
-		}
-		if !mgr.isJobRunning(job.Status) {
-			return errApprovalOrderJobInactive
 		}
 		if canAutoApprove {
 			content := order.Content.Data()
@@ -416,14 +422,18 @@ type ApprovalOrderIDReq struct {
 // swagger
 //
 //	@Summary		更新审批工单
-//	@Description	更新现有的审批工单
+//	@Description	创建者更新待审批工单。更换关联作业时检查本人及活动账户范围。
 //	@Tags			approvalorder
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
+//	@Param			id path int true "工单ID"
 //	@Param			body body UpdateApprovalOrder true "审批工单信息"
 //	@Success		200 {object} resputil.Response[string] "成功返回值描述"
 //	@Failure		400 {object} resputil.Response[any] "请求参数错误"
+//	@Failure		403 {object} resputil.Response[any] "工单无权编辑"
+//	@Failure		404 {object} resputil.Response[any] "工单或关联作业未找到"
+//	@Failure		409 {object} resputil.Response[any] "工单当前状态不可编辑"
 //	@Failure		500 {object} resputil.Response[any] "服务器错误"
 //	@Router			/v1/approvalorder/{id} [put]
 func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
@@ -456,27 +466,8 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 		return
 	}
 
-	if existingOrder.CreatorID != token.UserID {
-		klog.Warningf("permission denied: user %d attempted to update order %d owned by %d",
-			token.UserID, orderID.ID, existingOrder.CreatorID)
-		resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("permission denied to update this approval order"))
-		return
-	}
-
-	if existingOrder.Status != model.ApprovalOrderStatusPending {
-		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("only pending approval orders can be updated"))
-		return
-	}
-
-	if existingOrder.Type == model.ApprovalOrderTypeLargeFileUpload || req.Type == model.ApprovalOrderTypeLargeFileUpload {
-		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("submit a new large file upload order to change its details"))
-		return
-	}
-
-	if req.Status != "" && req.Status != model.ApprovalOrderStatusPending {
-		klog.Warningf("permission denied: user %d attempted to change order %d status to %s",
-			token.UserID, orderID.ID, req.Status)
-		resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("permission denied to review approval orders"))
+	if err := mgr.checkApprovalOrderEdit(c.Request.Context(), token, existingOrder, &req); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
 
@@ -493,7 +484,8 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 	}
 
 	info, err := ao.WithContext(c.Request.Context()).
-		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending))).
+		Where(ao.ID.Eq(orderID.ID), ao.Status.Eq(string(model.ApprovalOrderStatusPending)),
+			ao.Name.Eq(existingOrder.Name), ao.Type.Eq(string(existingOrder.Type))).
 		Updates(&order)
 	if err != nil {
 		klog.Errorf("failed to update approval order, userID: %d, err: %v", token.UserID, err)
@@ -501,11 +493,49 @@ func (mgr *ApprovalOrderMgr) UpdateApprovalOrder(c *gin.Context) {
 		return
 	}
 	if info.RowsAffected == 0 {
-		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("only pending approval orders can be updated"))
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("approval order changed while editing"))
 		return
 	}
+	order.ID = orderID.ID
+	recordApprovalOrderOperation(c, constants.OpTypeEditApprovalOrder, &order, existingOrder.Status)
 	klog.Infof("updated approval order successfully, affected rows: %d", info.RowsAffected)
 	resputil.Success(c, "update approvalorder successfully")
+}
+
+func (mgr *ApprovalOrderMgr) checkApprovalOrderEdit(
+	ctx context.Context, token util.JWTMessage, order *model.ApprovalOrder, req *UpdateApprovalOrder,
+) error {
+	switch {
+	case order.CreatorID != token.UserID:
+		return bizerr.Forbidden.PermissionDenied.New("permission denied to update this approval order")
+	case order.Status != model.ApprovalOrderStatusPending:
+		return bizerr.Conflict.ResourceStatusError.New("only pending approval orders can be updated")
+	case order.Type == model.ApprovalOrderTypeLargeFileUpload || req.Type == model.ApprovalOrderTypeLargeFileUpload:
+		return bizerr.BadRequest.ParameterError.New("submit a new large file upload order to change its details")
+	case req.Status != "" && req.Status != model.ApprovalOrderStatusPending:
+		return bizerr.Forbidden.PermissionDenied.New("permission denied to review approval orders")
+	}
+	if order.Type == model.ApprovalOrderTypeJob {
+		if _, err := loadOwnedApprovalJob(ctx, query.Q, token.UserID, token.AccountID, order.Name, false); err != nil {
+			return err
+		}
+	}
+	if req.Type == model.ApprovalOrderTypeJob && (order.Type != req.Type || order.Name != req.Name) {
+		return mgr.checkApprovalOrderJob(ctx, query.Q, token.UserID, token.AccountID, req.Name, false)
+	}
+	return nil
+}
+
+func approvalOrderEditable(ctx context.Context, userID, accountID uint, order *model.ApprovalOrder) bool {
+	if order.CreatorID != userID || approvalOrderDisplayStatus(order) != model.ApprovalOrderStatusPending ||
+		order.Type == model.ApprovalOrderTypeLargeFileUpload {
+		return false
+	}
+	if order.Type == model.ApprovalOrderTypeJob {
+		_, err := loadOwnedApprovalJob(ctx, query.Q, userID, accountID, order.Name, false)
+		return err == nil
+	}
+	return true
 }
 
 // swagger
@@ -583,8 +613,8 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 
 // swagger
 //
-//	@Summary		删除审批工单
-//	@Description	删除指定的审批工单
+//	@Summary		撤回审批工单
+//	@Description	创建者撤回待审批工单，或撤回允许取消的大文件上传申请。
 //	@Tags			approvalorder
 //	@Accept			json
 //	@Produce		json
@@ -592,10 +622,13 @@ func (mgr *ApprovalOrderMgr) ReviewApprovalOrderAdmin(c *gin.Context) {
 //	@Param			id path int true "工单ID"
 //	@Success		200 {object} resputil.Response[string] "成功返回值描述"
 //	@Failure		400 {object} resputil.Response[any] "请求参数错误"
+//	@Failure		403 {object} resputil.Response[any] "工单无权撤回"
+//	@Failure		404 {object} resputil.Response[any] "工单未找到或已撤回"
+//	@Failure		409 {object} resputil.Response[any] "工单当前状态不可撤回"
 //	@Failure		500 {object} resputil.Response[any] "服务器错误"
 //	@Router			/v1/approvalorder/{id} [delete]
 //
-// DeleteApprovalOrder 用户删除指定的审批工单
+// DeleteApprovalOrder 撤回当前用户的指定审批工单。
 func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 	// 1. 获取当前用户信息
 	token := util.GetToken(c)
@@ -618,9 +651,12 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 	existingOrder, err := ao.WithContext(c.Request.Context()).
 		Where(ao.ID.Eq(orderID.ID)).
 		First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "approval order not found"))
+		return
+	}
 	if err != nil {
-		klog.Errorf("approval order not found, userID: %d, orderID: %d, err: %v", token.UserID, orderID, err)
-		resputil.Error(c, "approval order not found", resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to load approval order"))
 		return
 	}
 
@@ -628,7 +664,7 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 	if existingOrder.CreatorID != token.UserID {
 		klog.Warningf("user attempted to delete an order not created by themselves, userID: %d, orderID: %d, creatorID: %d",
 			token.UserID, orderID, existingOrder.CreatorID)
-		resputil.Error(c, "permission denied to delete this approval order", resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("permission denied to withdraw this approval order"))
 		return
 	}
 	if existingOrder.Type == model.ApprovalOrderTypeLargeFileUpload {
@@ -636,6 +672,7 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 			resputil.HandleError(c, err)
 			return
 		}
+		recordApprovalOrderWithdrawal(c, existingOrder)
 		resputil.Success(c, "upload request withdrawn")
 		return
 	}
@@ -661,6 +698,7 @@ func (mgr *ApprovalOrderMgr) DeleteApprovalOrder(c *gin.Context) {
 		return
 	}
 
+	recordApprovalOrderWithdrawal(c, existingOrder)
 	klog.Infof("deleted approval order successfully, userID: %d, orderID: %d", token.UserID, orderID)
 	resputil.Success(c, "delete approvalorder successfully")
 }
@@ -698,14 +736,18 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 
 	// 3. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c.Request.Context()).
+	ctx := c.Request.Context()
+	order, err := approvalOrderRetainedVisibility(ao.WithContext(ctx).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID)).
-		First()
+		Where(ao.ID.Eq(orderID.ID)), nil).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("approval order not found"))
+		return
+	}
 	if err != nil {
 		klog.Errorf("failed to query approval order, userID: %d, orderID: %d, err: %v", token.UserID, orderID, err)
-		resputil.Error(c, "approval order not found", resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to load approval order"))
 		return
 	}
 
@@ -718,7 +760,8 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrder(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	respondApprovalOrderDetail(c, order)
+	edit := approvalOrderEditable(ctx, token.UserID, token.AccountID, order)
+	respondApprovalOrderDetail(c, order, &edit)
 }
 
 // swagger
@@ -761,11 +804,10 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 
 	// 4. 查询工单详情
 	ao := query.ApprovalOrder
-	order, err := ao.WithContext(c.Request.Context()).Unscoped().
+	order, err := approvalOrderRetainedVisibility(ao.WithContext(c.Request.Context()).
 		Preload(ao.Creator).
 		Preload(ao.Reviewer).
-		Where(ao.ID.Eq(orderID.ID), field.Or(ao.DeletedAt.IsNull(), ao.Type.Eq(string(model.ApprovalOrderTypeJob)))).
-		First()
+		Where(ao.ID.Eq(orderID.ID)), nil).First()
 	if err != nil {
 		klog.Errorf("admin failed to query approval order, orderID: %d, err: %v", orderID.ID, err)
 		resputil.Error(c, "approval order not found", resputil.NotSpecified)
@@ -773,7 +815,7 @@ func (mgr *ApprovalOrderMgr) GetApprovalOrderAdmin(c *gin.Context) {
 	}
 
 	// 5. 转换为响应格式
-	respondApprovalOrderDetail(c, order)
+	respondApprovalOrderDetail(c, order, nil)
 }
 
 // 新增辅助函数：将单个 ApprovalOrder 转换为 ApprovalOrderResp
@@ -782,7 +824,7 @@ func convertToApprovalOrderResp(order *model.ApprovalOrder) ApprovalOrderResp {
 		ID:          order.ID,
 		Name:        order.Name,
 		Type:        order.Type,
-		Status:      order.Status,
+		Status:      approvalOrderDisplayStatus(order),
 		Content:     unmarshalApprovalOrderContent(order.Content),
 		ReviewNotes: order.ReviewNotes,
 		CreatedAt:   order.CreatedAt,
@@ -795,7 +837,6 @@ func convertToApprovalOrderResp(order *model.ApprovalOrder) ApprovalOrderResp {
 	}
 
 	if order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending {
-		resp.Status = model.ApprovalOrderStatusCancelled
 		resp.Withdrawn = true
 	}
 
@@ -813,6 +854,13 @@ func convertToApprovalOrderResp(order *model.ApprovalOrder) ApprovalOrderResp {
 	}
 
 	return resp
+}
+
+func approvalOrderDisplayStatus(order *model.ApprovalOrder) model.ApprovalOrderStatus {
+	if order.DeletedAt.Valid && order.Status == model.ApprovalOrderStatusPending {
+		return model.ApprovalOrderStatusCancelled
+	}
+	return order.Status
 }
 
 // checkAutoApprovalEligibility 检查是否满足自动审批条件
@@ -909,24 +957,26 @@ var approvalOrderSortFields = map[string]string{
 
 // Preserve the portal's pending-first lifecycle order before taking a page.
 // The expression is static; request values only select a validated direction.
-const approvalOrderStatusPriority = "CASE status WHEN 'Pending' THEN 0 WHEN 'Queued' THEN 1 WHEN 'Approved' THEN 2 WHEN 'Rejected' THEN 3 "
+const (
+	approvalOrderAdminStatus = "CASE WHEN deleted_at IS NOT NULL AND status = 'Pending' THEN 'Canceled' ELSE status END"
+	approvalOrderPriority    = " WHEN 'Pending' THEN 0 WHEN 'Queued' THEN 1 WHEN 'Approved' THEN 2 WHEN 'Rejected' THEN 3 "
+)
 
 func approvalOrderOrderExpressions(sortValue string, userList, adminDefault bool) []field.Expr {
 	orders := pagination.SortFields(sortValue, approvalOrderSortFields, "id DESC")
 	if adminDefault {
-		priority := field.NewUnsafeFieldRaw(approvalOrderStatusPriority + "ELSE 4 END")
+		priority := field.NewUnsafeFieldRaw("CASE (" + approvalOrderAdminStatus + ")" + approvalOrderPriority + "ELSE 4 END")
 		return append([]field.Expr{priority.Asc()}, orders...)
 	}
-	if !userList {
-		return orders
+	status := approvalOrderAdminStatus
+	if userList {
+		status = "CASE status" + approvalOrderPriority + "WHEN 'Canceled' THEN 4 ELSE 5 END"
 	}
 	for index, part := range strings.Split(sortValue, ",") {
 		if strings.TrimPrefix(part, "-") != "status" {
 			continue
 		}
-		priority := field.NewUnsafeFieldRaw(
-			approvalOrderStatusPriority + "WHEN 'Canceled' THEN 4 ELSE 5 END",
-		)
+		priority := field.NewUnsafeFieldRaw(status)
 		if strings.HasPrefix(part, "-") {
 			orders[index] = priority.Desc()
 		} else {
@@ -934,6 +984,42 @@ func approvalOrderOrderExpressions(sortValue string, userList, adminDefault bool
 		}
 	}
 	return orders
+}
+
+func approvalOrderReadQuery(
+	ctx context.Context, creatorID *uint, types, statuses []string, search string, includeWithdrawn bool,
+) query.IApprovalOrderDo {
+	q := query.ApprovalOrder
+	db := q.WithContext(ctx).Preload(q.Creator, q.Reviewer)
+	if creatorID != nil {
+		db = db.Where(q.CreatorID.Eq(*creatorID))
+	}
+	if includeWithdrawn {
+		db = approvalOrderRetainedVisibility(db, statuses)
+	} else if len(statuses) > 0 {
+		db = db.Where(q.Status.In(statuses...))
+	}
+	if len(types) > 0 {
+		db = db.Where(q.Type.In(types...))
+	}
+	if search != "" {
+		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(search)))
+	}
+	return db
+}
+
+func approvalOrderRetainedVisibility(db query.IApprovalOrderDo, statuses []string) query.IApprovalOrderDo {
+	if len(statuses) > 0 && !slices.Contains(statuses, string(model.ApprovalOrderStatusCancelled)) {
+		return db.Where(query.ApprovalOrder.Status.In(statuses...))
+	}
+	q := query.ApprovalOrder
+	active := q.DeletedAt.IsNull()
+	if len(statuses) > 0 {
+		active = field.And(active, q.Status.In(statuses...))
+	}
+	withdrawn := field.And(q.DeletedAt.IsNotNull(),
+		q.Type.Eq(string(model.ApprovalOrderTypeJob)), q.Status.Eq(string(model.ApprovalOrderStatusPending)))
+	return db.Unscoped().Where(field.Or(active, withdrawn))
 }
 
 func (mgr *ApprovalOrderMgr) listApprovalOrdersPage(c *gin.Context, creatorID *uint) {
@@ -948,20 +1034,7 @@ func (mgr *ApprovalOrderMgr) listApprovalOrdersPage(c *gin.Context, creatorID *u
 	if creatorID != nil && defaultSort {
 		request.Sort = "status,-createdAt"
 	}
-	q := query.ApprovalOrder
-	db := q.WithContext(c.Request.Context()).Preload(q.Creator, q.Reviewer)
-	if creatorID != nil {
-		db = db.Where(q.CreatorID.Eq(*creatorID))
-	}
-	if len(types) > 0 {
-		db = db.Where(q.Type.In(types...))
-	}
-	if len(statuses) > 0 {
-		db = db.Where(q.Status.In(statuses...))
-	}
-	if request.Search != "" {
-		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(request.Search)))
-	}
+	db := approvalOrderReadQuery(c.Request.Context(), creatorID, types, statuses, request.Search, creatorID == nil)
 	db = db.Order(approvalOrderOrderExpressions(request.Sort, creatorID != nil, adminDefault)...)
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	orders, total, err := pagination.FindPage(db, offset, limit)
@@ -1005,7 +1078,7 @@ func (mgr *ApprovalOrderMgr) GetMyApprovalOrders(c *gin.Context) {
 // ListAllApprovalOrders returns all approval orders in a page for administrators.
 //
 //	@Summary	管理员获取审批工单分页
-//	@Description	按统一分页协议获取所有审批工单
+//	@Description	按统一分页协议获取审批工单，包含申请人撤回的作业工单
 //	@Description	Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
 //	@Tags		approvalorder
 //	@Produce	json

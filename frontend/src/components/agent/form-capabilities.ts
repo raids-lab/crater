@@ -2,26 +2,16 @@ import type { AgentFormCapability } from '@/components/agent/agent-context'
 
 import type { AgentIdentity } from '@/services/api/agent'
 
-export const agentFormCapabilities = {
-  jupyterJob: capability('job.jupyter', '/portal/jobs/new/jupyter-job', 'Jupyter Lab'),
-  webIDEJob: capability('job.webide', '/portal/jobs/new/webide-job', 'Web IDE'),
-  singleJob: capability('job.single', '/portal/jobs/new/single-job', 'Single Job'),
-  pytorchJob: capability('job.pytorch-ddp', '/portal/jobs/new/pytorch-ddp-job', 'PyTorch DDP'),
-  tensorflowJob: capability(
-    'job.tensorflow-ps',
-    '/portal/jobs/new/tensorflow-ps-job',
-    'TensorFlow PS'
-  ),
-  imageImport: capability('image.import', '/portal/env/images', 'Image Import'),
-  datasetCreate: capability('data.dataset-create', '/portal/data/datasets', 'Dataset'),
-  modelCreate: capability('data.model-create', '/portal/data/models', 'Model'),
-  sharedFileCreate: capability('data.shared-file-create', '/portal/data/blocks', 'Shared File'),
-  modelDownload: capability('data.model-download', '/portal/data/models', 'Model Download'),
-  datasetDownload: capability('data.dataset-download', '/portal/data/datasets', 'Dataset Download'),
-} as const
+import catalog from './form-capabilities.json'
+
+export const agentFormCapabilities = Object.fromEntries(
+  Object.entries(catalog.forms).map(([key, form]) => [key, { ...form, schemaVersion: 1 }])
+) as Record<keyof typeof catalog.forms, AgentFormCapability & { inPlaceOnly?: boolean }>
+
+const navigationForms = Object.values(agentFormCapabilities).filter((form) => !form.inPlaceOnly)
 
 export function isAgentFormDestination(path: string): boolean {
-  return Object.values(agentFormCapabilities).some((capability) => capability.route === path)
+  return navigationForms.some((capability) => capability.route === path)
 }
 
 export function needsAgentFormOptions(input: unknown, path: string): boolean {
@@ -37,9 +27,7 @@ export function needsAgentFormOptions(input: unknown, path: string): boolean {
 
 export function agentNavigationFormTarget(input: unknown, path: string): string | undefined {
   if (!needsAgentFormOptions(input, path)) return undefined
-  const candidates = Object.values(agentFormCapabilities).filter(
-    (capability) => capability.route === path
-  )
+  const candidates = navigationForms.filter((capability) => capability.route === path)
   const requested = (input as { capabilityId?: unknown }).capabilityId
   if (typeof requested === 'string')
     return candidates.find((candidate) => candidate.id === requested)?.id
@@ -85,47 +73,13 @@ function isNavigationPart(type: string | undefined) {
 }
 
 export const agentUserNavigationDestinations = [
-  '/portal/overview',
-  '/portal/monitor/gpu',
-  '/portal/monitor/idle',
-  '/portal/monitor/network',
-  '/portal/jobs/new/jupyter-job',
-  '/portal/jobs/new/webide-job',
-  '/portal/jobs/new/single-job',
-  '/portal/jobs/new/pytorch-ddp-job',
-  '/portal/jobs/new/tensorflow-ps-job',
-  '/portal/jobs/inter',
-  '/portal/jobs/custom',
-  '/portal/templates',
-  '/portal/env/images',
-  '/portal/env/registry',
-  '/portal/data/datasets',
-  '/portal/data/models',
-  '/portal/data/blocks',
-  '/portal/files',
-  '/portal/more/orders',
-  '/portal/more/user',
-] as const
+  ...new Set([...catalog.navigation.user, ...navigationForms.map((form) => form.route)]),
+]
 
-export const agentAdminNavigationDestinations = [
-  '/admin/jobs',
-  '/admin/cluster/nodes',
-  '/admin/cluster/resources',
-  '/admin/monitor/gpu',
-  '/admin/monitor/idle',
-  '/admin/monitor/network',
-  '/admin/env/registry',
-  '/admin/data',
-  '/admin/agent',
-  '/admin/more',
-] as const
+export const agentAdminNavigationDestinations = catalog.navigation.admin
 
 export function isAgentNavigationDestination(identity: AgentIdentity, path: string): boolean {
-  const destinations: readonly string[] =
+  const destinations =
     identity === 'admin' ? agentAdminNavigationDestinations : agentUserNavigationDestinations
   return destinations.includes(path)
-}
-
-function capability(id: string, route: string, title: string): AgentFormCapability {
-  return { id, route, title, schemaVersion: 1 }
 }

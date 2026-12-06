@@ -192,7 +192,8 @@ test-llm-config-audit: ## Test secret-free LLM audit metadata without database i
 .PHONY: test-agent-tools
 test-agent-tools: ## Test Agent services without loading cluster configuration.
 	go test internal/service/agent_identity.go internal/service/agent_context.go \
-		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
+		internal/service/agent_page_context.go internal/service/agent_form_capabilities.go internal/service/agent_page_context_test.go \
+		internal/service/agent_image_reference.go internal/service/agent_form_feedback.go \
 		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
 		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
@@ -292,7 +293,7 @@ test-dataset-postgres: ## Execute dataset list regressions on an isolated Postgr
 .PHONY: test-job-phases
 test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
 	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=sqlite go test list.go phase.go phase_test.go -count=1
-	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./pkg/extender -run '^TestQueue' -count=1
+	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./internal/service/jobqueue ./pkg/extender -run '^TestQueue' -count=1
 
 .PHONY: test-job-phases-postgres
 test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQL on isolated PostgreSQL 16.

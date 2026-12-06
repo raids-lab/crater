@@ -436,6 +436,9 @@ func TestGetJobStatusUsesVolcanoAndPodState(t *testing.T) {
 		Type: corev1.PodReady, Status: corev1.ConditionTrue,
 	}}}}
 	expiredPod := &corev1.Pod{Status: corev1.PodStatus{Reason: "DeadlineExceeded"}}
+	waitingPod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerConfigError"}},
+	}}}}
 
 	tests := []struct {
 		name       string
@@ -446,6 +449,8 @@ func TestGetJobStatusUsesVolcanoAndPodState(t *testing.T) {
 	}{
 		{name: "pending", phase: batch.Pending, wantStatus: payload.TensorboardStatusPending,
 			wantReason: payload.TensorboardStatusReasonWaitingForSchedule},
+		{name: "Pod configuration failure during startup", phase: batch.Pending, pod: waitingPod,
+			wantStatus: payload.TensorboardStatusStarting, wantReason: payload.TensorboardStatusReasonPodConfiguration},
 		{name: "pod starting", phase: batch.Running, pod: &corev1.Pod{}, wantStatus: payload.TensorboardStatusStarting,
 			wantReason: payload.TensorboardStatusReasonPodStarting},
 		{name: "ready", phase: batch.Running, pod: readyPod, wantStatus: payload.TensorboardStatusReady,

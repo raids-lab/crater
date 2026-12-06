@@ -21,6 +21,8 @@ type PrometheusInterface interface {
 	// QueryNodeGPUUtil queries the GPU utilization of a node in namespace
 	QueryNodeGPUUtilInNS(namespace string) []NodeGPUUtil
 
+	QueryGPUReadings(ctx context.Context, nodes []string, device string, since time.Duration, at time.Time) ([]GPUReading, error)
+
 	// QueryNodeGPUPodMapping queries the GPU-Pod mapping for a specific node
 	// Returns a map where key is GPU ID and value is NodeGPUUtil containing pod info
 	QueryNodeGPUPodMapping(nodeName string) map[string]NodeGPUUtil

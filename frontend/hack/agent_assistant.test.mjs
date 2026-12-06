@@ -30,6 +30,16 @@ const { outputText } = ts.transpileModule(source, {
 const { getAgentResponseProgress: progress, getSavedAgentFailure } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
+const statusSource = await readFile(
+  new URL('../src/components/agent/agent-tool-status.ts', import.meta.url),
+  'utf8'
+)
+const { outputText: statusOutput } = ts.transpileModule(statusSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+})
+const { resolveToolStatus, resolveToolGroupStatus } = await import(
+  `data:text/javascript;base64,${Buffer.from(statusOutput).toString('base64')}`
+)
 const valueSource = await readFile(
   new URL('../src/components/agent/form-patch-values.ts', import.meta.url),
   'utf8'
@@ -37,9 +47,137 @@ const valueSource = await readFile(
 const { outputText: valuesOutput } = ts.transpileModule(valueSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { matchesValueType } = await import(
-  `data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`
-)
+const {
+  matchesValueType,
+  formatAgentFormPatchPreview,
+  projectAgentFormValue,
+  preservePrivateAgentMounts,
+} = await import(`data:text/javascript;base64,${Buffer.from(valuesOutput).toString('base64')}`)
+
+async function loadAgentModule(filename, dependencies) {
+  const source = await readFile(
+    new URL(`../src/components/agent/${filename}.ts`, import.meta.url),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  })
+  const exports = {}
+  runInNewContext(outputText, {
+    exports,
+    require: (name) => {
+      assert.ok(Object.prototype.hasOwnProperty.call(dependencies, name), name)
+      return dependencies[name]
+    },
+  })
+  return exports
+}
+
+test('form snapshots expose only mount descriptors and proposals keep hidden mounts', () => {
+  const workspace = { type: 1, subPath: 'user/project', mountPath: '/workspace' }
+  const privateMount = { type: 1, subPath: 'user/.ssh', mountPath: '/home/tester/.ssh' }
+  const mounts = [{ ...workspace, unknownImportedField: 'discarded' }, privateMount]
+  assert.deepEqual(projectAgentFormValue('volume-mount-array', mounts), [workspace])
+  assert.equal(projectAgentFormValue('volume-mount-array', [privateMount]), undefined)
+  assert.deepEqual(projectAgentFormValue('volume-mount-array', []), [])
+  const replacement = { ...workspace, subPath: 'user/other' }
+  assert.deepEqual(
+    preservePrivateAgentMounts(mounts, [
+      replacement,
+      { ...replacement, mountPath: privateMount.mountPath },
+    ]),
+    [replacement, privateMount]
+  )
+})
+
+test('form feedback maps validation and submit state without publishing raw errors', async () => {
+  const { getAgentFieldErrorCode, getAgentSubmissionFeedback } = await loadAgentModule(
+    'agent-form-feedback',
+    {
+      '@/services/error_code': { ERROR_JOB_ADMISSION_FAILED: 40905, ERROR_USER_BANNED: 40303 },
+      '@/hooks/use-job-create-billing-block': { isJobCreateBillingBlocked: () => false },
+    }
+  )
+  assert.equal(getAgentFieldErrorCode('tensorboardLogDir', { type: 'custom' }), 'absolute_path')
+  assert.equal(getAgentFieldErrorCode('nodeSelector.nodes', { type: 'custom' }), 'node_required')
+  assert.equal(
+    getAgentFieldErrorCode('volumeMounts', [
+      { mountPath: { type: 'too_small', message: 'hidden value' } },
+    ]),
+    'below_minimum'
+  )
+  assert.equal(getAgentFieldErrorCode('jobName', undefined), undefined)
+  assert.equal(getAgentSubmissionFeedback({ status: 'idle' }), undefined)
+  assert.equal(getAgentSubmissionFeedback({ status: 'pending' }).status, 'pending')
+  assert.equal(getAgentSubmissionFeedback({ status: 'success' }).status, 'succeeded')
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        getAgentSubmissionFeedback({
+          status: 'error',
+          error: { data: { code: 40905, msg: 'hidden value' }, stack: 'hidden stack' },
+        })
+      )
+    ),
+    { status: 'failed', code: 'admission_failed', backendCode: 40905 }
+  )
+})
+
+test('a job response attaches only the backend identifier to its originating chat and account', async () => {
+  const atoms = Object.fromEntries(
+    ['atomAgentConversationScope', 'atomAgentCreatedJob', 'atomUserContext', 'atomUserInfo'].map(
+      (name) => [name, Symbol(name)]
+    )
+  )
+  const origin = { userId: 7, account: 'dev', conversationId: 'conversation-A' }
+  const state = new Map([
+    [atoms.atomAgentConversationScope, origin],
+    [atoms.atomUserContext, { queue: 'dev' }],
+    [atoms.atomUserInfo, { id: 7 }],
+  ])
+  const { useAgentJobSubmission, createdAgentJob } = await loadAgentModule(
+    'use-agent-job-submission',
+    {
+      jotai: { useStore: () => state },
+      '@/utils/store': atoms,
+    }
+  )
+  const tracker = useAgentJobSubmission()
+  const captured = tracker.captureJobSubmissionScope()
+  assert.ok(captured.submittedAt > 0)
+  assert.equal(createdAgentJob(captured, { name: 'display-only' }), undefined)
+  state.set(atoms.atomAgentConversationScope, { ...origin, conversationId: 'conversation-B' })
+  const response = {
+    data: { metadata: { name: 'sg-server-generated-17' }, spec: { command: 'hidden' } },
+  }
+  tracker.attachCreatedJob(response, captured)
+  assert.deepEqual(JSON.parse(JSON.stringify(state.get(atoms.atomAgentCreatedJob))), {
+    ...origin,
+    submittedAt: captured.submittedAt,
+    kind: 'job',
+    jobName: 'sg-server-generated-17',
+  })
+  state.delete(atoms.atomAgentCreatedJob)
+  state.set(atoms.atomUserContext, { queue: 'other' })
+  tracker.attachCreatedJob(response, captured)
+  assert.equal(state.has(atoms.atomAgentCreatedJob), false)
+})
+
+test('form patch previews render every environment variable and preserve long values', () => {
+  assert.equal(
+    formatAgentFormPatchPreview([
+      { name: 'OMP_NUM_THREADS', value: '4' },
+      { name: 'PYTHONUNBUFFERED', value: '1' },
+      { name: 'NCCL_DEBUG_SUBSYS', value: 'INIT\nNET' },
+    ]),
+    'OMP_NUM_THREADS=4\nPYTHONUNBUFFERED=1\nNCCL_DEBUG_SUBSYS="INIT\\nNET"'
+  )
+  const command = `cd /workspace/${'experiment-'.repeat(30)}\npython train.py`
+  assert.equal(formatAgentFormPatchPreview(command), command)
+  assert.deepEqual(JSON.parse(formatAgentFormPatchPreview([{ mountPath: '/workspace' }])), [
+    { mountPath: '/workspace' },
+  ])
+})
 test('frontend and Agent accept the same field value examples', async () => {
   const fixtures = JSON.parse(
     await readFile(
@@ -89,6 +227,7 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
       { path: network, label: 'RDMA', valueType: 'boolean' },
     ],
     capability: { id: 'job.jupyter' },
+    account: 'dev',
     pathname: '/portal/jobs/new/jupyter-job',
     crypto: { randomUUID: () => 'instance' },
     t: (key) => key,
@@ -110,6 +249,7 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     imagesRef: { current: [] },
     resourceErrorRef: { current: false },
     imageErrorRef: { current: false },
+    adapterRef: { current: undefined },
     matchesValueType,
     resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
   })
@@ -184,51 +324,19 @@ const { outputText: auditOutput } = ts.transpileModule(auditSource, {
 const { getLLMConfigAuditRows } = await import(
   `data:text/javascript;base64,${Buffer.from(auditOutput).toString('base64')}`
 )
-const examplesSource = await readFile(
-  new URL('../src/components/agent/agent-welcome-examples.ts', import.meta.url),
+const welcomeSource = await readFile(
+  new URL('../src/components/agent/agent-welcome.tsx', import.meta.url),
   'utf8'
 )
-const { outputText: examplesOutput } = ts.transpileModule(examplesSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
-})
-const { agentWelcomeExampleIDs, pickAgentWelcomeExamples } = await import(
-  `data:text/javascript;base64,${Buffer.from(examplesOutput).toString('base64')}`
-)
 
-test('welcome samples three distinct examples without modifying the pool', () => {
-  const original = [...agentWelcomeExampleIDs]
-  assert.ok(original.length >= 20)
-  assert.equal(new Set(original).size, original.length)
-  assert.deepEqual(
-    pickAgentWelcomeExamples(() => 0),
-    original.slice(0, 3)
-  )
-  let rank = 0
-  assert.deepEqual(
-    pickAgentWelcomeExamples(() => --rank),
-    original.slice(-3).reverse()
-  )
-  assert.deepEqual(agentWelcomeExampleIDs, original)
+test('welcome renders only the scenario descriptions and prompts returned for the active scope', () => {
+  assert.match(welcomeSource, /apiGetAgentCapabilities\(identity, locale, discoveryContext\)/)
+  assert.match(welcomeSource, /identity,\s+accountKey,\s+locale/s)
+  assert.match(welcomeSource, /capability\.description/)
+  assert.match(welcomeSource, /onSelectExample\(capability\.example\)/)
+  assert.doesNotMatch(welcomeSource, /intro\.prompt|agentWelcomeExampleIDs/)
 })
 
-test('repeated welcome samples can reach every example', () => {
-  let seed = 12345
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 2 ** 32
-  }
-  const seen = new Set()
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const selected = pickAgentWelcomeExamples(random)
-    assert.equal(selected.length, 3)
-    assert.equal(new Set(selected).size, 3)
-    for (const id of selected) {
-      assert.ok(agentWelcomeExampleIDs.includes(id))
-      seen.add(id)
-    }
-  }
-  assert.equal(seen.size, agentWelcomeExampleIDs.length)
-})
 const user = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'List my jobs' }] }
 const answer = (parts) => ({ id: 'assistant-1', role: 'assistant', parts })
 const text = (state = 'done') => ({ type: 'text', text: 'Answer', state })
@@ -277,6 +385,21 @@ test('completed generation does not expose tool counters or evidence in progress
   )
   assert.equal(result.phase, 'complete')
   assert.deepEqual(Object.keys(result).sort(), ['messageID', 'phase'])
+})
+
+test('single and grouped tool cards surface partial evidence, including reuse', () => {
+  const result = (output) => resolveToolStatus('output-available', output)
+  assert.equal(result({ executionStatus: 'executed', dataAvailability: 'partial' }), 'partial')
+  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'partial' }), 'partial')
+  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'complete' }), 'reused')
+  assert.equal(result({ executionStatus: 'executed', dataAvailability: 'unavailable' }), 'error')
+  assert.equal(result({ status: 'partial-error', succeeded: 1 }), 'partial')
+  assert.equal(result({ status: 'partial-error', succeeded: 0 }), 'error')
+  assert.equal(result({ items: [] }), 'success')
+  assert.equal(resolveToolGroupStatus(['success', 'partial']), 'partial')
+  assert.equal(resolveToolGroupStatus(['error', 'reused']), 'partial')
+  assert.equal(resolveToolGroupStatus(['waiting', 'partial']), 'waiting')
+  assert.equal(resolveToolGroupStatus(['error', 'skipped']), 'error')
 })
 
 test('interactive tools await confirmation and rejected actions are not query errors', () => {
@@ -356,19 +479,18 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
-  test(`${language}: welcome and progress translations cover all states and identities`, () => {
+  test(`${language}: Agent controls and progress states are translated`, () => {
     const keys = [
       'craterAgent.welcome',
       'craterAgent.intro.examples',
-      ...['guide', 'jobs', 'resources', 'forms'].map(
-        (key) => `craterAgent.intro.capability.${key}`
-      ),
-      ...['admin', 'user'].flatMap((identity) => [
-        ...agentWelcomeExampleIDs.flatMap((key) => [
-          `craterAgent.intro.example.${key}`,
-          `craterAgent.intro.prompt.${key}.${identity}`,
-        ]),
-      ]),
+      'craterAgent.approval.new',
+      'craterAgent.approval.edit',
+      'craterAgent.approval.confirmCancel',
+      'craterAgent.toolStatus.partial',
+      'craterAgent.fieldGuide.perPod',
+      'craterAgent.fieldGuide.environment',
+      'craterAgent.fieldGuide.mounts',
+      'craterAgent.fieldGuide.workingDir',
       ...[
         'waiting',
         'processing',
@@ -385,20 +507,6 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
       const value = instance.t(key, { count: 1, total: 2, finished: 1 })
       assert.notEqual(value, key)
       assert.equal(value.includes('{{'), false, key)
-    }
-    assert.equal(
-      new Set(agentWelcomeExampleIDs.map((id) => instance.t(`craterAgent.intro.example.${id}`)))
-        .size,
-      agentWelcomeExampleIDs.length
-    )
-    for (const identity of ['user', 'admin']) {
-      const prompts = agentWelcomeExampleIDs.map((id) =>
-        instance.t(`craterAgent.intro.prompt.${id}.${identity}`)
-      )
-      assert.equal(new Set(prompts).size, agentWelcomeExampleIDs.length)
-      assert.equal(instance.exists(`craterAgent.intro.scope.${identity}`), false)
-      assert.equal(instance.exists(`craterAgent.intro.confirmation.${identity}`), false)
-      if (identity === 'admin') assert.ok(prompts.every((prompt) => !prompt.includes('/portal/')))
     }
   })
   test(`${language}: LLM audit details render only allowlisted metadata`, () => {

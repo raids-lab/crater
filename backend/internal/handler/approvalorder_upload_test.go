@@ -269,6 +269,7 @@ func newFileUploadFixture(t *testing.T) (*gorm.DB, *gin.Engine) {
 		&model.FileUploadEvent{}, &model.SystemConfig{}); err != nil {
 		t.Fatal(err)
 	}
+	useApprovalOrderTestAudit(t, db)
 	users := []model.User{
 		{Name: "owner", Space: "/owner", Role: model.RoleUser},
 		{Name: "reviewer", Space: "/reviewer", Role: model.RoleAdmin},

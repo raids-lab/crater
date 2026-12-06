@@ -14,13 +14,25 @@ export type AgentFieldValueType =
   | 'option-array'
   | 'volume-mount-array'
   | 'forward-array'
+  | 'env-array'
+  | 'script'
+  | 'tensorboard-source-array'
 
 export interface AgentFormFieldDescriptor {
   path: string
   label: string
   valueType: AgentFieldValueType
   description?: string
-  includeCurrentValue?: boolean
+  usageGuide?: string
+  examples?: readonly string[]
+  constraints?: {
+    minimum?: number
+    maximum?: number
+    integer?: boolean
+    unit?: string
+    format?: string
+  }
+  dependencies?: string
 }
 
 export interface AgentFormCapability {
@@ -39,6 +51,8 @@ export interface AgentFormOption {
 export interface AgentFormOptionSet {
   items: AgentFormOption[]
   total: number
+  hasMore?: boolean
+  status?: 'loading' | 'error'
 }
 
 export interface AgentActionContext {
@@ -58,17 +72,41 @@ export interface AgentResourceContext {
   jobType?: string
 }
 
+export interface AgentConversationScope {
+  conversationId: string
+  userId: number
+  account: string
+}
+
+export interface AgentCreatedJob extends AgentConversationScope {
+  kind: 'job'
+  jobName: string
+  submittedAt: number
+}
+
 export interface AgentFormPatch {
   path: string
   value: unknown
   reason: string
 }
 
+export interface AgentFormFeedback {
+  fieldErrors?: { path: string; code: string }[]
+  submission?: {
+    status: 'pending' | 'failed' | 'succeeded'
+    code?: string
+    backendCode?: number
+  }
+}
+
 export interface AgentFormRuntime {
   instanceId: string
+  account?: string
   capability: AgentFormCapability
   fields: readonly AgentFormFieldDescriptor[]
   snapshot: () => Record<string, unknown>
+  defaultValuePaths?: (values: Record<string, unknown>) => string[]
+  feedback?: () => AgentFormFeedback | undefined
   optionsReady: () => boolean
   optionsStatus?: () => 'loading' | 'ready' | 'error'
   retryOptions?: () => Promise<void>
@@ -92,7 +130,9 @@ export interface AgentPageContext {
     title: string
     fields: readonly AgentFormFieldDescriptor[]
     currentValues: Record<string, unknown>
+    defaultValuePaths?: readonly string[]
     options?: Record<string, AgentFormOptionSet>
+    feedback?: AgentFormFeedback
   }
   resource?: Omit<AgentResourceContext, 'route'>
 }

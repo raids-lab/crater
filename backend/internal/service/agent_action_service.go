@@ -490,27 +490,14 @@ func validateAgentContinuationTarget(parts []map[string]json.RawMessage, index i
 	return nil
 }
 
-var agentActionFormRoutes = map[string]string{
-	"job.jupyter":             "/portal/jobs/new/jupyter-job",
-	"job.webide":              "/portal/jobs/new/webide-job",
-	"job.single":              "/portal/jobs/new/single-job",
-	"job.pytorch-ddp":         "/portal/jobs/new/pytorch-ddp-job",
-	"job.tensorflow-ps":       "/portal/jobs/new/tensorflow-ps-job",
-	"image.import":            "/portal/env/images",
-	"data.dataset-create":     "/portal/data/datasets",
-	"data.dataset-download":   "/portal/data/datasets",
-	"data.model-create":       "/portal/data/models",
-	"data.model-download":     "/portal/data/models",
-	"data.shared-file-create": "/portal/data/blocks",
-}
-
 func validAgentActionFormTarget(page *AgentPageContext) bool {
-	return agentActionFormRoutes[page.Form.CapabilityID] == page.Route
+	form, found := agentFormCapabilities[page.Form.CapabilityID]
+	return found && !form.InPlaceOnly && form.matches(page.Route)
 }
 
 func agentActionHasFormRoute(path string) bool {
-	for _, route := range agentActionFormRoutes {
-		if route == path {
+	for _, form := range agentFormCapabilities {
+		if !form.InPlaceOnly && form.matches(path) {
 			return true
 		}
 	}

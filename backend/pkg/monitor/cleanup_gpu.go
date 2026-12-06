@@ -45,15 +45,32 @@ func (p *PrometheusClient) QueryGPUUsageWindows(
 	if err != nil {
 		return nil, nil, fmt.Errorf("read GPU scrape intervals: %w", err)
 	}
-	cleanup, err = p.queryGPUUsageWindow(ctx, namespace, cleanupMinutes, limit, at, intervals)
+	cleanup, err = p.queryGPUUsageWindow(ctx, namespace, nil, cleanupMinutes, limit, at, intervals)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query GPU utilization for cleanup: %w", err)
 	}
-	reminder, err = p.queryGPUUsageWindow(ctx, namespace, reminderMinutes, limit, at, intervals)
+	reminder, err = p.queryGPUUsageWindow(ctx, namespace, nil, reminderMinutes, limit, at, intervals)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query GPU utilization for reminders: %w", err)
 	}
 	return cleanup, reminder, nil
+}
+
+// QueryGPUUsageWindowForPods evaluates the cleaner's window for a bounded Pod selection.
+func (p *PrometheusClient) QueryGPUUsageWindowForPods(
+	ctx context.Context, namespace string, pods []string, minutes, limit int, at time.Time,
+) (GPUUsageWindow, error) {
+	const maxCleanupPods = 16
+	const maxLookbackMinutes = 30 * 24 * 60
+	if namespace == "" || len(pods) == 0 || len(pods) > maxCleanupPods ||
+		minutes <= 0 || minutes > maxLookbackMinutes || limit < 0 || limit > 100 {
+		return nil, fmt.Errorf("unsupported GPU cleanup scope")
+	}
+	intervals, err := p.scrapeIntervals(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read GPU scrape intervals: %w", err)
+	}
+	return p.queryGPUUsageWindow(ctx, namespace, pods, minutes, limit, at, intervals)
 }
 
 func (p *PrometheusClient) scrapeIntervals(ctx context.Context) (map[scrapeTarget]time.Duration, error) {
@@ -110,8 +127,11 @@ func (p *PrometheusClient) scrapeIntervals(ctx context.Context) (map[scrapeTarge
 
 const windowStatistic = "crater_gpu_window_stat"
 
-func gpuUsageWindowExpression(namespace string, minutes int) string {
+func gpuUsageWindowExpression(namespace string, pods []string, minutes int) string {
 	selector := fmt.Sprintf(`%s{namespace=%q,pod!=""}`, gpuUtilMetric, namespace)
+	if len(pods) > 0 {
+		selector = fmt.Sprintf(`%s{namespace=%q,pod=~%q}`, gpuUtilMetric, namespace, profilePodPattern(pods))
+	}
 	window := fmt.Sprintf("%s[%dm]", selector, minutes)
 	return strings.Join([]string{
 		gpuWindowStatistic("count_over_time("+window+")", "count"),
@@ -127,9 +147,9 @@ func gpuWindowStatistic(expression, statistic string) string {
 }
 
 func (p *PrometheusClient) queryGPUUsageWindow(
-	ctx context.Context, namespace string, minutes, limit int, at time.Time, intervals map[scrapeTarget]time.Duration,
+	ctx context.Context, namespace string, pods []string, minutes, limit int, at time.Time, intervals map[scrapeTarget]time.Duration,
 ) (GPUUsageWindow, error) {
-	samples, err := p.queryVectorAt(ctx, gpuUsageWindowExpression(namespace, minutes), at)
+	samples, err := p.queryVectorAt(ctx, gpuUsageWindowExpression(namespace, pods, minutes), at)
 	if err != nil {
 		return nil, err
 	}
