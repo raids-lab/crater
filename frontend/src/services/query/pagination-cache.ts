@@ -22,8 +22,24 @@ export function invalidateAccountBilling(queryClient: QueryClient, accountId: nu
   ])
 }
 
+export function invalidateResourceBillingPrices(queryClient: QueryClient) {
+  return invalidateLists(
+    queryClient,
+    ['admin', 'resources', 'billing-prices'],
+    ['resources', 'billing-price-preview']
+  )
+}
+
+export function invalidateResourceLists(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['resource', 'list'] }),
+    invalidateResourceBillingPrices(queryClient),
+  ])
+}
+
 export function invalidateSystemBilling(queryClient: QueryClient) {
   return Promise.all([
+    invalidateResourceBillingPrices(queryClient),
     invalidateLists(
       queryClient,
       ['admin', 'system-config', 'billing-status'],

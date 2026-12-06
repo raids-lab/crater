@@ -175,6 +175,9 @@ export const apiAdminResetAllBillingBalances = () =>
 export const apiBillingPriceList = () =>
   apiV1Get<IResponse<BillingPriceResource[]>>('resources/billing/prices')
 
+export const apiAdminBillingPriceList = () =>
+  apiV1Get<IResponse<BillingPriceResource[]>>('admin/resources/billing/prices')
+
 export const apiAdminUpdateResourceUnitPrice = (id: number, unitPrice: number) =>
   apiV1Put<IResponse<unknown>>(`admin/resources/${id}/billing/unit-price`, { unitPrice })
 
