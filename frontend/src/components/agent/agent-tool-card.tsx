@@ -95,6 +95,11 @@ export function AgentToolCard({
   const input = isRecord(part.input) ? part.input : {}
   const resolved = part.state === 'output-available' || part.state === 'output-error'
   const output = isRecord(part.output) ? part.output : {}
+  // A tool error has no user decision to show.
+  const confirmationResult =
+    part.state === 'output-available' ? (
+      <ToolResult accepted={output.status === 'accepted'} />
+    ) : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = `${toolDisplayName(toolName, t)}${sequence ? ` #${sequence}` : ''}`
   const status = resolveToolStatus(part, output, actionError)
@@ -153,7 +158,7 @@ export function AgentToolCard({
             )}
           </>
         ) : resolved ? (
-          <ToolResult accepted={output.status === 'accepted'} />
+          confirmationResult
         ) : (
           <ToolActions
             disabled={busy || working || !awaitingConfirmation || navigationBlocked}
@@ -182,7 +187,7 @@ export function AgentToolCard({
           <p className="text-muted-foreground text-xs">{t('craterAgent.navigationWaiting')}</p>
         )}
         {resolved ? (
-          <ToolResult accepted={output.status === 'accepted'} />
+          confirmationResult
         ) : (
           <ToolActions
             disabled={busy || working || !awaitingConfirmation || navigationBlocked}
@@ -255,7 +260,7 @@ export function AgentToolCard({
             </p>
           ))}
         {resolved ? (
-          <ToolResult accepted={output.status === 'accepted'} />
+          confirmationResult
         ) : (
           <ToolActions
             disabled={busy || working || !awaitingConfirmation}
