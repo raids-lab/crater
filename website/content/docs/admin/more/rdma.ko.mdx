@@ -858,7 +858,7 @@ Crater는 이미 작업에 `CAP_IPC_LOCK`을 설정하여 메모리 잠금 작�
 
 ### 2. 해결 방법
 
-이 해결 방법의 핵심은 **OCI Runtime Specification (OCI 런타임 사양)**을 수정하는 데 있습니다. `containerd` 문맥에서 `base_runtime_spec` 파라미터로 지정된 JSON 파일은 컨테이너의 **기본 사양 템플릿**으로 간주됩니다. 이것이 컨테이너의 최종적이고 권위 있는 리소스 경계(예: `memlock` 제한)의 정보원입니다(자세한 내용은 [OCI 구성 사양](https://github.com/opencontainers/runtime-spec/blob/main/config.md#posix-process) 참조). 하부 OCI 런타임(예: `runc`)은 블루프린트 정의에 따라 `setrlimit` 시스템 호출을 통해 컨테이너 프로세스의 리소스 제한을 초기화합니다.
+이 해결 방법의 핵심은 **OCI Runtime Specification (OCI 런타임 사양)을** 수정하는 데 있습니다. `containerd` 문맥에서 `base_runtime_spec` 파라미터로 지정된 JSON 파일은 컨테이너의 **기본 사양 템플릿**으로 간주됩니다. 이것이 컨테이너의 최종적이고 권위 있는 리소스 경계(예: `memlock` 제한)의 정보원입니다(자세한 내용은 [OCI 구성 사양](https://github.com/opencontainers/runtime-spec/blob/main/config.md#posix-process) 참조). 하부 OCI 런타임(예: `runc`)은 블루프린트 정의에 따라 `setrlimit` 시스템 호출을 통해 컨테이너 프로세스의 리소스 제한을 초기화합니다.
 
 #### 기존 구성 내보내기 및 수정
 

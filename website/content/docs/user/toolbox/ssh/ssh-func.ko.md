@@ -56,7 +56,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 ![](./img/ssh-func/remote-ssh.webp)
 
-(2) VSCode 하단 좌측의 원격 연결 아이콘을 클릭하고, 나타나는 메뉴에서 **"Remote - SSH: Host에 연결"**을 선택합니다.
+(2) VSCode 하단 좌측의 원격 연결 아이콘을 클릭하고, 나타나는 메뉴에서 **"Remote - SSH: Host에 연결"을** 선택합니다.
 
 (3) 처음으로 연결하는 경우, VSCode는 운영 체제 유형을 선택하라는 메시지를 표시합니다. 해당 운영 체제 (예: Linux)를 선택합니다.
 

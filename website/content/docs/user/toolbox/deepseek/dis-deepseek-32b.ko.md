@@ -68,7 +68,7 @@ NCCL_DEBUG=TRACE python3 -m vllm.entrypoints.openai.api_server \
 
 Crater 플랫폼에서 **DeepSeek R1 분산 추론** 작업 템플릿을 사용하여 대형 모델 추론 서비스를 시작한 후, 환경 변수의 첫 번째 줄을 수정하여 OpenAI 서비스의 주소를 입력해야 합니다:
 
-다중 머신으로 모델을 배포하는 경우, 해당 작업의 「기본 정보」 섹션에서 **Ray Head 노드의 「내부 IP」**를 참조합니다.
+다중 머신으로 모델을 배포하는 경우, 해당 작업의 「기본 정보」 섹션에서 **Ray Head 노드의 「내부 IP」를** 참조합니다.
 
 ![](./img/dis-deepseek-32b/dis-ip.webp)
 
