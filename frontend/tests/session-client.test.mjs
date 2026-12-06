@@ -106,6 +106,7 @@ test('terminal refresh rejection invalidates the session', async () => {
     [401, 40109],
     [403, 40304],
     [403, 40303],
+    [403, 40308],
   ]) {
     const h = harness(async (request) =>
       request.url.endsWith('/auth/refresh') ? json(status, { code }) : expired()

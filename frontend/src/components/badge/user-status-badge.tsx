@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { ProjectStatus } from '@/services/api/account'
 
 import { PhaseBadge } from './phase-badge'
@@ -52,7 +54,21 @@ const getUserStatusLabel = (
 }
 
 const UserStatusBadge = ({ status }: { status: string }) => {
-  return <PhaseBadge phase={status} getPhaseLabel={getUserStatusLabel} />
+  const { t } = useTranslation()
+  return (
+    <PhaseBadge
+      phase={status}
+      getPhaseLabel={(phase) =>
+        phase === ProjectStatus.Pending.toString()
+          ? {
+              label: t('userApproval.pending'),
+              color: 'text-highlight-orange bg-highlight-orange/20',
+              description: t('userApproval.pendingDescription'),
+            }
+          : getUserStatusLabel(phase)
+      }
+    />
+  )
 }
 
 export default UserStatusBadge

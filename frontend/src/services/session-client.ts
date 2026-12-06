@@ -6,6 +6,7 @@ import {
   ERROR_TOKEN_EXPIRED,
   ERROR_TOKEN_INVALID,
   ERROR_USER_BANNED,
+  ERROR_USER_PENDING_APPROVAL,
 } from './error_code.ts'
 
 const terminalCodes = new Set<number>([
@@ -14,6 +15,7 @@ const terminalCodes = new Set<number>([
   ERROR_ACCOUNT_NOT_ACTIVATED,
   ERROR_ACCOUNT_DISABLED,
   ERROR_USER_BANNED,
+  ERROR_USER_PENDING_APPROVAL,
 ])
 
 interface SessionOptions {

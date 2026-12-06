@@ -121,8 +121,13 @@ func writeFirstLoginLDAP(t *testing.T, conn net.Conn, id int64, response *ber.Pa
 
 func newFirstLoginHarness(t *testing.T, billing, missingSID bool) (*AuthMgr, *gorm.DB) {
 	t.Helper()
+	return newFirstLoginHarnessForUser(t, billing, missingSID, firstLoginUsername)
+}
+
+func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, username string) (*AuthMgr, *gorm.DB) {
+	t.Helper()
 	attributes := map[string][]string{
-		authTestUsernameAttribute: {firstLoginUsername}, "cn": {"First LDAP User"},
+		authTestUsernameAttribute: {username}, "cn": {"First LDAP User"},
 		"mail": {"first-login@example.invalid"}, "primaryGroupID": {"513"},
 	}
 	if !missingSID {
@@ -158,7 +163,7 @@ func newFirstLoginHarness(t *testing.T, billing, missingSID bool) (*AuthMgr, *go
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}, &model.SystemConfig{}, &model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
 	previousQuery := *query.Q
@@ -177,6 +182,7 @@ func newFirstLoginHarness(t *testing.T, billing, missingSID bool) (*AuthMgr, *go
 		t.Fatal(err)
 	}
 	mgr := NewAuthMgr(&RegisterConfig{
+		ConfigService:  service.NewConfigService(query.Use(db)),
 		BillingService: service.NewBillingService(query.Use(db)),
 		UserBanService: service.NewUserBanService(query.Use(db)),
 	}).(*AuthMgr)
@@ -289,7 +295,7 @@ func TestAuthenticationPlatformAccountStates(t *testing.T) {
 		httpStatus   int
 		code         bizerr.BizCode
 	}{
-		{"pending activation", model.StatusPending, nil, model.UserBanRestrictions{}, 401, bizerr.Auth.AccountNotActivated},
+		{"pending approval", model.StatusPending, nil, model.UserBanRestrictions{}, 403, bizerr.Forbidden.UserPendingApproval},
 		{authTestDisabled, model.StatusInactive, nil, model.UserBanRestrictions{}, 403, bizerr.Forbidden.AccountDisabled},
 		{"platform ban", model.StatusActive, &future, model.UserBanRestrictions{PlatformAccess: true}, 403, bizerr.Forbidden.UserBanned},
 		{"permanent platform ban", model.StatusActive, &permanent, model.UserBanRestrictions{PlatformAccess: true}, 403, bizerr.Forbidden.UserBanned},
@@ -304,6 +310,7 @@ func TestAuthenticationPlatformAccountStates(t *testing.T) {
 			if initial.Code != http.StatusOK {
 				t.Fatalf("test user could not sign in before status change: HTTP %d", initial.Code)
 			}
+			setUserApprovalRequired(t, mgr, true)
 			if err := db.Model(&model.User{}).Where("name = ?", firstLoginUsername).Updates(map[string]any{
 				"status": test.status, "banned_timestamp": test.bannedUntil,
 				"ban_restrictions": datatypes.NewJSONType(test.restrictions),

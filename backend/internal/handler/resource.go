@@ -56,6 +56,7 @@ func (mgr *ResourceMgr) RegisterProtected(g *gin.RouterGroup) {
 
 func (mgr *ResourceMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.POST("/sync", mgr.SyncResource)
+	g.GET("/billing/prices", mgr.ListAdminBillingPrices)
 	g.PUT("/:id", mgr.UpdateResource) // 注意这里改为新的方法名
 	g.PUT("/:id/billing/unit-price", mgr.UpdateResourceUnitPrice)
 	g.DELETE("/:id", mgr.DeleteResource)
@@ -94,7 +95,7 @@ type (
 		ID        uint    `json:"id"`
 		Name      string  `json:"name"`
 		Label     string  `json:"label"`
-		UnitPrice float64 `json:"unitPrice"`
+		UnitPrice float64 `json:"unitPrice" example:"2.50"`
 	}
 )
 
@@ -119,16 +120,19 @@ func buildResourceResp(modelResource *model.Resource) ResourceResp {
 
 // ListResource godoc
 //
-//	@Summary		Get a list of resources based on the specified parameters
-//	@Description	If the vendorDomain parameter is provided, the API will return a list of resources that match the specified vendor domain.
+//	@Summary		List cluster resources
+//	@Description	Returns active resources ordered by descending priority.
+//	@Description	withVendorDomain=true selects resources classified as GPU; domainPrefix is a reserved hostname-formatted parameter.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			vendorDomain	query		string					false	"Vendor domain of the resource (For example: 'nvidia.com'	)"
-//	@Success		200				{object}	resputil.Response[any]	"Success"
-//	@Failure		400				{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500				{object}	resputil.Response[any]	"Other errors"
+//	@Param			withVendorDomain	query		bool								false	"Select GPU resources only"	default(false)
+//	@Param			domainPrefix		query		string								false	"Reserved domain prefix; must be a valid hostname"
+//	@Success		200					{object}	resputil.Response[[]ResourceResp]	"Resource metadata and allocatable quantities"
+//	@Failure		400					{object}	resputil.Response[any]				"Invalid query parameters"
+//	@Failure		401					{object}	resputil.Response[any]				"Authentication required"
+//	@Failure		403					{object}	resputil.Response[any]				"Platform access denied"
+//	@Failure		500					{object}	resputil.Response[any]				"Database operation failed"
 //	@Router			/v1/resources [get]
 func (mgr *ResourceMgr) ListResource(c *gin.Context) {
 	var req ListResourceReq
@@ -156,7 +160,41 @@ func (mgr *ResourceMgr) ListResource(c *gin.Context) {
 	resputil.Success(c, resp)
 }
 
+// ListBillingPrices godoc
+//
+//	@Summary		List effective resource billing prices
+//	@Description	Returns resource unit prices in points per resource unit per hour.
+//	@Description	Prices are zero unless billing is enabled and active.
+//	@Tags			Resource
+//	@Produce		json
+//	@Security		Bearer
+//	@Success		200	{object}	resputil.Response[[]ResourceBillingPriceResp]	"Effective resource billing prices"
+//	@Failure		401	{object}	resputil.Response[any]							"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]							"Platform access denied"
+//	@Failure		500	{object}	resputil.Response[any]							"Database operation failed"
+//	@Router			/v1/resources/billing/prices [get]
 func (mgr *ResourceMgr) ListBillingPrices(c *gin.Context) {
+	mgr.listBillingPrices(c, mgr.isBillingUserFacingEnabled(c))
+}
+
+// ListAdminBillingPrices godoc
+//
+//	@Summary		List configured resource billing prices
+//	@Description	Requires a platform administrator. Returns saved unit prices in points per resource unit per hour.
+//	@Description	Saved prices are returned even when billing is disabled or inactive.
+//	@Tags			Resource
+//	@Produce		json
+//	@Security		Bearer
+//	@Success		200	{object}	resputil.Response[[]ResourceBillingPriceResp]	"Configured resource billing prices"
+//	@Failure		401	{object}	resputil.Response[any]							"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]							"Platform administrator permission required"
+//	@Failure		500	{object}	resputil.Response[any]							"Database operation failed"
+//	@Router			/v1/admin/resources/billing/prices [get]
+func (mgr *ResourceMgr) ListAdminBillingPrices(c *gin.Context) {
+	mgr.listBillingPrices(c, true)
+}
+
+func (mgr *ResourceMgr) listBillingPrices(c *gin.Context, showConfiguredPrices bool) {
 	r := query.Resource
 	resources, err := r.WithContext(c).Order(r.Priority.Desc()).Find()
 	if err != nil {
@@ -167,7 +205,7 @@ func (mgr *ResourceMgr) ListBillingPrices(c *gin.Context) {
 	resp := make([]ResourceBillingPriceResp, 0, len(resources))
 	for i := range resources {
 		unitPrice := 0.0
-		if mgr.isBillingUserFacingEnabled(c) {
+		if showConfiguredPrices {
 			unitPrice = service.ToDisplayPoints(resources[i].UnitPrice)
 		}
 		resp = append(resp, ResourceBillingPriceResp{
@@ -345,15 +383,17 @@ func (mgr *ResourceMgr) executeBatchOperations(
 
 // SyncResource godoc
 //
-//	@Summary		Get allocatable resources from the Kubernetes cluster and update the database
-//	@Description	This API will get the allocatable resources from the Kubernetes cluster
+//	@Summary		Synchronize cluster resource quantities
+//	@Description	Requires a platform administrator. Sums node allocatable resources and records the largest per-node quantities.
+//	@Description	Creates new resource records, restores returning resources, and soft-deletes resources absent from the cluster.
+//	@Description	Existing labels, classifications, and billing unit prices are preserved.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Success		200	{object}	resputil.Response[any]	"Success"
-//	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500	{object}	resputil.Response[any]	"Other errors"
+//	@Success		200	{object}	resputil.Response[any]	"Resources synchronized; data is null"
+//	@Failure		401	{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500	{object}	resputil.Response[any]	"Failed to list nodes or synchronize resources"
 //	@Router			/v1/admin/resources/sync [post]
 func (mgr *ResourceMgr) SyncResource(c *gin.Context) {
 	nodes, err := mgr.kubeClient.CoreV1().Nodes().List(c, metav1.ListOptions{})
@@ -396,23 +436,25 @@ type (
 	}
 
 	UpdateResourceUnitPriceReq struct {
-		UnitPrice service.BillingAmountInput `json:"unitPrice"`
+		UnitPrice service.BillingAmountInput `json:"unitPrice" swaggertype:"number" minimum:"0" example:"2.50"`
 	}
 )
 
 // UpdateResource godoc
 //
-//	@Summary		Update a resource's attributes
-//	@Description	This API will update the label or type of a resource based on the specified ID.
+//	@Summary		Update resource metadata
+//	@Description	Requires a platform administrator. Updates the supplied label or classification; at least one field is required.
 //	@Tags			Resource
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			id			path		uint					true	"Resource ID"
-//	@Param			resource	body		UpdateResourceReq		true	"Resource attributes to update"
-//	@Success		200			{object}	resputil.Response[any]	"Success"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			resource	body		UpdateResourceReq		true	"Resource metadata to update"
+//	@Success		200			{object}	resputil.Response[any]	"Resource updated; data is null"
+//	@Failure		400			{object}	resputil.Response[any]	"Invalid resource ID or no metadata fields supplied"
+//	@Failure		401			{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403			{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500			{object}	resputil.Response[any]	"Database operation failed"
 //	@Router			/v1/admin/resources/{id} [put]
 func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 	var req UpdateResourceReq
@@ -451,6 +493,24 @@ func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 	resputil.Success(c, nil)
 }
 
+// UpdateResourceUnitPrice godoc
+//
+//	@Summary		Update a resource billing unit price
+//	@Description	Requires a platform administrator and the billing feature to be enabled.
+//	@Description	Accepts a nonnegative price in points per resource unit per hour with at most two decimal places.
+//	@Description	When billing is active, running jobs are settled at the previous prices before the new price is saved.
+//	@Tags			Resource
+//	@Accept			json
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			id		path		uint						true	"Resource ID"
+//	@Param			price	body		UpdateResourceUnitPriceReq	true	"Resource unit price"
+//	@Success		200		{object}	resputil.Response[any]		"Unit price saved; data is null"
+//	@Failure		400		{object}	resputil.Response[any]		"Invalid resource ID or unit price"
+//	@Failure		401		{object}	resputil.Response[any]		"Authentication required"
+//	@Failure		403		{object}	resputil.Response[any]		"Platform administrator permission required"
+//	@Failure		500		{object}	resputil.Response[any]		"Billing is disabled or the unit price could not be saved"
+//	@Router			/v1/admin/resources/{id}/billing/unit-price [put]
 func (mgr *ResourceMgr) UpdateResourceUnitPrice(c *gin.Context) {
 	if mgr.billingService == nil || !mgr.isBillingFeatureEnabled(c) {
 		resputil.Error(c, "billing feature is disabled", resputil.BusinessLogicError)
@@ -484,15 +544,16 @@ func (mgr *ResourceMgr) UpdateResourceUnitPrice(c *gin.Context) {
 // DeleteResource godoc
 //
 //	@Summary		Delete a resource
-//	@Description	This API will delete a resource based on the specified ID.
+//	@Description	Requires a platform administrator. Soft-deletes the resource record identified by id.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			id	path		uint					true	"Resource ID"
-//	@Success		200	{object}	resputil.Response[any]	"Success"
-//	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500	{object}	resputil.Response[any]	"Other errors"
+//	@Success		200	{object}	resputil.Response[any]	"Resource deleted; data is null"
+//	@Failure		400	{object}	resputil.Response[any]	"Invalid resource ID"
+//	@Failure		401	{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500	{object}	resputil.Response[any]	"Database operation failed"
 //	@Router			/v1/admin/resources/{id} [delete]
 func (mgr *ResourceMgr) DeleteResource(c *gin.Context) {
 	var param ResourcePathReq
@@ -516,17 +577,19 @@ type GetGPUNetworksReq struct {
 
 // GetGPUNetworks godoc
 //
-//	@Summary		Get all RDMA resources linked to a GPU resource
-//	@Description	This API will return all RDMA resources linked to the specified GPU resource.
+//	@Summary		List RDMA resources linked to a GPU resource
+//	@Description	Returns RDMA resource records linked to the GPU resource. The admin route requires a platform administrator.
+//	@Description	Returns an empty list for an invalid or unavailable GPU, or when no network links can be loaded.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			gpuId	path		uint					true	"GPU Resource ID"
-//	@Success		200		{object}	resputil.Response[any]	"Success"
-//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/resources/gpu/{gpuId}/networks [get]
+//	@Param			id	path		uint								true	"GPU resource ID"
+//	@Success		200	{object}	resputil.Response[[]model.Resource]	"Linked RDMA resources"
+//	@Failure		401	{object}	resputil.Response[any]				"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]				"Platform access denied"
+//	@Failure		500	{object}	resputil.Response[any]				"Failed to load linked RDMA resource records"
+//	@Router			/v1/resources/{id}/networks [get]
+//	@Router			/v1/admin/resources/{id}/networks [get]
 func (mgr *ResourceMgr) GetGPUNetworks(c *gin.Context) {
 	var req ResourcePathReq
 	if err := c.ShouldBindUri(&req); err != nil {
@@ -583,16 +646,19 @@ type LinkResourceReq struct {
 // LinkGPUToRDMA godoc
 //
 //	@Summary		Link a GPU resource to an RDMA resource
-//	@Description	This API will create a relationship between a GPU resource and an RDMA resource.
+//	@Description	Requires a platform administrator. Links the GPU identified by id to the RDMA resource identified by rdmaId.
 //	@Tags			Resource
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			linkRequest	body		LinkResourceReq			true	"GPU and RDMA IDs to link"
-//	@Success		200			{object}	resputil.Response[any]	"Success"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
-//	@Router			/v1/admin/resources/link [post]
+//	@Param			id			path		uint					true	"GPU resource ID"
+//	@Param			linkRequest	body		LinkResourceReq			true	"RDMA resource to link"
+//	@Success		200			{object}	resputil.Response[any]	"Resource link created; data is null"
+//	@Failure		400			{object}	resputil.Response[any]	"Invalid input or resource classification"
+//	@Failure		401			{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403			{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500			{object}	resputil.Response[any]	"Failed to load resources or create the link"
+//	@Router			/v1/admin/resources/{id}/networks [post]
 func (mgr *ResourceMgr) LinkGPUToRDMA(c *gin.Context) {
 	var pathReq ResourcePathReq
 	if err := c.ShouldBindUri(&pathReq); err != nil {
@@ -653,17 +719,18 @@ type DeleteResourceLinkReq struct {
 
 // DeleteResourceLink godoc
 //
-//	@Summary		Delete the link between a GPU resource and an RDMA resource
-//	@Description	This API will delete the link between a GPU resource and an RDMA resource based on the specified IDs.
+//	@Summary		Delete a GPU-RDMA resource link
+//	@Description	Requires a platform administrator. Removes the link from GPU id to RDMA resource networkId.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			id			path		uint					true	"GPU Resource ID"
-//	@Param			networkId	path		uint					true	"RDMA Resource ID"
-//	@Success		200			{object}	resputil.Response[any]	"Success"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			id			path		uint					true	"GPU resource ID"
+//	@Param			networkId	path		uint					true	"RDMA resource ID"
+//	@Success		200			{object}	resputil.Response[any]	"Resource link deleted; data is null"
+//	@Failure		400			{object}	resputil.Response[any]	"Invalid resource IDs or GPU classification"
+//	@Failure		401			{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403			{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500			{object}	resputil.Response[any]	"Failed to load the GPU or delete the link"
 //	@Router			/v1/admin/resources/{id}/networks/{networkId} [delete]
 func (mgr *ResourceMgr) DeleteResourceLink(c *gin.Context) {
 	var req DeleteResourceLinkReq
@@ -707,16 +774,19 @@ type LinkGPUToVGPUReq struct {
 // LinkGPUToVGPU godoc
 //
 //	@Summary		Link a GPU resource to a VGPU resource
-//	@Description	This API will create a one-to-one relationship between a GPU resource and a VGPU resource.
+//	@Description	Requires a platform administrator. Creates a link to the specified VGPU resource and returns the link record.
+//	@Description	The GPU-VGPU resource pair must be unique. If min and max are both supplied, min must not exceed max.
 //	@Tags			Resource
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			id			path		uint					true	"GPU Resource ID"
-//	@Param			vgpuRequest	body		LinkGPUToVGPUReq		true	"VGPU resource configuration"
-//	@Success		200			{object}	resputil.Response[any]	"Success"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			id			path		uint									true	"GPU resource ID"
+//	@Param			vgpuRequest	body		LinkGPUToVGPUReq						true	"VGPU resource and optional range and description"
+//	@Success		200			{object}	resputil.Response[model.ResourceVGPU]	"Created GPU-VGPU link"
+//	@Failure		400			{object}	resputil.Response[any]					"Invalid input, range, resource classification, or duplicate link"
+//	@Failure		401			{object}	resputil.Response[any]					"Authentication required"
+//	@Failure		403			{object}	resputil.Response[any]					"Platform administrator permission required"
+//	@Failure		500			{object}	resputil.Response[any]					"Failed to load resources or create the link"
 //	@Router			/v1/admin/resources/{id}/vgpu [post]
 func (mgr *ResourceMgr) LinkGPUToVGPU(c *gin.Context) {
 	var pathReq ResourcePathReq
@@ -791,16 +861,19 @@ func (mgr *ResourceMgr) LinkGPUToVGPU(c *gin.Context) {
 
 // GetGPUVGPUResources godoc
 //
-//	@Summary		Get all VGPU resources linked to a GPU resource
-//	@Description	This API will return all VGPU resources linked to the specified GPU resource.
+//	@Summary		List VGPU links for a GPU resource
+//	@Description	Returns active GPU-VGPU link records with their VGPU resource details, excluding retired VGPU resources.
+//	@Description	Returns an empty list for an invalid, unavailable, or non-GPU resource.
+//	@Description	The admin route requires a platform administrator.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			id	path		uint					true	"GPU Resource ID"
-//	@Success		200	{object}	resputil.Response[any]	"Success"
-//	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500	{object}	resputil.Response[any]	"Other errors"
+//	@Param			id	path		uint									true	"GPU resource ID"
+//	@Success		200	{object}	resputil.Response[[]model.ResourceVGPU]	"Active GPU-VGPU links"
+//	@Failure		401	{object}	resputil.Response[any]					"Authentication required"
+//	@Failure		403	{object}	resputil.Response[any]					"Platform access denied"
+//	@Failure		500	{object}	resputil.Response[any]					"Failed to load GPU-VGPU links"
+//	@Router			/v1/resources/{id}/vgpu [get]
 //	@Router			/v1/admin/resources/{id}/vgpu [get]
 func (mgr *ResourceMgr) GetGPUVGPUResources(c *gin.Context) {
 	var req ResourcePathReq
@@ -857,18 +930,22 @@ type VGPUPathReq struct {
 
 // UpdateGPUVGPULink godoc
 //
-//	@Summary		Update a GPU-VGPU resource relationship
-//	@Description	This API will update the relationship between a GPU resource and a VGPU resource.
+//	@Summary		Update a GPU-VGPU resource link
+//	@Description	Requires a platform administrator. Updates the link record vgpuId belonging to GPU resource id.
+//	@Description	Accepts a replacement VGPU resource, min, max, or description; at least one field must update the link.
+//	@Description	If min and max are both supplied, min must not exceed max.
 //	@Tags			Resource
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			id			path		uint					true	"GPU Resource ID"
-//	@Param			vgpuId		path		uint					true	"VGPU Link ID"
-//	@Param			vgpuRequest	body		UpdateGPUVGPULinkReq	true	"VGPU resource configuration to update"
-//	@Success		200			{object}	resputil.Response[any]	"Success"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			id			path		uint					true	"GPU resource ID"
+//	@Param			vgpuId		path		uint					true	"GPU-VGPU link record ID"
+//	@Param			vgpuRequest	body		UpdateGPUVGPULinkReq	true	"GPU-VGPU link fields to update"
+//	@Success		200			{object}	resputil.Response[any]	"GPU-VGPU link updated; data is null"
+//	@Failure		400			{object}	resputil.Response[any]	"Invalid input, range, VGPU classification, or no fields to update"
+//	@Failure		401			{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403			{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500			{object}	resputil.Response[any]	"Failed to load the VGPU resource or update the link"
 //	@Router			/v1/admin/resources/{id}/vgpu/{vgpuId} [put]
 func (mgr *ResourceMgr) UpdateGPUVGPULink(c *gin.Context) {
 	var pathReq VGPUPathReq
@@ -934,17 +1011,18 @@ func (mgr *ResourceMgr) UpdateGPUVGPULink(c *gin.Context) {
 
 // DeleteGPUVGPULink godoc
 //
-//	@Summary		Delete a GPU-VGPU resource relationship
-//	@Description	This API will delete the relationship between a GPU resource and a VGPU resource.
+//	@Summary		Delete a GPU-VGPU resource link
+//	@Description	Requires a platform administrator. Deletes link record vgpuId belonging to GPU resource id.
 //	@Tags			Resource
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			id		path		uint					true	"GPU Resource ID"
-//	@Param			vgpuId	path		uint					true	"VGPU Link ID"
-//	@Success		200		{object}	resputil.Response[any]	"Success"
-//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Param			id		path		uint					true	"GPU resource ID"
+//	@Param			vgpuId	path		uint					true	"GPU-VGPU link record ID"
+//	@Success		200		{object}	resputil.Response[any]	"GPU-VGPU link deleted; data is null"
+//	@Failure		400		{object}	resputil.Response[any]	"Invalid GPU resource ID or VGPU link ID"
+//	@Failure		401		{object}	resputil.Response[any]	"Authentication required"
+//	@Failure		403		{object}	resputil.Response[any]	"Platform administrator permission required"
+//	@Failure		500		{object}	resputil.Response[any]	"Database operation failed"
 //	@Router			/v1/admin/resources/{id}/vgpu/{vgpuId} [delete]
 func (mgr *ResourceMgr) DeleteGPUVGPULink(c *gin.Context) {
 	var req VGPUPathReq

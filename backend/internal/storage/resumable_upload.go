@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -49,11 +48,8 @@ func registerResumableUploads(group *gin.RouterGroup) {
 
 func resumableUploadIdentity(c *gin.Context) (sessionID, userID uint, err error) {
 	token, err := CheckJWTToken(c)
-	if errors.Is(err, jwt.ErrTokenExpired) {
-		return 0, 0, bizerr.Auth.TokenExpired.New("access token is expired")
-	}
 	if err != nil {
-		return 0, 0, bizerr.Auth.TokenInvalid.New("invalid token")
+		return 0, 0, err
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, strconv.IntSize)
 	if err != nil || id == 0 {
