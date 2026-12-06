@@ -46,7 +46,11 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
-import { jobFormGuidance, jobTensorboardLogDirField } from '@/components/agent/job-form-guidance'
+import {
+  jobFormGuidance,
+  jobTensorboardLogDirField,
+  singleJobShellOptions,
+} from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
@@ -341,7 +345,7 @@ function RouteComponent() {
           imageLink: '',
           archs: [],
         },
-        shell: '/crater-start.sh',
+        shell: singleJobShellOptions[0].value,
         command: '',
         workingDir: '/home/' + user?.name,
         ports: [],
@@ -371,6 +375,17 @@ function RouteComponent() {
     fields: agentFields,
     form,
     submission: { status, error },
+    adapter: {
+      options: () => ({
+        'task.shell': {
+          items: singleJobShellOptions.map(({ value, shell, identity }) => ({
+            value,
+            label: `${shell} (${t(`craterAgent.shellIdentity.${identity}`)})`,
+          })),
+          total: singleJobShellOptions.length,
+        },
+      }),
+    },
   })
 
   const onSubmit = (values: FormSchema) => {
@@ -486,27 +501,23 @@ function RouteComponent() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem
-                              value="/crater-start.sh"
-                              className="flex items-center justify-between"
-                            >
-                              <span className="font-mono">bash</span>
-                              <TipBadge title={'普通用户'} />
-                            </SelectItem>
-                            <SelectItem value="bash" className="flex items-center justify-between">
-                              <span className="font-mono">bash</span>
-                              <TipBadge
-                                className="text-highlight-purple bg-highlight-purple/15"
-                                title={'ROOT 用户'}
-                              />
-                            </SelectItem>
-                            <SelectItem value="sh" className="flex items-center justify-between">
-                              <span className="font-mono">sh</span>
-                              <TipBadge
-                                className="text-highlight-purple bg-highlight-purple/15"
-                                title={'ROOT 用户'}
-                              />
-                            </SelectItem>
+                            {singleJobShellOptions.map(({ value, shell, identity }) => (
+                              <SelectItem
+                                key={value}
+                                value={value}
+                                className="flex items-center justify-between"
+                              >
+                                <span className="font-mono">{shell}</span>
+                                <TipBadge
+                                  className={
+                                    identity === 'root'
+                                      ? 'text-highlight-purple bg-highlight-purple/15'
+                                      : undefined
+                                  }
+                                  title={t(`craterAgent.shellIdentity.${identity}`)}
+                                />
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </FormControl>

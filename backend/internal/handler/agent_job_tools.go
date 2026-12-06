@@ -14,11 +14,13 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/service/jobtemplate"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 func (mgr *AgentMgr) registerJobReadTools(g *gin.RouterGroup) {
 	g.GET("/jobs/:name/detail", agentQuery(mgr, mgr.agentJobDetail))
 	g.GET("/jobs/:name/pods", agentQuery(mgr, mgr.agentJobPods))
+	g.GET("/job-by-pod", agentQuery(mgr, mgr.agentJobByPod))
 	g.GET("/job-templates", agentQuery(mgr, agentListJobTemplates))
 	g.GET("/job-templates/:id", agentQuery(mgr, agentJobTemplate))
 	g.GET("/job-admission", agentQuery(mgr, mgr.agentJobAdmission))
@@ -27,6 +29,17 @@ func (mgr *AgentMgr) registerJobReadTools(g *gin.RouterGroup) {
 
 func (mgr *AgentMgr) agentJobDetail(c *gin.Context, claims *service.AgentContextClaims, _ struct{}) (any, error) {
 	return mgr.diagnostics.GetJobDetail(c.Request.Context(), claims, c.Param("name"))
+}
+
+type agentPodLookupOptions struct {
+	PodName string `form:"podName" binding:"required,max=253"`
+}
+
+func (mgr *AgentMgr) agentJobByPod(c *gin.Context, claims *service.AgentContextClaims, options agentPodLookupOptions) (any, error) {
+	if !agentResourceName(options.PodName) {
+		return nil, bizerr.BadRequest.ParameterError.New("invalid Pod name")
+	}
+	return mgr.diagnostics.FindJobByPod(c.Request.Context(), claims, config.GetConfig().Namespaces.Job, options.PodName)
 }
 
 type agentPodListOptions struct {

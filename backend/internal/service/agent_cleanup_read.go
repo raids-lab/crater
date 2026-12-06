@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/pkg/cleaner"
 	"github.com/raids-lab/crater/pkg/monitor"
 )
 
@@ -15,23 +16,26 @@ type agentCleanupRecord struct {
 }
 
 type agentGPUCleanupMonitor interface {
-	QueryGPUCleanupObservation(context.Context, string, []string, int, int, time.Time) (monitor.GPUCleanupObservation, error)
+	QueryGPUUsageWindowForPods(context.Context, string, []string, int, int, time.Time) (monitor.GPUUsageWindow, error)
 }
 
 type agentGPUCleanupEvidence struct {
-	Status         string                         `json:"status"`
-	WindowMinutes  int                            `json:"windowMinutes"`
-	ObservedAt     time.Time                      `json:"observedAt"`
-	Observation    *monitor.GPUCleanupObservation `json:"observation,omitempty"`
-	PodListLimited bool                           `json:"podListLimited"`
+	Status         string                    `json:"status"`
+	WindowMinutes  int                       `json:"windowMinutes"`
+	ObservedAt     time.Time                 `json:"observedAt"`
+	Observation    cleaner.GPUWindowEvidence `json:"observation"`
+	PodListLimited bool                      `json:"podListLimited"`
 }
 
-// GetJobGPUCleanupEvidence checks the cleaner's maximum-utilization predicate over owned Pods.
+// GetJobGPUCleanupEvidence checks the cleaner's sampled window for owned Pods.
 func (s *AgentJobDiagnosticService) GetJobGPUCleanupEvidence(
 	ctx context.Context, claims *AgentContextClaims, source monitor.PrometheusInterface, name string,
 	minutes, threshold int, at time.Time,
 ) agentGPUCleanupEvidence {
-	result := agentGPUCleanupEvidence{Status: agentEvidenceUnavailable, WindowMinutes: minutes, ObservedAt: at}
+	result := agentGPUCleanupEvidence{
+		Status: agentEvidenceUnavailable, WindowMinutes: minutes, ObservedAt: at,
+		Observation: cleaner.GPUWindowEvidence{Match: "insufficient"},
+	}
 	monitoring, usable := source.(agentGPUCleanupMonitor)
 	if !usable {
 		return result
@@ -52,12 +56,19 @@ func (s *AgentJobDiagnosticService) GetJobGPUCleanupEvidence(
 	for i := range pods {
 		names = append(names, pods[i].Name)
 	}
-	observation, err := monitoring.QueryGPUCleanupObservation(ctx, spec.Namespace, names, minutes, threshold, at)
-	if err == nil {
-		result.Observation, result.PodListLimited = &observation, limited
-		if observation.CoveredSeries > 0 {
-			result.Status = AgentEvidenceAvailable
-		}
+	window, err := monitoring.QueryGPUUsageWindowForPods(ctx, spec.Namespace, names, minutes, threshold, at)
+	if err != nil {
+		return result
+	}
+	// Re-read current Pod identities after querying Prometheus, as the cleaner does.
+	current, currentLimited, err := s.agentJobPods(ctx, job, "")
+	if err != nil {
+		return result
+	}
+	result.PodListLimited = limited || currentLimited
+	result.Observation = cleaner.ObserveJobGPUWindow(spec, current, window, result.PodListLimited)
+	if result.Observation.MatchingPods > 0 || result.Observation.CompleteCoverage {
+		result.Status = AgentEvidenceAvailable
 	}
 	return result
 }

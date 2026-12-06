@@ -107,11 +107,6 @@ func groupGPUObservations(pods []corev1.Pod, cleanup, reminder monitor.GPUUsageW
 		observed.hasGPU = true
 		observed.uncertain = observed.uncertain || (observed.ownerUID != "" && observed.ownerUID != owner.UID)
 		observed.ownerUID = owner.UID
-		if pod.Status.Phase != corev1.PodRunning || !pod.DeletionTimestamp.IsZero() || pod.UID == "" {
-			observed.uncertain = true
-			jobs[owner.Name] = observed
-			continue
-		}
 		lowForCleanup, _ := podGPUUsage(pod, cleanupSamples)
 		lowForReminder, known := podGPUUsage(pod, reminderSamples)
 		if lowForCleanup {
@@ -145,7 +140,7 @@ func requestedNvidiaGPUs(pod *corev1.Pod) int64 {
 }
 
 func podGPUUsage(pod *corev1.Pod, samples []monitor.GPUObservation) (hasLow bool, known int64) {
-	if pod.CreationTimestamp.IsZero() {
+	if !isCurrentGPUPod(pod) || pod.CreationTimestamp.IsZero() {
 		return false, 0
 	}
 	devices := make(map[string]bool, len(samples))
@@ -163,6 +158,10 @@ func podGPUUsage(pod *corev1.Pod, samples []monitor.GPUObservation) (hasLow bool
 	return hasLow, int64(len(devices))
 }
 
+func isCurrentGPUPod(pod *corev1.Pod) bool {
+	return pod.UID != "" && pod.Status.Phase == corev1.PodRunning && pod.DeletionTimestamp.IsZero()
+}
+
 func (candidate lowGPUCandidate) checkCurrentPod(ctx context.Context, clients *Clients, job *batch.Job) (string, error) {
 	for _, match := range candidate.pods {
 		if match.ownerUID != job.UID {
@@ -176,8 +175,7 @@ func (candidate lowGPUCandidate) checkCurrentPod(ctx context.Context, clients *C
 			return "", fmt.Errorf("verify GPU pod identity: %w", err)
 		}
 		owner := volcanoJobOwner(pod)
-		if pod.UID == match.uid && pod.Status.Phase == corev1.PodRunning && pod.DeletionTimestamp.IsZero() &&
-			owner != nil && owner.UID == job.UID {
+		if pod.UID == match.uid && isCurrentGPUPod(pod) && owner != nil && owner.UID == job.UID {
 			return "", nil
 		}
 	}

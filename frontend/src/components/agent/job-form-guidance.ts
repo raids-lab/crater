@@ -62,7 +62,6 @@ export const jobFormGuidance = {
   },
   shell: {
     usageGuide: 'craterAgent.fieldGuide.shell',
-    examples: ['bash', 'sh'],
   },
   command: {
     usageGuide: 'craterAgent.fieldGuide.command',
@@ -89,6 +88,12 @@ export const jobFormGuidance = {
     examples: ['PYTHONUNBUFFERED=1', 'NCCL_DEBUG=WARN'],
   },
 } as const
+
+export const singleJobShellOptions = [
+  { value: '/crater-start.sh', shell: 'bash', identity: 'taskUser' },
+  { value: 'bash', shell: 'bash', identity: 'root' },
+  { value: 'sh', shell: 'sh', identity: 'root' },
+] as const
 
 export const jobTensorboardLogDirField = {
   path: 'tensorboardLogDir',

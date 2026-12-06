@@ -1,3 +1,4 @@
+import { craterCLIUserKnowledge } from "../knowledge/crater-cli.js";
 import { platformUserGuideKnowledge } from "../knowledge/platform-user-guide.js";
 import { baseInstructions } from "../prompts/base.js";
 import { platformGuideInstructions } from "../prompts/platform-guide.js";
@@ -19,6 +20,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
       platformGuideInstructions,
       jobDiagnosisInstructions,
       platformUserGuideKnowledge,
+      craterCLIUserKnowledge,
     ].join("\n\n"),
     limitations: [
       "镜像构建只提供说明和列表页面跳转，不支持自动打开或填写构建表单。",

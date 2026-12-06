@@ -270,8 +270,25 @@ func (s *AgentJobDiagnosticService) getAuthorizedJob(
 	identity AgentIdentity,
 	jobName string,
 ) (*model.Job, error) {
+	query, err := s.agentDiagnosticJobQuery(ctx, userID, accountID, identity)
+	if err != nil {
+		return nil, err
+	}
 	var job model.Job
-	query := s.db.WithContext(ctx).Preload("User").Preload("Account").Where("job_name = ?", jobName)
+	err = query.Preload("User").Preload("Account").Where("job_name = ?", jobName).First(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, bizerr.NotFound.DataBaseNotFound.New("job not found")
+	}
+	if err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load job diagnostics")
+	}
+	return &job, nil
+}
+
+func (s *AgentJobDiagnosticService) agentDiagnosticJobQuery(
+	ctx context.Context, userID, accountID uint, identity AgentIdentity,
+) (*gorm.DB, error) {
+	query := s.db.WithContext(ctx).Model(&model.Job{})
 	if identity == AgentIdentityUser {
 		if userID == 0 || accountID == 0 {
 			return nil, bizerr.Forbidden.PermissionDenied.New("active user and account are required")
@@ -280,14 +297,7 @@ func (s *AgentJobDiagnosticService) getAuthorizedJob(
 	} else if identity != AgentIdentityAdmin {
 		return nil, bizerr.Forbidden.PermissionDenied.New("Agent identity cannot access job diagnostics")
 	}
-	err := query.First(&job).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, bizerr.NotFound.DataBaseNotFound.New("job not found")
-	}
-	if err != nil {
-		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load job diagnostics")
-	}
-	return &job, nil
+	return query, nil
 }
 
 func (s *AgentJobDiagnosticService) collectLiveEvents(
@@ -479,7 +489,9 @@ func (collector *agentDiagnosticFindingCollector) addTerminations(
 	for index := range terminations {
 		state := &terminations[index]
 		if state.Reason == agentOOMKilled {
-			collector.add("oom-killed", "confirmed", "container termination reason is OOMKilled")
+			collector.add("oom-killed", "confirmed",
+				"container termination reason is OOMKilled. Recorded job resources are requests. "+
+					"Container limit and memory peak are unknown from these fields.")
 		} else if state.ExitCode == agentExitCodeSIGKILL {
 			collector.add("sigkill-exit", "observed", "container exited with code 137; this alone does not establish OOM")
 		}

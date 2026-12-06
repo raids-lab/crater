@@ -54,6 +54,7 @@ export const readToolMetadata = {
   list_images: { account: "user" },
   get_storage_quota: { feature: "storage" },
   get_job_detail: { account: "user" },
+  find_job_by_pod: { account: "user", feature: "podLookup" },
   list_job_pods: { account: "user" },
   check_job_admission: { feature: "activeAccount" },
   estimate_job_cost: { feature: "billing" },

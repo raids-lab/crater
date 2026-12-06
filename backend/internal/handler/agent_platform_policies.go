@@ -94,7 +94,9 @@ func (mgr *AgentMgr) readAgentGPUCleanup(
 	}
 	for _, row := range configs {
 		if cfg, ok := row.config.(*cleaner.CleanLowGPUUsageRequest); ok && !row.IsSuspended() {
-			return gin.H{"source": "Prometheus DCGM, maximum-utilization cleanup predicate",
+			return gin.H{"source": "Prometheus DCGM and the cleaner's current-Pod and per-device evidence checks",
+				"meaning": "A match establishes the sampled low-utilization condition for a current Pod. " +
+					"Execution records establish whether the job was deleted by this policy.",
 				"deletionWindow": mgr.diagnostics.GetJobGPUCleanupEvidence(
 					ctx, claims, mgr.agentMonitor, job.Name, cfg.DeletionLookbackMinutes(), cfg.Util, at)}
 		}
@@ -159,7 +161,9 @@ func agentCleanupParameters(config cleaner.CleanupRequest) gin.H {
 	case *cleaner.CleanLowGPUUsageRequest:
 		return gin.H{"monitoringWindowMinutes": cfg.TimeRange, "thresholdPercent": cfg.Util,
 			"waitAfterReminderMinutes": cfg.WaitTime, "deletionLookbackMinutes": cfg.DeletionLookbackMinutes(),
-			"appliesTo": "Volcano jobs with monitored GPU Pods; checks maximum utilization and a sample at the start of the lookback"}
+			"appliesTo": "Running Volcano jobs with current monitored GPU Pods. Uses the actual scrape interval, " +
+				"at least 90% sample coverage, fresh samples at both window boundaries, and device and Pod identity. " +
+				"An eligible device matches when its window maximum is at or below the threshold."}
 	case *cleaner.CleanLongTimeRunningJobsRequest:
 		return gin.H{"batchDays": ptr.Deref(cfg.BatchDays, 0), "interactiveDays": ptr.Deref(cfg.InteractiveDays, 0),
 			"batchEnabled": cfg.BatchDays != nil, "interactiveEnabled": cfg.InteractiveDays != nil,

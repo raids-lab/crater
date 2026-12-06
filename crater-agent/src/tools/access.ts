@@ -9,6 +9,7 @@ export const toolAccessSchema = z.object({
   billing: z.boolean(),
   nodes: z.boolean(),
   monitoring: z.boolean(),
+  podLookup: z.boolean().optional(),
   storage: z.boolean(),
   fileMetadata: z.boolean(),
   tensorboard: z.boolean().optional(),

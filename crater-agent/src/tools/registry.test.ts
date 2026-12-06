@@ -82,15 +82,15 @@ void test("job lists skip exact counts unless requested", async (t) => {
   assert.ok(second);
   assert.equal(new URL(first).searchParams.has("includeTotal"), false);
   assert.equal(new URL(second).searchParams.get("includeTotal"), "true");
-  assert.equal(new URL(first).searchParams.get("scope"), "active");
+  assert.equal(new URL(first).searchParams.get("scope"), "all");
   await execute({ page: 1, pageSize: 5, statuses: ["Failed"] }, options);
   const third = urls[2];
   assert.ok(third);
   assert.equal(new URL(third).searchParams.get("scope"), "all");
-  await execute({ page: 1, pageSize: 5, scope: "all" }, options);
+  await execute({ page: 1, pageSize: 5, scope: "active" }, options);
   const fourth = urls[3];
   assert.ok(fourth);
-  assert.equal(new URL(fourth).searchParams.get("scope"), "all");
+  assert.equal(new URL(fourth).searchParams.get("scope"), "active");
 });
 
 void test("oversized node arrays keep whole items and disclose omitted records", () => {

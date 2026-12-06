@@ -22,6 +22,7 @@ type agentToolAccess struct {
 	Billing           bool `json:"billing"`
 	Nodes             bool `json:"nodes"`
 	Monitoring        bool `json:"monitoring"`
+	PodLookup         bool `json:"podLookup"`
 	Storage           bool `json:"storage"`
 	FileMetadata      bool `json:"fileMetadata"`
 	Tensorboard       bool `json:"tensorboard"`
@@ -32,6 +33,7 @@ func (mgr *AgentMgr) toolAccess(c *gin.Context, identity service.AgentIdentity) 
 	ctx, token := c.Request.Context(), util.GetToken(c)
 	claims := &service.AgentContextClaims{UserID: token.UserID, AccountID: token.AccountID, IdentityScope: identity}
 	result := agentToolAccess{Nodes: mgr.agentKubeClient != nil, Monitoring: mgr.agentMonitor != nil,
+		PodLookup:   mgr.agentKubeClient != nil && mgr.diagnostics != nil,
 		Tensorboard: identity == service.AgentIdentityUser && mgr.tensorboards != nil, PlatformPolicies: true}
 	_, member, err := agentActiveAccount(ctx, claims)
 	result.ActiveAccount = err == nil

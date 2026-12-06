@@ -43,7 +43,7 @@ export function createJobsTools(
           .enum(["active", "all"])
           .optional()
           .describe(
-            "Use active for current/now jobs (all unfinished lifecycle phases). Use all for recent/history or explicit terminal statuses. Defaults to active unless statuses are supplied. A successful empty result is final; do not widen filters or query history to double-check it.",
+            "Use active for current/now jobs (all unfinished lifecycle phases). Use all for recently created jobs, history, or explicit terminal statuses. The default is all. A successful empty result is final for the requested filters.",
           ),
       }),
       path: ({
@@ -58,7 +58,7 @@ export function createJobsTools(
         const query = new URLSearchParams({
           page: String(page),
           pageSize: String(pageSize),
-          scope: scope ?? (statuses?.length ? "all" : "active"),
+          scope: scope ?? "all",
         });
         if (includeTotal) query.set("includeTotal", "true");
         if (search) query.set("search", search);
@@ -97,6 +97,12 @@ export function createJobsTools(
       inputSchema: z.object({ jobName: resourceNameSchema }),
       path: ({ jobName }) =>
         queryPath("jobs/" + encodeURIComponent(jobName) + "/detail", {}),
+    }),
+    find_job_by_pod: read("find_job_by_pod", {
+      description:
+        "Resolve an exact Pod name to its authorized Crater job. Returns the job identifier, recorded phase and total resource requests. A retained Pod event means Kubernetes did not find the live Pod and history established the association. The cause of the Pod's absence is unknown from the lookup. Use the returned jobName for history and diagnostics.",
+      inputSchema: z.object({ podName: resourceNameSchema }),
+      path: ({ podName }) => queryPath("job-by-pod", { podName }),
     }),
     list_job_pods: read("list_job_pods", {
       description:

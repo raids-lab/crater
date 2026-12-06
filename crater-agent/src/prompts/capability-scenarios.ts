@@ -35,6 +35,7 @@ export const capabilityScenarios = [
     id: "workloads",
     requires: [
       "get_job_detail",
+      "find_job_by_pod",
       "list_job_pods",
       "get_job_logs",
       "get_job_resource_metrics",
@@ -46,10 +47,10 @@ export const capabilityScenarios = [
       "작업 실행 근거",
     ],
     description: [
-      "结合配置、Pod、事件、日志诊断类别和监控指标排查作业。",
-      "Correlate configuration, Pods, events, redacted log excerpts, and metrics for a job.",
-      "設定、Pod、イベント、ログの分類とメトリクスを照合します。",
-      "작업 설정, Pod, 이벤트, 로그 분류, 지표를 함께 확인합니다.",
+      "用 Pod 名定位作业，并结合配置、事件、脱敏日志片段和监控指标排查。",
+      "Identify a job by Pod name and correlate configuration, events, redacted logs, and metrics.",
+      "Pod 名でジョブを特定し、設定、イベント、マスク済みログとメトリクスを照合します。",
+      "Pod 이름으로 작업을 찾고 설정, 이벤트, 마스킹된 로그, 지표를 함께 확인합니다.",
     ],
     example: [
       "结合最近失败作业的配置、事件和容器状态分析原因。",

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,40 +18,6 @@ type GPUReading struct {
 	MemoryUsedMiB                       *float32
 	MemorySampledAt                     *time.Time
 	AssociationSampledAt                *time.Time
-}
-
-// GPUCleanupObservation counts series with the same lookback evidence used by the cleaner.
-type GPUCleanupObservation struct {
-	CoveredSeries  int `json:"coveredSeries"`
-	MatchingSeries int `json:"matchingSeries"`
-}
-
-// QueryGPUCleanupObservation includes above-threshold series so zero matches can be
-// distinguished from missing observations.
-func (p *PrometheusClient) QueryGPUCleanupObservation(
-	ctx context.Context, namespace string, pods []string, minutes, threshold int, at time.Time,
-) (GPUCleanupObservation, error) {
-	const maxLookbackMinutes = 30 * 24 * 60
-	const maxCleanupPods = 16
-	if namespace == "" || len(pods) == 0 || len(pods) > maxCleanupPods ||
-		minutes <= 0 || minutes > maxLookbackMinutes || threshold < 0 || threshold > 100 {
-		return GPUCleanupObservation{}, fmt.Errorf("unsupported GPU cleanup scope")
-	}
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-	selector := fmt.Sprintf("namespace=%q,pod=~%q", namespace, profilePodPattern(pods))
-	expression := lowGPUUsagePredicate(selector, strconv.Itoa(minutes), strconv.Itoa(threshold), "<= bool")
-	vector, err := p.queryVectorAt(ctx, expression, at)
-	if err != nil {
-		return GPUCleanupObservation{}, err
-	}
-	result := GPUCleanupObservation{CoveredSeries: len(vector)}
-	for _, sample := range vector {
-		if sample.Value == 1 {
-			result.MatchingSeries++
-		}
-	}
-	return result, nil
 }
 
 // QueryGPUReadings retrieves only the last raw samples in a bounded interval.

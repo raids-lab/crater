@@ -135,6 +135,7 @@ void test("permission- and feature-disabled tools cannot advertise or execute in
   for (const name of [
     "list_jobs",
     "get_job_detail",
+    "find_job_by_pod",
     "get_billing_summary",
     "list_storage_files",
     "get_gpu_utilization",

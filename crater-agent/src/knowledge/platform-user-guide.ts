@@ -22,6 +22,8 @@ export const platformUserGuideKnowledge = `# Crater 用户侧平台知识
 - 镜像的 CPU 架构必须与可调度节点匹配，例如 amd64 镜像不能直接用于只支持 arm64 的节点。
 - 在不知道精确资源需求时，建议先用较小配置做短时验证，再根据实际使用调整；不应凭空承诺某种 GPU 当前可用。
 - 批处理作业的启动命令应先在交互式环境中验证。命令中的路径必须与挂载路径一致。
+- 自定义单机作业会运行用户填入的启动命令，支持多行 Shell 命令。例如代码挂载到 /workspace，工作目录填 /workspace，再填 python train.py。用 bash run.sh 时，Shell 读取脚本内容；直接执行 ./run.sh 时需要执行权限。启动命令为空时，平台保留镜像的 ENTRYPOINT 和 CMD；已填的工作目录仍会传给容器。
+- 自定义单机有三种 Shell。bash（普通用户）的值为 /crater-start.sh，这是平台通过 ConfigMap 挂载的只读启动器，会切换到任务用户。bash（ROOT 用户）的值为 bash，sh（ROOT 用户）的值为 sh，两个都以容器内 root 执行。非空命令以 shell、-c、命令字符串的形式传入容器，任务命令不写入启动器文件。Jupyter Lab 使用平台配置启动交互服务，用户在 Notebook 或终端中运行自己的代码。
 - 已有作业可以通过“克隆”复用原配置，然后在新建表单中调整。作业模板可用于共享和快速复现作业启动方式。
 
 ## 作业创建后
