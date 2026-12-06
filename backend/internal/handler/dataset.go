@@ -946,7 +946,8 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		return
 	}
 	paths := datasetUpdateReclaimPaths(dataset.URL, url)
-	use, err := reclaim.BeginUse(c.Request.Context(), reclaim.Reference{}, paths...)
+	ctx := c.Request.Context()
+	use, err := reclaim.BeginUseWithDB(ctx, d.WithContext(ctx).UnderlyingDB(), reclaim.Reference{}, paths...)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
