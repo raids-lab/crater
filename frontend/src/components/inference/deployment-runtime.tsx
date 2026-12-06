@@ -7,13 +7,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import { getKthenaDisplayState, getKthenaStatusLabel } from '@/components/badge/kthena-status-badge'
-import NodeBadges from '@/components/badge/node-badges'
-import PodPhaseLabel from '@/components/badge/pod-phase-badge'
-import ResourceBadges from '@/components/badge/resource-badges'
 import DetailPageLog from '@/components/codeblock/detail-page-log'
-import { TimeDistance } from '@/components/custom/time-distance'
 import { podDetailColumns } from '@/components/job/detail/pod-detail-columns'
-import TooltipCopy from '@/components/label/tooltop-copy'
 import { NothingCore } from '@/components/placeholder/nothing'
 import { DataTable } from '@/components/query-table'
 
@@ -22,15 +17,13 @@ import { type KthenaPod, type KthenaService, kthenaPodPath } from '@/services/ap
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
 import { DeploymentHistory } from './deployment-history'
+import { DeploymentPodDetails, DeploymentPodStage } from './deployment-pod-details'
 
-function PodStatus({ pod, showReason = true }: { pod: KthenaPod; showReason?: boolean }) {
-  const { t } = useTranslation()
+function PodStatus({ pod }: { pod: KthenaPod }) {
   return (
     <div className="space-y-1">
-      <p>{t(`kthena.runtime.stage.${pod.stage}`, { defaultValue: pod.stage })}</p>
-      {showReason && pod.reason && (
-        <p className="text-muted-foreground text-xs wrap-anywhere">{pod.reason}</p>
-      )}
+      <DeploymentPodStage stage={pod.stage} />
+      {pod.reason && <p className="text-muted-foreground text-xs wrap-anywhere">{pod.reason}</p>}
     </div>
   )
 }
@@ -145,56 +138,8 @@ export function DeploymentRuntime({
               })),
               queryScope: keys.detail(service.id),
             }}
-          >
-            <fieldset className="border-input min-w-0 space-y-3 rounded-lg border p-4 shadow-xs">
-              <legend className="-ml-1 px-2 text-sm font-medium">
-                {t('kthena.runtime.podInfo')}
-              </legend>
-              <p className="font-mono text-sm font-medium wrap-anywhere">{current.name}</p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <PodPhaseLabel podPhase={current.phase} nodeName={current.nodeName} />
-                <PodStatus pod={current} showReason={false} />
-              </div>
-              <dl className="grid grid-cols-2 gap-3 text-sm">
-                {[
-                  [t('kthena.runtime.namespace'), current.namespace],
-                  [
-                    t('kthena.runtime.column.nodename'),
-                    current.nodeName ? <NodeBadges nodes={[current.nodeName]} /> : '—',
-                  ],
-                  [
-                    t('kthena.runtime.column.ip'),
-                    current.ip ? <TooltipCopy name={current.ip} className="font-mono" /> : '—',
-                  ],
-                  [t('kthena.table.createdAt'), <TimeDistance date={current.createdAt} />],
-                  [
-                    t('kthena.runtime.instance'),
-                    [current.role, current.instance].filter(Boolean).join(' · ') || '—',
-                  ],
-                  [
-                    t('kthena.runtime.readyContainers'),
-                    `${current.containers.filter((container) => !container.isInitContainer && container.ready).length}/${current.containers.filter((container) => !container.isInitContainer).length}`,
-                  ],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="min-w-0 space-y-1">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="wrap-anywhere">{value}</dd>
-                  </div>
-                ))}
-                <div className="col-span-full space-y-1">
-                  <dt className="text-muted-foreground">{t('kthena.detail.requestedResources')}</dt>
-                  <dd>
-                    <ResourceBadges resources={current.resources} />
-                  </dd>
-                </div>
-              </dl>
-              {current.stage !== 'blocked' && (current.reason || current.message) && (
-                <p role="status" className="text-muted-foreground text-sm wrap-anywhere">
-                  {[current.reason, current.message].filter(Boolean).join(' · ')}
-                </p>
-              )}
-            </fieldset>
-          </DetailPageLog>
+            podDetails={<DeploymentPodDetails pod={current} />}
+          />
         </>
       )}
     </div>

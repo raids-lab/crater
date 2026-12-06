@@ -16,7 +16,7 @@
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -66,12 +66,10 @@ export function ContainerSelect({
   currentContainer,
   setCurrentContainer,
   containers,
-  compact = false,
 }: {
   currentContainer: ContainerInfo
   setCurrentContainer: (container: ContainerInfo) => void
   containers: ContainerInfo[]
-  compact?: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -88,47 +86,55 @@ export function ContainerSelect({
     >
       <SelectTrigger
         aria-label={t('podLogs.selectContainer')}
-        className={cn('min-w-0', compact ? 'max-w-full' : 'h-14 w-full data-[size=default]:h-14')}
+        className="h-14 w-full min-w-0 data-[size=default]:h-14"
       >
         <SelectValue placeholder={t('podLogs.selectContainer')} />
       </SelectTrigger>
       <SelectContent>
         {containers.map((container) => (
           <SelectItem key={container.name} value={container.name}>
-            {compact ? (
-              <span className="font-mono" title={container.image}>
-                {container.name}
-              </span>
-            ) : (
-              <div className="text-muted-foreground flex items-center gap-3">
-                <div
-                  className={cn(
-                    'flex size-8 items-center justify-center rounded-full font-normal',
-                    {
-                      'bg-primary/15': !container.isInitContainer,
-                      'bg-purple-500/15': container.isInitContainer,
-                    }
-                  )}
-                >
-                  <BoxIcon
-                    className={cn('size-5', {
-                      'text-primary': !container.isInitContainer,
-                      'text-purple-500': container.isInitContainer,
-                    })}
-                  />
-                </div>
-                <div className="flex flex-col items-start gap-0.5">
-                  <p className="text-foreground">{container.name}</p>
-                  <p className="truncate font-mono text-xs" data-description>
-                    {shortestImageName(container.image)}
-                  </p>
-                </div>
+            <div className="text-muted-foreground flex items-center gap-3">
+              <div
+                className={cn('flex size-8 items-center justify-center rounded-full font-normal', {
+                  'bg-primary/15': !container.isInitContainer,
+                  'bg-purple-500/15': container.isInitContainer,
+                })}
+              >
+                <BoxIcon
+                  className={cn('size-5', {
+                    'text-primary': !container.isInitContainer,
+                    'text-purple-500': container.isInitContainer,
+                  })}
+                />
               </div>
-            )}
+              <div className="flex flex-col items-start gap-0.5">
+                <p className="text-foreground">{container.name}</p>
+                <p className="truncate font-mono text-xs" data-description>
+                  {shortestImageName(container.image)}
+                </p>
+              </div>
+            </div>
           </SelectItem>
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+export function PodDetailFields({
+  fields,
+}: {
+  fields: { title: string; content: React.ReactNode; className?: string }[]
+}) {
+  return (
+    <dl className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] content-start gap-x-4 gap-y-3 px-1 text-sm">
+      {fields.map(({ title, content, className }) => (
+        <Fragment key={title}>
+          <dt className="text-muted-foreground min-w-0 wrap-anywhere">{title}</dt>
+          <dd className={cn('min-w-0 wrap-anywhere', className)}>{content}</dd>
+        </Fragment>
+      ))}
+    </dl>
   )
 }
 
@@ -147,101 +153,58 @@ export const TableCellForm = ({
   }[]
 }) => {
   const { t } = useTranslation()
-  const containerStatus: ContainerStatus = useMemo(() => {
-    if (selectedContainer.state.running) {
-      return ContainerStatus.Running
-    } else if (selectedContainer.state.terminated) {
-      return ContainerStatus.Terminated
-    } else {
-      return ContainerStatus.Waiting
-    }
-  }, [selectedContainer])
+  const { name, image, resources, restartCount, state } = selectedContainer
+  const status = state.running
+    ? ContainerStatus.Running
+    : state.terminated
+      ? ContainerStatus.Terminated
+      : ContainerStatus.Waiting
+  const fields: React.ComponentProps<typeof PodDetailFields>['fields'] = [
+    { title: t('podLogs.state'), content: <ContainerStatusBadge containerStatus={status} /> },
+    { title: t('podLogs.name'), content: name, className: 'font-mono' },
+    {
+      title: t('podLogs.image'),
+      content: <span title={image}>{shortenImageName(image)}</span>,
+      className: 'font-mono',
+    },
+    ...(appendInfos ?? []),
+  ]
 
-  return (
-    <div className="grid grid-cols-1 content-start gap-2 px-1 text-sm sm:grid-cols-3 sm:gap-4">
-      <p className="text-muted-foreground">{t('podLogs.state')}</p>
-      <div className="group flex flex-row items-center justify-start gap-1 sm:col-span-2">
-        <ContainerStatusBadge containerStatus={containerStatus} />
-      </div>
-      <p className="text-muted-foreground">{t('podLogs.name')}</p>
-      <p className="font-mono break-all sm:col-span-2">{selectedContainer.name}</p>
-      <p className="text-muted-foreground">{t('podLogs.image')}</p>
-      <p
-        className="overflow-hidden font-mono break-words whitespace-normal sm:col-span-2"
-        title={selectedContainer.image}
-      >
-        {shortenImageName(selectedContainer.image)}
-      </p>
-      {appendInfos?.map((info, index) => (
-        <Fragment key={index}>
-          <div className="text-muted-foreground">{info.title}</div>
-          <div className="font-mono break-all whitespace-normal sm:col-span-2">{info.content}</div>
-        </Fragment>
-      ))}
-      {!!selectedContainer.resources && (
-        <>
-          <div className="text-muted-foreground">{t('kthena.detail.requestedResources')}</div>
-          <div className="sm:col-span-2">
-            <ResourceBadges
-              namespace={namespace}
-              podName={podName}
-              resources={selectedContainer.resources}
-            />
-          </div>
-        </>
-      )}
-      <div className="text-muted-foreground">{t('podLogs.restarts')}</div>
-      <div className="font-mono sm:col-span-2">{selectedContainer.restartCount}</div>
-      {selectedContainer.state.terminated && (
-        <>
-          <div className="text-muted-foreground">{t('podLogs.exitCode')}</div>
-          <div className="font-mono sm:col-span-2">
-            {selectedContainer.state.terminated.exitCode}
-          </div>
-          <div className="text-muted-foreground">{t('podLogs.exitReason')}</div>
-          <div className="font-mono break-all whitespace-normal sm:col-span-2">
-            {selectedContainer.state.terminated.reason}
-          </div>
-          {!!selectedContainer.state.terminated.message && (
-            <>
-              <div className="text-muted-foreground">{t('podLogs.exitMessage')}</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.terminated.message}
-              </div>
-            </>
-          )}
-          <div className="text-muted-foreground">{t('podLogs.startedAt')}</div>
-          <div className="sm:col-span-2">
-            <TimeDistance date={selectedContainer.state.terminated.startedAt} />
-          </div>
-          <div className="text-muted-foreground">{t('podLogs.finishedAt')}</div>
-          <div className="sm:col-span-2">
-            <TimeDistance date={selectedContainer.state.terminated.finishedAt} />
-          </div>
-        </>
-      )}
-      {selectedContainer.state.waiting && (
-        <>
-          {!!selectedContainer.state.waiting.reason && (
-            <>
-              <div className="text-muted-foreground">{t('podLogs.waitReason')}</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.waiting.reason}
-              </div>
-            </>
-          )}
-          {!!selectedContainer.state.waiting.message && (
-            <>
-              <div className="text-muted-foreground">{t('podLogs.waitMessage')}</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.waiting.message}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  )
+  if (resources && Object.keys(resources).length > 0) {
+    fields.push({
+      title: t('kthena.detail.requestedResources'),
+      content: <ResourceBadges namespace={namespace} podName={podName} resources={resources} />,
+    })
+  }
+  fields.push({ title: t('podLogs.restarts'), content: restartCount, className: 'font-mono' })
+  if (state.terminated) {
+    const { exitCode, reason, message, startedAt, finishedAt } = state.terminated
+    fields.push({ title: t('podLogs.exitCode'), content: exitCode, className: 'font-mono' })
+    if (reason)
+      fields.push({ title: t('podLogs.exitReason'), content: reason, className: 'font-mono' })
+    if (message)
+      fields.push({ title: t('podLogs.exitMessage'), content: message, className: 'font-mono' })
+    if (startedAt)
+      fields.push({ title: t('podLogs.startedAt'), content: <TimeDistance date={startedAt} /> })
+    if (finishedAt)
+      fields.push({ title: t('podLogs.finishedAt'), content: <TimeDistance date={finishedAt} /> })
+  }
+  if (state.waiting?.reason) {
+    fields.push({
+      title: t('podLogs.waitReason'),
+      content: state.waiting.reason,
+      className: 'font-mono',
+    })
+  }
+  if (state.waiting?.message) {
+    fields.push({
+      title: t('podLogs.waitMessage'),
+      content: state.waiting.message,
+      className: 'font-mono',
+    })
+  }
+
+  return <PodDetailFields fields={fields} />
 }
 
 function Content({
