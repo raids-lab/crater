@@ -42,6 +42,7 @@ export const ERROR_ACCOUNT_DISABLED: ErrorCode = 40304
 export const ERROR_LOGIN_METHOD_DISABLED: ErrorCode = 40305
 export const ERROR_REGISTRATION_DISABLED: ErrorCode = 40306
 export const ERROR_NO_PROJECT_ACCESS: ErrorCode = 40307
+export const ERROR_USER_PENDING_APPROVAL: ErrorCode = 40308
 
 // 404xx - Not Found
 export const ERROR_DATA_BASE_NOT_FOUND: ErrorCode = 40401
@@ -59,6 +60,7 @@ export const ERROR_DUPLICATE_OPERATION: ErrorCode = 40903
 export const ERROR_DEPENDENCY_CONFLICT: ErrorCode = 40904
 export const ERROR_JOB_ADMISSION_FAILED: ErrorCode = 40905
 export const ERROR_NO_ELIGIBLE_RECLAIM_RESOURCES: ErrorCode = 40906
+export const ERROR_UPLOAD_STAGING_FULL: ErrorCode = 40907
 
 // 413xx - Payload Too Large
 export const ERROR_PAYLOAD_TOO_LARGE: ErrorCode = 41301
