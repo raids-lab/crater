@@ -7975,6 +7975,10 @@ paths:
         in: query
         name: page_size
         type: integer
+      - description: Exact execution ID
+        in: query
+        name: id
+        type: integer
       - description: Search job name or message
         in: query
         name: search

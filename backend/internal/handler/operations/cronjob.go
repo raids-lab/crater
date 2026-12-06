@@ -282,6 +282,7 @@ func (cm *OperationsMgr) GetLastCronjobRecord(c *gin.Context) {
 }
 
 type cronJobRecordPageQuery struct {
+	ID        *uint      `form:"id" binding:"omitempty,gt=0"`
 	Page      int        `form:"page,default=1" binding:"min=1"`
 	PageSize  int        `form:"page_size,default=10" binding:"min=1,max=200"`
 	Search    string     `form:"search"`
@@ -344,6 +345,7 @@ func bindCronJobRecordPageQuery(c *gin.Context) (cronJobRecordPageQuery, []strin
 //	@Security	Bearer
 //	@Param		page	query	int	false	"Page number"
 //	@Param		page_size	query	int	false	"Page size, 1-200"
+//	@Param		id	query	int	false	"Exact execution ID"
 //	@Param		search	query	string	false	"Search job name or message"
 //	@Param		status	query	string	false	"Filter by status; repeatable"
 //	@Param		scope_name	query	string	false	"Restrict to job names; repeatable"
@@ -361,6 +363,9 @@ func (mgr *OperationsMgr) GetCronjobRecords(c *gin.Context) {
 	scoped := cronJobRecordsQuery(
 		c, c.QueryArray("scope_name"), statuses, request.StartTime, request.EndTime, request.Search,
 	).Order(pagination.SortFields(request.Sort, cronJobRecordSortFields, "id DESC")...)
+	if request.ID != nil {
+		scoped = scoped.Where(query.CronJobRecord.ID.Eq(*request.ID))
+	}
 	records, total, err := pagination.FindPage(scoped, (request.Page-1)*request.PageSize, request.PageSize)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list cronjob records failed"))

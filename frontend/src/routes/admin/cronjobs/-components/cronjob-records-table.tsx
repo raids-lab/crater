@@ -18,8 +18,8 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ColumnDef } from '@tanstack/react-table'
 import { endOfDay, isSameDay, startOfDay } from 'date-fns'
 import { enUS, ja, ko, zhCN } from 'date-fns/locale'
-import { CalendarIcon, CopyIcon, Trash2Icon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CalendarIcon, Trash2Icon } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -37,14 +37,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Card, CardContent } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,7 +61,7 @@ import type { IPage } from '@/services/types'
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
-import CleanupActionList from './cleanup-action-list'
+import CronJobRecordDetail from './cronjob-record-detail'
 import CronJobRecordStatus from './cronjob-record-status'
 
 const calendarLocales = { en: enUS, ja, ko, zh: zhCN }
@@ -96,7 +88,7 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
   const [maxDate, setMaxDate] = useState<Date | undefined>()
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [daysToDelete, setDaysToDelete] = useState<number>(1)
-  const [selectedRecord, setSelectedRecord] = useState<CronJobRecord | null>(null)
+  const [selectedRecordId, setSelectedRecordId] = useState<number | null>(null)
 
   // 加载时间范围
   useEffect(() => {
@@ -137,7 +129,8 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
         (response) => response.data
       ),
     placeholderData: keepPreviousData,
-    refetchInterval: 30000, // 每30秒自动刷新
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === 'running') ? 5_000 : 30_000,
   })
 
   // 工具函数
@@ -152,22 +145,6 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
       minute: '2-digit',
       second: '2-digit',
     })
-  }
-
-  const copyToClipboard = useCallback(
-    async (text: string) => {
-      try {
-        await navigator.clipboard.writeText(text)
-        toast.success(t('cronJob.record.table.copySuccess'))
-      } catch (error) {
-        toast.error(t('cronJob.record.table.copyError') + error)
-      }
-    },
-    [t]
-  )
-
-  const formatJobData = (jobData: unknown): string => {
-    return JSON.stringify(jobData, undefined, 2)
   }
 
   const handleDeleteRecords = async () => {
@@ -256,15 +233,45 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
         cell: ({ row }) => {
           const record = row.original
           const data = record.jobData
-          if (!data || !(data.trigger || data.deleted?.length || data.reminded?.length)) {
-            return <div>-</div>
-          }
+          if (!data) return <div>-</div>
+          const hasResult =
+            record.status !== 'running' &&
+            (data.trigger
+              ? Boolean(data.finishedAt)
+              : data.deleted !== undefined ||
+                data.reminded !== undefined ||
+                data.skipped !== undefined ||
+                data.failed !== undefined)
+          if (!data.trigger && !hasResult) return <div>-</div>
+
           return (
-            <Button variant="ghost" size="sm" onClick={() => setSelectedRecord(record)}>
-              {data.trigger
-                ? t('cronPolicy.executionId', { id: record.ID })
-                : t('cronPolicy.executionDetails')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <Button variant="ghost" size="sm" onClick={() => setSelectedRecordId(record.ID)}>
+                {data.trigger
+                  ? t('cronPolicy.executionId', { id: record.ID })
+                  : t('cronPolicy.executionDetails')}
+              </Button>
+              {hasResult && (
+                <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs tabular-nums">
+                  <span>
+                    {t('cronJob.record.table.deleted')} {data.deleted?.length ?? 0}
+                  </span>
+                  <span>
+                    {t('cronJob.record.table.reminded')} {data.reminded?.length ?? 0}
+                  </span>
+                  {!!data.failed?.length && (
+                    <span>
+                      {t('cronPolicy.actions.failed')} {data.failed.length}
+                    </span>
+                  )}
+                  {!!data.skipped?.length && (
+                    <span>
+                      {t('cronPolicy.actions.skipped')} {data.skipped.length}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           )
         },
         enableSorting: false,
@@ -433,70 +440,13 @@ export default function CronJobRecordsTable({ filteredJobNames }: { filteredJobN
           />
         </CardContent>
       </Card>
-      <Dialog
-        open={!!selectedRecord}
-        onOpenChange={(open) => {
-          if (!open) setSelectedRecord(null)
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          {selectedRecord?.jobData && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{t('cronPolicy.executionDetails')}</DialogTitle>
-                <DialogDescription>{selectedRecord.name}</DialogDescription>
-              </DialogHeader>
-              <CronJobRecordStatus status={selectedRecord.status} />
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-                {selectedRecord.jobData.trigger && (
-                  <>
-                    <dt className="text-muted-foreground">{t('cronPolicy.trigger')}</dt>
-                    <dd>{t(`cronPolicy.trigger.${selectedRecord.jobData.trigger}`)}</dd>
-                  </>
-                )}
-                {selectedRecord.jobData.operator && (
-                  <>
-                    <dt className="text-muted-foreground">{t('cronPolicy.operator')}</dt>
-                    <dd className="break-all">
-                      {selectedRecord.jobData.operator.username ||
-                        selectedRecord.jobData.operator.userId}
-                    </dd>
-                  </>
-                )}
-                <dt className="text-muted-foreground">{t('cronPolicy.startedAt')}</dt>
-                <dd>{formatDate(selectedRecord.executeTime)}</dd>
-                {selectedRecord.jobData.finishedAt && (
-                  <>
-                    <dt className="text-muted-foreground">{t('cronPolicy.finishedAt')}</dt>
-                    <dd>{formatDate(selectedRecord.jobData.finishedAt)}</dd>
-                  </>
-                )}
-              </dl>
-              {selectedRecord.message && <p className="text-sm">{selectedRecord.message}</p>}
-              <CleanupActionList actions={selectedRecord.jobData} />
-              {selectedRecord.jobData.parameters && (
-                <details className="text-sm">
-                  <summary className="cursor-pointer font-medium">
-                    {t('cronPolicy.executionParameters')}
-                  </summary>
-                  <pre className="mt-2 max-h-40 overflow-auto rounded-md border px-3 py-2 text-xs">
-                    {formatJobData(selectedRecord.jobData.parameters)}
-                  </pre>
-                </details>
-              )}
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => copyToClipboard(formatJobData(selectedRecord.jobData))}
-                >
-                  <CopyIcon aria-hidden className="size-4" />
-                  {t('cronPolicy.copyExecutionData')}
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      {selectedRecordId !== null && (
+        <CronJobRecordDetail
+          executionId={selectedRecordId}
+          formatDate={formatDate}
+          onClose={() => setSelectedRecordId(null)}
+        />
+      )}
     </section>
   )
 }

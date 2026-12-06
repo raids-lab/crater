@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { TimeoutError } from 'ky'
+import { HTTPError, TimeoutError } from 'ky'
 import {
   CalendarClockIcon,
   ChartNoAxesCombinedIcon,
@@ -69,6 +69,8 @@ import {
   apiJobScheduleChangeAdmin,
 } from '@/services/api/vcjob'
 import { getApiErrorData } from '@/services/client'
+
+import { showErrorToast } from '@/utils/toast'
 
 import CleanupActionList from './cleanup-action-list'
 import CronJobRecordStatus from './cronjob-record-status'
@@ -219,9 +221,14 @@ export default function CronJobCard({
       void queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-cronjob-records'] })
     },
     onError: (error: Error) => {
-      if (error instanceof TimeoutError) {
-        toast.error(t('cronPolicy.executeTimeout'))
-      } else if (!getApiErrorData(error)) {
+      if (
+        error instanceof TimeoutError ||
+        (error instanceof HTTPError && error.response.status === 504)
+      ) {
+        toast.warning(t('cronPolicy.executeTimeout'))
+      } else if (getApiErrorData(error)) {
+        showErrorToast(error)
+      } else {
         toast.error(t('cronPolicy.executeUnavailable'))
       }
     },

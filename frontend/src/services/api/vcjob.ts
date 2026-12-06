@@ -22,7 +22,14 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiPost, apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import {
+  apiClient,
+  apiRequest,
+  apiV1Delete,
+  apiV1Get,
+  apiV1Post,
+  apiV1Put,
+} from '@/services/client'
 
 import { V1ResourceList } from '@/utils/resource'
 import { globalJobUrl } from '@/utils/store'
@@ -732,10 +739,13 @@ export interface CleanupExecution extends CleanupActions {
 }
 
 export const apiAdminRunCleanupPolicy = (name: string) =>
-  apiPost<IResponse<CleanupExecution>>(
-    `v1/admin/operations/cronjob/${encodeURIComponent(name)}/run`,
+  apiRequest(
+    () =>
+      apiClient
+        .post(`v1/admin/operations/cronjob/${encodeURIComponent(name)}/run`, { timeout: 150_000 })
+        .json<IResponse<CleanupExecution>>(),
     undefined,
-    { timeout: 90_000 }
+    'caller'
   )
 
 // Cronjob 执行记录
