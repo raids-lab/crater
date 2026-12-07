@@ -18,6 +18,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 
 import type { AgentFormPatch, AgentFormRuntime } from '@/components/agent/agent-context'
 import { toolDisplayName, toolStatusLabel } from '@/components/agent/agent-tool-label'
+import { resolveAvailableToolStatus } from '@/components/agent/agent-tool-status'
 import {
   isAgentNavigationDestination,
   needsAgentFormOptions,
@@ -101,7 +102,7 @@ export function AgentToolCard({
     ) : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = `${toolDisplayName(toolName, t)}${sequence ? ` #${sequence}` : ''}`
-  const status = resolveToolStatus(part, output, actionError)
+  const status = resolveToolStatus(part, actionError)
   const awaitingConfirmation = status === 'awaitingConfirmation' && !working
   const errorText = actionError || part.errorText || stringValue(output.error)
 
@@ -462,11 +463,7 @@ function ToolResult({ accepted }: { accepted: boolean }) {
   )
 }
 
-function resolveToolStatus(
-  part: AgentToolPart,
-  output: Record<string, unknown>,
-  actionError?: string
-): AgentToolStatus {
+function resolveToolStatus(part: AgentToolPart, actionError?: string): AgentToolStatus {
   if (actionError || part.state === 'output-error') return 'error'
   if (part.state === 'output-denied') return 'canceled'
   if (
@@ -481,30 +478,11 @@ function resolveToolStatus(
   if (['input-available', 'input-streaming', 'approval-responded'].includes(part.state)) {
     return 'waiting'
   }
-  if (part.state !== 'output-available') return 'unknown'
-  if (output.status === 'error') return 'error'
-  if (output.status === 'partial-error') {
-    return typeof output.succeeded === 'number' && output.succeeded > 0 ? 'partial' : 'error'
-  }
-  if (output.status === 'superseded') return 'superseded'
-  if (output.status === 'rejected') return 'canceled'
-  if (output.executionStatus === 'failed') return 'error'
-  if (output.executionStatus === 'skipped') return 'skipped'
-  if (output.executionStatus && !['executed', 'reused'].includes(String(output.executionStatus))) {
-    return 'unknown'
-  }
-  if (output.dataAvailability === 'complete') return 'success'
-  if (output.dataAvailability === 'partial' || output.dataAvailability === 'unavailable') {
-    return output.dataAvailability
-  }
-  if (output.executionStatus || output.dataAvailability) return 'unknown'
-  return part.output == null || output.truncated === true ? 'unavailable' : 'success'
+  return part.state === 'output-available' ? resolveAvailableToolStatus(part.output) : 'unknown'
 }
 
 function resolveToolGroupStatus(parts: readonly AgentToolPart[]): AgentToolStatus {
-  const statuses = parts.map((part) =>
-    resolveToolStatus(part, isRecord(part.output) ? part.output : {})
-  )
+  const statuses = parts.map((part) => resolveToolStatus(part))
   const first = statuses[0]
   if (!first || statuses.every((status) => status === first)) return first ?? 'unknown'
   return statuses.includes('waiting') ? 'waiting' : 'partial'

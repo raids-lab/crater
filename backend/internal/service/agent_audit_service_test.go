@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -68,6 +69,41 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 	mustAgentTestNoError(t, err)
 	if strings.Contains(string(encoded), "test-secret") {
 		t.Fatal("audit exposed raw tool diagnostics")
+	}
+}
+
+//go:embed testdata/agent_audit_tool_results.json
+var auditToolResultFixtures []byte
+
+func TestAdminAgentAuditClassifiesToolEvidence(t *testing.T) {
+	t.Parallel()
+	var fixtures []struct {
+		Name   string
+		Output json.RawMessage
+		Status string
+		Reused bool
+	}
+	mustAgentTestNoError(t, json.Unmarshal(auditToolResultFixtures, &fixtures))
+	for _, fixture := range fixtures {
+		t.Run(fixture.Name, func(t *testing.T) {
+			parts, err := json.Marshal([]map[string]any{{
+				"type":   "tool-list_nodes",
+				"state":  agentToolStateAvailable,
+				"output": fixture.Output,
+			}})
+			mustAgentTestNoError(t, err)
+			message := model.AgentMessage{Role: agentRoleAssistant, Parts: parts}
+			audit := summarizeAuditMessage(&message, nil, nil, nil, nil)
+			mustAgentTestLength(t, len(audit.Tools), 1)
+			assertAdminAuditTool(t, audit.Tools[0], AdminAgentAuditTool{
+				Name: "list_nodes", Status: fixture.Status, Reused: fixture.Reused,
+			})
+			encoded, err := json.Marshal(audit)
+			mustAgentTestNoError(t, err)
+			if strings.Contains(string(encoded), "test-secret") {
+				t.Fatal("audit exposed raw tool evidence")
+			}
+		})
 	}
 }
 

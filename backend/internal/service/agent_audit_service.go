@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,6 +20,7 @@ const (
 	auditToolSuperseded = "superseded"
 	auditRunUnconfirmed = "unconfirmed"
 	auditUnavailable    = "unavailable"
+	auditPartial        = "partial"
 )
 
 type AdminAgentAuditDetail struct {
@@ -69,7 +71,7 @@ type auditMessagePart struct {
 	Output        auditToolOutput `json:"output"`
 }
 
-// auditToolOutput reads only status fields from object results.
+// auditToolOutput keeps status fields and the classification of legacy truncated evidence.
 type auditToolOutput struct {
 	Status                string `json:"status"`
 	Succeeded             int    `json:"succeeded"`
@@ -79,6 +81,7 @@ type auditToolOutput struct {
 	DataAvailability      string `json:"dataAvailability"`
 	Truncated             bool   `json:"truncated"`
 	hasResult             bool
+	truncationStatus      string
 }
 
 func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
@@ -86,6 +89,9 @@ func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
 	*output = auditToolOutput{hasResult: string(raw) != "null"}
 	if len(raw) > 0 && raw[0] == '{' {
 		_ = json.Unmarshal(raw, (*fields)(output))
+		if output.Truncated && output.ExecutionStatus == "" && output.DataAvailability == "" {
+			output.truncationStatus = auditLegacyTruncationStatus(raw)
+		}
 	}
 	return nil
 }
@@ -351,7 +357,7 @@ func auditAvailableToolStatus(output *auditToolOutput) string {
 	case "partial-error":
 		// The diagnostic batch can report partial-error even when every job failed.
 		if output.Succeeded > 0 {
-			return "partial"
+			return auditPartial
 		}
 		return auditToolError
 	case auditToolSuperseded:
@@ -371,15 +377,81 @@ func auditAvailableToolStatus(output *auditToolOutput) string {
 	switch output.DataAvailability {
 	case "complete":
 		return "success"
-	case "partial", auditUnavailable:
+	case auditPartial, auditUnavailable:
 		return output.DataAvailability
 	case "":
 		if output.ExecutionStatus == "" {
-			if !output.hasResult || output.Truncated {
+			if !output.hasResult {
 				return auditUnavailable
+			}
+			if output.truncationStatus != "" {
+				return output.truncationStatus
 			}
 			return "success" // Legacy tools and confirmed actions have no execution envelope.
 		}
 	}
 	return auditUnknown
+}
+
+// Legacy Runtime results keep whole list items or compact job diagnostics.
+// An omission marker can also stand alone when the storage budget drops all evidence.
+func auditLegacyTruncationStatus(raw []byte) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return auditUnknown
+	}
+	status := auditUnavailable
+	for name, value := range fields {
+		var fieldStatus string
+		switch name {
+		case "truncated", "notice", "total", "omitted", "observedAt", "status", "requested", "succeeded", "failed":
+			continue
+		case "items", "findings", "warnings", "events", "terminations":
+			fieldStatus = auditRetainedCollectionStatus(value, '[')
+		case "job":
+			fieldStatus = auditRetainedCollectionStatus(value, '{')
+		case "results":
+			fieldStatus = auditRetainedBatchStatus(value)
+		default:
+			fieldStatus = auditUnknown
+		}
+		if fieldStatus == auditPartial {
+			return auditPartial
+		}
+		if fieldStatus == auditUnknown {
+			status = auditUnknown
+		}
+	}
+	return status
+}
+
+func auditRetainedCollectionStatus(raw []byte, open byte) string {
+	if len(raw) < 2 || raw[0] != open {
+		return auditUnknown
+	}
+	if len(bytes.TrimSpace(raw[1:len(raw)-1])) > 0 {
+		return auditPartial
+	}
+	return auditUnavailable
+}
+
+func auditRetainedBatchStatus(raw []byte) string {
+	if len(raw) == 0 || raw[0] != '[' {
+		return auditUnknown
+	}
+	var results []*struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	status := auditUnavailable
+	if json.Unmarshal(raw, &results) != nil {
+		status = auditUnknown
+	}
+	for _, result := range results {
+		if result == nil {
+			status = auditUnknown
+		} else if len(result.Data) > 0 {
+			return auditPartial
+		}
+	}
+	return status
 }
