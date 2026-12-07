@@ -1226,8 +1226,12 @@ func convertDataset(c *gin.Context, dataset *model.Dataset) DatasetResp {
 	return responses[0]
 }
 
-//nolint:gocyclo // Batch enrichment deliberately keeps legacy and source-table fallback in one pass.
 func convertDatasetBatch(c *gin.Context, datasets []*model.Dataset, legacyList bool) ([]DatasetResp, error) {
+	return resolveDatasetMetadata(c, datasets, legacyList, true)
+}
+
+//nolint:gocyclo // Batch enrichment deliberately keeps legacy and source-table fallback in one pass.
+func resolveDatasetMetadata(c *gin.Context, datasets []*model.Dataset, legacyList, includeLogos bool) ([]DatasetResp, error) {
 	names := make([]string, 0, len(datasets))
 	seenNames := make(map[string]struct{}, len(datasets))
 	for _, dataset := range datasets {
@@ -1278,27 +1282,31 @@ func convertDatasetBatch(c *gin.Context, datasets []*model.Dataset, legacyList b
 	sourcesByID := make(map[uint]*model.ModelDatasetSource, len(sourceIDs))
 	if len(sourceIDs) > 0 {
 		var sources []*model.ModelDatasetSource
-		if err := query.GetDB().WithContext(c.Request.Context()).Where("id IN ?", sourceIDs).Find(&sources).Error; err != nil {
+		if err := query.Q.DB().WithContext(c.Request.Context()).Where("id IN ?", sourceIDs).Find(&sources).Error; err != nil {
 			return nil, err
 		}
 		for _, source := range sources {
 			sourcesByID[source.ID] = source
 		}
 	}
-	logoKeys := make(map[string]struct{}, len(datasets)+len(downloadsByResource))
-	for _, dataset := range datasets {
-		if key := normalizedOrganizationLogoKey("", dataset.Name); key != "" {
-			logoKeys[key] = struct{}{}
+	var logoSourceIDs map[string]uint
+	if includeLogos {
+		logoKeys := make(map[string]struct{}, len(datasets)+len(downloadsByResource))
+		for _, dataset := range datasets {
+			if key := normalizedOrganizationLogoKey("", dataset.Name); key != "" {
+				logoKeys[key] = struct{}{}
+			}
 		}
-	}
-	for _, download := range downloadsByResource {
-		if key := downloadOrganizationLogoKey(download); key != "" {
-			logoKeys[key] = struct{}{}
+		for _, download := range downloadsByResource {
+			if key := downloadOrganizationLogoKey(download); key != "" {
+				logoKeys[key] = struct{}{}
+			}
 		}
-	}
-	logoSourceIDs, err := loadOrganizationLogoSourceIDs(c, sourcesByID, logoKeys)
-	if err != nil {
-		return nil, err
+		var err error
+		logoSourceIDs, err = loadOrganizationLogoSourceIDs(c, sourcesByID, logoKeys)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	responses := make([]DatasetResp, 0, len(datasets))

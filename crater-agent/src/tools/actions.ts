@@ -1,14 +1,14 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import type { AgentIdentity, AgentPageContext } from "../page-context.js";
+import {
+  navigationForms,
+  type AgentIdentity,
+  type AgentPageContext,
+} from "../page-context.js";
 import { formPatchesSchema } from "../form-patches.js";
 
 import catalog from "../form-capabilities.json" with { type: "json" };
-
-const navigationForms = Object.values(catalog.forms).filter(
-  (form) => !("inPlaceOnly" in form),
-);
 
 function createNavigationTool(identity: AgentIdentity, tensorboard: boolean) {
   const paths =

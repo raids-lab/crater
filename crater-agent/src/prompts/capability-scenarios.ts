@@ -3,6 +3,7 @@ type Localized = readonly [string, string, string, string];
 interface Scenario {
   id: string;
   requires: readonly string[];
+  routes?: readonly string[];
   title: Localized;
   description: Localized;
   example: Localized;
@@ -11,6 +12,7 @@ interface Scenario {
 export const capabilityScenarios = [
   {
     id: "jobs",
+    routes: ["/portal/jobs", "/admin/jobs"],
     requires: ["list_jobs", "get_job_diagnostic_snapshot"],
     title: [
       "作业与故障诊断",
@@ -32,7 +34,80 @@ export const capabilityScenarios = [
     ],
   },
   {
+    id: "scheduling",
+    routes: ["/portal/overview", "/admin/cluster", "/portal/account"],
+    requires: [
+      "get_account_queue",
+      "get_resource_quota",
+      "check_job_admission",
+      "get_cluster_capacity",
+    ],
+    title: [
+      "排队、配额与准入",
+      "Queues, quotas, and admission",
+      "キュー、クォータ、事前チェック",
+      "대기열, 할당량 및 승인",
+    ],
+    description: [
+      "解读队列、配额和集群容量，检查拟提交作业的部分准入条件。",
+      "Interpret queues, quotas and capacity, and precheck supported admission rules for a proposed job.",
+      "キュー、クォータ、容量を確認し、ジョブの事前条件を調べます。",
+      "대기열, 할당량, 용량을 확인하고 작업의 승인 조건을 사전 점검합니다.",
+    ],
+    example: [
+      "我的作业在排队，帮我区分配额限制和集群容量不足。",
+      "Help distinguish quota limits from capacity constraints for my queued jobs.",
+      "待機中のジョブがクォータと容量のどちらに制約されているか調べてください。",
+      "대기 중인 작업이 할당량 또는 클러스터 용량 때문에 지연되는지 확인해 주세요.",
+    ],
+  },
+  {
+    id: "downloads",
+    routes: [
+      "/portal/data/models/downloads",
+      "/portal/data/datasets/downloads",
+    ],
+    requires: ["list_download_tasks"],
+    title: ["下载任务", "Downloads", "ダウンロード", "다운로드"],
+    description: [
+      "查看权限范围内的模型和数据集下载状态与进度。",
+      "Check the status and progress of authorized model or dataset downloads.",
+      "権限のあるモデルとデータセットのダウンロード状況を確認します。",
+      "권한이 있는 모델과 데이터셋의 다운로드 진행 상태를 확인합니다.",
+    ],
+    example: [
+      "我请求的模型或数据集还有哪些没有下载完？",
+      "Which model or dataset downloads I requested are still incomplete?",
+      "リクエストしたモデルやデータセットのうち、ダウンロードが完了していないものはどれですか。",
+      "제가 요청한 모델이나 데이터셋 중 다운로드가 완료되지 않은 것은 무엇인가요?",
+    ],
+  },
+  {
+    id: "platform",
+    routes: ["/portal/more/version", "/admin/more/version"],
+    requires: ["get_platform_info"],
+    title: [
+      "平台版本与功能",
+      "Platform version and features",
+      "プラットフォームのバージョンと機能",
+      "플랫폼 버전 및 기능",
+    ],
+    description: [
+      "核对运行版本和可查询的功能开关，并结合平台文档解释使用方法。",
+      "Check the running version and exposed feature flags, and explain workflows using the platform guide.",
+      "稼働中のバージョンと機能の状態を確認し、ガイドに沿って操作を説明します。",
+      "실행 버전과 기능 상태를 확인하고 플랫폼 가이드에 따라 사용법을 설명합니다.",
+    ],
+    example: [
+      "当前 Crater 是什么版本，开了哪些功能？",
+      "What Crater version is running, and which known features are enabled?",
+      "稼働中の Crater のバージョンと有効な機能を教えてください。",
+      "현재 Crater 버전과 활성화된 기능을 알려 주세요.",
+    ],
+  },
+  {
     id: "workloads",
+    routes: ["/portal/jobs/detail", "/admin/jobs"],
     requires: [
       "get_job_detail",
       "find_job_by_pod",
@@ -61,6 +136,7 @@ export const capabilityScenarios = [
   },
   {
     id: "cluster",
+    routes: ["/admin/cluster", "/portal/overview"],
     requires: ["get_cluster_capacity", "get_node_capacity"],
     title: [
       "集群资源",
@@ -83,6 +159,7 @@ export const capabilityScenarios = [
   },
   {
     id: "accelerators",
+    routes: ["/portal/monitor", "/admin/monitor", "/admin/gpu-analysis"],
     requires: ["get_gpu_utilization", "get_node_health"],
     title: [
       "GPU 与节点健康",
@@ -104,34 +181,8 @@ export const capabilityScenarios = [
     ],
   },
   {
-    id: "scheduling",
-    requires: [
-      "get_account_queue",
-      "get_resource_quota",
-      "check_job_admission",
-      "get_cluster_capacity",
-    ],
-    title: [
-      "排队、配额与准入",
-      "Queues, quotas, and admission",
-      "キュー、クォータ、事前チェック",
-      "대기열, 할당량 및 승인",
-    ],
-    description: [
-      "解读队列、配额和集群容量，检查拟提交作业的部分准入条件。",
-      "Interpret queues, quotas and capacity, and precheck supported admission rules for a proposed job.",
-      "キュー、クォータ、容量を確認し、ジョブの事前条件を調べます。",
-      "대기열, 할당량, 용량을 확인하고 작업의 승인 조건을 사전 점검합니다.",
-    ],
-    example: [
-      "我的作业在排队，帮我区分配额限制和集群容量不足。",
-      "Help distinguish quota limits from capacity constraints for my queued jobs.",
-      "待機中のジョブがクォータと容量のどちらに制約されているか調べてください。",
-      "대기 중인 작업이 할당량 또는 클러스터 용량 때문에 지연되는지 확인해 주세요.",
-    ],
-  },
-  {
     id: "tensorboard",
+    routes: ["/portal/jobs/tensorboard", "/portal/jobs/new/tensorboard"],
     requires: [
       "list_tensorboards",
       "get_tensorboard_source_config",
@@ -180,6 +231,7 @@ export const capabilityScenarios = [
   },
   {
     id: "training",
+    routes: ["/portal/data", "/portal/env", "/admin/env", "/portal/templates"],
     requires: [
       "list_job_templates",
       "list_models",
@@ -206,24 +258,8 @@ export const capabilityScenarios = [
     ],
   },
   {
-    id: "downloads",
-    requires: ["list_download_tasks"],
-    title: ["下载任务", "Downloads", "ダウンロード", "다운로드"],
-    description: [
-      "查看权限范围内的模型和数据集下载状态与进度。",
-      "Check the status and progress of authorized model or dataset downloads.",
-      "権限のあるモデルとデータセットのダウンロード状況を確認します。",
-      "권한이 있는 모델과 데이터셋의 다운로드 진행 상태를 확인합니다.",
-    ],
-    example: [
-      "我请求的模型还有哪些没有下载完？",
-      "Which model downloads I requested are still incomplete?",
-      "私が依頼したモデルでまだダウンロード中のものはどれですか。",
-      "제가 요청한 모델 중 다운로드가 끝나지 않은 것은 무엇인가요?",
-    ],
-  },
-  {
     id: "storage",
+    routes: ["/portal/files", "/admin/files", "/admin/storage"],
     requires: ["get_storage_quota"],
     title: [
       "存储用量和配额",
@@ -246,6 +282,7 @@ export const capabilityScenarios = [
   },
   {
     id: "files",
+    routes: ["/portal/files", "/admin/files", "/admin/storage"],
     requires: ["list_storage_files", "get_file_metadata"],
     title: [
       "文件元数据",
@@ -268,6 +305,7 @@ export const capabilityScenarios = [
   },
   {
     id: "accounts",
+    routes: ["/portal/account", "/portal/users"],
     requires: ["list_my_accounts"],
     title: ["我的账户", "My accounts", "自分のアカウント", "내 계정"],
     description: [
@@ -285,6 +323,7 @@ export const capabilityScenarios = [
   },
   {
     id: "billing",
+    routes: ["/portal/overview"],
     requires: [
       "get_billing_summary",
       "get_resource_prices",
@@ -312,6 +351,7 @@ export const capabilityScenarios = [
   },
   {
     id: "accountStats",
+    routes: ["/portal/account/statistics", "/admin/statistics"],
     requires: ["get_account_resource_usage"],
     title: [
       "账户资源统计",
@@ -334,6 +374,7 @@ export const capabilityScenarios = [
   },
   {
     id: "approvals",
+    routes: ["/portal/more/orders", "/admin/more/orders"],
     requires: ["list_approval_orders", "get_approval_order"],
     title: ["审批工单", "Approval orders", "承認申請", "승인 요청"],
     description: [
@@ -351,6 +392,7 @@ export const capabilityScenarios = [
   },
   {
     id: "admin",
+    routes: ["/admin/users", "/admin/accounts"],
     requires: ["list_admin_users", "list_admin_accounts"],
     title: [
       "平台管理查询",
@@ -394,28 +436,6 @@ export const capabilityScenarios = [
     ],
   },
   {
-    id: "platform",
-    requires: ["get_platform_info"],
-    title: [
-      "平台版本与功能",
-      "Platform version and features",
-      "プラットフォームのバージョンと機能",
-      "플랫폼 버전 및 기능",
-    ],
-    description: [
-      "核对运行版本和可查询的功能开关，并结合平台文档解释使用方法。",
-      "Check the running version and exposed feature flags, and explain workflows using the platform guide.",
-      "稼働中のバージョンと機能の状態を確認し、ガイドに沿って操作を説明します。",
-      "실행 버전과 기능 상태를 확인하고 플랫폼 가이드에 따라 사용법을 설명합니다.",
-    ],
-    example: [
-      "当前 Crater 是什么版本，开了哪些功能？",
-      "What Crater version is running, and which known features are enabled?",
-      "稼働中の Crater のバージョンと有効な機能を教えてください。",
-      "현재 Crater 버전과 활성화된 기능을 알려 주세요.",
-    ],
-  },
-  {
     id: "guide",
     requires: [],
     title: ["操作指引", "Platform guidance", "操作ガイド", "플랫폼 사용 안내"],
@@ -437,17 +457,33 @@ export const capabilityScenarios = [
 export function listCapabilityScenarios(
   activeTools: Iterable<string>,
   locale: string,
+  pageRoute?: string,
 ) {
   const enabled = new Set(activeTools);
   const language = locale.toLowerCase().split(/[-_]/)[0];
   const index =
     language === "en" ? 1 : language === "ja" ? 2 : language === "ko" ? 3 : 0;
-  return capabilityScenarios
-    .filter((scenario) => scenario.requires.every((name) => enabled.has(name)))
-    .map(({ id, title, description, example }) => ({
-      id,
-      title: title[index],
-      description: description[index],
-      example: example[index],
-    }));
+  const available = capabilityScenarios.filter((scenario) =>
+    scenario.requires.every((name) => enabled.has(name)),
+  );
+  if (pageRoute) {
+    const path = pageRoute.replace(/\/+$/, "");
+    const relevance = ({ id, routes = [] }: Scenario) =>
+      // A form scenario is available only when the runtime registered its form tool.
+      id === "forms"
+        ? pageRoute.length + 1
+        : Math.max(
+            0,
+            ...routes.map((route) =>
+              path === route || path.startsWith(`${route}/`) ? route.length : 0,
+            ),
+          );
+    available.sort((left, right) => relevance(right) - relevance(left));
+  }
+  return available.map(({ id, title, description, example }) => ({
+    id,
+    title: title[index],
+    description: description[index],
+    example: example[index],
+  }));
 }

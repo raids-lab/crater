@@ -330,11 +330,16 @@ const welcomeSource = await readFile(
 )
 
 test('welcome renders only the scenario descriptions and prompts returned for the active scope', () => {
-  assert.match(welcomeSource, /apiGetAgentCapabilities\(identity, locale, discoveryContext\)/)
+  assert.match(
+    welcomeSource,
+    /apiGetAgentCapabilities\(identity, locale, discoveryContext, pageRoute\)/
+  )
   assert.match(welcomeSource, /identity,\s+accountKey,\s+locale/s)
+  assert.match(welcomeSource, /capabilities\.slice\(0, 4\)/)
+  assert.match(welcomeSource, /capabilities\.map/)
   assert.match(welcomeSource, /capability\.description/)
   assert.match(welcomeSource, /onSelectExample\(capability\.example\)/)
-  assert.doesNotMatch(welcomeSource, /intro\.prompt|agentWelcomeExampleIDs/)
+  assert.doesNotMatch(welcomeSource, /<details open|overflow-y-auto|agentWelcomeExampleIDs/)
 })
 
 const user = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'List my jobs' }] }
@@ -483,6 +488,7 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
     const keys = [
       'craterAgent.welcome',
       'craterAgent.intro.examples',
+      'craterAgent.intro.moreCapabilities',
       'craterAgent.approval.new',
       'craterAgent.approval.edit',
       'craterAgent.approval.confirmCancel',

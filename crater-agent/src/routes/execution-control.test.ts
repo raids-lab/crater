@@ -187,11 +187,120 @@ function assertNoTools(request: ModelRequest | undefined) {
   );
 }
 
+void test("dataset download follow-up fetches the same public task again", async (t) => {
+  const name = "vidore/esg_reports_v2";
+  const path = "public/Datasets/" + name;
+  const history: UIMessage[] = [];
+  const questions = ["无法下载" + name, path + " 现在启动了 还是无法下载"];
+  const env = await fixture(
+    t,
+    (step, request) => {
+      if (step === 1 || step === 3) {
+        const system = request.messages.find(({ role }) => role === "system");
+        assert.match(
+          JSON.stringify(system),
+          /scope=visible.*下载排查不调用训练作业工具/,
+        );
+        assert.equal(
+          request.messages.findLast(({ role }) => role === "user")?.content,
+          questions[step === 1 ? 0 : 1],
+        );
+        if (step === 1)
+          return [
+            [
+              "list_download_tasks",
+              { category: "dataset", search: path, scope: "visible" },
+            ],
+            ["list_datasets", { search: name }],
+          ];
+        assert.ok(
+          request.messages.some(
+            ({ role, content }) =>
+              role === "assistant" &&
+              typeof content === "string" &&
+              content.includes('"id":101'),
+          ),
+        );
+        return [["list_download_tasks", { id: 101, scope: "visible" }]];
+      }
+      const outputs = request.messages.filter(({ role }) => role === "tool");
+      const task = outputs
+        .map(({ content }) => String(content))
+        .find((content) => content.includes(name));
+      assert.ok(task);
+      assert.match(
+        task,
+        new RegExp('"downloadedBytes":' + (step === 2 ? "25" : "64")),
+      );
+      return step === 2
+        ? "公共下载任务正在下载，已记录 25 字节。"
+        : "同一下载任务已记录 64 字节。";
+    },
+    {
+      toolReply: (request) => {
+        const url = new URL(request, "http://localhost");
+        const followUp = url.searchParams.get("id") === "101";
+        return {
+          observedAt: followUp
+            ? "2026-12-07T04:30:00Z"
+            : "2026-12-07T04:15:00Z",
+          items: url.pathname.endsWith("/download-tasks")
+            ? [
+                {
+                  id: 101,
+                  name,
+                  relation: "none",
+                  status: "Downloading",
+                  downloadedBytes: followUp ? 64 : 25,
+                  sizeBytes: 100,
+                },
+              ]
+            : [],
+          page: 1,
+          hasMore: false,
+        };
+      },
+    },
+  );
+  for (const [index, question] of questions.entries()) {
+    history.push({
+      id: "download-q-" + String(index),
+      role: "user",
+      parts: [{ type: "text", text: question }],
+    });
+    const stream = await (await env.chat({}, undefined, history)).text();
+    const completion = env.completions[index];
+    assert.equal(completion?.status, "completed");
+    assert.ok(completion.message);
+    assert.match(stream, index === 0 ? /25 字节/ : /64 字节/);
+    history.push({ ...completion.message, metadata: { agentAccountId: 17 } });
+  }
+  const requests = env.backend.map(
+    (request) => new URL(request, "http://localhost"),
+  );
+  const downloads = requests.filter(({ pathname }) =>
+    pathname.endsWith("/download-tasks"),
+  );
+  assert.equal(downloads.length, 2);
+  assert.equal(downloads[0]?.searchParams.get("search"), path);
+  assert.equal(downloads[1]?.searchParams.get("id"), "101");
+  assert.ok(
+    downloads.every(
+      ({ searchParams }) => searchParams.get("scope") === "visible",
+    ),
+  );
+  assert.equal(
+    requests.filter(({ pathname }) => pathname.endsWith("/datasets")).length,
+    1,
+  );
+  assert.ok(requests.every(({ pathname }) => !pathname.includes("/jobs")));
+});
+
 void test("account queue: three turns keep the signed personal scope for details", async (t) => {
   const questions = [
-    "当前账户有多少作业待入队、多少已入队？",
-    "只看我的呢？",
-    "列出这些作业和等待原因。",
+    "当前账户排队情况",
+    "只看我的呢",
+    "列出这些作业和等待原因",
   ];
   const history: UIMessage[] = [];
   const env = await fixture(
@@ -200,6 +309,7 @@ void test("account queue: three turns keep the signed personal scope for details
       if (step % 2 === 1) {
         const system = request.messages.find(({ role }) => role === "system");
         assert.match(JSON.stringify(system), /只看我的呢.*mine=true/);
+        assert.match(JSON.stringify(system), /仅切换概况范围.*使用 limit=0/);
         const question = request.messages.findLast(
           ({ role }) => role === "user",
         );

@@ -44,6 +44,7 @@ void test("scenario prerequisites are registered and welcome entries use exactly
       true,
     );
     const tools = selectSkillTools(names, config, "fixture", identity);
+    const pageRoute = `/${identity === "admin" ? "admin" : "portal"}/more/orders/`;
     const response = await app.request("/capabilities", {
       method: "POST",
       headers: {
@@ -55,11 +56,23 @@ void test("scenario prerequisites are registered and welcome entries use exactly
         identityScope: identity,
         toolAccess: access,
         locale: "zh",
+        pageRoute,
       }),
     });
     assert.equal(response.status, 200);
-    const expected = listCapabilityScenarios(Object.keys(tools), "zh");
+    const expected = listCapabilityScenarios(
+      Object.keys(tools),
+      "zh",
+      pageRoute,
+    );
     assert.deepEqual(await response.json(), expected);
+    assert.equal(expected[0]?.id, "approvals");
+    assert.deepEqual(
+      expected.map(({ id }) => id).sort(),
+      listCapabilityScenarios(Object.keys(tools), "zh")
+        .map(({ id }) => id)
+        .sort(),
+    );
     const prompt = buildCapabilityContract(skill, Object.keys(tools));
     for (const scenario of expected) {
       assert.ok(prompt.includes(scenario.description));
@@ -109,10 +122,19 @@ void test("scenario prerequisites are registered and welcome entries use exactly
     enabled,
     true,
   );
+  assert.equal(
+    listCapabilityScenarios(formNames, "en", "/portal/more/orders")[0]?.id,
+    "forms",
+  );
+  const ids = (pageRoute: string) =>
+    listCapabilityScenarios(formNames, "en", pageRoute).map(({ id }) => id);
   assert.ok(
-    listCapabilityScenarios(formNames, "en").some(
-      (scenario) => scenario.id === "forms",
-    ),
+    ids("/portal/data/datasets/downloads/8").indexOf("downloads") <
+      ids("/portal/data/datasets/downloads/8").indexOf("training"),
+  );
+  assert.ok(
+    ids("/portal/data/datasets/8").indexOf("training") <
+      ids("/portal/data/datasets/8").indexOf("downloads"),
   );
 });
 
@@ -146,9 +168,11 @@ void test("permission- and feature-disabled tools cannot advertise or execute in
   ]) {
     assert.ok(!selected.includes(name), name);
   }
-  const expected: string[] = listCapabilityScenarios(selected, "ko").map(
-    (scenario) => scenario.id,
-  );
+  const expected: string[] = listCapabilityScenarios(
+    selected,
+    "ko",
+    "/admin/statistics",
+  ).map((scenario) => scenario.id);
   for (const id of [
     "jobs",
     "billing",

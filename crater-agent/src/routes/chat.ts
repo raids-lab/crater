@@ -57,6 +57,7 @@ const chatBodySchema = z.object({
 const capabilityRequestSchema = z.object({
   locale: z.string().max(16).optional(),
   identityScope: agentIdentitySchema,
+  pageRoute: z.string().max(512).optional(),
   pageContext: pageContextSchema.optional(),
   toolAccess: toolAccessSchema,
 });
@@ -118,7 +119,8 @@ export function createChatRoutes(config: AgentConfig) {
     ) {
       return context.json({ error: "invalid capability request" }, 400);
     }
-    const { identityScope, pageContext, toolAccess, locale } = parsed.data;
+    const { identityScope, pageContext, pageRoute, toolAccess, locale } =
+      parsed.data;
     const skill = selectSkill(identityScope, pageContext);
     const names = resolveAccessibleTools(
       skill.activeTools,
@@ -134,7 +136,11 @@ export function createChatRoutes(config: AgentConfig) {
       pageContext?.form,
     );
     return context.json(
-      listCapabilityScenarios(Object.keys(registry), locale ?? "zh"),
+      listCapabilityScenarios(
+        Object.keys(registry),
+        locale ?? "zh",
+        pageContext?.route ?? pageRoute,
+      ),
     );
   });
 

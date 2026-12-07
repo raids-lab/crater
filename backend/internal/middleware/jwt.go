@@ -101,11 +101,8 @@ func refreshProjectPermissions(ctx context.Context, user *model.User, token *uti
 	}
 	token.AccountName = project.Name
 	token.RoleAccount, token.AccountAccessMode = association.Role, association.AccessMode
-	token.PublicAccessMode = model.AccessModeNA
-	public, err := uq.WithContext(ctx).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(model.DefaultAccountID)).First()
-	if err == nil {
-		token.PublicAccessMode = public.AccessMode
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	token.PublicAccessMode, err = util.LoadPublicAccessMode(ctx, query.Q, user.ID)
+	if err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "Public permissions could not be loaded. Retry later.")
 	}
 	return nil

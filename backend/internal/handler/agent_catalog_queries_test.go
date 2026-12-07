@@ -89,7 +89,7 @@ func TestAgentDownloadTasksKeepCreatorAndRequesterScope(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := &service.AgentContextClaims{UserID: 21, AccountID: 2, IdentityScope: tc.identity}
-			data, err := agentDownloadTasks(c, claims, agentDownloadPage{
+			data, err := agentDownloadTasks(c, claims, &agentDownloadPage{
 				agentCatalogPage: agentCatalogPage{Page: tc.page, PageSize: 1, Search: "mOdEl"},
 				Category:         string(model.DownloadCategoryModel), Status: string(model.ModelDownloadStatusReady),
 			})

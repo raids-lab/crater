@@ -2,10 +2,9 @@ import { convertToModelMessages, generateText, type UIMessage } from "ai";
 import { z } from "zod";
 
 import type { AgentConfig } from "../config.js";
-import catalog from "../form-capabilities.json" with { type: "json" };
 import { formPatchesSchema } from "../form-patches.js";
 import { buildModelContext } from "../model-context.js";
-import type { AgentPageContext } from "../page-context.js";
+import { navigationForms, type AgentPageContext } from "../page-context.js";
 import { buildFormInstructions } from "../prompts/form-assistance.js";
 import {
   describeModelMetadata,
@@ -14,19 +13,13 @@ import {
 import { createCraterModel } from "./crater-agent.js";
 import type { ExecutionBudget } from "./execution-budget.js";
 
-const formProposalSchema = z.object({
-  text: z.string().trim().min(1).max(2_000),
-  summary: z.string().trim().min(1).max(300),
-  patches: z
-    .array(
-      z.object({
-        path: z.string().min(1).max(128),
-        value: z.unknown(),
-        reason: z.string().trim().min(1).max(300),
-      }),
-    )
-    .max(32),
-});
+function formProposalSchema(form: NonNullable<AgentPageContext["form"]>) {
+  return z.object({
+    text: z.string().trim().min(1).max(2_000),
+    summary: z.string().trim().min(1).max(300),
+    patches: formPatchesSchema(form),
+  });
+}
 
 export function isConfirmedFormNavigation(
   messages: UIMessage[],
@@ -35,9 +28,8 @@ export function isConfirmedFormNavigation(
 ): boolean {
   if (
     !pageContext?.form ||
-    !Object.values(catalog.forms).some(
+    !navigationForms.some(
       (form) =>
-        !("inPlaceOnly" in form) &&
         form.id === pageContext.form?.capabilityId &&
         form.route === pageContext.route,
     )
@@ -84,7 +76,7 @@ export async function generateFormProposal(
   accountId?: number,
   toolCallId?: string,
   modelMetadata?: ModelMetadata,
-): Promise<z.infer<typeof formProposalSchema>> {
+): Promise<z.infer<ReturnType<typeof formProposalSchema>>> {
   const context = await convertToModelMessages(
     buildModelContext(messages, accountId),
     { ignoreIncompleteToolCalls: true },
@@ -96,6 +88,7 @@ export async function generateFormProposal(
 根据用户原始请求给出简短说明和可一键填写的字段补丁。text、summary 和每个 reason 必须使用用户最新一条消息的主要语言，用户切换语言时也要跟随。只输出一个 JSON 对象：{"text":"...","summary":"...","patches":[{"path":"...","value":"...","reason":"..."}]}，不要 Markdown。
 只用 fields 中的 path，字段值必须符合 valueType。${buildFormInstructions(form)}
 应用之前用“建议填写”，不要说已经写入。用户确认后才写入表单，提交由用户完成。`;
+  const schema = formProposalSchema(form);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await generateText({
       model: createCraterModel(config, contextToken),
@@ -119,9 +112,7 @@ export async function generateFormProposal(
     } catch {
       continue;
     }
-    const parsed = formProposalSchema
-      .extend({ patches: formPatchesSchema(form) })
-      .safeParse(value);
+    const parsed = schema.safeParse(value);
     if (!parsed.success) continue;
     return parsed.data;
   }

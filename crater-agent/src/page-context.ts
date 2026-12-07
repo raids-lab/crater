@@ -1,4 +1,9 @@
 import { z } from "zod";
+import catalog from "./form-capabilities.json" with { type: "json" };
+
+export const navigationForms = Object.values(catalog.forms).filter(
+  (form) => !("inPlaceOnly" in form),
+);
 
 export const agentIdentitySchema = z.enum(["user", "admin"]);
 export type AgentIdentity = z.infer<typeof agentIdentitySchema>;

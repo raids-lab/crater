@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -31,37 +32,49 @@ type agentDatasetItem struct {
 	SourceGated bool   `json:"sourceGated,omitempty"`
 }
 
+func agentDataScope(ctx context.Context, claims *service.AgentContextClaims) (query.IDatasetDo, error) {
+	if claims.IdentityScope == service.AgentIdentityAdmin {
+		return query.Dataset.WithContext(ctx), nil
+	}
+	if claims.AccountID == 0 {
+		return nil, bizerr.Forbidden.PermissionDenied.New("an active account is required")
+	}
+	return sharedDatasets(ctx, util.JWTMessage{UserID: claims.UserID, AccountID: claims.AccountID}), nil
+}
+
+func agentDataAccess(userID uint, claims *service.AgentContextClaims) string {
+	switch {
+	case userID == claims.UserID:
+		return "owner"
+	case claims.IdentityScope == service.AgentIdentityAdmin:
+		return "platform_admin_view"
+	default:
+		return "shared"
+	}
+}
+
 func agentListData(dataType model.DataType) func(*gin.Context, *service.AgentContextClaims, agentCatalogPage) (any, error) {
 	return func(c *gin.Context, claims *service.AgentContextClaims, page agentCatalogPage) (any, error) {
 		ctx := c.Request.Context()
-		admin := claims.IdentityScope == service.AgentIdentityAdmin
-		if !admin && claims.AccountID == 0 {
-			return nil, bizerr.Forbidden.PermissionDenied.New("an active account is required")
+		scope, err := agentDataScope(ctx, claims)
+		if err != nil {
+			return nil, err
 		}
-		scope := query.Dataset.WithContext(ctx)
-		if !admin {
-			scope = sharedDatasets(ctx, util.JWTMessage{UserID: claims.UserID, AccountID: claims.AccountID})
-		}
+		search, _ := agentDownloadSearch(page.Search, model.DownloadCategory(dataType))
 		rows, total, err := datasetservice.List(ctx, &datasetservice.ListOptions{
 			Scope:  scope.UnderlyingDB().Model(&model.Dataset{}),
 			Offset: (page.Page - 1) * page.PageSize, Limit: page.PageSize,
-			Search: page.Search, UserID: claims.UserID, Type: dataType,
+			Search: search, UserID: claims.UserID, Type: dataType,
 		})
 		if err != nil {
 			return nil, bizerr.Internal.DatabaseError.Wrap(err, "read authorized data library failed")
 		}
-		metadata, err := convertDatasetBatch(c, rows, false)
+		metadata, err := resolveDatasetMetadata(c, rows, false, false)
 		if err != nil {
 			return nil, bizerr.Internal.DatabaseError.Wrap(err, "read data library metadata failed")
 		}
 		items := make([]agentDatasetItem, 0, len(rows))
 		for i, row := range rows {
-			access := "shared"
-			if row.UserID == claims.UserID {
-				access = "owner"
-			} else if admin {
-				access = "platform_admin_view"
-			}
 			status := "registered"
 			if operation := row.ReclaimInfo.Data().Operation; operation != nil {
 				switch operation.State {
@@ -70,7 +83,7 @@ func agentListData(dataType model.DataType) func(*gin.Context, *service.AgentCon
 				}
 			}
 			item := agentDatasetItem{ID: row.ID, Name: row.Name, Source: metadata[i].Source, Status: status,
-				Access: access, SourceGated: metadata[i].SourceGated}
+				Access: agentDataAccess(row.UserID, claims), SourceGated: metadata[i].SourceGated}
 			if item.Source == "" {
 				item.Source = "Crater library"
 			}

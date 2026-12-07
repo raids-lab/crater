@@ -10,6 +10,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/service"
 	tensorboardservice "github.com/raids-lab/crater/internal/service/tensorboard"
@@ -77,7 +78,7 @@ func (mgr *AgentMgr) agentPlatformPolicies(c *gin.Context, claims *service.Agent
 		}
 	}
 	if opts.Topic == agentPolicyAll || opts.Topic == "limits" {
-		result["limits"] = mgr.agentPlatformLimits(ctx, claims)
+		result["limits"] = mgr.agentPlatformLimits(ctx, claims, opts.Topic == "limits")
 	}
 	if detail, ok := result[opts.Topic].(gin.H); ok && detail["status"] == agentReadUnavailable && result["job"] == nil {
 		result["status"] = agentReadUnavailable
@@ -221,7 +222,7 @@ func checkAgentCleanupThreshold(job *service.AgentJobCleanupEvidence, config cle
 	}
 }
 
-func (mgr *AgentMgr) agentPlatformLimits(ctx context.Context, claims *service.AgentContextClaims) gin.H {
+func (mgr *AgentMgr) agentPlatformLimits(ctx context.Context, claims *service.AgentContextClaims, includeUsage bool) gin.H {
 	result := gin.H{"accountId": claims.AccountID, "billingAdmission": agentReadUnavailable, "download": gin.H{"status": agentReadUnavailable},
 		"resourceQuota": "See the authorized account resource quota and queue queries.",
 		"storageQuota":  "See the authorized personal or account storage quota query."}
@@ -238,9 +239,19 @@ func (mgr *AgentMgr) agentPlatformLimits(ctx context.Context, claims *service.Ag
 		cfg, err := mgr.executionPolicy.GetModelDownloadLimitConfig(ctx)
 		if err == nil {
 			exempt := slices.Contains(cfg.WhitelistUserIDs, claims.UserID)
-			result["download"] = gin.H{"source": "SystemConfig and built-in defaults for unset values",
+			download := gin.H{"source": "SystemConfig and built-in defaults for unset values",
 				"enabled": cfg.Enabled, "exempt": exempt, "maxConcurrent": cfg.MaxConcurrent,
 				"windowHours": cfg.WindowHours, "maxSuccessfulDownloads": cfg.MaxSuccessfulDownloads}
+			if includeUsage {
+				download["usageScope"] = "signed_in_user"
+				download["publicReuseConsumesQuota"] = false
+				download["usageStatus"] = agentReadUnavailable
+				usage, usageErr := service.ReadModelDownloadQuotaUsage(ctx, query.Q.DB(), claims.UserID, cfg.WindowHours)
+				if usageErr == nil {
+					download["usage"], download["usageStatus"] = usage, service.AgentEvidenceAvailable
+				}
+			}
+			result["download"] = download
 		}
 	}
 	return result

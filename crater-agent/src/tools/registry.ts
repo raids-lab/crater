@@ -4,98 +4,49 @@ import type { AgentConfig } from "../config.js";
 import type { AgentIdentity, AgentPageContext } from "../page-context.js";
 import { ExecutionBudget } from "../agent/execution-budget.js";
 import { compatibilityExecutionPolicy } from "../agent/execution-policy.js";
-import type { ToolAccess } from "./access.js";
-import { ToolExecutor } from "./executor.js";
-import { createJobsTools } from "./jobs.js";
-import { createNodesTools } from "./nodes.js";
-import { createMonitoringTools } from "./monitoring.js";
-import { createSchedulingTools } from "./scheduling.js";
-import { createTemplatesTools } from "./templates.js";
-import { createModelsTools } from "./models.js";
-import { createDatasetsTools } from "./datasets.js";
-import { createImagesTools } from "./images.js";
-import { createStorageTools } from "./storage.js";
-import { createApprovalTools } from "./approvals.js";
-import { createAccountsTools } from "./accounts.js";
-import { createBillingTools } from "./billing.js";
-import { createPlatformTools } from "./platform.js";
-import { createTensorboardTools } from "./tensorboard.js";
+import { ToolExecutor, type ReadToolMetadata } from "./executor.js";
+import { jobTools } from "./jobs.js";
+import { nodeTools } from "./nodes.js";
+import { monitoringTools } from "./monitoring.js";
+import { schedulingTools } from "./scheduling.js";
+import { templateTools } from "./templates.js";
+import { modelTools } from "./models.js";
+import { datasetTools } from "./datasets.js";
+import { imageTools } from "./images.js";
+import { storageTools } from "./storage.js";
+import { approvalTools } from "./approvals.js";
+import { accountTools } from "./accounts.js";
+import { billingTools } from "./billing.js";
+import { platformTools } from "./platform.js";
+import { tensorboardTools } from "./tensorboard.js";
 import { createActionTools } from "./actions.js";
 export { boundToolResult } from "./result.js";
 
-interface ReadToolMetadata {
-  legacy?: boolean;
-  identity?: AgentIdentity;
-  account?: "user" | "all";
-  feature?: keyof ToolAccess;
-  timeoutMs?: number;
-}
+const readTools = {
+  ...jobTools,
+  ...nodeTools,
+  ...monitoringTools,
+  ...schedulingTools,
+  ...templateTools,
+  ...modelTools,
+  ...datasetTools,
+  ...imageTools,
+  ...storageTools,
+  ...approvalTools,
+  ...accountTools,
+  ...billingTools,
+  ...platformTools,
+  ...tensorboardTools,
+};
 
-export const readToolMetadata = {
-  list_jobs: { legacy: true, account: "user" },
-  get_job_diagnostic_snapshot: { legacy: true, account: "user" },
-  get_job_diagnostic_snapshots: {
-    legacy: true,
-    account: "user",
-    timeoutMs: 60_000,
-  },
-  get_job_scheduling_diagnosis: { legacy: true, account: "user" },
-  list_nodes: { legacy: true, feature: "nodes" },
-  get_node_capacity: { legacy: true, feature: "nodes" },
-  get_cluster_capacity: { legacy: true, feature: "nodes" },
-  get_gpu_utilization: { feature: "monitoring", timeoutMs: 30_000 },
-  get_job_resource_metrics: { account: "user", timeoutMs: 45_000 },
-  get_job_logs: { account: "user" },
-  get_account_queue: { feature: "activeAccount" },
-  get_resource_quota: { feature: "activeAccount" },
-  get_node_health: { feature: "nodes" },
-  list_models: { account: "user" },
-  list_datasets: { account: "user" },
-  list_images: { account: "user" },
-  get_storage_quota: { feature: "storage" },
-  get_job_detail: { account: "user" },
-  find_job_by_pod: { account: "user", feature: "podLookup" },
-  list_job_pods: { account: "user" },
-  check_job_admission: { feature: "activeAccount" },
-  estimate_job_cost: { feature: "billing" },
-  list_job_templates: {},
-  get_job_template: {},
-  get_model_detail: { account: "user" },
-  get_dataset_detail: { account: "user" },
-  get_image_detail: { account: "user" },
-  list_download_tasks: {},
-  list_storage_files: { feature: "fileMetadata" },
-  get_file_metadata: { feature: "fileMetadata" },
-  get_current_account: { feature: "activeAccount" },
-  list_my_accounts: {},
-  get_account_resource_usage: { feature: "accountStatistics" },
-  get_billing_summary: { account: "all", feature: "billing" },
-  get_resource_prices: { feature: "billing" },
-  get_billing_history: { account: "all", feature: "billing" },
-  get_platform_info: {},
-  get_platform_policies: { feature: "platformPolicies", timeoutMs: 35_000 },
-  list_approval_orders: {},
-  get_approval_order: {},
-  list_admin_accounts: { identity: "admin" },
-  list_admin_users: { identity: "admin" },
-  list_tensorboards: { identity: "user", feature: "tensorboard" },
-  get_tensorboard_source_config: {
-    identity: "user",
-    feature: "tensorboard",
-    account: "user",
-  },
-} satisfies Record<string, ReadToolMetadata>;
-
-export type ReadToolName = keyof typeof readToolMetadata;
-export const platformReadTools = Object.keys(
-  readToolMetadata,
-) as ReadToolName[];
+type ReadToolName = keyof typeof readTools;
+export const platformReadTools = Object.keys(readTools) as ReadToolName[];
 
 export function getReadToolMetadata(
   name: string,
 ): ReadToolMetadata | undefined {
-  return Object.hasOwn(readToolMetadata, name)
-    ? readToolMetadata[name as ReadToolName]
+  return Object.hasOwn(readTools, name)
+    ? readTools[name as ReadToolName]
     : undefined;
 }
 
@@ -120,34 +71,24 @@ export function selectSkillTools(
   ),
 ): ToolSet {
   const executor = new ToolExecutor(config, contextToken, budget);
-  const registry: ToolSet = {
-    ...createActionTools(
-      identity,
-      form,
-      activeTools.includes("list_tensorboards"),
-    ),
-    ...createJobsTools(executor, identity),
-    ...createNodesTools(executor),
-    ...createMonitoringTools(executor),
-    ...createSchedulingTools(executor),
-    ...createTemplatesTools(executor),
-    ...createModelsTools(executor),
-    ...createDatasetsTools(executor),
-    ...createImagesTools(executor),
-    ...createStorageTools(executor),
-    ...createAccountsTools(executor, identity),
-    ...createApprovalTools(executor, identity),
-    ...createBillingTools(executor),
-    ...createPlatformTools(executor),
-    ...createTensorboardTools(executor),
-  };
+  const actions = createActionTools(
+    identity,
+    form,
+    activeTools.includes("list_tensorboards"),
+  );
   const selectedTools: ToolSet = {};
-  for (const toolName of activeTools) {
-    const selectedTool = registry[toolName];
-    if (!selectedTool) {
-      throw new Error(`Skill requested an unknown tool: ${toolName}`);
+  for (const name of activeTools) {
+    const read = Object.hasOwn(readTools, name)
+      ? readTools[name as ReadToolName]
+      : undefined;
+    if (read && (read.identity === undefined || read.identity === identity)) {
+      selectedTools[name] = read.create(executor, name, identity);
+      continue;
     }
-    selectedTools[toolName] = selectedTool;
+    const action = Object.hasOwn(actions, name) ? actions[name] : undefined;
+    if (!action)
+      throw new Error("Skill requested an unavailable tool: " + name);
+    selectedTools[name] = action;
   }
   return selectedTools;
 }

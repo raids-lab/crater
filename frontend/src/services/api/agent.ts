@@ -46,9 +46,14 @@ export interface AgentCapability {
 export const apiGetAgentCapabilities = (
   identity: AgentIdentity,
   locale: string,
-  pageContext?: unknown
+  pageContext?: unknown,
+  pageRoute?: string
 ) =>
-  agentRequest<AgentCapability[]>('post', 'agent/capabilities', identity, { locale, pageContext })
+  agentRequest<AgentCapability[]>('post', 'agent/capabilities', identity, {
+    locale,
+    pageContext,
+    pageRoute,
+  })
 
 export interface PersonalLLMConfigInput {
   baseUrl: string

@@ -236,17 +236,22 @@ func (mgr *AgentMgr) agentResourcePrices(c *gin.Context, _ *service.AgentContext
 	return result, nil
 }
 
-func (mgr *AgentMgr) agentPlatformInfo(c *gin.Context, _ *service.AgentContextClaims, _ struct{}) (any, error) {
+func (mgr *AgentMgr) agentPlatformInfo(c *gin.Context, claims *service.AgentContextClaims, _ struct{}) (any, error) {
 	ctx := c.Request.Context()
 	version := GetVersionInfo()
-	features := gin.H{"agent": mgr.available, "resourceStatistics": mgr.statistics != nil}
-	if mgr.billing != nil {
-		features["billing"] = mgr.billing.IsUserFacingEnabled(ctx)
+	access := mgr.resolveToolAccess(ctx, claims)
+	features := gin.H{
+		"agent": mgr.available, "resourceStatistics": access.AccountStatistics,
+		"billing": access.Billing, "tensorboard": access.Tensorboard,
+		"monitoringConfigured": access.Monitoring, "storageQuota": access.Storage, "fileMetadata": access.FileMetadata,
+	}
+	if access.Billing {
 		features["billingActive"] = mgr.billing.IsActive(ctx)
 	}
-	if mgr.executionPolicy != nil {
+	if mgr.executionPolicy != nil && claims.IdentityScope == service.AgentIdentityAdmin {
 		features["gpuAnalysis"] = mgr.executionPolicy.IsGpuAnalysisEnabled(ctx)
 	}
-	return gin.H{"appVersion": version.AppVersion, "buildType": version.BuildType, "features": features,
+	return gin.H{"appVersion": version.AppVersion, "buildType": version.BuildType,
+		"commitSHA": version.CommitSHA, "buildTime": version.BuildTime, "features": features,
 		"source": "running Crater backend and SystemConfig"}, nil
 }

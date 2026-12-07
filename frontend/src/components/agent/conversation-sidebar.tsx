@@ -77,7 +77,7 @@ export function ConversationSidebar({
   }
 
   return (
-    <aside className="bg-muted/25 flex h-full w-52 shrink-0 flex-col border-r">
+    <aside className="bg-muted/25 flex h-full w-full shrink-0 flex-col border-r">
       <div className="flex h-12 items-center justify-between gap-2 border-b px-3">
         <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <HistoryIcon className="text-muted-foreground size-4 shrink-0" />

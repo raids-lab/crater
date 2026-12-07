@@ -3,7 +3,8 @@ import { z } from "zod";
 
 import type { ExecutionBudget } from "../agent/execution-budget.js";
 import type { AgentConfig } from "../config.js";
-import type { ReadToolName } from "./registry.js";
+import type { AgentIdentity } from "../page-context.js";
+import type { ToolAccess } from "./access.js";
 import { boundToolEvidence, type ToolEvidence } from "./result.js";
 
 type SkipReason =
@@ -23,10 +24,39 @@ type QueryResult =
   | { executionStatus: "skipped"; reason: SkipReason }
   | { executionStatus: "failed"; reason: FailureReason };
 
+export interface ReadToolMetadata {
+  legacy?: boolean;
+  identity?: AgentIdentity;
+  account?: "user" | "all";
+  feature?: keyof ToolAccess;
+  timeoutMs?: number;
+}
+
 interface ReadDefinition<Shape extends z.ZodRawShape> {
   description: string;
   inputSchema: z.ZodObject<Shape>;
   path: (input: z.output<z.ZodObject<Shape>>) => string;
+}
+
+export function readTool<Shape extends z.ZodRawShape>({
+  description,
+  inputSchema,
+  path,
+  ...metadata
+}: Omit<ReadDefinition<Shape>, "description"> &
+  ReadToolMetadata & {
+    description: string | ((identity: AgentIdentity) => string);
+  }) {
+  return {
+    ...metadata,
+    create: (executor: ToolExecutor, name: string, identity: AgentIdentity) =>
+      executor.tool(name, {
+        description:
+          typeof description === "string" ? description : description(identity),
+        inputSchema,
+        path,
+      }),
+  };
 }
 
 interface QueryState {
@@ -46,7 +76,7 @@ export class ToolExecutor {
   ) {}
 
   tool<Shape extends z.ZodRawShape>(
-    name: ReadToolName,
+    name: string,
     definition: ReadDefinition<Shape>,
   ) {
     // Parse the tool's own schema first so defaults are part of its canonical path.

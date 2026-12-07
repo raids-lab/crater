@@ -48,7 +48,7 @@ import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
 import {
   jobFormGuidance,
-  jobTensorboardLogDirField,
+  singleJobFormFields,
   singleJobShellOptions,
 } from '@/components/agent/job-form-guidance'
 import {
@@ -136,116 +136,7 @@ const formSchema = z.object({
 
 type FormSchema = z.infer<typeof formSchema>
 
-const agentFields = defineAgentFormFields<FormSchema>()([
-  {
-    path: 'jobName',
-    label: 'craterAgent.formFields.jobName',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.image.imageLink',
-    ...jobFormGuidance.image,
-    label: 'craterAgent.formFields.image',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.cpu',
-    ...jobFormGuidance.cpu,
-    label: 'craterAgent.formFields.cpu',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.memory',
-    ...jobFormGuidance.memory,
-    label: 'craterAgent.formFields.memory',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.gpu.count',
-    ...jobFormGuidance.gpuCount,
-    label: 'craterAgent.formFields.acceleratorCount',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.gpu.model',
-    ...jobFormGuidance.gpuModel,
-    label: 'craterAgent.formFields.acceleratorModel',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.shell',
-    ...jobFormGuidance.shell,
-    label: 'craterAgent.formFields.shell',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.command',
-    ...jobFormGuidance.command,
-    label: 'craterAgent.formFields.command',
-    valueType: 'script',
-  },
-  {
-    path: 'task.workingDir',
-    ...jobFormGuidance.workingDir,
-    label: 'craterAgent.formFields.workingDirectory',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'volumeMounts',
-    ...jobFormGuidance.mounts,
-    label: 'craterAgent.formFields.volumeMounts',
-    valueType: 'volume-mount-array',
-    includeCurrentValue: true,
-  },
-  { path: 'forwards', label: 'craterAgent.formFields.portForwarding', valueType: 'forward-array' },
-  {
-    path: 'alertEnabled',
-    label: 'craterAgent.formFields.alerts',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'cpuPinningEnabled',
-    label: 'craterAgent.formFields.cpuPinning',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.enable',
-    label: 'craterAgent.formFields.restrictNodes',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.mode',
-    label: 'craterAgent.formFields.nodeMode',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.nodes',
-    ...jobFormGuidance.nodes,
-    label: 'craterAgent.formFields.nodes',
-    valueType: 'string-array',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'envs',
-    ...jobFormGuidance.environment,
-    label: 'craterAgent.formFields.environmentVariables',
-    valueType: 'env-array',
-    description: 'Adds or updates ordinary variables by name; existing variables are preserved.',
-  },
-  jobTensorboardLogDirField,
-])
+const agentFields = defineAgentFormFields<FormSchema>()(singleJobFormFields)
 
 const dataProcessor = (data: FormSchema) => {
   // 处理镜像字段兼容性

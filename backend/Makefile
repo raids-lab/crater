@@ -10,22 +10,7 @@ GOLANGCI_LINT_CACHE ?= $(CACHE_DIR)/golangci-lint
 export GOCACHE
 export GOLANGCI_LINT_CACHE
 
-# Version information for development builds
-# DEV_APP_VERSION ?= 1234567
-# DEV_COMMIT_SHA ?= 1234567890abcdef1234567890abcdef12345678
-# DEV_BUILD_TYPE ?= development
-# DEV_BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-# Version information for release builds
-DEV_APP_VERSION ?= 1.1.1
-DEV_COMMIT_SHA ?= 568788e23a3e72218235e4852ad76f7e56c9c2dc
-DEV_BUILD_TYPE ?= release
-DEV_BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-
-# Version information flags
-VERSION_LDFLAGS := -X main.AppVersion=$(DEV_APP_VERSION) \
-                   -X main.CommitSHA=$(DEV_COMMIT_SHA) \
-                   -X main.BuildType=$(DEV_BUILD_TYPE) \
-                   -X main.BuildTime=$(DEV_BUILD_TIME)
+load-dev-version = version_env="$$(bash ../hack/set-build-version.sh --local-env)" && eval "$$version_env"
 
 # 颜色定义
 RED := \033[31m
@@ -174,7 +159,7 @@ docs: swaggo ## Generate docs docs.
 .PHONY: run
 run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host.
 	@echo "$(GREEN)🚀 Starting crater backend server...$(RESET)"
-	GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/crater/main.go
+	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/crater/main.go
 
 .PHONY: pre-commit-check
 pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
@@ -225,7 +210,7 @@ compatibility-test: ## Verify published and current CLI binaries with isolated h
 .PHONY: build
 build: fmt lint docs ## Build manager binary.
 	@echo "$(YELLOW)🔨 Building controller binary...$(RESET)"
-	go build -ldflags="-w -s $(VERSION_LDFLAGS)" -o bin/controller cmd/crater/main.go
+	@$(load-dev-version) && go build -ldflags="-w -s $$CRATER_BUILD_LDFLAGS" -o bin/controller cmd/crater/main.go
 	@echo "$(GREEN)✅ Controller binary built successfully: bin/controller$(RESET)"
 
 .PHONY: build-migrate
@@ -276,13 +261,13 @@ $(SWAGGO): $(LOCALBIN)
 .PHONY: run-storage
 run-storage: prepare fmt imports ## Run storage server from backend module.
 	@echo "$(GREEN)Starting crater storage server...$(RESET)"
-	GIN_MODE="$(GIN_MODE)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/storage-server/main.go
+	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/storage-server/main.go
 
 .PHONY: build-storage
 build-storage: fmt lint ## Build storage server binary.
 	@echo "$(YELLOW)Building storage server binary...$(RESET)"
-	go build -ldflags="-w -s $(VERSION_LDFLAGS)" -o bin/storage-server cmd/storage-server/main.go
-	go build -ldflags="-w -s $(VERSION_LDFLAGS)" -o bin/model-dataset-governance cmd/model-dataset-governance/main.go
+	@$(load-dev-version) && go build -ldflags="-w -s $$CRATER_BUILD_LDFLAGS" -o bin/storage-server cmd/storage-server/main.go
+	@$(load-dev-version) && go build -ldflags="-w -s $$CRATER_BUILD_LDFLAGS" -o bin/model-dataset-governance cmd/model-dataset-governance/main.go
 	@echo "$(GREEN)Storage server binary built successfully: bin/storage-server$(RESET)"
 
 .PHONY: test-dataset-postgres

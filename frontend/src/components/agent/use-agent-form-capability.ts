@@ -108,6 +108,21 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     const allowedFields = new Map(fields.map((field) => [field.path, field]))
     const gpuFields = fields.filter((field) => field.path.endsWith('.resource.gpu.model'))
     const imageFields = fields.filter((field) => field.path.endsWith('.image.imageLink'))
+    const optionsStatus = () => {
+      if (
+        adapterRef.current?.optionsError ||
+        (gpuFields.length > 0 && resourceErrorRef.current) ||
+        (imageFields.length > 0 && imageErrorRef.current)
+      )
+        return 'error'
+      if (
+        adapterRef.current?.optionsLoading ||
+        (gpuFields.length > 0 && resourcesRef.current === undefined) ||
+        (imageFields.length > 0 && imagesRef.current === undefined)
+      )
+        return 'loading'
+      return 'ready'
+    }
     const runtime: AgentFormRuntime = {
       instanceId: crypto.randomUUID(),
       account,
@@ -175,27 +190,8 @@ export function useAgentFormCapability<TValues extends FieldValues>({
           ? { fieldErrors, submission: latestSubmission }
           : undefined
       },
-      optionsReady: () =>
-        !adapterRef.current?.optionsLoading &&
-        !adapterRef.current?.optionsError &&
-        (gpuFields.length === 0 ||
-          (resourcesRef.current !== undefined && !resourceErrorRef.current)) &&
-        (imageFields.length === 0 || (imagesRef.current !== undefined && !imageErrorRef.current)),
-      optionsStatus: () => {
-        if (
-          adapterRef.current?.optionsError ||
-          (gpuFields.length > 0 && resourceErrorRef.current) ||
-          (imageFields.length > 0 && imageErrorRef.current)
-        )
-          return 'error'
-        if (
-          adapterRef.current?.optionsLoading ||
-          (gpuFields.length > 0 && resourcesRef.current === undefined) ||
-          (imageFields.length > 0 && imagesRef.current === undefined)
-        )
-          return 'loading'
-        return 'ready'
-      },
+      optionsReady: () => optionsStatus() === 'ready',
+      optionsStatus,
       retryOptions: async () => {
         await Promise.all([
           adapterRef.current?.retryOptions?.(),

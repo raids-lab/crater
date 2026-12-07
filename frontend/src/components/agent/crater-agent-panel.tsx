@@ -593,6 +593,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const toolExecutingRef = useRef(false)
   const [synchronizing, setSynchronizing] = useState(false)
   const [historyLoadedIdentity, setHistoryLoadedIdentity] = useState<string>()
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
   const pendingTitleRef = useRef<PendingConversationTitle | undefined>(undefined)
@@ -824,6 +825,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   }
   synchronizeConversationRef.current = synchronizeConversation
   const generating = status === 'submitted' || status === 'streaming'
+  const showWelcome = messages.length === 0
   const responseProgress = getAgentResponseProgress(
     messages,
     status,
@@ -1412,7 +1414,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         style={{ width: panelWidth }}
       >
         <ResizeHandle panelWidth={panelWidth} setPanelWidth={setPanelWidth} />
-        <SheetHeader className="flex h-[5.75rem] shrink-0 flex-row items-center justify-between gap-4 border-b px-5 py-3 pr-14 text-left">
+        <SheetHeader className="flex min-h-16 shrink-0 flex-row items-center justify-between gap-3 border-b px-5 py-2.5 pr-14 text-left">
           <div className="min-w-0 space-y-1">
             <SheetTitle className="flex items-center gap-2 text-lg">
               <BotIcon className="text-primary size-5" />
@@ -1423,7 +1425,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon"
             className="shrink-0"
             aria-label={
               historyOpen ? t('craterAgent.collapseHistory') : t('craterAgent.expandHistory')
@@ -1431,15 +1433,15 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
             onClick={() => setHistoryOpen((current) => !current)}
           >
             {historyOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-            <span className="hidden sm:inline">{t('craterAgent.history')}</span>
           </Button>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
             className={cn(
               'h-full shrink-0 overflow-hidden transition-[width] duration-200',
-              historyOpen ? 'w-52' : 'w-0'
+              historyOpen ? 'w-28 min-[400px]:w-36 sm:w-44' : 'w-0'
             )}
+            inert={!historyOpen}
           >
             <ConversationSidebar
               conversations={conversations}
@@ -1507,21 +1509,30 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
             )}
             <ScrollArea
               viewportRef={viewportRef}
-              className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]]:!overflow-x-hidden [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full [&_[data-slot=scroll-area-viewport]>div]:!min-w-0"
+              className={cn(
+                'min-h-0 px-4 [&>[data-slot=scroll-area-viewport]]:!overflow-x-hidden [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0',
+                showWelcome ? 'mt-auto py-1' : 'flex-1 py-4'
+              )}
             >
-              <div className="w-full max-w-full min-w-0 space-y-3 overflow-x-hidden pr-2">
-                {messages.length === 0 && (
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <AgentAvatar />
-                    <AgentWelcome
-                      key={`${identityCacheKey}:${activeConversationID}`}
-                      identity={identity}
-                      accountKey={`${identityCacheKey}:${queue ?? 0}`}
-                      pageContext={currentPageContextRef.current()}
-                      disabled={busy || awaitingConfirmation}
-                      onSelectExample={sendPrompt}
-                    />
-                  </div>
+              <div
+                className={cn(
+                  'w-full max-w-full min-w-0 space-y-3',
+                  !showWelcome && 'overflow-x-hidden pr-2'
+                )}
+              >
+                {showWelcome && (
+                  <AgentWelcome
+                    key={`${identityCacheKey}:${activeConversationID}`}
+                    identity={identity}
+                    accountKey={`${identityCacheKey}:${queue ?? 0}`}
+                    pageRoute={location.pathname}
+                    pageContext={currentPageContextRef.current()}
+                    disabled={busy || awaitingConfirmation}
+                    onSelectExample={(example) => {
+                      setInput(example)
+                      composerRef.current?.focus()
+                    }}
+                  />
                 )}
                 {messages.map((message) => (
                   <ChatMessage
@@ -1566,12 +1577,29 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                 {error && <p className="text-destructive text-sm">{error.message}</p>}
               </div>
             </ScrollArea>
-            <form className="border-t p-4" onSubmit={submit}>
-              <div className="flex items-end gap-2">
+            <form
+              className={cn(
+                'shrink-0 p-4',
+                showWelcome ? 'mx-auto mb-auto w-full max-w-[34rem] pt-2 pb-6' : 'border-t'
+              )}
+              onSubmit={submit}
+            >
+              <div
+                className={cn(
+                  'flex items-end gap-2',
+                  showWelcome &&
+                    'bg-background focus-within:border-ring rounded-xl border p-1.5 shadow-sm'
+                )}
+              >
                 <Textarea
+                  ref={composerRef}
                   value={input}
                   rows={1}
-                  className="max-h-36 min-h-11 resize-none overflow-y-auto"
+                  className={cn(
+                    'max-h-36 min-h-11 resize-none overflow-y-auto',
+                    showWelcome &&
+                      'border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent'
+                  )}
                   placeholder={
                     awaitingConfirmation
                       ? t('craterAgent.confirmationRequiredPlaceholder')

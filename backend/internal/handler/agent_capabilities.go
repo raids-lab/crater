@@ -30,15 +30,20 @@ type agentToolAccess struct {
 }
 
 func (mgr *AgentMgr) toolAccess(c *gin.Context, identity service.AgentIdentity) agentToolAccess {
-	ctx, token := c.Request.Context(), util.GetToken(c)
-	claims := &service.AgentContextClaims{UserID: token.UserID, AccountID: token.AccountID, IdentityScope: identity}
+	token := util.GetToken(c)
+	return mgr.resolveToolAccess(c.Request.Context(), &service.AgentContextClaims{
+		UserID: token.UserID, AccountID: token.AccountID, IdentityScope: identity,
+	})
+}
+
+func (mgr *AgentMgr) resolveToolAccess(ctx context.Context, claims *service.AgentContextClaims) agentToolAccess {
 	result := agentToolAccess{Nodes: mgr.agentKubeClient != nil, Monitoring: mgr.agentMonitor != nil,
 		PodLookup:   mgr.agentKubeClient != nil && mgr.diagnostics != nil,
-		Tensorboard: identity == service.AgentIdentityUser && mgr.tensorboards != nil, PlatformPolicies: true}
+		Tensorboard: claims.IdentityScope == service.AgentIdentityUser && mgr.tensorboards != nil, PlatformPolicies: true}
 	_, member, err := agentActiveAccount(ctx, claims)
 	result.ActiveAccount = err == nil
 	result.AccountStatistics = result.ActiveAccount && mgr.statistics != nil &&
-		(identity == service.AgentIdentityAdmin || member.Role == model.RoleAdmin)
+		(claims.IdentityScope == service.AgentIdentityAdmin || member.Role == model.RoleAdmin)
 	result.Billing = mgr.billing != nil && mgr.billing.IsUserFacingEnabled(ctx)
 	personalRoot, _ := agentStoragePath(ctx, claims, userStorageScope)
 	var accountRoot string
@@ -64,6 +69,7 @@ func agentFileMetadataAvailable(ctx context.Context, personalRoot, accountRoot s
 
 type agentCapabilityReq struct {
 	Locale      string                    `json:"locale" binding:"max=16"`
+	PageRoute   string                    `json:"pageRoute,omitempty"`
 	PageContext *service.AgentPageContext `json:"pageContext,omitempty"`
 }
 
@@ -100,7 +106,7 @@ func (mgr *AgentMgr) UserGetAgentCapabilities(c *gin.Context) {
 		return
 	}
 	var input agentCapabilityReq
-	if err := json.Unmarshal(body, &input); err != nil || len(input.Locale) > 16 {
+	if err := json.Unmarshal(body, &input); err != nil || len(input.Locale) > 16 || len(input.PageRoute) > 512 {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("invalid Agent capability request"))
 		return
 	}
