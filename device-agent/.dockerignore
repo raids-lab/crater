@@ -1,0 +1,4 @@
+*
+!build/
+!build/device-agent-amd64
+!build/device-agent-arm64
