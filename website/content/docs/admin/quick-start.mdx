@@ -43,6 +43,12 @@ cd crater/charts
 helm install crater crater/
 ```
 
+## 数据集存储路径编辑升级
+
+分批部署数据集存储路径编辑修复时，先保留旧前端镜像并升级后端。确认 `crater-backend` Deployment 滚动更新完成后，再升级前端。若需回滚两个组件，请先回滚前端。
+
+升级前已打开的页面仍可保存数据集元数据。升级后的后端会忽略旧页面提交的目录字段，即使页面提示保存成功，登记路径也会保持原值。请通知用户刷新页面后再选择新的存储目录。
+
 ## Configuration
 
 The chart can be configured using a values file. Create a `values.yaml` file with your specific configurations:

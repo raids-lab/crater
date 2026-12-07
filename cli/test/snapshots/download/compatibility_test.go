@@ -33,6 +33,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 		name    string
 		version int
 	}{
+		{"backend reports API V12", 12},
 		{"backend reports API V11", 11},
 		{"backend reports API V10", 10},
 		{"backend reports API V9", 9},
@@ -117,12 +118,12 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 			}
 
 			result := run("compatibility", "--platform", server.URL)
-			if tc.version < 11 {
+			if tc.version < 12 {
 				failure := downloadDiagnosticError(t, result)
 				if failure.Code != errorcodes.ErrAPIVersionMismatch ||
 					failure.Context["status"] != "backend_maybe_too_old" ||
 					failure.Context["backend_api_version"] != float64(tc.version) ||
-					failure.Context["cli_min_supported_backend_api_version"] != float64(11) {
+					failure.Context["cli_min_supported_backend_api_version"] != float64(12) {
 					t.Fatalf("explicit V%d version diagnostic: %s", tc.version, result.Stderr)
 				}
 			} else {
@@ -138,7 +139,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 				}
 				if result.ExitCode != 0 || result.Stderr != "" || json.Unmarshal([]byte(result.Stdout), &diagnostic) != nil ||
 					diagnostic.Data.Compatibility.Status != "compatible" || diagnostic.Data.Compatibility.Backend.Version != tc.version {
-					t.Fatalf("explicit V11 version diagnostic: %+v", result)
+					t.Fatalf("explicit V12 version diagnostic: %+v", result)
 				}
 			}
 			if listCalls.Load() != 3 || compatibilityCalls.Load() != 1 {

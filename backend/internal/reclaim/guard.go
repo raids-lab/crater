@@ -98,13 +98,27 @@ type Reference struct {
 }
 
 type Reservation struct {
+	db        *gorm.DB
 	key       string
 	id        string
 	rows      []uint
 	temporary bool
 }
 
+func (reservation Reservation) database() *gorm.DB {
+	if reservation.db != nil {
+		return reservation.db
+	}
+	return query.GetDB()
+}
+
 func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservation, error) {
+	return BeginUseWithDB(ctx, nil, ref, rawPaths...)
+}
+
+// BeginUseWithDB acquires and releases the reservation in the caller's database.
+// A nil db uses the application's default database connection.
+func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ...string) (Reservation, error) {
 	key := storageKey()
 	if key == "" || (ref.Kind != "" && !trackedWorkloadKind(ref.Kind)) {
 		return Reservation{}, nil
@@ -127,11 +141,11 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 		ID: uuid.NewString(), StorageKey: key, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name,
 		ReadOnly: ref.ReadOnly,
 	}
-	reservation := Reservation{key: key, id: registration.ID, temporary: ref.Kind == ""}
+	reservation := Reservation{db: db, key: key, id: registration.ID, temporary: ref.Kind == ""}
 	if reservation.temporary {
 		registration.RequestOwner = currentRequestOwner()
 	}
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := lockDatasets(tx, paths)
 		if err != nil {
 			return err
@@ -257,7 +271,7 @@ func (reservation Reservation) retryRelease() {
 func (reservation Reservation) update(confirm bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), reservationUpdateTimeout)
 	defer cancel()
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []model.Dataset
 		if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id IN ?", reservation.rows).Order("id").Find(&rows).Error; err != nil {

@@ -43,6 +43,12 @@ cd crater/charts
 helm install crater crater/
 ```
 
+## Upgrading dataset storage editing
+
+When deploying the dataset storage editing fix in stages, keep the old frontend image pinned, upgrade the backend, and wait for the `crater-backend` Deployment rollout to complete before upgrading the frontend. If rolling back both components, roll back the frontend first.
+
+Users can continue to save dataset metadata in tabs opened before the upgrade. The updated backend ignores the old location field even when the save reports success. Ask users to reload their tabs before choosing a new dataset storage directory.
+
 ## Configuration
 
 The chart can be configured using a values file. Create a `values.yaml` file with your specific configurations:
