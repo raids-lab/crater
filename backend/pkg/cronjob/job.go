@@ -19,7 +19,8 @@ func (cm *CronJobManager) GetCronjobConfigs(
 	spec []string,
 	status []model.CronJobConfigStatus,
 ) ([]*model.CronJobConfig, error) {
-	tx := query.GetDB().WithContext(ctx).Model(&model.CronJobConfig{})
+	db := query.Q.DB()
+	tx := db.WithContext(ctx).Model(&model.CronJobConfig{})
 	if len(names) > 0 {
 		tx = tx.Where(query.CronJobConfig.Name.In(names...))
 	}
@@ -43,6 +44,9 @@ func (cm *CronJobManager) GetCronjobConfigs(
 	if err != nil {
 		err := fmt.Errorf("CronJobManager.GetCronjobConfigs: %w", err)
 		klog.Error(err)
+		return nil, err
+	}
+	if err := loadCleanupExecutionState(ctx, db, ret); err != nil {
 		return nil, err
 	}
 	return ret, nil

@@ -53,13 +53,13 @@ func (cm *CronJobManager) removeEntry(jobName string) {
 func (cm *CronJobManager) newCronJobFunc(jobName string, jobType model.CronJobType, jobConfig datatypes.JSON) (cron.FuncJob, error) {
 	switch jobType {
 	case model.CronJobTypeCleanerFunc:
-		f, err := cleaner.GetCleanerFunc(jobName, cm.cleanerClients, jobConfig)
+		_, err := cleaner.GetCleanerFunc(jobName, cm.cleanerClients, jobConfig, false)
 		if err != nil {
 			err := fmt.Errorf("newCronJobFunc failed to get cleaner func: %w", err)
 			klog.Error(err)
 			return nil, err
 		}
-		return WrapFunc(jobName, f), nil
+		return func() { cm.runScheduledCleanup(jobName) }, nil
 	case model.CronJobTypePatrolFunc:
 		f, err := patrol.GetPatrolFunc(jobName, cm.patrolClients, jobConfig)
 		if err != nil {
@@ -168,6 +168,9 @@ func (cm *CronJobManager) prepareUpdateConfig(
 	}
 	if config != nil && *config != "" {
 		update.Config = datatypes.JSON(*config)
+	}
+	if update.Type == model.CronJobTypeCleanerFunc && update.Status == model.CronJobConfigStatusRunning {
+		update.Status = model.CronJobConfigStatusIdle
 	}
 	return update
 }

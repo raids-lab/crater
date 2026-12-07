@@ -14,16 +14,18 @@ import (
 )
 
 const (
-	agentToolStatePending   = "input-available"
-	agentToolNavigate       = "tool-navigate_to_page"
-	agentToolNavigateJob    = "tool-navigate_to_job_detail"
-	agentToolFormPatch      = "tool-propose_form_patch"
-	agentActionAccepted     = "accepted"
-	agentActionRejected     = "rejected"
-	agentActionWaiting      = "waiting"
-	agentActionOptionsError = "options-error"
-	agentActionProposed     = "proposed"
-	agentActionSkipped      = "skipped"
+	agentToolStatePending         = "input-available"
+	agentToolNavigate             = "tool-navigate_to_page"
+	agentToolNavigateJob          = "tool-navigate_to_job_detail"
+	agentToolFormPatch            = "tool-propose_form_patch"
+	agentActionAccepted           = "accepted"
+	agentActionRejected           = "rejected"
+	agentActionWaiting            = "waiting"
+	agentActionOptionsError       = "options-error"
+	agentActionProposed           = "proposed"
+	agentActionSkipped            = "skipped"
+	agentProposalRunIDKey         = "proposalRunId"
+	agentPreparationAfterRunIDKey = "preparationAfterRunId"
 )
 
 type agentActionInput struct {
@@ -36,13 +38,14 @@ type agentActionInput struct {
 }
 
 type agentActionOutput struct {
-	Status           string `json:"status"`
-	AssistanceStatus string `json:"assistanceStatus,omitempty"`
-	Path             string `json:"path,omitempty"`
-	CapabilityID     string `json:"capabilityId,omitempty"`
-	InstanceID       string `json:"instanceId,omitempty"`
-	FormReady        bool   `json:"formReady"`
-	RunID            string `json:"runId,omitempty"`
+	Status                string `json:"status"`
+	AssistanceStatus      string `json:"assistanceStatus,omitempty"`
+	Path                  string `json:"path,omitempty"`
+	CapabilityID          string `json:"capabilityId,omitempty"`
+	InstanceID            string `json:"instanceId,omitempty"`
+	FormReady             bool   `json:"formReady"`
+	RunID                 string `json:"runId,omitempty"`
+	PreparationAfterRunID string `json:"preparationAfterRunId,omitempty"`
 }
 
 func decodeAgentActions(raw []byte) ([]map[string]json.RawMessage, error) {
@@ -95,6 +98,7 @@ func setAgentActionStatus(parts []map[string]json.RawMessage, id, status, runID 
 	output["assistanceStatus"] = mustMarshalJSON(status)
 	if runID != "" {
 		output["runId"] = mustMarshalJSON(runID)
+		delete(output, agentPreparationAfterRunIDKey)
 	}
 	encoded, _ := json.Marshal(output)
 	parts[index]["output"] = encoded
@@ -238,6 +242,8 @@ func saveAgentActionProposal(
 			if input.SourceToolCallID != run.TriggerToolCallID {
 				return bizerr.BadRequest.ParameterError.New("Agent proposal action does not match")
 			}
+			// Later continuations change the navigation output but keep this proposal.
+			part[agentProposalRunIDKey] = mustMarshalJSON(run.ID)
 			status = agentActionProposed
 		}
 		before = append(before, part)
@@ -390,12 +396,31 @@ func applyAgentActionOutput(tx *gorm.DB, message *model.AgentMessage, origin *mo
 			if incoming.AssistanceStatus != agentActionSkipped && incoming.AssistanceStatus != agentActionOptionsError {
 				incoming.AssistanceStatus = agentActionWaiting
 			}
+			priorRunID, err := precedingAgentActionRunID(tx, message, result.ToolCallID)
+			if err != nil {
+				return err
+			}
+			// Only a server-side continuation may attach a Run to the current outcome.
+			incoming.RunID, incoming.PreparationAfterRunID = "", priorRunID
 			part["output"], _ = json.Marshal(incoming)
 		}
 	}
 	part["state"] = mustMarshalJSON(agentToolStateAvailable)
 	updateAgentActionDependencies(parts, kind, input, incoming, result.ToolCallID)
 	return nil
+}
+
+func precedingAgentActionRunID(tx *gorm.DB, message *model.AgentMessage, toolCallID string) (string, error) {
+	var latest model.AgentRun
+	err := tx.Select("id", "status").Where("conversation_id = ? AND trigger_message_id = ? AND trigger_tool_call_id = ?",
+		message.ConversationID, message.ID, toolCallID).Order("started_at DESC, id DESC").Limit(1).Find(&latest).Error
+	if err != nil {
+		return "", bizerr.Internal.DatabaseError.Wrap(err, "failed to associate Agent form preparation")
+	}
+	if isTerminalRunStatus(latest.Status) {
+		return latest.ID, nil
+	}
+	return "", nil
 }
 
 func updateAgentActionDependencies(parts []map[string]json.RawMessage, kind string,

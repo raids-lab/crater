@@ -26,6 +26,7 @@ import {
 import { UserBanStatusBadge } from '@/components/badge/user-ban-status-badge'
 import UserRoleBadge from '@/components/badge/user-role-badge'
 import UserStatusBadge from '@/components/badge/user-status-badge'
+import { TimeDistance } from '@/components/custom/time-distance'
 import { UserPointsTooltip } from '@/components/custom/user-points-tooltip'
 import UserLabel from '@/components/label/user-label'
 import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
@@ -56,9 +57,11 @@ import { Role } from '@/services/api/auth'
 import { apiAdminGetUserBillingSummary } from '@/services/api/billing'
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { USER_BAN_STATUS_REFETCH_INTERVAL } from '@/services/api/user-ban'
+import { userFieldKeys, visibleUserFields } from '@/services/user-fields'
 
 import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
+import { useUserFields } from '@/hooks/use-user-fields'
 
 import { atomUserInfo } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
@@ -72,23 +75,28 @@ export const Route = createFileRoute('/admin/users/')({
   component: UserList,
 })
 
-const roles = [
-  { label: '管理员', value: Role.Admin.toString() },
-  { label: '普通用户', value: Role.User.toString() },
-]
+const roles = [Role.Admin, Role.User].map((role) => ({ value: role.toString() }))
 
-const createToolbarConfig = (t: TFunction): DataTableToolbarConfig => ({
+const createToolbarConfig = (
+  t: TFunction,
+  labels: Record<string, string>
+): DataTableToolbarConfig => ({
   globalSearch: { enabled: true, placeholder: t('accountDetail.table.filter.searchUser') },
   filterOptions: [
-    { key: 'role', title: '权限', option: roles, remoteFacets: true },
+    {
+      key: 'role',
+      title: t('userTable.headers.role'),
+      option: roles.map((role) => ({ ...role, label: t(`userTable.roles.${role.value}`) })),
+      remoteFacets: true,
+    },
     {
       key: 'status',
-      title: '状态',
+      title: t('userTable.headers.status'),
       remoteFacets: true,
       option: [
         { label: t('userApproval.pending'), value: ProjectStatus.Pending.toString() },
-        { label: '已激活', value: ProjectStatus.Active.toString() },
-        { label: '已禁用', value: ProjectStatus.Inactive.toString() },
+        { label: t('userFields.status.active'), value: ProjectStatus.Active.toString() },
+        { label: t('userFields.status.inactive'), value: ProjectStatus.Inactive.toString() },
       ],
     },
     {
@@ -101,25 +109,27 @@ const createToolbarConfig = (t: TFunction): DataTableToolbarConfig => ({
       ],
     },
   ],
-  getHeader: (key) => {
-    const headers: Record<string, string> = {
-      name: '用户',
-      group: '组别',
-      teacher: '导师',
-      role: '权限',
-      status: '状态',
+  getHeader: (key) =>
+    labels[key] ??
+    {
+      name: t('userTable.headers.name'),
+      role: t('userTable.headers.role'),
+      status: t('userTable.headers.status'),
       banned: t('userBan.status.header'),
-    }
-    return headers[key] ?? key
-  },
+      totalAvailable: t('userTable.headers.totalPoints'),
+    }[key] ??
+    key,
 })
 
 function UserList() {
   const { t } = useTranslation()
+  const fieldQuery = useUserFields()
+  const { fields, label: fieldLabel } = fieldQuery
+  const fieldLabels = Object.fromEntries(userFieldKeys.map((key) => [key, fieldLabel(key)]))
   const queryClient = useQueryClient()
   const userInfo = useAtomValue(atomUserInfo)
   const tableState = useRemoteTableState('admin_user')
-  const toolbarConfig = useMemo(() => createToolbarConfig(t), [t])
+  const toolbarConfig = createToolbarConfig(t, fieldLabels)
 
   const { data: billingStatus } = useQuery({
     queryKey: ['admin', 'system-config', 'billing-status'],
@@ -158,6 +168,7 @@ function UserList() {
       }),
     }),
     placeholderData: keepPreviousData,
+    enabled: !fieldQuery.isPending && !fieldQuery.isError,
   })
 
   const page = JSON.stringify(tableState.params)
@@ -239,22 +250,27 @@ function UserList() {
           />
         ),
       },
-      {
-        accessorKey: 'group',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('userTable.headers.group')} />
-        ),
-        cell: ({ row }) => <div>{row.original.attributes.group}</div>,
-        enableSorting: false,
-      },
-      {
-        accessorKey: 'teacher',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('userTable.headers.teacher')} />
-        ),
-        cell: ({ row }) => <div>{row.original.attributes.teacher}</div>,
-        enableSorting: false,
-      },
+      ...visibleUserFields(fields).map(
+        (key): ColumnDef<AdminUserRow> => ({
+          id: key,
+          enableSorting: key === 'createdAt',
+          accessorFn: (row) =>
+            key === 'createdAt' || key === 'lastLoginAt' ? row[key] : row.attributes[key],
+          header: ({ column }) => <DataTableColumnHeader column={column} title={fieldLabel(key)} />,
+          cell: ({ getValue }) => {
+            const value = getValue<string | undefined>()
+            if (!value) return <span className="text-muted-foreground">—</span>
+            if (key === 'createdAt' || key === 'lastLoginAt' || key === 'expiredAt') {
+              return Number.isFinite(Date.parse(value)) ? (
+                <TimeDistance date={value} />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )
+            }
+            return <div>{value}</div>
+          },
+        })
+      ),
       {
         accessorKey: 'role',
         header: ({ column }) => (
@@ -455,6 +471,8 @@ function UserList() {
     approveUser,
     isApproving,
     billingEnabled,
+    fields,
+    fieldLabel,
     billingSummaryQuery.isPending,
     deleteUser,
     page,
@@ -464,6 +482,15 @@ function UserList() {
     updateRole,
     userInfo?.name,
   ])
+
+  if (fieldQuery.isError) {
+    return (
+      <div role="alert" className="space-y-2 p-6">
+        <p>{t('userFields.loadError')}</p>
+        <Button onClick={() => void fieldQuery.refetch()}>{t('userFields.retry')}</Button>
+      </div>
+    )
+  }
 
   return (
     <>

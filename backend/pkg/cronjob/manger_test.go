@@ -94,7 +94,7 @@ func TestUpdateJobConfig(t *testing.T) {
 		So(rescheduled.Schedule.Next(time.Date(2026, 11, 26, 0, 0, 0, 0, time.Local)).Hour(), ShouldEqual, 16)
 	})
 
-	PatchConvey("a running job stays running unless a status is passed", t, func() {
+	PatchConvey("legacy cleanup execution status is normalized independently of the schedule", t, func() {
 		manager, _, idB := scheduledManager(t)
 		stubDB(t)
 		Mock((*CronJobManager).getCurrentJobConfigFromDB).Return(storedJobB(model.CronJobConfigStatusRunning, idB), nil).Build()
@@ -105,7 +105,7 @@ func TestUpdateJobConfig(t *testing.T) {
 		}).Build()
 
 		So(manager.UpdateJobConfig(nil, jobB, nil, ptr.To("0 16 * * *"), nil, nil), ShouldBeNil)
-		So(saved.Status, ShouldEqual, model.CronJobConfigStatusRunning)
+		So(saved.Status, ShouldEqual, model.CronJobConfigStatusIdle)
 
 		So(manager.UpdateJobConfig(nil, jobB, nil, nil, ptr.To(model.CronJobConfigStatusIdle), nil), ShouldBeNil)
 		So(saved.Status, ShouldEqual, model.CronJobConfigStatusIdle)

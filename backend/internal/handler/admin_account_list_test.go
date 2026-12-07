@@ -11,6 +11,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/util"
 )
 
 func TestBindAdminAccountPageQuery(t *testing.T) {
@@ -52,6 +53,7 @@ func TestAccountMemberPageSortsBeforePagingAndFilters(t *testing.T) {
 	} {
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 		ctx.Request = httptest.NewRequest(http.MethodGet, tc.query, http.NoBody)
+		util.SetJWTContext(ctx, util.JWTMessage{UserID: 1, RolePlatform: model.RoleAdmin})
 		request, err := bindAccountMembersPageQuery(ctx)
 		if err != nil {
 			t.Fatal(err)

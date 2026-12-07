@@ -2,14 +2,11 @@ package operations
 
 import (
 	"github.com/gin-gonic/gin"
-	"k8s.io/client-go/kubernetes"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	"github.com/raids-lab/crater/pkg/cronjob"
-	"github.com/raids-lab/crater/pkg/monitor"
 )
 
 //nolint:gochecknoinits // This is the standard way to register a gin handler.
@@ -19,9 +16,6 @@ func init() {
 
 type OperationsMgr struct {
 	name           string
-	client         client.Client
-	kubeClient     kubernetes.Interface
-	promClient     monitor.PrometheusInterface
 	taskService    aitaskctl.DBService
 	taskController aitaskctl.TaskControllerInterface
 
@@ -34,9 +28,6 @@ type OperationsMgr struct {
 func NewOperationsMgr(conf *handler.RegisterConfig) handler.Manager {
 	instance := &OperationsMgr{
 		name:           "operations",
-		client:         conf.Client,
-		kubeClient:     conf.KubeClient,
-		promClient:     conf.PrometheusClient,
 		taskService:    aitaskctl.NewDBService(),
 		taskController: conf.AITaskCtrl,
 		cronJobManager: conf.CronJobManager,
@@ -59,6 +50,7 @@ func (mgr *OperationsMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.PUT("/keep/:name", mgr.SetKeepWhenLowResourceUsage)
 	g.GET("/cronjob", mgr.GetCronjobConfigs)
 	g.PUT("/cronjob", mgr.UpdateCronjobConfig)
+	g.POST("/cronjob/:name/run", mgr.AdminRunCleanupPolicy)
 	g.PUT("/add/locktime", mgr.AddLockTime)
 	g.PUT("/clear/locktime", mgr.ClearLockTime)
 

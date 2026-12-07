@@ -73,11 +73,24 @@ func ValidateResourcePath(raw string) error {
 	return validateResourcePath(raw, config.GetConfig().Storage.Prefix.Public, GetPublicPathPolicy())
 }
 
+// IsBuiltInPublicCollectionRoot reports whether a normalized storage path is a standard public collection root.
+func IsBuiltInPublicCollectionRoot(normalizedPath string) bool {
+	return isBlockedResourcePath(normalizedPath, config.GetConfig().Storage.Prefix.Public, buildPublicPathPolicy(nil))
+}
+
 func validateResourcePath(raw, publicPrefix string, policy PublicPathPolicy) error {
 	p, err := NormalizeResourcePath(raw)
 	if err != nil {
 		return err
 	}
+	if isBlockedResourcePath(p, publicPrefix, policy) {
+		return bizerr.BadRequest.ParameterError.New("Select a specific subdirectory or use bulk resource selection. " +
+			"Public collection roots cannot be registered or mounted.")
+	}
+	return nil
+}
+
+func isBlockedResourcePath(p, publicPrefix string, policy PublicPathPolicy) bool {
 	prefix := strings.Trim(path.Clean(strings.ReplaceAll(publicPrefix, `\`, "/")), "/")
 	if prefix != "" && prefix != "." {
 		if p == prefix {
@@ -88,9 +101,8 @@ func validateResourcePath(raw, publicPrefix string, policy PublicPathPolicy) err
 	}
 	for _, blocked := range policy.BlockedPaths {
 		if p == blocked {
-			return bizerr.BadRequest.ParameterError.New("Select a specific subdirectory or use bulk resource selection. " +
-				"Public collection roots cannot be registered or mounted.")
+			return true
 		}
 	}
-	return nil
+	return false
 }

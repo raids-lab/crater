@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run authentication tests without loading developer credentials or connecting to
-# the cluster database. Go overlays change only startup configuration loading and
-# operation-log migration in the test build; authentication code is unchanged.
+# the cluster database. A Go overlay changes only configuration loading in the
+# test build; authentication code is unchanged.
 set -euo pipefail
 
 backend_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-python3 - "$backend_dir" <<'PY'
+python3 - "$backend_dir" "$@" <<'PY'
 import json
 from pathlib import Path
 import subprocess
@@ -14,9 +14,6 @@ import tempfile
 
 root = Path(sys.argv[1])
 replacements = {
-    "internal/service/operation_log.go": (
-        "func init() {", "func migrateOperationLogsForAuthTests() {"
-    ),
     "pkg/config/config.go": (
         "config = initConfig()", "config = &Config{}"
     ),
@@ -37,9 +34,9 @@ with tempfile.TemporaryDirectory(prefix="crater-auth-") as directory:
     manifest.write_text(json.dumps({"Replace": overlay}))
     result = subprocess.run([
         "go", "test", "-overlay", str(manifest),
-        "./pkg/config", "./internal/util", "./internal/middleware", "./internal/handler", "./internal/bizerr", "./internal/resputil",
-        "-run", "^Test(Authentication|TokenSecretConfiguration|Wrap|HandleError|Success)",
+        "./pkg/config", "./pkg/alert", "./internal/service", "./internal/util", "./internal/middleware", "./internal/handler", "./internal/bizerr", "./internal/resputil", "./cmd/gorm-gen/models",
+        "-run", "^Test(Authentication|TokenSecretConfiguration|UserFields|UserLastLogin|UserJobCapabilities|UserJobSysAdmin|AdminUserContainerPermissionAPI|AdminUpdateUserAttributes|Wrap|HandleError|Success)",
         "-count=1", "-timeout=60s", "-v",
-    ], cwd=root)
+    ] + sys.argv[2:], cwd=root)
     sys.exit(result.returncode)
 PY

@@ -10,9 +10,12 @@ import (
 type CronJobRecordStatus string
 
 const (
-	CronJobRecordStatusUnknown CronJobRecordStatus = "unknown"
-	CronJobRecordStatusSuccess CronJobRecordStatus = "success"
-	CronJobRecordStatusFailed  CronJobRecordStatus = "failed"
+	CronJobRecordStatusUnknown  CronJobRecordStatus = "unknown"
+	CronJobRecordStatusSuccess  CronJobRecordStatus = "success"
+	CronJobRecordStatusFailed   CronJobRecordStatus = "failed"
+	CronJobRecordStatusRunning  CronJobRecordStatus = "running"
+	CronJobRecordStatusPartial  CronJobRecordStatus = "partial_failure"
+	CronJobRecordStatusCanceled CronJobRecordStatus = "canceled"
 )
 
 type CronJobRecord struct {
@@ -58,12 +61,13 @@ const (
 
 type CronJobConfig struct {
 	gorm.Model
-	Name    string              `gorm:"type:varchar(128);not null;index;unique;comment:Cronjob配置名称" json:"name"`
-	Type    CronJobType         `gorm:"type:varchar(128);not null;index;comment:Cronjob类型" json:"type"`
-	Spec    string              `gorm:"type:varchar(128);not null;index;comment:Cron调度规范" json:"spec"`
-	Config  datatypes.JSON      `gorm:"type:jsonb;comment:Cronjob配置数据" json:"config"`
-	Status  CronJobConfigStatus `gorm:"type:varchar(128);not null;index;default:unknown;comment:执行状态" json:"status"`
-	EntryID int                 `gorm:"type:int;comment:Cronjob标识ID" json:"entry_id"` // unused: robfig ids are process-local (#594)
+	Name      string              `gorm:"type:varchar(128);not null;index;unique;comment:Cronjob配置名称" json:"name"`
+	Type      CronJobType         `gorm:"type:varchar(128);not null;index;comment:Cronjob类型" json:"type"`
+	Spec      string              `gorm:"type:varchar(128);not null;index;comment:Cron调度规范" json:"spec"`
+	Config    datatypes.JSON      `gorm:"type:jsonb;comment:Cronjob配置数据" json:"config"`
+	Status    CronJobConfigStatus `gorm:"type:varchar(128);not null;index;default:unknown;comment:执行状态" json:"status"`
+	EntryID   int                 `gorm:"type:int;comment:Cronjob标识ID" json:"entry_id"` // unused: robfig ids are process-local (#594)
+	Executing bool                `gorm:"-" json:"executing"`
 }
 
 func (CronJobConfig) TableName() string {

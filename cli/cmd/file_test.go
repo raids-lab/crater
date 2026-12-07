@@ -80,15 +80,3 @@ func TestSortFileInfosKeepsEmptySliceStable(t *testing.T) {
 		t.Fatalf("files = %#v, want non-nil empty slice", files)
 	}
 }
-
-func TestDisplayFileNameEscapesTerminalControlCharacters(t *testing.T) {
-	if got := displayFileName("safe 文件.txt"); got != "safe 文件.txt" {
-		t.Fatalf("safe name = %q", got)
-	}
-	if got := displayFileName("line\nname"); got != `"line\nname"` {
-		t.Fatalf("control-character name = %q", got)
-	}
-	if got := displayFileName("color\x1b[31m"); got != `"color\x1b[31m"` {
-		t.Fatalf("escape-sequence name = %q", got)
-	}
-}

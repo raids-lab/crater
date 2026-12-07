@@ -177,24 +177,39 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/crater/main.go
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases ## Run lint, docs, and isolated service tests.
+pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+
+.PHONY: test-cron-cleanup
+test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -count=1 ./pkg/alert ./pkg/cleaner ./pkg/monitor ./pkg/cronjob ./internal/handler/operations \
+		-run '^Test(Cleanup|GPUUsageWindow|KubernetesPrecondition|LowGPUAny|SavedCleanupPolicy)'
 
 .PHONY: test-llm-config-audit
 test-llm-config-audit: ## Test secret-free LLM audit metadata without database initialization.
 	go test -race internal/handler/llm_config_audit.go internal/handler/llm_config_audit_test.go
 
-.PHONY: test-agent-tools
-test-agent-tools: ## Test Agent services without loading cluster configuration.
-	go test internal/service/agent_identity.go internal/service/agent_context.go \
+AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/agent_context.go \
 		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
 		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
+		internal/service/agent_audit_service.go internal/service/agent_audit_service_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
 		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
 		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \
 		internal/service/agent_node_resources.go \
 		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go
+
+.PHONY: test-agent-tools
+test-agent-tools: ## Test Agent services without loading cluster configuration.
+	go test $(AGENT_SERVICE_TEST_FILES)
 	go test ./pkg/jobevents
 	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
+
+.PHONY: test-agent-audit-postgres
+test-agent-audit-postgres: ## Test Agent audit snapshots and form retries against an isolated PostgreSQL database.
+	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL test database" >&2; exit 1)
+	go test -count=1 -v -run '^TestAdminAgentAuditPostgres' \
+		$(AGENT_SERVICE_TEST_FILES) internal/service/agent_audit_postgres_test.go
 
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).
@@ -279,9 +294,10 @@ build-storage: fmt lint ## Build storage server binary.
 	@echo "$(GREEN)Storage server binary built successfully: bin/storage-server$(RESET)"
 
 .PHONY: test-dataset-postgres
-test-dataset-postgres: ## Execute dataset list regressions on an isolated PostgreSQL 16 database.
+test-dataset-postgres: ## Execute dataset list and reclaim-protected update regressions on an isolated PostgreSQL 16 database.
 	@test -n "$(CRATER_TEST_POSTGRES_DSN)" || (echo "CRATER_TEST_POSTGRES_DSN is required" >&2; exit 1)
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/service/dataset -count=1 -v
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/handler -run '^TestUpdateDatasetWithReclaim$$' -count=1 -v
 
 .PHONY: test-job-phases
 test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.

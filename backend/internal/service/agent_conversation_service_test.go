@@ -345,6 +345,60 @@ func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 	}))
 }
 
+func TestAgentHistoryRestoresFailedReplyAndKeepsRetrySeparate(t *testing.T) {
+	t.Parallel()
+	service := NewAgentConversationService(newAgentConversationTestDB(t))
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	const prompt = "List the failed jobs and diagnose them"
+	const failure = "已取得查询结果，但未生成最终答复，请重试"
+	run, err := service.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, nil, AgentRunModeAppend,
+		agentTestUserMessagePointer("failed-question", prompt))
+	mustAgentTestNoError(t, err)
+	reply := &AgentUIMessage{
+		ID:   "failed-reply",
+		Role: agentRoleAssistant,
+		Parts: json.RawMessage(`[
+			{"type":"tool-list_jobs","toolCallId":"list","state":"output-available","input":{},"output":{"items":[]}},
+			{"type":"tool-get_job_diagnostic_snapshots","toolCallId":"diagnosis","state":"output-error","errorText":"query failed"}
+		]`),
+	}
+	mustAgentTestNoError(t, service.CompleteRun(ctx, 12, AgentIdentityUser, run.RunID, AgentRunCompletion{
+		Status: AgentRunStatusFailed, Message: reply, ErrorMessage: failure,
+	}))
+
+	history, err := service.GetMessages(ctx, 12, AgentIdentityUser, conversationID)
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(history), 2)
+	if history[0].Run != nil {
+		t.Fatalf("user message unexpectedly has run outcome %+v", history[0].Run)
+	}
+	failed := history[1]
+	wantFailure := AgentMessageRun{ID: run.RunID, Status: AgentRunStatusFailed, Error: failure}
+	if failed.Run == nil || *failed.Run != wantFailure || string(failed.Parts) != string(reply.Parts) {
+		t.Fatalf("failed history entry = %+v, run = %+v, want parts and run %+v", failed, failed.Run, wantFailure)
+	}
+
+	retry, err := service.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, &failed.ID, AgentRunModeAppend,
+		agentTestUserMessagePointer("retry-question", prompt))
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(retry.Messages), 1)
+	mustAgentTestEqual(t, retry.Messages[0].ID, "retry-question")
+	mustAgentTestNoError(t, service.CompleteRun(ctx, 12, AgentIdentityUser, retry.RunID, AgentRunCompletion{
+		Status: AgentRunStatusCompleted, Message: testAgentAssistantPointer("retry-reply", "There are no failed jobs."),
+	}))
+	history, err = service.GetMessages(ctx, 12, AgentIdentityUser, conversationID)
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(history), 4)
+	if history[1].Run == nil || *history[1].Run != wantFailure {
+		t.Fatalf("retry changed the failed reply outcome: %+v", history[1].Run)
+	}
+	wantRetry := AgentMessageRun{ID: retry.RunID, Status: AgentRunStatusCompleted}
+	if history[3].Run == nil || *history[3].Run != wantRetry {
+		t.Fatalf("retry outcome = %+v, want %+v", history[3].Run, wantRetry)
+	}
+}
+
 func TestAgentPrepareRunRejectsStaleAppendAndAllowsExplicitReplacement(t *testing.T) {
 	t.Parallel()
 	db := newAgentConversationTestDB(t)
@@ -566,7 +620,7 @@ func agentTestStringPointer(value string) *string {
 	return &value
 }
 
-func mustAgentTestNoError(t *testing.T, err error) {
+func mustAgentTestNoError(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
