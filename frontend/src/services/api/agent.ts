@@ -2,7 +2,7 @@ import type { UIMessage } from 'ai'
 
 import { apiClient, apiRequest, apiV1Get } from '@/services/client'
 
-import { IResponse } from '../types'
+import { IPage, IResponse } from '../types'
 
 export type LLMConfigSource = 'personal' | 'platform' | ''
 export type AgentIdentity = 'user' | 'admin'
@@ -82,13 +82,6 @@ export interface AdminAgentConversation extends AgentConversation {
   messageCount: number
 }
 
-export interface AdminAgentConversationPage {
-  items: AdminAgentConversation[]
-  total: number
-  page: number
-  pageSize: number
-}
-
 export interface AdminAgentSubject {
   userId: number
   username: string
@@ -99,21 +92,14 @@ export interface AdminAgentSubject {
   updatedAt: number
 }
 
-export interface AdminAgentSubjectPage {
-  items: AdminAgentSubject[]
+interface AgentAuditPage<T> {
+  items: T[]
   total: number
   page: number
   pageSize: number
 }
 
-export interface AdminAgentSubjectQuery {
-  page: number
-  pageSize: number
-  search?: string
-  identityScope?: AgentIdentity
-}
-
-export interface AdminAgentConversationQuery {
+interface AgentAuditQuery {
   page: number
   pageSize: number
   search?: string
@@ -189,7 +175,11 @@ export const apiRenameAgentConversation = (
 export const apiDeleteAgentConversation = (identity: AgentIdentity, conversationID: string) =>
   agentRequest<string>('delete', `agent/conversations/${conversationID}`, identity)
 
-export const apiAdminGetAgentConversations = (params: AdminAgentConversationQuery) => {
+async function apiAdminGetAgentPage<T>(
+  resource: 'subjects' | 'conversations',
+  params: AgentAuditQuery,
+  signal?: AbortSignal
+): Promise<IPage<T>> {
   const searchParams: Record<string, string | number> = {
     page: params.page,
     pageSize: params.pageSize,
@@ -197,20 +187,19 @@ export const apiAdminGetAgentConversations = (params: AdminAgentConversationQuer
   if (params.search) searchParams.search = params.search
   if (params.identityScope) searchParams.identityScope = params.identityScope
   if (params.userId) searchParams.userId = params.userId
-  return apiV1Get<IResponse<AdminAgentConversationPage>>('admin/agent/conversations', {
+
+  const { data } = await apiV1Get<IResponse<AgentAuditPage<T>>>('admin/agent/' + resource, {
     searchParams,
+    signal,
   })
+  return { items: data.items, total: data.total, page: data.page, page_size: data.pageSize }
 }
 
-export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery) => {
-  const searchParams: Record<string, string | number> = {
-    page: params.page,
-    pageSize: params.pageSize,
-  }
-  if (params.search) searchParams.search = params.search
-  if (params.identityScope) searchParams.identityScope = params.identityScope
-  return apiV1Get<IResponse<AdminAgentSubjectPage>>('admin/agent/subjects', { searchParams })
-}
+export const apiAdminGetAgentConversations = (params: AgentAuditQuery, signal?: AbortSignal) =>
+  apiAdminGetAgentPage<AdminAgentConversation>('conversations', params, signal)
+
+export const apiAdminGetAgentSubjects = (params: AgentAuditQuery, signal?: AbortSignal) =>
+  apiAdminGetAgentPage<AdminAgentSubject>('subjects', params, signal)
 
 export const apiAdminGetAgentConversationMessages = (conversationID: string) =>
   apiV1Get<IResponse<AgentChatMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)

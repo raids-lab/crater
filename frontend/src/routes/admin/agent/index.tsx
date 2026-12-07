@@ -1,14 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import type { ColumnDef } from '@tanstack/react-table'
 import { format } from 'date-fns'
 import { ArrowLeftIcon, BotIcon, EyeIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDebounceValue } from 'usehooks-ts'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -25,14 +24,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 
 import {
   AgentAssistantContent,
@@ -42,8 +33,7 @@ import {
 import { AgentProgressCard } from '@/components/agent/agent-progress-card'
 import { getSavedAgentProgress } from '@/components/agent/agent-response-progress'
 import { AgentRecordedToolCard } from '@/components/agent/agent-tool-card'
-import PageTitle from '@/components/layout/page-title'
-import { PaginationNav } from '@/components/query-table/pagination'
+import { RemoteDataTable } from '@/components/query-table/remote'
 
 import {
   type AdminAgentConversation,
@@ -54,7 +44,7 @@ import {
   apiAdminGetAgentSubjects,
 } from '@/services/api/agent'
 
-import { useClampPageIndex } from '@/hooks/use-remote-table-state'
+import useRemoteTableState, { type RemoteTableState } from '@/hooks/use-remote-table-state'
 
 import { cn } from '@/lib/utils'
 
@@ -165,21 +155,20 @@ function ConversationMessages({ conversation }: { conversation: AdminAgentConver
   )
 }
 
+const auditPageSizes = [5, 10, 20, 50, 100]
+
 function SubjectConversationList({
   subject,
-  pageIndex,
-  setPageIndex,
+  tableState,
   onSelect,
 }: {
   subject: AdminAgentSubject
-  pageIndex: number
-  setPageIndex: (pageIndex: number) => void
+  tableState: RemoteTableState
   onSelect: (conversation: AdminAgentConversation) => void
 }) {
   const { t } = useTranslation()
-  const page = pageIndex + 1
-  const pageSize = 20
-  const { data, isLoading } = useQuery({
+  const { page, page_size: pageSize } = tableState.params
+  const query = useQuery({
     queryKey: [
       'admin',
       'agent',
@@ -189,139 +178,160 @@ function SubjectConversationList({
       page,
       pageSize,
     ],
-    queryFn: () =>
-      apiAdminGetAgentConversations({
-        page,
-        pageSize,
-        userId: subject.userId,
-        identityScope: subject.identityScope,
-      }).then((res) => res.data),
+    queryFn: ({ signal }) =>
+      apiAdminGetAgentConversations(
+        { page, pageSize, userId: subject.userId, identityScope: subject.identityScope },
+        signal
+      ),
+    placeholderData: keepPreviousData,
   })
-  useClampPageIndex(pageIndex, pageSize, data?.total, setPageIndex)
-  const conversations = data?.items ?? []
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
+
+  const columns: ColumnDef<AdminAgentConversation>[] = [
+    {
+      accessorKey: 'title',
+      header: t('agentAudit.conversationTitle'),
+      cell: ({ row: { original } }) => {
+        const title = original.title || t('craterAgent.newConversation')
+        return (
+          <div className="max-w-96 truncate font-medium" title={title}>
+            {title}
+          </div>
+        )
+      },
+    },
+    { accessorKey: 'messageCount', header: t('agentAudit.messageCount') },
+    {
+      accessorKey: 'updatedAt',
+      header: t('agentAudit.updatedAt'),
+      cell: ({ row }) => format(row.original.updatedAt, 'yyyy-MM-dd HH:mm:ss'),
+    },
+    {
+      id: 'actions',
+      header: () => <div className="text-right">{t('agentAudit.actions')}</div>,
+      cell: ({ row }) => (
+        <div className="text-right">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t('agentAudit.viewConversation')}
+            onClick={() => onSelect(row.original)}
+          >
+            <EyeIcon />
+          </Button>
+        </div>
+      ),
+    },
+  ]
 
   return (
-    <div className="space-y-4">
-      <ScrollArea key={page} className="h-[min(54vh,580px)] pr-3">
-        <div className="overflow-x-auto rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('agentAudit.conversationTitle')}</TableHead>
-                <TableHead>{t('agentAudit.messageCount')}</TableHead>
-                <TableHead>{t('agentAudit.updatedAt')}</TableHead>
-                <TableHead className="w-20 text-right">{t('agentAudit.actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {conversations.map((conversation) => (
-                <TableRow key={conversation.id}>
-                  <TableCell
-                    className="max-w-96 truncate font-medium"
-                    title={conversation.title || t('craterAgent.newConversation')}
-                  >
-                    {conversation.title || t('craterAgent.newConversation')}
-                  </TableCell>
-                  <TableCell>{conversation.messageCount}</TableCell>
-                  <TableCell>{format(conversation.updatedAt, 'yyyy-MM-dd HH:mm:ss')}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t('agentAudit.viewConversation')}
-                      onClick={() => onSelect(conversation)}
-                    >
-                      <EyeIcon />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!isLoading && conversations.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground h-24 text-center">
-                    {t('agentAudit.emptyConversations')}
-                  </TableCell>
-                </TableRow>
-              )}
-              {isLoading && (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground h-24 text-center">
-                    {t('agentAudit.loadingConversations')}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </ScrollArea>
-      <PaginationNav
-        currentPage={page}
-        totalPages={totalPages}
-        totalItems={data?.total}
-        disabled={isLoading}
-        onPageChange={(nextPage) => setPageIndex(nextPage - 1)}
-      />
-    </div>
+    <RemoteDataTable
+      query={query}
+      state={tableState}
+      columns={columns}
+      getRowId={(conversation) => conversation.id}
+      pageSizeOptions={auditPageSizes}
+      className="[&_[data-slot=table-container]]:max-h-[min(54vh,580px)]"
+      withI18n
+    />
   )
 }
 
 function AgentOperationsPage() {
   const { t } = useTranslation()
-  const [search, setSearch] = useState('')
-  const [debouncedSearch] = useDebounceValue(search.trim(), 300)
+  const subjectTable = useRemoteTableState('admin-agent-subjects', { pageSize: 10 })
+  const conversationTable = useRemoteTableState('admin-agent-conversations', { pageSize: 10 })
   const [identity, setIdentity] = useState<'all' | AgentIdentity>('all')
-  const [pageIndex, setPageIndex] = useState(0)
-  const [conversationPageIndex, setConversationPageIndex] = useState(0)
-  const page = pageIndex + 1
   const [selectedSubject, setSelectedSubject] = useState<AdminAgentSubject>()
   const [selectedConversation, setSelectedConversation] = useState<AdminAgentConversation>()
-  const pageSize = 20
+  const { page, page_size: pageSize, search } = subjectTable.params
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'agent', 'subjects', page, pageSize, debouncedSearch, identity],
-    queryFn: () =>
-      apiAdminGetAgentSubjects({
-        page,
-        pageSize,
-        search: debouncedSearch || undefined,
-        identityScope: identity === 'all' ? undefined : identity,
-      }).then((res) => res.data),
+  const query = useQuery({
+    queryKey: ['admin', 'agent', 'subjects', page, pageSize, search, identity],
+    queryFn: ({ signal }) =>
+      apiAdminGetAgentSubjects(
+        { page, pageSize, search, identityScope: identity === 'all' ? undefined : identity },
+        signal
+      ),
+    placeholderData: keepPreviousData,
   })
-  useClampPageIndex(pageIndex, pageSize, data?.total, setPageIndex)
-  const subjects = data?.items ?? []
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
 
   const openSubject = (subject: AdminAgentSubject) => {
+    conversationTable.setPagination((current) => ({ ...current, pageIndex: 0 }))
     setSelectedSubject(subject)
-    setConversationPageIndex(0)
   }
-  const closeSubject = () => {
-    setSelectedSubject(undefined)
-    setSelectedConversation(undefined)
-  }
+
+  const subjectColumns: ColumnDef<AdminAgentSubject>[] = [
+    {
+      accessorKey: 'username',
+      header: t('agentAudit.user'),
+      cell: ({ row: { original } }) => (
+        <Button
+          variant="link"
+          className="h-auto flex-col items-start p-0 text-left"
+          onClick={() => openSubject(original)}
+        >
+          <span className="font-medium">{original.nickname || original.username}</span>
+          <span className="text-muted-foreground text-xs font-normal">@{original.username}</span>
+        </Button>
+      ),
+    },
+    {
+      accessorKey: 'identityScope',
+      header: t('agentAudit.identity'),
+      cell: ({ row: { original } }) => (
+        <Badge variant={original.identityScope === 'admin' ? 'default' : 'secondary'}>
+          {identityLabel(original.identityScope, t)}
+        </Badge>
+      ),
+    },
+    { accessorKey: 'conversationCount', header: t('agentAudit.conversationCount') },
+    { accessorKey: 'messageCount', header: t('agentAudit.messageCount') },
+    {
+      accessorKey: 'updatedAt',
+      header: t('agentAudit.updatedAt'),
+      cell: ({ row }) => format(row.original.updatedAt, 'yyyy-MM-dd HH:mm:ss'),
+    },
+    {
+      id: 'actions',
+      header: () => <div className="text-right">{t('agentAudit.actions')}</div>,
+      cell: ({ row }) => (
+        <div className="text-right">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t('agentAudit.viewHistory')}
+            onClick={() => openSubject(row.original)}
+          >
+            <EyeIcon />
+          </Button>
+        </div>
+      ),
+    },
+  ]
 
   return (
     <div className="space-y-4">
-      <PageTitle title={t('agentAudit.title')} description={t('agentAudit.description')} />
-
-      <Card className="gap-0 py-0">
-        <CardContent className="space-y-4 p-4">
+      <RemoteDataTable
+        info={{ title: t('agentAudit.title'), description: t('agentAudit.description') }}
+        query={query}
+        state={subjectTable}
+        columns={subjectColumns}
+        getRowId={(subject) => subject.userId + '-' + subject.identityScope}
+        pageSizeOptions={auditPageSizes}
+        withI18n
+        briefChildren={
           <div className="flex flex-col gap-3 sm:flex-row">
             <Input
-              value={search}
+              value={subjectTable.search}
               className="max-w-md"
               placeholder={t('agentAudit.searchPlaceholder')}
-              onChange={(event) => {
-                setSearch(event.target.value)
-                setPageIndex(0)
-              }}
+              onChange={(event) => subjectTable.setSearch(event.target.value)}
             />
             <Select
               value={identity}
               onValueChange={(value) => {
                 setIdentity(value as typeof identity)
-                setPageIndex(0)
+                subjectTable.setPagination((current) => ({ ...current, pageIndex: 0 }))
               }}
             >
               <SelectTrigger className="w-full sm:w-40" aria-label={t('agentAudit.identityFilter')}>
@@ -334,84 +344,16 @@ function AgentOperationsPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="overflow-x-auto rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('agentAudit.user')}</TableHead>
-                  <TableHead>{t('agentAudit.identity')}</TableHead>
-                  <TableHead>{t('agentAudit.conversationCount')}</TableHead>
-                  <TableHead>{t('agentAudit.messageCount')}</TableHead>
-                  <TableHead>{t('agentAudit.updatedAt')}</TableHead>
-                  <TableHead className="w-20 text-right">{t('agentAudit.actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {subjects.map((subject) => (
-                  <TableRow key={`${subject.userId}-${subject.identityScope}`}>
-                    <TableCell>
-                      <Button
-                        variant="link"
-                        className="h-auto flex-col items-start p-0 text-left"
-                        onClick={() => openSubject(subject)}
-                      >
-                        <span className="font-medium">{subject.nickname || subject.username}</span>
-                        <span className="text-muted-foreground text-xs font-normal">
-                          @{subject.username}
-                        </span>
-                      </Button>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={subject.identityScope === 'admin' ? 'default' : 'secondary'}>
-                        {identityLabel(subject.identityScope, t)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{subject.conversationCount}</TableCell>
-                    <TableCell>{subject.messageCount}</TableCell>
-                    <TableCell>{format(subject.updatedAt, 'yyyy-MM-dd HH:mm:ss')}</TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t('agentAudit.viewHistory')}
-                        onClick={() => openSubject(subject)}
-                      >
-                        <EyeIcon />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!isLoading && subjects.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground h-24 text-center">
-                      {t('agentAudit.empty')}
-                    </TableCell>
-                  </TableRow>
-                )}
-                {isLoading && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground h-24 text-center">
-                      {t('agentAudit.loading')}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-          <PaginationNav
-            currentPage={page}
-            totalPages={totalPages}
-            totalItems={data?.total}
-            disabled={isLoading}
-            onPageChange={(nextPage) => setPageIndex(nextPage - 1)}
-          />
-        </CardContent>
-      </Card>
+        }
+      />
 
       <Dialog
         open={selectedSubject !== undefined}
         onOpenChange={(open) => {
-          if (!open) closeSubject()
+          if (!open) {
+            setSelectedConversation(undefined)
+            setSelectedSubject(undefined)
+          }
         }}
       >
         <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-5xl">
@@ -452,8 +394,7 @@ function AgentOperationsPage() {
             <SubjectConversationList
               key={`${selectedSubject.userId}-${selectedSubject.identityScope}`}
               subject={selectedSubject}
-              pageIndex={conversationPageIndex}
-              setPageIndex={setConversationPageIndex}
+              tableState={conversationTable}
               onSelect={setSelectedConversation}
             />
           )}

@@ -124,14 +124,12 @@ export function PaginationNav({
   currentPage,
   totalPages,
   onPageChange,
-  totalItems,
   compact = false,
   disabled = false,
 }: {
   currentPage: number
   totalPages: number
   onPageChange: (page: number) => void
-  totalItems?: number
   compact?: boolean
   disabled?: boolean
 }) {
@@ -139,15 +137,8 @@ export function PaginationNav({
   const paginationRange = usePagination({ currentPage, totalPages })
 
   return (
-    <div className="flex max-w-full flex-wrap items-center justify-between gap-2">
-      {totalItems !== undefined && (
-        <span className="text-muted-foreground text-sm">
-          {t('pagination.totalRows', { count: totalItems })}
-        </span>
-      )}
-      <Pagination
-        className={cn('max-w-full overflow-x-auto', totalItems !== undefined && 'mx-0 w-auto')}
-      >
+    <div className="flex max-w-full items-center overflow-x-auto">
+      <Pagination>
         <PaginationContent>
           <PaginationItem>
             <Button
@@ -245,7 +236,8 @@ export function DataTablePagination<TData>({
           })
         : '--'
 
-  const currentPage = table.getState().pagination.pageIndex + 1
+  const { pageIndex, pageSize } = table.getState().pagination
+  const currentPage = pageIndex + 1
   const totalPages = table.getPageCount()
   const total = table.options.manualPagination
     ? totalItems
@@ -310,19 +302,24 @@ export function DataTablePagination<TData>({
           variant="outline"
           size="icon"
           className="size-9"
+          type="button"
+          aria-label={t('dataTablePagination.refresh')}
           tooltipContent={t('dataTablePagination.refresh')}
           onClick={refetch}
         >
           <RefreshCcw className="h-3.5 w-3.5" />
         </TooltipButton>
         <Select
-          value={`${table.getState().pagination.pageSize}`}
+          value={`${pageSize}`}
           onValueChange={(value) => {
             table.setPagination({ pageIndex: 0, pageSize: Number(value) })
           }}
         >
-          <SelectTrigger className="bg-background h-9 w-[100px] pr-2 pl-3 text-xs">
-            <SelectValue placeholder={table.getState().pagination.pageSize} />
+          <SelectTrigger
+            aria-label={t('dataTablePagination.itemsPerPage', { count: pageSize })}
+            className="bg-background h-9 w-[100px] pr-2 pl-3 text-xs"
+          >
+            <SelectValue placeholder={pageSize} />
           </SelectTrigger>
           <SelectContent side="top">
             {pageSizeOptions.map((pageSize) => (
