@@ -58,9 +58,16 @@ import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import {
+  approvalOrderListDefaults,
+  approvalOrderTableKeys,
+  migrateApprovalOrderSorting,
+} from '@/utils/approval-order-list'
+
 import { DurationDialog } from '../../jobs/-components/duration-dialog'
 
 export const Route = createFileRoute('/admin/more/orders/')({
+  beforeLoad: () => migrateApprovalOrderSorting('admin'),
   component: RouteComponent,
 })
 export const getHeader = (key: string): string => {
@@ -86,7 +93,7 @@ function RouteComponent() {
 
   const [rejectReason, setRejectReason] = useState('')
   const [rejectTarget, setRejectTarget] = useState<ApprovalOrder | null>(null)
-  const tableState = useRemoteTableState('admin_approvalorder_management')
+  const tableState = useRemoteTableState(approvalOrderTableKeys.admin, approvalOrderListDefaults)
 
   // 使用锁定管理器 hook
   const {
@@ -262,7 +269,7 @@ function RouteComponent() {
       <ApprovalOrderDataTable
         query={query}
         remoteState={tableState}
-        storageKey="admin_approvalorder_management"
+        storageKey={approvalOrderTableKeys.admin}
         info={{
           title: t('ApprovalOrderTable.info.title'),
           description: t('ApprovalOrderTable.info.description'),
