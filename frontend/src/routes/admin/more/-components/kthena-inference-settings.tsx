@@ -11,6 +11,17 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui-custom/alert-dialog'
+
+import {
   apiAdminGetKthenaInferenceStatus,
   apiAdminSetKthenaInferenceStatus,
 } from '@/services/api/system-config'
@@ -27,12 +38,18 @@ export function KthenaInferenceSettings() {
     queryFn: async () => (await apiAdminGetKthenaInferenceStatus()).data,
   })
   const [runtimeDraft, setRuntimeDraft] = useState<string>()
+  const [runtimeConfirmation, setRuntimeConfirmation] = useState<number>()
   const runtime = runtimeDraft ?? String(status.data?.maxRuntimeMinutes ?? '')
-  const minutes = Number(runtime)
+  const minutes = runtime.trim() === '' ? NaN : Number(runtime)
+  const runtimeChanged =
+    Number.isSafeInteger(minutes) && minutes >= 0 && minutes !== status.data?.maxRuntimeMinutes
   const update = useMutation({
     mutationFn: apiAdminSetKthenaInferenceStatus,
     onSuccess: async (_, policy) => {
-      if (policy.maxRuntimeMinutes != null) setRuntimeDraft(undefined)
+      if (policy.maxRuntimeMinutes != null) {
+        setRuntimeDraft(undefined)
+        setRuntimeConfirmation(undefined)
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: statusKey }),
         queryClient.invalidateQueries({ queryKey: ['system-config', 'kthena-inference'] }),
@@ -98,9 +115,7 @@ export function KthenaInferenceSettings() {
             className="space-y-2"
             onSubmit={(event) => {
               event.preventDefault()
-              if (Number.isSafeInteger(minutes) && minutes >= 0) {
-                update.mutate({ enabled: status.data.enabled, maxRuntimeMinutes: minutes })
-              }
+              if (runtimeChanged && !update.isPending) setRuntimeConfirmation(minutes)
             }}
           >
             <Label htmlFor="deployment-runtime-limit">
@@ -116,6 +131,7 @@ export function KthenaInferenceSettings() {
                 type="number"
                 min={0}
                 step={1}
+                required
                 className="w-40"
                 value={runtime}
                 onChange={(event) => setRuntimeDraft(event.target.value)}
@@ -124,12 +140,7 @@ export function KthenaInferenceSettings() {
               <Button
                 type="submit"
                 variant="outline"
-                disabled={
-                  update.isPending ||
-                  runtimeDraft === undefined ||
-                  !Number.isSafeInteger(minutes) ||
-                  minutes < 0
-                }
+                disabled={update.isPending || !runtimeChanged}
               >
                 {t('common.saveChanges')}
               </Button>
@@ -137,6 +148,44 @@ export function KthenaInferenceSettings() {
           </form>
         )}
       </CardContent>
+      <AlertDialog
+        open={runtimeConfirmation !== undefined}
+        onOpenChange={(open) => {
+          if (!open && !update.isPending) setRuntimeConfirmation(undefined)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('systemConfig.kthenaInference.runtimeConfirmTitle')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {runtimeConfirmation === 0
+                ? t('systemConfig.kthenaInference.runtimeConfirmManual')
+                : t('systemConfig.kthenaInference.runtimeConfirmDescription', {
+                    minutes: runtimeConfirmation,
+                  })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={update.isPending}>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={update.isPending || runtimeConfirmation === undefined || !status.data}
+              onClick={(event) => {
+                event.preventDefault()
+                if (runtimeConfirmation !== undefined && status.data) {
+                  update.mutate({
+                    enabled: status.data.enabled,
+                    maxRuntimeMinutes: runtimeConfirmation,
+                  })
+                }
+              }}
+            >
+              {t(update.isPending ? 'common.loading' : 'common.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

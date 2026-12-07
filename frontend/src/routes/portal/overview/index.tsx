@@ -146,6 +146,10 @@ function Overview() {
     ],
   })
   const tableDays = Number(tableState.params.filters.days?.[0] ?? 7)
+  const selectedPhases = tableState.params.filters.status
+  const showOccupiedDeployments =
+    selectedPhases?.length === activePhases.length &&
+    activePhases.every((phase) => selectedPhases.includes(phase))
   const tableParams: RemoteTableParams = search.submitted
     ? tableState.params
     : {
@@ -154,6 +158,7 @@ function Overview() {
           ...tableState.params.filters,
           include_running: ['true'],
           include_deployments: ['true'],
+          ...(showOccupiedDeployments ? { include_occupied_deployments: ['true'] } : {}),
         },
       }
   const overviewSummaryParams: RemoteTableParams = {

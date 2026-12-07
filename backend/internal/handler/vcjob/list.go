@@ -41,19 +41,20 @@ func selfJobScope(c *gin.Context) jobListScope {
 }
 
 type jobListQuery struct {
-	Page               int      `form:"page,default=1" binding:"min=1"`
-	PageSize           int      `form:"page_size,default=10" binding:"min=1,max=200"`
-	Sort               string   `form:"sort"`
-	Search             string   `form:"search"`
-	Days               *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
-	IncludeDeployments bool     `form:"include_deployments"`
-	IncludeRunning     bool     `form:"include_running"`
-	Summary            string   `form:"summary" binding:"omitempty,oneof=submissions"`
-	JobTypes           []string `form:"job_type" binding:"max=20,dive,required"`
-	Statuses           []string `form:"status" binding:"max=20,dive,required"`
-	Phases             []string `form:"phase" binding:"max=20,dive,required"`
-	Node               *string  `form:"node"`
-	sorts              []jobSort
+	Page                       int      `form:"page,default=1" binding:"min=1"`
+	PageSize                   int      `form:"page_size,default=10" binding:"min=1,max=200"`
+	Sort                       string   `form:"sort"`
+	Search                     string   `form:"search"`
+	Days                       *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
+	IncludeDeployments         bool     `form:"include_deployments"`
+	IncludeOccupiedDeployments bool     `form:"include_occupied_deployments"`
+	IncludeRunning             bool     `form:"include_running"`
+	Summary                    string   `form:"summary" binding:"omitempty,oneof=submissions"`
+	JobTypes                   []string `form:"job_type" binding:"max=20,dive,required"`
+	Statuses                   []string `form:"status" binding:"max=20,dive,required"`
+	Phases                     []string `form:"phase" binding:"max=20,dive,required"`
+	Node                       *string  `form:"node"`
+	sorts                      []jobSort
 }
 
 type jobSort struct {

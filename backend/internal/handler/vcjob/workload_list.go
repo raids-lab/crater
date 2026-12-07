@@ -72,15 +72,9 @@ func deploymentStatus(d *inference.KthenaServiceResp) (status, phase, group stri
 }
 
 func matchDeployment(d *inference.KthenaServiceResp, req *jobListQuery, since time.Time) bool {
-	status, phase, _ := deploymentStatus(d)
 	if (len(req.JobTypes) > 0 && !slices.Contains(req.JobTypes, deploymentJobType)) ||
-		(len(req.Statuses) > 0 && !slices.Contains(req.Statuses, status)) ||
-		(len(req.Phases) > 0 && !slices.Contains(req.Phases, phase)) ||
-		(req.Node != nil && !slices.Contains(d.Nodes, *req.Node)) {
-		return false
-	}
-	if (d.Phase == "Suspended" || d.Phase == string(batch.Failed) || d.Phase == "Invalid") &&
-		d.CreationTimestamp.Before(since) {
+		(req.Node != nil && !slices.Contains(d.Nodes, *req.Node)) ||
+		!deploymentMatchesLifecycle(d, req, since) {
 		return false
 	}
 	needle := strings.ToLower(req.Search)
@@ -88,6 +82,22 @@ func matchDeployment(d *inference.KthenaServiceResp, req *jobListQuery, since ti
 		[]string{d.Name, d.Owner, d.Queue, d.Account, d.ServedModel, d.ID},
 		func(v string) bool { return strings.Contains(strings.ToLower(v), needle) },
 	)
+}
+
+func deploymentMatchesLifecycle(d *inference.KthenaServiceResp, req *jobListQuery, since time.Time) bool {
+	status, phase, _ := deploymentStatus(d)
+	if len(req.Statuses) > 0 && !slices.Contains(req.Statuses, status) {
+		return false
+	}
+	occupied := len(d.QuotaResources) != 0 || len(d.AllocatedResources) != 0
+	if occupied && req.IncludeOccupiedDeployments {
+		return true
+	}
+	if len(req.Phases) > 0 && !slices.Contains(req.Phases, phase) {
+		return false
+	}
+	historical := d.Phase == "Suspended" || status == string(batch.Failed)
+	return occupied || !historical || !d.CreationTimestamp.Before(since)
 }
 
 func workloadSince(request *jobListQuery, days int) time.Time {

@@ -14195,6 +14195,12 @@ const docTemplate = `{
                         "description": "Include visible model deployments",
                         "name": "include_deployments",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include deployments still holding resources regardless of their phase",
+                        "name": "include_occupied_deployments",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -14351,6 +14357,12 @@ const docTemplate = `{
                         "type": "boolean",
                         "description": "Include model deployments in list facets",
                         "name": "include_deployments",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include deployments still holding resources regardless of their phase",
+                        "name": "include_occupied_deployments",
                         "in": "query"
                     }
                 ],

@@ -65,6 +65,8 @@ import { DurationDialog } from '../../../routes/admin/jobs/-components/duration-
 
 type JobTableRow = IJobInfo
 
+const canSelectJob = (row: JobTableRow) => !row.deployment && row.jobType !== JobType.Inference
+
 export const getHeader = (key: string): string => {
   switch (key) {
     case 'jobName':
@@ -125,7 +127,7 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
     JSON.stringify(tableState.params),
     vcjobQuery,
     (items, jobs: IJobInfo[]) => {
-      const names = new Set(items.map((row) => row.jobName))
+      const names = new Set(items.filter(canSelectJob).map((row) => row.jobName))
       return jobs.length > 0 && jobs.every((job) => names.has(job.jobName))
     }
   )
@@ -343,7 +345,8 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         query={vcjobQuery}
         state={tableState}
         columns={vcjobColumns}
-        getRowId={(row) => row.deployment?.id ?? row.jobName}
+        getRowId={(row) => (row.deployment ? `deployment:${row.deployment.id}` : row.jobName)}
+        canSelectRow={canSelectJob}
         toolbarConfig={toolbarConfig}
         multipleHandlers={[
           {

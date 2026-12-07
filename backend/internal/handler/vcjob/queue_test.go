@@ -16,9 +16,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/internal/kthena/kthenatest"
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service/inference"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/extender"
+	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 )
 
 func TestQueueSnapshotScopesAndStages(t *testing.T) {
@@ -145,8 +149,7 @@ func startQueueWarnings(t *testing.T, warnings *extender.QueueWarnings) {
 	}()
 	t.Cleanup(func() { <-stopped })
 	if err := wait.PollUntilContextTimeout(t.Context(), time.Millisecond, 3*time.Second, true, func(context.Context) (bool, error) {
-		_, err := warnings.ByJobUID("probe")
-		return err == nil, nil
+		return warnings.Synced(), nil
 	}); err != nil {
 		t.Fatalf("queue warnings informer did not sync: %v", err)
 	}
@@ -188,20 +191,73 @@ func TestQueueReasonsUseLatestFreshEventForWaitingUID(t *testing.T) {
 }
 
 func TestQueueReasonsKeepStableOrderForTiedWarnings(t *testing.T) {
+	const namespace, uid = "jobs", "held-uid"
 	now := time.Now().Truncate(time.Second)
 	event := func(name, reason string) *v1.Event {
 		return &v1.Event{
-			ObjectMeta:     metav1.ObjectMeta{Name: name},
-			InvolvedObject: v1.ObjectReference{Name: "held"},
+			ObjectMeta:     metav1.ObjectMeta{Name: name, Namespace: namespace},
+			InvolvedObject: v1.ObjectReference{Name: "held", UID: uid, Kind: "Job", APIVersion: "batch.volcano.sh/v1alpha1"},
+			Source:         v1.EventSource{Component: extender.EventSource},
+			Type:           v1.EventTypeWarning,
 			Reason:         reason,
 			LastTimestamp:  metav1.NewTime(now),
 		}
 	}
 	first := event("held.1", extender.ReasonQueueQuotaExceeded)
 	second := event("held.2", extender.ReasonBlockedByTimedOutJob)
-	for _, events := range [][]*v1.Event{{first, second}, {second, first}} {
-		if got := latestQueueReason(events, "held", now); got != first.Reason {
-			t.Fatalf("latestQueueReason for equal timestamps = %q, want %q", got, first.Reason)
-		}
+	warnings := extender.NewQueueWarnings(fake.NewSimpleClientset(second, first), namespace)
+	startQueueWarnings(t, warnings)
+	warning, err := warnings.Latest(uid, "held", now)
+	if err != nil || warning == nil || warning.Reason != first.Reason {
+		t.Fatalf("latest tied warning = %+v, err %v, want %q", warning, err, first.Reason)
+	}
+}
+
+func TestQueueReportsWarningForCurrentServingPodGroup(t *testing.T) {
+	db := phaseTestDB(t)
+	if err := db.Exec("ALTER TABLE jobs ADD COLUMN attributes jsonb").Error; err != nil {
+		t.Fatal(err)
+	}
+	root := kthenatest.Root(t, kthenatest.Request(t))
+	group := &scheduling.PodGroup{ObjectMeta: metav1.ObjectMeta{
+		Name: root.GetName() + "-0", Namespace: root.GetNamespace(), UID: "current-serving-group",
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(root, kthena.ServingGVK)},
+	}}
+	current := &v1.Event{
+		ObjectMeta: metav1.ObjectMeta{Name: "quota-hold", Namespace: group.Namespace},
+		InvolvedObject: v1.ObjectReference{
+			Name: group.Name, Namespace: group.Namespace, UID: group.UID,
+			Kind: "PodGroup", APIVersion: scheduling.SchemeGroupVersion.String(),
+		},
+		Source: v1.EventSource{Component: extender.EventSource}, Type: v1.EventTypeWarning,
+		Reason: extender.ReasonQueueQuotaExceeded, Message: "per-user queue quota would be exceeded",
+		LastTimestamp: metav1.NewTime(time.Now().Add(-time.Second)),
+	}
+	replaced := current.DeepCopy()
+	replaced.Name = "old-timeout-hold"
+	replaced.InvolvedObject.UID = "replaced-serving-group"
+	replaced.Reason = extender.ReasonBlockedByTimedOutJob
+	replaced.LastTimestamp = metav1.Now()
+	kube := fake.NewSimpleClientset(current, replaced)
+	warnings := extender.NewQueueWarnings(kube, root.GetNamespace())
+	startQueueWarnings(t, warnings)
+	deployments := inference.New(&inference.Options{
+		Client: kthenatest.Client(root, group), KubeClient: kube, Namespace: root.GetNamespace(), QueueWarnings: warnings,
+	})
+	mgr := &VolcanojobMgr{queueWarnings: warnings, deployments: deployments}
+	request := httptest.NewRequest(http.MethodGet, "/queue?include_deployments=true", http.NoBody)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = request
+	util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: 2})
+	mgr.GetAccountQueue(c)
+	var result struct {
+		Data QueueSnapshot `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if jobs := result.Data.Jobs; len(jobs) != 1 || jobs[0].Reason != current.Reason || jobs[0].Deployment == nil {
+		t.Fatalf("mixed queue returned %s, want the current PodGroup warning", recorder.Body)
 	}
 }

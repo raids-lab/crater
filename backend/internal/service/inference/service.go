@@ -8,6 +8,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/pkg/extender"
 	"github.com/raids-lab/crater/pkg/monitor"
 )
 
@@ -23,6 +24,7 @@ type Options struct {
 	Quota         *service.QueueQuotaService
 	Namespace     string
 	Metrics       monitor.PrometheusInterface
+	QueueWarnings *extender.QueueWarnings
 }
 type Service struct {
 	gateway       *Gateway
@@ -37,6 +39,7 @@ type Service struct {
 	quota         *service.QueueQuotaService
 	namespace     string
 	metrics       monitor.PrometheusInterface
+	queueWarnings *extender.QueueWarnings
 }
 
 func New(o *Options) *Service {
@@ -53,6 +56,7 @@ func New(o *Options) *Service {
 		quota:         o.Quota,
 		namespace:     o.Namespace,
 		metrics:       o.Metrics,
+		queueWarnings: o.QueueWarnings,
 	}
 }
 

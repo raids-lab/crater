@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -155,8 +156,17 @@ func newJobView(job *batch.Job, group *scheduling.PodGroup) *jobView {
 	return view
 }
 
-// reference points an event at the vcjob.
+// reference identifies the actual Volcano object for a hold warning.
 func (view *jobView) reference() *v1.ObjectReference {
+	if group, ok := strings.CutPrefix(view.name, servingGroupPrefix); ok {
+		return &v1.ObjectReference{
+			Kind:       "PodGroup",
+			APIVersion: scheduling.SchemeGroupVersion.String(),
+			Namespace:  view.namespace,
+			Name:       group,
+			UID:        view.uid,
+		}
+	}
 	return &v1.ObjectReference{
 		Kind:       vcJobKind,
 		APIVersion: batch.SchemeGroupVersion.String(),

@@ -58,6 +58,31 @@ import { showErrorToast } from '@/utils/toast'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
+const actionCopy = {
+  stop: {
+    title: 'kthena.stop.title',
+    description: 'kthena.stop.description',
+    confirm: 'kthena.stop.title',
+  },
+  delete: {
+    title: 'kthena.delete.title',
+    description: 'kthena.delete.description',
+    confirm: 'kthena.actions.delete',
+  },
+  share: {
+    title: 'kthena.detail.shareConfirmTitle',
+    description: 'kthena.detail.shareConfirmDescription',
+    confirm: 'common.confirm',
+  },
+  unshare: {
+    title: 'kthena.detail.unshareConfirmTitle',
+    description: 'kthena.detail.unshareConfirmDescription',
+    confirm: 'common.confirm',
+  },
+} as const
+
+type DeploymentAction = keyof typeof actionCopy
+
 export function DeploymentDetail({
   id,
   tab,
@@ -74,7 +99,7 @@ export function DeploymentDetail({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const keys = useInferenceKeys(admin)
-  const [action, setAction] = useState<'stop' | 'delete' | null>(null)
+  const [action, setAction] = useState<DeploymentAction | null>(null)
   const setBreadcrumb = useSetAtom(atomBreadcrumb)
   const query = useQuery({
     queryKey: keys.detail(id),
@@ -94,12 +119,20 @@ export function DeploymentDetail({
     }
   }, [id, listPath, name, setBreadcrumb, t])
   const deploymentAction = useMutation({
-    mutationFn: (requested: 'stop' | 'delete') =>
-      requested === 'stop' ? apiStopKthenaService(id, admin) : apiDeleteKthenaService(id, admin),
+    mutationFn: (requested: DeploymentAction) => {
+      switch (requested) {
+        case 'stop':
+          return apiStopKthenaService(id, admin)
+        case 'delete':
+          return apiDeleteKthenaService(id, admin)
+        default:
+          return apiSetKthenaSharing(id, requested === 'share')
+      }
+    },
     onSuccess: async (_, requested) => {
       setAction(null)
-      if (requested === 'stop') {
-        toast.success(t('kthena.stop.requested'))
+      if (requested !== 'delete') {
+        if (requested === 'stop') toast.success(t('kthena.stop.requested'))
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: keys.detail(id) }),
           queryClient.invalidateQueries({ queryKey: keys.list(), exact: true }),
@@ -111,17 +144,6 @@ export function DeploymentDetail({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.list(), exact: true }),
         queryClient.invalidateQueries({ queryKey: ['system-config', 'kthena-inference'] }),
-      ])
-    },
-    onError: showErrorToast,
-  })
-
-  const sharing = useMutation({
-    mutationFn: (shared: boolean) => apiSetKthenaSharing(id, shared),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.detail(id) }),
-        queryClient.invalidateQueries({ queryKey: keys.list(), exact: true }),
       ])
     },
     onError: showErrorToast,
@@ -154,7 +176,7 @@ export function DeploymentDetail({
     ...(stopped ? [] : ['monitor']),
   ]
   const deleting = service.phase === 'Deleting'
-  const stopAction = action === 'stop'
+  const confirmation = action ? actionCopy[action] : undefined
   const modelLabel = [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
     .filter(Boolean)
     .join(' · ')
@@ -236,8 +258,8 @@ export function DeploymentDetail({
                     <Switch
                       aria-label={t('kthena.detail.shareWithPublic')}
                       checked={service.shared}
-                      disabled={sharing.isPending || deleting}
-                      onCheckedChange={(shared) => sharing.mutate(shared)}
+                      disabled={deploymentAction.isPending || deleting}
+                      onCheckedChange={(shared) => setAction(shared ? 'share' : 'unshare')}
                     />
                   ),
                 },
@@ -298,20 +320,16 @@ export function DeploymentDetail({
         ]}
       />
       <AlertDialog
-        open={action !== null}
+        open={!!confirmation}
         onOpenChange={(open) => {
           if (!open && !deploymentAction.isPending) setAction(null)
         }}
       >
         <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(stopAction ? 'kthena.stop.title' : 'kthena.delete.title')}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{confirmation && t(confirmation.title)}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {t(stopAction ? 'kthena.stop.description' : 'kthena.delete.description', {
-                name: service.name,
-              })}
+              {confirmation && t(confirmation.description, { name: service.name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -325,7 +343,7 @@ export function DeploymentDetail({
                 if (action) deploymentAction.mutate(action)
               }}
             >
-              {t(stopAction ? 'kthena.stop.title' : 'kthena.actions.delete')}
+              {confirmation && t(confirmation.confirm)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

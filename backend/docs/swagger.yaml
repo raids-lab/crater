@@ -16251,6 +16251,11 @@ paths:
         in: query
         name: include_deployments
         type: boolean
+      - description: Include deployments still holding resources regardless of their
+          phase
+        in: query
+        name: include_occupied_deployments
+        type: boolean
       produces:
       - application/json
       responses:
@@ -16360,6 +16365,11 @@ paths:
       - description: Include model deployments in list facets
         in: query
         name: include_deployments
+        type: boolean
+      - description: Include deployments still holding resources regardless of their
+          phase
+        in: query
+        name: include_occupied_deployments
         type: boolean
       produces:
       - application/json

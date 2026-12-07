@@ -17,6 +17,7 @@ package extender
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -112,6 +113,7 @@ func TestConcurrentWorkloadsCannotOversubscribeQuota(t *testing.T) {
 
 func servingGroup(serving *unstructured.Unstructured, name string) *scheduling.PodGroup {
 	return &scheduling.PodGroup{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace,
+		UID:               types.UID(name + "-uid"),
 		CreationTimestamp: metav1.NewTime(fixedNow),
 		OwnerReferences: []metav1.OwnerReference{{APIVersion: kthena.ServingGVK.GroupVersion().String(),
 			Kind: kthena.ServingKind, Name: serving.GetName(), UID: serving.GetUID(), Controller: ptr.To(true)}}},
@@ -140,19 +142,41 @@ func TestServingPodGroupsShareQuotaWithJobs(t *testing.T) {
 		if got := s.decide(t.Context(), servingRequest(&groups.Items[0])); got.status != voteAbstain {
 			t.Fatalf("first serving group vote = %+v, want one available CPU admitted", got)
 		}
-		for _, test := range []struct {
-			request    *requestJobInfo
-			wantEvents int
-		}{
-			{request: servingRequest(&groups.Items[1]), wantEvents: 0},
-			{request: vcjobRequest(jobB), wantEvents: 1},
-		} {
-			if got := s.decide(t.Context(), test.request); got.status != voteReject || fieldValue(got, fieldCause) != causeQuota {
+		for _, request := range []*requestJobInfo{servingRequest(&groups.Items[1]), vcjobRequest(jobB)} {
+			if got := s.decide(t.Context(), request); got.status != voteReject || fieldValue(got, fieldCause) != causeQuota {
 				t.Fatalf("quota vote = %+v, want rejection after serving group reservation", got)
 			}
-			if events := recordedEvents(s); len(events) != test.wantEvents {
-				t.Fatalf("quota events = %v, want %d", events, test.wantEvents)
+			if events := recordedEvents(s); len(events) != 1 || !strings.Contains(events[0], ReasonQueueQuotaExceeded) {
+				t.Fatalf("quota events = %v, want %s", events, ReasonQueueQuotaExceeded)
 			}
+		}
+		group := &groups.Items[1]
+		ref := snap.byName[servingGroupPrefix+group.Name].reference()
+		if ref.Kind != "PodGroup" || ref.APIVersion != scheduling.SchemeGroupVersion.String() ||
+			ref.Namespace != group.Namespace || ref.Name != group.Name || ref.UID != group.UID {
+			t.Fatalf("hold warning references the wrong PodGroup: %+v", ref)
+		}
+	})
+}
+
+func TestServingPodGroupRecordsTimeoutBlocker(t *testing.T) {
+	PatchConvey("serving uses the same timeout hold warning", t, func() {
+		stubJobNamespace()
+		root, reader := servingFixture(t)
+		if err := reader.Create(t.Context(), root); err != nil {
+			t.Fatal(err)
+		}
+		group := servingGroup(root, "model-0")
+		blocker := newView(jobBlocker, rl("cpu", "1"), timedOut, ownedBy(8))
+		snap := newSnapshot(blocker)
+		s := seededServer(snap)
+		s.reader = reader
+		s.addServingViews(t.Context(), snap, &scheduling.PodGroupList{Items: []scheduling.PodGroup{*group}}, testNamespace)
+		if got := s.decide(t.Context(), servingRequest(group)); got.status != voteReject || fieldValue(got, fieldCause) != causeBlocked {
+			t.Fatalf("serving vote = %+v, want timeout rejection", got)
+		}
+		if events := recordedEvents(s); len(events) != 1 || !strings.Contains(events[0], ReasonBlockedByTimedOutJob) {
+			t.Fatalf("serving hold events = %v, want %s", events, ReasonBlockedByTimedOutJob)
 		}
 	})
 }

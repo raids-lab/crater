@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	"github.com/raids-lab/crater/internal/service/inference"
 	"github.com/raids-lab/crater/internal/util"
 )
@@ -52,5 +55,31 @@ func TestPostgresDeploymentAndJobPagination(t *testing.T) {
 		if !reflect.DeepEqual(actual, expected) {
 			t.Fatalf("page %d = %v, want %v", req.Page, actual, expected)
 		}
+	}
+}
+
+func TestQueueOverviewRetainsDeploymentsHoldingResources(t *testing.T) {
+	since := time.Now().AddDate(0, 0, -7)
+	deployment := inference.KthenaServiceResp{
+		Phase: "Degraded", CreationTimestamp: since.Add(-time.Hour), Name: "warming up",
+		AllocatedResources: v1.ResourceList{"nvidia.com/gpu": resource.MustParse("1")},
+	}
+	active := jobListQuery{Phases: []string{"Pending", "Running"}, IncludeOccupiedDeployments: true}
+	explicit := jobListQuery{Phases: []string{"Running"}}
+	for _, phase := range []string{"Degraded", "Invalid", "Stopping", "Deleting"} {
+		deployment.Phase = phase
+		if !matchDeployment(&deployment, &active, since) || matchDeployment(&deployment, &explicit, since) {
+			t.Errorf("%s deployment should be visible in the active view and excluded by an explicit Running filter", phase)
+		}
+	}
+	active.Search = "different model"
+	if matchDeployment(&deployment, &active, since) {
+		t.Error("occupied deployment bypassed the search filter")
+	}
+	active.Search = ""
+	deployment.Phase = "Degraded"
+	deployment.AllocatedResources = nil
+	if matchDeployment(&deployment, &active, since) {
+		t.Error("deployment remained in the active view after resources were released")
 	}
 }

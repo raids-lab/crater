@@ -608,6 +608,7 @@ func (mgr *VolcanojobMgr) GetSelfJobs(c *gin.Context) {
 //	@Failure		400		{object}	resputil.Response[any]	"admin Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
 //	@Param			include_deployments query bool false "Include visible model deployments"
+//	@Param			include_occupied_deployments query bool false "Include deployments still holding resources regardless of their phase"
 //	@Router			/v1/vcjobs/all [get]
 //
 //nolint:lll // Swag requires full parameter enum annotations on one line.
@@ -672,6 +673,7 @@ func (mgr *VolcanojobMgr) GetSelfJobFacets(c *gin.Context) {
 //	@Param		node	query	string	false	"Node name"
 //	@Success	200	{object}	resputil.Response[resputil.FacetResponse]
 //	@Param		include_deployments query bool false "Include model deployments in list facets"
+//	@Param		include_occupied_deployments query bool false "Include deployments still holding resources regardless of their phase"
 //	@Router		/v1/vcjobs/all/facets [get]
 //
 //nolint:lll // Swag requires full parameter enum annotations on one line.

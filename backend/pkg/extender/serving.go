@@ -138,6 +138,8 @@ func servingGroupView(serving *unstructured.Unstructured, deployment *kthena.Dep
 	resources := deployment.GroupResources()
 	return &jobView{
 		name:      servingGroupPrefix + group.Name,
+		namespace: group.Namespace,
+		uid:       group.UID,
 		userID:    servingOwner(serving).userID,
 		queue:     group.Spec.Queue,
 		resources: resources, minimum: resources,

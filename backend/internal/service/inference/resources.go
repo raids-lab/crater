@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -28,7 +29,7 @@ func (s *Service) observeServingGroups(ctx context.Context, hasDeployments bool)
 
 // observeResourcesAndDiagnostics uses the same admitted and allocated resource
 // accounting as the scheduler and quota service.
-func observeResourcesAndDiagnostics(
+func (s *Service) observeResourcesAndDiagnostics(
 	response *KthenaServiceResp, obj *unstructured.Unstructured, pods []*corev1.Pod, groups *scheduling.PodGroupList,
 ) {
 	var admitted corev1.ResourceList
@@ -39,6 +40,8 @@ func observeResourcesAndDiagnostics(
 	response.QuotaResources, response.AllocatedResources = service.ServingResources(admitted, pods)
 	if groups == nil {
 		response.QuotaResources = nil
+	} else if !response.Admitted && len(response.AllocatedResources) == 0 {
+		s.addSchedulingDiagnostics(response, obj, groups.Items)
 	}
 
 	for _, pod := range response.RuntimePods {
@@ -48,13 +51,23 @@ func observeResourcesAndDiagnostics(
 		}
 		response.addDiagnostic(level, pod.Reason, pod.Message)
 	}
-	if groups == nil || response.Admitted || len(response.AllocatedResources) != 0 {
-		return
-	}
-	for i := range groups.Items {
-		group := &groups.Items[i]
+}
+
+func (s *Service) addSchedulingDiagnostics(
+	response *KthenaServiceResp, obj *unstructured.Unstructured, groups []scheduling.PodGroup,
+) {
+	now := time.Now()
+	for i := range groups {
+		group := &groups[i]
 		if !kthena.IsDesiredPodGroup(obj, group) {
 			continue
+		}
+		if group.UID != "" {
+			warning, err := s.queueWarnings.Latest(string(group.UID), group.Name, now)
+			if err == nil && warning != nil {
+				response.addDiagnostic(kthenaDiagnosticLevelWarning, warning.Reason, warning.Message)
+				continue
+			}
 		}
 		for _, condition := range group.Status.Conditions {
 			if condition.Status == corev1.ConditionTrue && condition.Type == scheduling.PodGroupUnschedulableType {

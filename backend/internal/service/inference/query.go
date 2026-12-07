@@ -58,7 +58,7 @@ func (mgr *Service) summarizeDeployments(
 	services := make([]KthenaServiceResp, 0, len(items))
 	for i := range items {
 		obj := &items[i]
-		resp := observeDeployment(obj, runtimePods[obj.GetName()], routing[obj.GetName()], groups, false)
+		resp := mgr.observeDeployment(obj, runtimePods[obj.GetName()], routing[obj.GetName()], groups, false)
 		services = append(services, *resp)
 	}
 	return services, nil
@@ -77,14 +77,14 @@ func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) 
 	for i := range pods {
 		references[i] = &pods[i]
 	}
-	response := observeDeployment(obj, references, resources, mgr.observeServingGroups(ctx, true), true)
+	response := mgr.observeDeployment(obj, references, resources, mgr.observeServingGroups(ctx, true), true)
 	if response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0) {
 		mgr.addServingHistory(ctx, obj, response)
 	}
 	return response, nil
 }
 
-func observeDeployment(
+func (mgr *Service) observeDeployment(
 	obj *unstructured.Unstructured, pods []*corev1.Pod, routes []kthena.RoutingResource,
 	groups *scheduling.PodGroupList, detail bool,
 ) *KthenaServiceResp {
@@ -117,7 +117,7 @@ func observeDeployment(
 			response.RuntimePods = append(response.RuntimePods, kthenaRuntimePodFromPod(pod))
 		}
 	}
-	observeResourcesAndDiagnostics(response, obj, pods, groups)
+	mgr.observeResourcesAndDiagnostics(response, obj, pods, groups)
 	if err == nil {
 		response.Access = buildKthenaAccess(obj, routes)
 		applyServingObservation(response)

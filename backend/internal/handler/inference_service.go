@@ -38,6 +38,7 @@ func NewInferenceService(conf *RegisterConfig) *inference.Service {
 		DB:            query.Q,
 		KubeClient:    conf.KubeClient,
 		Metrics:       conf.PrometheusClient,
+		QueueWarnings: conf.QueueWarnings,
 		ConfigService: conf.ConfigService, AdmissionBans: conf.UserBanService, Billing: conf.BillingService, Quota: conf.QueueQuotaService,
 		WithAdmission: service.WithWorkloadAdmission,
 		Namespace:     config.GetConfig().Namespaces.Job})
