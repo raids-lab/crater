@@ -429,7 +429,9 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           icon: CoinsIcon,
           value: (
             <span className="font-mono text-sm">
-              {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
+              {billingDetail?.billedPointsTotal == null
+                ? '—'
+                : formatBillingPoints(billingDetail.billedPointsTotal)}
             </span>
           ),
         },
@@ -463,6 +465,8 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
         },
         {
           key: 'base',
+          contentClassName:
+            '[container-type:size] [&>[data-slot=scroll-area]>[data-slot=scroll-area-viewport]>div]:!block',
           icon: LayoutGridIcon,
           label: '基本信息',
           children: <PodTable query={podQuery} userName={data.username} jobType={data.jobType} />,

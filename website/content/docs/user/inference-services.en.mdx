@@ -5,7 +5,7 @@ description: Deploy vLLM on a single node and invoke your model.
 
 After installing or verifying Kthena, enable **Allow new model deployments** in Crater system settings. In **User Management**, grant **Allow model deployment** to each user who can create a deployment. New installations and upgrades start with the grant off. [Install or reuse Kthena](../admin/deploy-on-cluster.mdx#29-kthena)
 
-Deployments use the creator's Volcano queue, resource quota, and billing account at creation. Training and serving share the same quota. Crater records occupancy by Pod UID and settles billable intervals using the existing resource prices.
+Deployments use the creator's Volcano queue, resource quota, and billing account at creation. Training and serving share the quota and billing formula. Set rates per CPU core, GiB of memory, GPU card, or native unit of another resource. The form uses the submitted resource configuration to estimate hourly charges for one Pod. When billing is active, Crater records occupancy by Pod UID and settles billable intervals. The form identifies resources with missing prices and uses zero for rates explicitly set to zero.
 
 1. In the portal, open **Model Deployments** and select **New model deployment**.
 2. Choose a vLLM-compatible model from the library. Enter a name and select CPU, memory, and GPUs. The deployment uses the current account's Volcano queue and quota.
@@ -21,15 +21,15 @@ The creator can invoke the deployment by default. For public-account deployments
 
 The cluster job overview and account queue include deployments, including requests that are still waiting for a PodGroup. Resources distinguish requests, quota occupancy, and actual allocation. Startup and model loading can consume resources before the service is ready. After a stop request, actual allocation updates as Pods release their resources. Job submission history continues to use the existing job records.
 
-An administrator can set a maximum runtime for new deployments. The clock starts at resource assignment and includes model loading. The deployment retains its configured limit and deadline if a Pod is replaced. **Configuration** shows the effective limit, deadline, and stop reason. A limit of zero requires a manual stop.
+An administrator can set a maximum runtime for new deployments. The clock starts at resource assignment and includes model loading. The deployment retains its configured limit and deadline if a Pod is replaced. The detail header shows the start time, runtime limit, deadline, and points deducted. **Configuration** also shows the stop reason. A limit of zero requires a manual stop. The points field shows a dash until settlement data is available.
 
 Each deployment has a permanent ID. The details URL and invocation endpoint use that ID. Deleting and recreating the same display name produces a new endpoint. The model library ID continues to identify the model, and each call receives an `X-Request-ID` response header.
 
 ## Check runtime status and troubleshoot
 
-- **Overview** shows the Pods associated with the deployment. A vLLM Pod may run while the model is still loading. Its instance counts as ready after the readiness probe passes. Use the panel next to the log viewer to select a container and check its restart count and waiting reason.
+- **Overview** shows the Pods associated with the deployment. A vLLM Pod may run while the model is still loading. Its instance counts as ready after the readiness probe passes. A terminating Pod stops counting toward readiness immediately, even if Kubernetes still reports a true Ready condition. The runtime panel next to the logs groups Pod and container status and resource requests. Select a container, including init containers, to see its restart count, exit code, and error messages. Open the Pod name or image to view and copy its full text.
 - **Configuration** shows the model, inference engine, replicas, per-instance requests, and role settings. **Deployment events** lists the scheduling, container startup, and probe events retained by Kubernetes. Pod logs cannot be retrieved once Kubernetes removes the Pod.
-- **Resource monitoring** shows the available CPU, memory, GPU utilization, and GPU memory averages for the current Pod over at most 15 minutes. The sampling window starts no earlier than the Pod creation time. Missing metrics display as empty values.
+- **Resource monitoring** shows the available CPU, memory, GPU utilization, and GPU memory averages for the current Pod over at most 15 minutes. The sampling window starts no earlier than the Pod creation time. The page shows metrics with recorded samples.
 
 After a deployment stops, **Overview** keeps the configuration summary. When usage records exist, it also shows recorded Pods, total occupancy time, start and end times, and deducted points.
 

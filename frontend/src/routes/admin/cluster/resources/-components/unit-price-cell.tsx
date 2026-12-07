@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { apiAdminUpdateResourceUnitPrice } from '@/services/api/billing'
 import { invalidateResourceBillingPrices } from '@/services/query/pagination-cache'
 
-import { formatBillingPoints } from '@/utils/billing'
+import { formatBillingUnitPrice } from '@/utils/billing'
 
 interface UnitPriceCellProps {
   resourceId: number
@@ -44,7 +44,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
   resourceId,
   unitPrice,
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [nextPrice, setNextPrice] = useState<number>(unitPrice)
@@ -79,7 +79,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
             aria-label={t('resources.unitPrice.editTitle')}
             variant="secondary"
           >
-            {formatBillingPoints(unitPrice)}
+            {formatBillingUnitPrice(unitPrice, i18n.resolvedLanguage)}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-72 space-y-3 p-4">

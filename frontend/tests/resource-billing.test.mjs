@@ -15,6 +15,7 @@ const routePath = '../src/routes/admin/cluster/resources/index.tsx'
 const compile = async (path, dependencies) => {
   const source = await readFile(new URL(path, import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
+    fileName: path,
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
@@ -39,7 +40,9 @@ async function cellHarness() {
       useQueryClient: () => ({}),
       useMutation: () => ({ mutate: (price) => writes.push(price), isPending: false }),
     },
-    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    'react-i18next': {
+      useTranslation: () => ({ t: (key) => key, i18n: { resolvedLanguage: 'en' } }),
+    },
     sonner: { toast: { success() {} } },
     '@/components/ui/button': {
       Button: (props) => {
@@ -57,7 +60,7 @@ async function cellHarness() {
     },
     '@/services/api/billing': {},
     '@/services/query/pagination-cache': {},
-    '@/utils/billing': { formatBillingPoints: (price) => price.toFixed(2) },
+    '@/utils/billing': { formatBillingUnitPrice: (price) => price.toFixed(2) },
   })
   return { UnitPriceCell, writes, controls }
 }
@@ -172,4 +175,70 @@ test('price update refreshes admin prices and user previews before showing succe
   await callback()
   assert.equal(refreshed, true)
   assert.equal(closed, true)
+})
+
+test('the quote uses the submitted resource conversion and GPU gates', async () => {
+  const resource = await compile('../src/utils/resource.ts', {})
+  const { convertToResourceList } = await compile('../src/utils/form.ts', {})
+  const { estimateBillingPrice } = await compile('../src/utils/billing.ts', {
+    './resource': resource,
+  })
+  const prices = {
+    cpu: { label: 'CPU', unitPrice: 3 },
+    memory: { label: 'Memory', unitPrice: 0.2 },
+    'nvidia.com/gpu': { label: 'GPU', unitPrice: 5 },
+    'rdma.test/shared': { label: 'RDMA', unitPrice: 0.75 },
+    'vgpu.test/cores': { label: 'vGPU', unitPrice: 0.1 },
+  }
+  const config = {
+    cpu: 2,
+    memory: 1,
+    gpu: { count: 2, model: 'nvidia.com/gpu' },
+    network: { enabled: true, model: 'rdma.test/shared' },
+    vgpu: { enabled: true, models: [{ label: 'vgpu.test/cores', value: 3 }] },
+  }
+  const submitted = convertToResourceList(config)
+  assert.deepEqual(
+    { ...submitted },
+    {
+      cpu: '2',
+      memory: '1Gi',
+      'nvidia.com/gpu': '2',
+      'rdma.test/shared': '1',
+      'vgpu.test/cores': '3',
+    }
+  )
+  assert.equal(estimateBillingPrice(submitted, prices).pointsPerHour, 17.25)
+  const cpuOnly = convertToResourceList({ ...config, gpu: { ...config.gpu, count: 0 } })
+  assert.deepEqual({ ...cpuOnly }, { cpu: '2', memory: '1Gi' })
+  assert.equal(estimateBillingPrice(cpuOnly, prices).pointsPerHour, 6.2)
+})
+
+test('Kubernetes quantities and price availability produce distinct quote states', async () => {
+  const resource = await compile('../src/utils/resource.ts', {})
+  const { estimateBillingPrice } = await compile('../src/utils/billing.ts', {
+    './resource': resource,
+  })
+  const prices = {
+    cpu: { label: 'CPU', unitPrice: 3 },
+    memory: { label: 'Memory', unitPrice: 0.2 },
+    'nvidia.com/gpu': { label: 'GPU', unitPrice: 5 },
+  }
+  for (const memory of ['512Mi', '0.5Gi', '524288Ki', '536870912', '536870912e0']) {
+    const quote = estimateBillingPrice({ cpu: '2000m', memory, 'nvidia.com/gpu': '2' }, prices)
+    assert.equal(quote.state, 'ready')
+    assert.equal(quote.pointsPerHour / 2, 8.05)
+  }
+  assert.equal(resource.convertKResourceToResource('cpu', '250m'), 0.25)
+  assert.equal(resource.convertKResourceToResource('memory', '1.5Gi'), 1.5)
+  assert.equal(resource.convertKResourceToResource('memory', '1G'), 1_000_000_000 / 2 ** 30)
+  assert.equal(resource.convertKResourceToResource('cpu', '2.5e-1'), 0.25)
+  assert.equal(estimateBillingPrice({ cpu: '2Kg' }, prices).state, 'incomplete')
+  assert.equal(estimateBillingPrice(undefined, prices).state, 'incomplete')
+  const missing = estimateBillingPrice({ cpu: '1', 'rdma.test/shared': '1' }, prices)
+  assert.equal(missing.state, 'missing')
+  assert.deepEqual([...missing.names], ['rdma.test/shared'])
+  const free = estimateBillingPrice({ cpu: '1' }, { cpu: { label: 'CPU', unitPrice: 0 } })
+  assert.equal(free.state, 'ready')
+  assert.equal(free.pointsPerHour, 0)
 })

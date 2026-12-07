@@ -84,7 +84,6 @@ interface DetailPageProps extends DetailPageCoreProps {
   header: ReactNode
   info: DetailInfoProps[]
   infoLayout?: 'inline' | 'stacked'
-  scrollPage?: boolean
   tabsClassName?: string
   tabs: DetailTabProps[]
 }
@@ -93,7 +92,6 @@ export default function DetailPage({
   header,
   info,
   infoLayout = 'inline',
-  scrollPage = false,
   tabsClassName,
   tabs: rawTabs,
   currentTab,
@@ -124,12 +122,7 @@ export default function DetailPage({
   }
 
   return (
-    <div
-      className={cn(
-        'flex h-full w-full flex-col gap-6',
-        scrollPage ? 'overflow-y-auto' : 'overflow-hidden'
-      )}
-    >
+    <div className="flex h-full w-full flex-col gap-6 overflow-hidden">
       <div
         className={cn('shrink-0 space-y-6', infoLayout === 'stacked' && '@container/detail-info')}
       >
@@ -170,20 +163,11 @@ export default function DetailPage({
         </div>
       </div>
       <Tabs
-        className={cn(
-          'flex min-h-0 w-full flex-col',
-          scrollPage ? 'shrink-0' : 'flex-1 overflow-hidden'
-        )}
+        className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
         value={tab}
         onValueChange={setCurrentTab}
       >
-        <TabsList
-          className={cn(
-            'tabs-list-underline shrink-0',
-            scrollPage && 'w-full border-b before:hidden',
-            tabsClassName
-          )}
-        >
+        <TabsList className={cn('tabs-list-underline shrink-0', tabsClassName)}>
           {tabs.map((tabItem) => {
             // 如果有子选项卡，渲染下拉菜单
             if (tabItem.subTabs && tabItem.subTabs.length > 0) {
@@ -240,11 +224,7 @@ export default function DetailPage({
           <TabsContent key={tabItem.key} value={tabItem.key} asChild>
             <div
               key={`${tabItem.key}-${tab}`}
-              className={cn(
-                'mt-0 min-h-0 w-full',
-                !scrollPage && 'flex-1 overflow-hidden',
-                tabItem.contentClassName
-              )}
+              className={cn('mt-0 min-h-0 w-full flex-1 overflow-hidden', tabItem.contentClassName)}
             >
               {(() => {
                 // 如果有子选项卡，渲染对应的子选项卡内容

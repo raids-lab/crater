@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -105,6 +106,41 @@ func TestServingBillingReplayAndFinalSettlement(t *testing.T) {
 	foreign, err := svc.ServingBilling(t.Context(), "deployment", 1, 3)
 	if err != nil || foreign.BilledPoints != 0 {
 		t.Fatalf("foreign billing %+v %v", foreign, err)
+	}
+}
+
+func TestServingBilledPointsExistenceAndScope(t *testing.T) {
+	svc, db := servingBillingFixture(t)
+	start := time.Unix(100, 0)
+	for _, row := range []model.ServingUsage{
+		{PodUID: "a", DeploymentID: "paid", UserID: 1, AccountID: 2, LastSettledAt: &start, BilledPointsTotal: 8_050_000},
+		{PodUID: "b", DeploymentID: "paid", UserID: 1, AccountID: 2, LastSettledAt: &start, BilledPointsTotal: 125_000},
+		{PodUID: "foreign", DeploymentID: "paid", UserID: 1, AccountID: 3, LastSettledAt: &start, BilledPointsTotal: 100_000_000},
+		{PodUID: "blocked", DeploymentID: "blocked", UserID: 1, AccountID: 2, SettlementBlockedAt: &start},
+		{PodUID: "free", DeploymentID: "free", UserID: 1, AccountID: 2, LastSettledAt: &start},
+	} {
+		row.Resources = datatypes.NewJSONType(corev1.ResourceList{})
+		must(t, db.Create(&row).Error)
+	}
+	for _, tc := range []struct {
+		deployment string
+		user       uint
+		want       float64
+		available  bool
+	}{
+		{deployment: "paid", user: 1, want: 8.18, available: true},
+		{deployment: "paid", user: 9},
+		{deployment: "free", user: 1, available: true},
+		{deployment: "blocked", user: 1},
+		{deployment: "missing", user: 1},
+	} {
+		t.Run(fmt.Sprintf("%s/user%d", tc.deployment, tc.user), func(t *testing.T) {
+			points, err := svc.ServingBilledPoints(t.Context(), tc.deployment, tc.user, 2)
+			must(t, err)
+			if (points != nil) != tc.available || (points != nil && *points != tc.want) {
+				t.Fatalf("billed points = %v, want %g (available: %t)", points, tc.want, tc.available)
+			}
+		})
 	}
 }
 
@@ -263,25 +299,30 @@ func checkServingBillingMissingPrincipal(t *testing.T, fixture func(*testing.T) 
 
 func TestServingPriceChangeDuringObservationGap(t *testing.T) {
 	svc, db := servingBillingFixture(t)
-	var cpu model.Resource
-	must(t, db.Where("resource_name = ?", "cpu").First(&cpu).Error)
+	memory := model.Resource{ResourceName: "memory", UnitPrice: BillingPointScale / 5}
+	must(t, db.Create(&memory).Error)
 	start := time.Now().UTC().Add(-2 * time.Hour)
-	usage := &model.ServingUsage{PodUID: "price-pod", UserID: 1, AccountID: 2,
-		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}), StartedAt: start, ObservedUntil: start.Add(time.Hour)}
+	usage := &model.ServingUsage{
+		PodUID: "price-pod", UserID: 1, AccountID: 2,
+		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("512Mi")}),
+		StartedAt: start, ObservedUntil: start.Add(time.Hour),
+	}
 	must(t, svc.ObserveServingUsage(t.Context(), usage))
-	must(t, svc.UpdateResourceUnitPrice(t.Context(), cpu.ID, 120*BillingPointScale))
+	must(t, svc.UpdateResourceUnitPrice(t.Context(), memory.ID, 3*BillingPointScale/5))
 	var change model.ServingPriceChange
 	must(t, db.First(&change).Error)
 	end := change.EffectiveAt.Add(time.Hour)
 	usage.ObservedUntil, usage.EndedAt = end, &end
-	must(t, svc.ObserveServingUsage(t.Context(), usage))
+	for range 2 {
+		must(t, svc.ObserveServingUsage(t.Context(), usage))
+	}
 	var saved model.ServingUsage
 	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
-	oldRate := map[string]int64{"cpu": 60 * BillingPointScale}
-	// The price change first settles one observed hour. The next observation spans both rates.
-	want := 60*BillingPointScale + calcJobCostMicroPoints(usage.Resources.Data(), oldRate, change.EffectiveAt.Sub(start.Add(time.Hour))) + 120*BillingPointScale
+	// 512 MiB costs 0.10 points/h at the old price and 0.30 points/h at the new price.
+	unsampled := change.EffectiveAt.Sub(start.Add(time.Hour))
+	want := int64(400_000) + unsampled.Nanoseconds()*100_000/int64(time.Hour)
 	if saved.BilledPointsTotal != want {
-		t.Fatalf("charge across price change = %d, want %d", saved.BilledPointsTotal, want)
+		t.Fatalf("charge across price change and replay = %d, want %d", saved.BilledPointsTotal, want)
 	}
 }
 

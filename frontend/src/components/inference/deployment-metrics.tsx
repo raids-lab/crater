@@ -187,10 +187,10 @@ export function DeploymentMetrics({ id, admin, pods, runs }: MetricProps) {
             </div>
           ) : (
             <StatList
-              items={reading.map(({ key, label, items }) => ({
+              items={observed.map(({ key, label, items: [item] }) => ({
                 key,
                 label,
-                value: items[0]?.value ?? '—',
+                value: item.value,
               }))}
             />
           ))}

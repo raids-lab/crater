@@ -6,11 +6,16 @@ import {
   BoxIcon,
   CalendarIcon,
   ChartNoAxesCombinedIcon,
-  CircleStopIcon,
   ClipboardListIcon,
+  ClockIcon,
+  CoinsIcon,
+  CreditCardIcon,
   ListChecksIcon,
   ServerIcon,
+  SquareIcon,
   TerminalIcon,
+  TimerIcon,
+  TimerOffIcon,
   Trash2Icon,
   UserRoundIcon,
 } from 'lucide-react'
@@ -22,6 +27,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 
+import JobTypeLabel from '@/components/badge/job-type-badge'
 import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
 import { DeploymentConfiguration } from '@/components/inference/deployment-configuration'
@@ -41,9 +47,11 @@ import {
   apiSetKthenaSharing,
   apiStopKthenaService,
 } from '@/services/api/inference'
+import { JobType } from '@/services/api/vcjob'
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
+import { formatBillingPoints } from '@/utils/billing'
 import { atomBreadcrumb } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
@@ -87,7 +95,7 @@ export function DeploymentDetail({
   setTab: (tab: string) => void
   back: () => Promise<void>
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const keys = useInferenceKeys(admin)
   const [action, setAction] = useState<DeploymentAction | null>(null)
@@ -159,6 +167,13 @@ export function DeploymentDetail({
   const stopping = service.phase === 'Stopping'
   const stopped = service.phase === 'Suspended'
   const deleting = service.phase === 'Deleting'
+  const canStop = !stopping && !stopped && !deleting
+  const deadline = service.runtimeDeadline
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }).format(new Date(service.runtimeDeadline))
+    : undefined
   const confirmation = action ? actionCopy[action] : undefined
   const modelLabel = [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
     .filter(Boolean)
@@ -169,42 +184,41 @@ export function DeploymentDetail({
       <DetailPage
         currentTab={tab}
         setCurrentTab={setTab}
-        scrollPage
-        tabsClassName="max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&_p]:block [&_[role=tab]]:flex-none"
+        tabsClassName="max-w-full overflow-x-auto [scrollbar-width:none] [&_[role=tab]]:flex-none"
         header={
           <PageTitle
             title={service.name}
-            className="sm:h-auto sm:items-start [&_p]:wrap-anywhere [&_p]:whitespace-normal"
+            description={service.id}
+            descriptionCopiable
+            tipComponent={<JobTypeLabel jobType={JobType.Inference} />}
           >
-            {!stopping && !stopped && !deleting && (
+            {canStop && (
               <Button
-                variant="outline"
+                className="bg-highlight-orange hover:bg-highlight-orange/90"
                 onClick={() => setAction('stop')}
                 disabled={deploymentAction.isPending}
               >
-                <CircleStopIcon />
+                <SquareIcon className="size-4" />
                 {t('kthena.stop.title')}
               </Button>
             )}
             <Button
-              variant="outline"
-              className="text-destructive"
+              variant={canStop || stopping ? 'outline' : 'destructive'}
+              className={canStop || stopping ? 'text-destructive' : undefined}
               onClick={() => setAction('delete')}
               disabled={deleting || deploymentAction.isPending}
             >
-              <Trash2Icon />
+              <Trash2Icon className="size-4" />
               {t('kthena.actions.delete')}
             </Button>
           </PageTitle>
         }
         info={[
           {
-            icon: BoxIcon,
-            title: t('kthena.table.model'),
-            value: <span title={modelLabel}>{modelLabel || '—'}</span>,
-            className: 'sm:col-span-2 [&>span:first-of-type]:shrink-0',
+            icon: CreditCardIcon,
+            title: t('kthena.detail.account'),
+            value: service.account || service.queue || '—',
           },
-          { icon: ServerIcon, title: t('kthena.table.queue'), value: service.queue || '—' },
           {
             icon: UserRoundIcon,
             title: t('kthena.detail.owner'),
@@ -220,17 +234,66 @@ export function DeploymentDetail({
             value: <KthenaStatusBadge service={service} />,
           },
           {
-            icon: BoxIcon,
-            title: t('kthena.singleNode.readyReplicas'),
-            value:
-              stopping || stopped
-                ? (service.readyReplicas ?? '—')
-                : `${service.readyReplicas ?? '—'} / ${service.desiredReplicas}`,
+            icon: CoinsIcon,
+            title: t('kthena.detail.billedPoints'),
+            value: (
+              <span className="font-mono text-sm">
+                {service.billedPoints == null ? '—' : formatBillingPoints(service.billedPoints)}
+              </span>
+            ),
           },
           {
             icon: CalendarIcon,
             title: t('kthena.table.createdAt'),
             value: <TimeDistance date={service.createdAt} />,
+          },
+          {
+            icon: ClockIcon,
+            title: t('podLogs.startedAt'),
+            value: service.runtimeStartedAt ? (
+              <TimeDistance date={service.runtimeStartedAt} />
+            ) : (
+              '—'
+            ),
+          },
+          {
+            icon: TimerIcon,
+            title: t('kthena.detail.runtimeLimit'),
+            value:
+              service.maxRuntimeMinutes > 0 ? (
+                <span
+                  title={t('kthena.detail.runtimeMinutes', { count: service.maxRuntimeMinutes })}
+                >
+                  {t('kthena.detail.durationMinutes', { count: service.maxRuntimeMinutes })}
+                </span>
+              ) : (
+                '—'
+              ),
+          },
+          {
+            icon: TimerOffIcon,
+            title: t('kthena.detail.runtimeDeadline'),
+            value: deadline ? (
+              <time dateTime={service.runtimeDeadline} title={deadline}>
+                {deadline}
+              </time>
+            ) : (
+              '—'
+            ),
+          },
+          {
+            icon: BoxIcon,
+            title: t('kthena.table.model'),
+            value: <span title={modelLabel}>{modelLabel || '—'}</span>,
+            className: 'sm:col-span-2 [&>span:first-of-type]:shrink-0',
+          },
+          {
+            icon: ServerIcon,
+            title: t('kthena.singleNode.readyReplicas'),
+            value:
+              stopping || stopped
+                ? (service.readyReplicas ?? '—')
+                : `${service.readyReplicas ?? '—'} / ${service.desiredReplicas}`,
           },
           ...(admin && service.shareable
             ? [
@@ -252,6 +315,9 @@ export function DeploymentDetail({
         tabs={[
           {
             key: 'deployment',
+            scrollable: true,
+            contentClassName:
+              '[container-type:size] [&>[data-slot=scroll-area]>[data-slot=scroll-area-viewport]>div]:!block',
             icon: ServerIcon,
             label: t('kthena.detail.basicTab'),
             children: (
@@ -276,18 +342,21 @@ export function DeploymentDetail({
           },
           {
             key: 'configuration',
+            scrollable: true,
             icon: ClipboardListIcon,
             label: t('kthena.detail.configTab'),
             children: <DeploymentConfiguration service={service} />,
           },
           {
             key: 'events',
+            scrollable: true,
             icon: ListChecksIcon,
             label: t('kthena.detail.eventsTab'),
             children: <DeploymentEvents id={id} admin={admin} />,
           },
           {
             key: 'monitor',
+            scrollable: true,
             icon: ChartNoAxesCombinedIcon,
             label: t('kthena.detail.monitorTab'),
             hidden: stopped,
@@ -295,6 +364,7 @@ export function DeploymentDetail({
           },
           {
             key: 'invoke',
+            scrollable: true,
             hidden: admin,
             icon: TerminalIcon,
             label: t('kthena.detail.tabs.invoke'),

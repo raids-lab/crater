@@ -185,11 +185,13 @@ function TerminalCard({
 export default function TerminalDialog({
   namespacedName,
   setNamespacedName,
+  allowResourceEdit,
 }: PodContainerDialogProps) {
   return (
     <PodContainerDialog
       namespacedName={namespacedName}
       setNamespacedName={setNamespacedName}
+      allowResourceEdit={allowResourceEdit}
       ActionComponent={TerminalCard}
       type="shell"
     />

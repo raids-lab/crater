@@ -66,9 +66,7 @@ func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) 
 	}
 	groups := mgr.observeServingGroups(ctx, true)
 	response := mgr.observeDeployment(obj, pods, resources, groups[obj.GetUID()], groups != nil, true)
-	if response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0) {
-		mgr.addServingHistory(ctx, obj, response)
-	}
+	mgr.addServingBilling(ctx, response)
 	return response, nil
 }
 
@@ -89,15 +87,20 @@ func (mgr *Service) observeDeployment(
 	return response
 }
 
-func (mgr *Service) addServingHistory(ctx context.Context, obj *unstructured.Unstructured, response *KthenaServiceResp) {
-	if mgr.billing == nil {
+func (mgr *Service) addServingBilling(ctx context.Context, response *KthenaServiceResp) {
+	if mgr.billing == nil || response.ID == "" || response.UserID == 0 || response.AccountID == 0 {
 		return
 	}
-	userID, accountID, ok := servingUsagePrincipal(obj)
-	if response.ID == "" || !ok {
+	historyVisible := response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0)
+	if !historyVisible {
+		points, err := mgr.billing.ServingBilledPoints(ctx, response.ID, response.UserID, response.AccountID)
+		if err != nil {
+			klog.ErrorS(err, "read deployment billed points", "deploymentID", response.ID)
+		}
+		response.BilledPoints = points
 		return
 	}
-	history, err := mgr.billing.ServingBilling(ctx, response.ID, userID, accountID)
+	history, err := mgr.billing.ServingBilling(ctx, response.ID, response.UserID, response.AccountID)
 	if err != nil {
 		klog.ErrorS(err, "read deployment runtime history", "deploymentID", response.ID)
 		response.HistoryUnavailable = true
@@ -105,6 +108,9 @@ func (mgr *Service) addServingHistory(ctx context.Context, obj *unstructured.Uns
 	}
 	if history.MeteredPods > 0 {
 		response.History = &history
+		if history.LastSettledAt != nil {
+			response.BilledPoints = &history.BilledPoints
+		}
 	}
 }
 

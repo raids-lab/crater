@@ -579,6 +579,8 @@ kubectl create secret tls crater-tls-secret \
 
 如果您没有相关的需求，那么可以直接把 `auth.ldap.enable` 设置为 `false`，其它 LDAP 配置项保持缺省即可。
 
+升级已启用 LDAP 的实例时，逐项核对 `backendConfig.auth.ldap.attributeMapping`。如果映射了 `phone`、`expiredAt`、`email`、`teacher` 或 `group`，请在 `backendConfig.userFields` 下列出相应字段，例如 `email: {}`。后端与迁移初始化容器启动时都会校验这些设置。
+
 [用户字段与登录时间](./more/user-fields)
 
 ```yaml

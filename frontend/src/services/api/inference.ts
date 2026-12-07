@@ -42,9 +42,11 @@ export interface KthenaService extends DeploymentResources {
   readyReplicas?: number
   totalResources: Record<string, string>
   instanceResources?: Record<string, string>
+  account?: string
   queue: string
   access?: { modelName: string; routeId?: string; proxyBaseURL: string }
   diagnostics?: { reason: string; level: string; message: string }[]
+  billedPoints?: number
   history?: {
     settlementBlocked?: boolean
     billedPoints: number

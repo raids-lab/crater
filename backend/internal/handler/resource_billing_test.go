@@ -34,7 +34,7 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 		wantUserPrice  float64
 	}{
 		{name: "inactive", featureEnabled: true},
-		{name: "active", featureEnabled: true, active: true, wantUserPrice: 2.5},
+		{name: "active", featureEnabled: true, active: true, wantUserPrice: 2.501234},
 		{name: "disabled"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -62,10 +62,10 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 			mgr.RegisterAdmin(admin)
 
 			assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 1)
-			if err := db.Model(&resource).Update("unit_price", service.BillingPointScale*5/2).Error; err != nil {
+			if err := db.Model(&resource).Update("unit_price", 2_501_234).Error; err != nil {
 				t.Fatal(err)
 			}
-			assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 2.5)
+			assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 2.501234)
 			assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", resource.ID, tt.wantUserPrice)
 
 			if tt.active {
@@ -73,7 +73,7 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 					Where("key = ?", model.ConfigKeyEnableBillingActive).Update("value", "false").Error; err != nil {
 					t.Fatal(err)
 				}
-				assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 2.5)
+				assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 2.501234)
 				assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", resource.ID, 0)
 			}
 		})

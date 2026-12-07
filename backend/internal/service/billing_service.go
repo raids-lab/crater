@@ -1210,7 +1210,7 @@ func calcJobCostMicroPoints(
 		if err != nil || amountRat.Sign() <= 0 {
 			continue
 		}
-		line := new(big.Rat).Mul(amountRat, big.NewRat(price, 1))
+		line := new(big.Rat).Mul(amountRat, big.NewRat(price, resourceUnitDivisor(name)))
 		line.Mul(line, durationRat)
 		total.Add(total, line)
 	}

@@ -126,7 +126,14 @@ func TestPostgresTrainingAndServingSettleTogether(t *testing.T) {
 	svc := seedServingBilling(t, db)
 	start := time.Now().UTC().Truncate(time.Second)
 	half, end := start.Add(30*time.Minute), start.Add(time.Hour)
-	resources := datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")})
+	const gpu corev1.ResourceName = "nvidia.com/gpu"
+	must(t, db.Model(&model.Resource{}).Where("resource_name = ?", "cpu").Update("unit_price", 3*BillingPointScale).Error)
+	must(t, db.Create(&model.Resource{ResourceName: "memory", UnitPrice: BillingPointScale / 5}).Error)
+	must(t, db.Create(&model.Resource{ResourceName: string(gpu), UnitPrice: 5 * BillingPointScale}).Error)
+	resources := datatypes.NewJSONType(corev1.ResourceList{
+		corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("512Mi"),
+		gpu: resource.MustParse("2"),
+	})
 	job := model.Job{JobName: "training", UserID: 1, AccountID: 2, Status: batch.Running, RunningTimestamp: start, Resources: resources}
 	must(t, db.Create(&job).Error)
 	usage := model.ServingUsage{
@@ -181,9 +188,20 @@ func TestPostgresTrainingAndServingSettleTogether(t *testing.T) {
 	close(release)
 	must(t, <-periodic)
 	must(t, <-final)
+	must(t, svc.ObserveServingUsage(ctx, &usage))
+	must(t, db.First(&job, job.ID).Error)
+	must(t, db.First(&usage, "pod_uid = ?", usage.PodUID).Error)
+	const halfHourCharge = 8_050_000
+	if job.BilledPointsTotal != halfHourCharge || usage.BilledPointsTotal != 2*halfHourCharge {
+		t.Fatalf("training charged %d, serving charged %d", job.BilledPointsTotal, usage.BilledPointsTotal)
+	}
+	points, err := svc.ServingBilledPoints(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID)
+	if err != nil || points == nil || *points != 16.10 {
+		t.Fatalf("running deployment billed points = %v, error = %v", points, err)
+	}
 	var account model.UserAccount
 	must(t, db.First(&account).Error)
-	if account.PeriodFreeBalance != 10*BillingPointScale {
+	if account.PeriodFreeBalance != 100*BillingPointScale-3*halfHourCharge {
 		t.Fatalf("balance = %d after half an hour of training and one hour of serving", account.PeriodFreeBalance)
 	}
 }

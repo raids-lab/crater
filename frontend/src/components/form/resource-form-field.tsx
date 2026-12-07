@@ -50,6 +50,7 @@ import {
   apiResourceVGPUList,
 } from '@/services/api/resource'
 
+import { convertToResourceList, resourceSchema } from '@/utils/form'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
 
 import { Card, CardContent, CardHeader } from '../ui/card'
@@ -82,44 +83,37 @@ export function ResourceFormPricePreview<T extends FieldValues>({
   vgpuPath,
   serving = false,
 }: ResourceFormFieldsProps<T> & { serving?: boolean }) {
-  const gpuCount = form.watch(gpuCountPath)
+  const count = form.watch(gpuCountPath)
   const cpu = form.watch(cpuPath)
   const memory = form.watch(memoryPath)
-  const gpuModel = form.watch(gpuModelPath)
+  const model = form.watch(gpuModelPath)
   const rdmaEnabled = rdmaPath ? form.watch(rdmaPath.rdmaEnabled) : false
-  const rdmaLabel = rdmaPath ? form.watch(rdmaPath.rdmaLabel) : undefined
+  const rdmaModel = rdmaPath ? form.watch(rdmaPath.rdmaLabel) : undefined
   const vgpuEnabled = vgpuPath ? form.watch(vgpuPath.vgpuEnabled) : false
-  const vgpuModels = (vgpuPath ? form.watch(vgpuPath.vgpuModels) : undefined) as
-    | Array<{ label?: string; value?: number }>
-    | undefined
+  const vgpuModels = vgpuPath ? form.watch(vgpuPath.vgpuModels) : undefined
 
-  const billingEntry = useMemo(() => {
-    const resourceList: Record<string, string> = {}
-    if (typeof cpu === 'number' && cpu > 0) {
-      resourceList.cpu = `${cpu}`
-    }
-    if (typeof memory === 'number' && memory > 0) {
-      resourceList.memory = `${memory}Gi`
-    }
-    if (typeof gpuCount === 'number' && gpuCount > 0 && typeof gpuModel === 'string' && gpuModel) {
-      resourceList[gpuModel] = `${gpuCount}`
-    }
-    if (rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
-      resourceList[rdmaLabel] = '1'
-    }
-    if (vgpuEnabled && Array.isArray(vgpuModels)) {
-      vgpuModels.forEach((model: { label?: string; value?: number }) => {
-        const label = model?.label
-        const value = model?.value
-        if (typeof label === 'string' && label && typeof value === 'number' && value > 0) {
-          resourceList[label] = `${value}`
-        }
-      })
-    }
-    return [{ resourceList }]
-  }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
+  const parsed = resourceSchema.safeParse({
+    cpu,
+    memory,
+    gpu: { count, model },
+    network: { enabled: rdmaEnabled, model: rdmaModel },
+    vgpu: { enabled: vgpuEnabled, models: vgpuModels },
+  })
+  const input = parsed.data
+  const complete =
+    input &&
+    (!serving || (input.cpu > 0 && input.memory > 0 && input.gpu.count > 0)) &&
+    (input.gpu.count === 0 ||
+      (input.gpu.model &&
+        (!input.network.enabled || input.network.model) &&
+        (!input.vgpu.enabled || input.vgpu.models?.length)))
 
-  return <BillingPricePreview entries={billingEntry} serving={serving} />
+  return (
+    <BillingPricePreview
+      resources={complete ? convertToResourceList(input) : undefined}
+      serving={serving}
+    />
+  )
 }
 
 export function ResourceFormFields<T extends FieldValues>({

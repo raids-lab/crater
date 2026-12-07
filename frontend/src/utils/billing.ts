@@ -1,30 +1,20 @@
 import { V1ResourceList, convertKResourceToResource } from './resource'
 
-export interface BillingPriceSource {
+interface BillingPriceSource {
   label: string
-  unitPrice: number
+  unitPrice?: number
 }
 
-export interface BillingPriceEntryInput {
-  label?: string
-  multiplier?: number
-  resourceList?: V1ResourceList
-}
-
-export interface BillingResourceCostItem {
+interface BillingPriceItem {
   name: string
   label: string
-  amount: number
   unitPrice: number
-  costPerHour: number
 }
 
-export interface BillingPriceEntrySummary {
-  label?: string
-  multiplier: number
-  subtotalPerHour: number
-  items: BillingResourceCostItem[]
-}
+type BillingEstimate =
+  | { state: 'incomplete' }
+  | { state: 'missing'; names: string[] }
+  | { state: 'ready'; items: BillingPriceItem[]; pointsPerHour: number }
 
 export const formatBillingPoints = (value?: number) =>
   new Intl.NumberFormat('zh-CN', {
@@ -32,44 +22,35 @@ export const formatBillingPoints = (value?: number) =>
     maximumFractionDigits: 2,
   }).format(value ?? 0)
 
-export const calcBillingAmount = (resourceName: string, rawValue?: string) => {
-  if (!rawValue) {
-    return 0
-  }
-  const normalized = convertKResourceToResource(resourceName, rawValue)
-  if (normalized == null || Number.isNaN(normalized)) {
-    return 0
-  }
-  return normalized
-}
+export const formatBillingUnitPrice = (value: number, locale?: string) =>
+  new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(value)
 
-export const summarizeBillingPriceEntries = (
-  entries: BillingPriceEntryInput[],
-  priceSources: Record<string, BillingPriceSource>
-): BillingPriceEntrySummary[] =>
-  entries.map((entry) => {
-    const multiplier = Math.max(0, entry.multiplier ?? 1)
-    const resourceList = entry.resourceList ?? {}
-    const items = Object.entries(resourceList)
-      .map(([resourceName, rawValue]) => {
-        const source = priceSources[resourceName]
-        const unitPrice = source?.unitPrice ?? 0
-        const amount = calcBillingAmount(resourceName, rawValue)
-        const costPerHour = amount * unitPrice * multiplier
-        return {
-          name: resourceName,
-          label: source?.label ?? resourceName,
-          amount,
-          unitPrice,
-          costPerHour,
-        }
-      })
-      .filter((item) => item.unitPrice > 0 && item.amount > 0)
+export function estimateBillingPrice(
+  resources: V1ResourceList,
+  prices: Record<string, BillingPriceSource>
+): BillingEstimate {
+  const items: BillingPriceItem[] = []
+  const missing: string[] = []
+  let pointsPerHour = 0
+  for (const [name, raw] of Object.entries(resources ?? {})) {
+    const amount = convertKResourceToResource(name, raw)
+    if (amount === undefined || amount < 0) return { state: 'incomplete' }
+    if (amount === 0) continue
 
-    return {
-      label: entry.label,
-      multiplier,
-      subtotalPerHour: items.reduce((sum, item) => sum + item.costPerHour, 0),
-      items,
+    const source = prices[name]
+    const price = source?.unitPrice
+    if (price === undefined || !Number.isFinite(price) || price < 0) {
+      missing.push(source?.label || name)
+      continue
     }
-  })
+    items.push({ name, label: source.label || name, unitPrice: price })
+    pointsPerHour += amount * price
+  }
+
+  if (missing.length) return { state: 'missing', names: missing }
+  if (!items.length) return { state: 'incomplete' }
+  return { state: 'ready', items, pointsPerHour }
+}

@@ -328,6 +328,38 @@ func TestShouldBlockJobCreateForBalance(t *testing.T) {
 	}
 }
 
+func TestCalcJobCostMicroPointsUsesPlatformUnits(t *testing.T) {
+	t.Parallel()
+	const gpu v1.ResourceName = "nvidia.com/gpu"
+	for _, memory := range []string{"512Mi", "0.5Gi", "524288Ki", "536870912", "536870912e0"} {
+		t.Run(memory, func(t *testing.T) {
+			resources := v1.ResourceList{
+				v1.ResourceCPU:    apiresource.MustParse("2"),
+				v1.ResourceMemory: apiresource.MustParse(memory),
+				gpu:               apiresource.MustParse("2"),
+			}
+			prices := map[string]int64{"cpu": 3 * BillingPointScale, "memory": BillingPointScale / 5, string(gpu): 5 * BillingPointScale}
+			if got := calcJobCostMicroPoints(resources, prices, 30*time.Minute); got != 8_050_000 {
+				t.Fatalf("charge with %s memory = %d micro points, want 8050000", memory, got)
+			}
+		})
+	}
+}
+
+func TestCalcJobCostMicroPointsKeepsNativeUnitsAndFloorsTotal(t *testing.T) {
+	t.Parallel()
+	const nic v1.ResourceName = "rdma/example"
+	resources := v1.ResourceList{
+		v1.ResourceCPU:    apiresource.MustParse("750m"),
+		v1.ResourceMemory: apiresource.MustParse("0.5Gi"),
+		nic:               apiresource.MustParse("1"),
+	}
+	prices := map[string]int64{"cpu": 1, "memory": 1, string(nic): 3}
+	if got := calcJobCostMicroPoints(resources, prices, 30*time.Minute); got != 2 {
+		t.Fatalf("rounded charge = %d micro points, want 2", got)
+	}
+}
+
 func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
 	t.Parallel()
 

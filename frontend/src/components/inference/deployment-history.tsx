@@ -40,7 +40,10 @@ export function DeploymentHistory({
       ],
       [t('kthena.history.firstStart'), absoluteTime(history.firstPodStartedAt)],
       [t('kthena.history.lastEnd'), absoluteTime(history.lastPodEndedAt)],
-      [t('kthena.history.points'), formatBillingPoints(history.billedPoints)],
+      [
+        t('kthena.history.points'),
+        history.lastSettledAt ? formatBillingPoints(history.billedPoints) : '—',
+      ],
       [t('kthena.history.lastSettlement'), absoluteTime(history.lastSettledAt)]
     )
 

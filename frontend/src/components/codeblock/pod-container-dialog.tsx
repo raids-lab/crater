@@ -38,6 +38,7 @@ import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
 import { shortenImageName, shortestImageName } from '@/utils/formatter'
+import { convertKResourceToResource } from '@/utils/resource'
 
 import { cn } from '@/lib/utils'
 
@@ -57,6 +58,7 @@ export type NamespacedName = PodNamespacedName | undefined
 export interface PodContainerDialogProps {
   namespacedName: NamespacedName
   setNamespacedName: (namespacedName: NamespacedName) => void
+  allowResourceEdit?: boolean
 }
 
 export interface PodIngressDialogProps {
@@ -101,9 +103,9 @@ export function ContainerSelect({
                   })}
                 />
               </div>
-              <div className="flex flex-col items-start gap-0.5">
-                <p className="text-foreground">{container.name}</p>
-                <p className="truncate font-mono text-xs" data-description>
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                <p className="text-foreground max-w-full truncate">{container.name}</p>
+                <p className="max-w-full truncate font-mono text-xs" data-description>
                   {shortestImageName(container.image)}
                 </p>
               </div>
@@ -128,7 +130,7 @@ export function PodDetailFields({
     <dl
       className={cn(
         'grid text-sm',
-        columns ?? 'grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-x-4 gap-y-2 px-1'
+        columns ?? 'grid-cols-[minmax(6rem,1fr)_minmax(0,1.4fr)] gap-x-2 gap-y-1.5 px-1'
       )}
     >
       {fields.map((field) => {
@@ -145,13 +147,46 @@ export function PodDetailFields({
   )
 }
 
-export const TableCellForm = ({
+function CopyableRuntimeValue({ value, label = value }: { value: string; label?: string }) {
+  const { t } = useTranslation()
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="hover:text-primary block max-w-full truncate text-left font-mono underline decoration-dotted underline-offset-2"
+          title={value}
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="max-h-[min(22rem,70dvh)] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto p-3"
+      >
+        <TooltipCopy
+          name={value}
+          copyMessage={t('podLogs.copied')}
+          showIcon
+          className="max-w-full text-left font-mono text-sm wrap-anywhere [&>svg]:shrink-0"
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const runtimeMessage = (message: string) =>
+  message.length > 160 ? <CopyableRuntimeValue value={message} /> : message
+
+function TableCellForm({
   selectedContainer,
-  sharedRequests = false,
+  sharedRequests,
+  resizeTarget,
 }: {
   selectedContainer: ContainerInfo
-  sharedRequests?: boolean
-}) => {
+  sharedRequests: boolean
+  resizeTarget?: PodNamespacedName
+}) {
   const { t } = useTranslation()
   const { name, image, resources, restartCount, state } = selectedContainer
   const status = state.running
@@ -166,14 +201,17 @@ export const TableCellForm = ({
     [t('podLogs.name'), <span className="font-mono">{name}</span>],
     [
       t('podLogs.image'),
-      <span className="font-mono" title={image}>
-        {shortenImageName(image)}
-      </span>,
+      image ? <CopyableRuntimeValue value={image} label={shortenImageName(image)} /> : '—',
     ],
     !!resources &&
       Object.keys(resources).length > 0 && [
-        t(sharedRequests ? 'podLogs.sharedRequests' : 'kthena.detail.requestedResources'),
-        <ResourceBadges resources={resources} />,
+        t(sharedRequests ? 'podLogs.sharedRequests' : 'podLogs.containerRequests'),
+        <ResourceBadges
+          resources={resources}
+          namespace={resizeTarget?.namespace}
+          podName={resizeTarget?.name}
+          showEdit={!!resizeTarget && !selectedContainer.isInitContainer}
+        />,
       ],
     [t('podLogs.restarts'), restartCount],
     terminated && [t('podLogs.exitCode'), terminated.exitCode],
@@ -191,7 +229,7 @@ export const TableCellForm = ({
     ],
     !!problem?.message && [
       t(terminated ? 'podLogs.exitMessage' : 'podLogs.waitMessage'),
-      problem.message,
+      runtimeMessage(problem.message),
     ],
   ]
 
@@ -204,6 +242,8 @@ export type PodContainerPanelProps = {
   pod?: {
     phase: string
     ready?: boolean
+    podReady?: boolean
+    terminating?: boolean
     stage?: string
     nodeName?: string
     ip?: string
@@ -213,6 +253,7 @@ export type PodContainerPanelProps = {
     message?: string
   }
   instanceFields?: React.ComponentProps<typeof PodDetailFields>['fields']
+  allowResourceEdit?: boolean
   suppliedContainers?: ContainerInfo[]
   renderContainer: (props: {
     namespacedName: PodNamespacedName
@@ -227,6 +268,7 @@ export function PodContainerPanel({
   pod,
   instanceFields,
   suppliedContainers,
+  allowResourceEdit = false,
   renderContainer,
   dialog = false,
 }: PodContainerPanelProps) {
@@ -252,7 +294,15 @@ export function PodContainerPanel({
     !!containerRequests &&
     podRequests.length > 0 &&
     Object.keys(containerRequests).length === podRequests.length &&
-    podRequests.every(([key, value]) => containerRequests[key] === value)
+    podRequests.every(([key, value]) => {
+      const amount = convertKResourceToResource(key, value)
+      return (
+        containerRequests[key] === value ||
+        (amount !== undefined && amount === convertKResourceToResource(key, containerRequests[key]))
+      )
+    })
+  const effectiveReady = pod?.terminating ? false : pod?.ready
+  const rawReady = pod?.podReady ?? pod?.ready
   const containerProblem = selectedContainer?.state.waiting ?? selectedContainer?.state.terminated
   const problem = [
     pod?.reason !== containerProblem?.reason && pod?.reason,
@@ -262,12 +312,14 @@ export function PodContainerPanel({
     .join(' · ')
 
   return (
-    <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(18rem,25%)]">
+    <div className="grid min-w-0 items-start gap-6 md:grid-cols-3 xl:grid-cols-4">
       <section
         aria-label={t('podLogs.containerInfo')}
         className={cn(
-          'order-last min-w-0 md:order-first',
-          dialog ? 'h-[calc(100dvh-10rem)]' : 'h-[clamp(22rem,65dvh,52rem)]'
+          'min-w-0 md:col-span-2 xl:col-span-3',
+          dialog
+            ? 'h-[max(18rem,calc(100dvh-13rem))]'
+            : 'h-[max(18rem,min(calc(100dvh-300px),calc(100cqh-1rem)))]'
         )}
       >
         {namespacedName && selectedContainer ? (
@@ -284,41 +336,17 @@ export function PodContainerPanel({
           </p>
         )}
       </section>
-      <aside
-        className={cn(
-          'min-w-0 space-y-4 md:overflow-y-auto md:p-1',
-          dialog ? 'md:max-h-[calc(100dvh-10rem)]' : 'md:max-h-[clamp(22rem,65dvh,52rem)]'
-        )}
-      >
+      <aside className="min-w-0 space-y-3">
         {children}
         {(namespacedName || selectedContainer) && (
-          <fieldset className="border-input min-w-0 space-y-4 rounded-lg border p-4 shadow-xs">
+          <fieldset className="border-input min-w-0 space-y-3 rounded-lg border p-3 shadow-xs">
             <legend className="-ml-1 px-2 text-sm font-medium">{t('podLogs.instanceInfo')}</legend>
             {namespacedName && (
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">Pod</h3>
                 <PodDetailFields
                   fields={[
-                    [
-                      t('podLogs.name'),
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <button
-                            type="button"
-                            className="hover:text-primary block max-w-full truncate text-left font-mono underline decoration-dotted underline-offset-2"
-                          >
-                            {podName}
-                          </button>
-                        </PopoverTrigger>
-                        <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] p-3">
-                          <TooltipCopy
-                            name={podName ?? ''}
-                            showIcon
-                            className="max-w-full text-left font-mono text-sm wrap-anywhere [&>svg]:shrink-0"
-                          />
-                        </PopoverContent>
-                      </Popover>,
-                    ],
+                    [t('podLogs.name'), <CopyableRuntimeValue value={namespacedName.name} />],
                     [t('kthena.runtime.namespace'), namespace],
                     ...(pod
                       ? ([
@@ -330,11 +358,27 @@ export function PodContainerPanel({
                             t('kthena.runtime.column.ip'),
                             pod.ip ? <TooltipCopy name={pod.ip} className="font-mono" /> : '—',
                           ],
-                          [t('podLogs.state'), <PodPhaseLabel podPhase={pod.phase} />],
-                          pod.ready !== undefined && [
-                            t('podLogs.podReadiness'),
-                            t(pod.ready ? 'kthena.runtime.stage.ready' : 'podLogs.notReady'),
+                          [
+                            t('podLogs.state'),
+                            <PodPhaseLabel
+                              podPhase={pod.phase}
+                              nodeName={pod.nodeName}
+                              terminating={pod.terminating}
+                            />,
                           ],
+                          !!pod.terminating && [
+                            t('podLogs.podPhase'),
+                            <PodPhaseLabel podPhase={pod.phase} />,
+                          ],
+                          effectiveReady !== undefined && [
+                            t('podLogs.podReadiness'),
+                            t(effectiveReady ? 'kthena.runtime.stage.ready' : 'podLogs.notReady'),
+                          ],
+                          rawReady !== undefined &&
+                            rawReady !== effectiveReady && [
+                              t('podLogs.readyCondition'),
+                              rawReady ? 'True' : 'False',
+                            ],
                           !!pod.stage && [
                             t('podLogs.lifecycle'),
                             t(`kthena.runtime.stage.${pod.stage}`, { defaultValue: pod.stage }),
@@ -355,13 +399,13 @@ export function PodContainerPanel({
                 />
                 {problem && (
                   <p role="status" className="text-muted-foreground px-1 text-sm wrap-anywhere">
-                    {problem}
+                    {runtimeMessage(problem)}
                   </p>
                 )}
               </section>
             )}
             {selectedContainer && (
-              <section className="space-y-2 border-t pt-3">
+              <section className="space-y-2 border-t pt-2">
                 <h3 className="text-sm font-medium">
                   {t(
                     selectedContainer.isInitContainer
@@ -379,6 +423,7 @@ export function PodContainerPanel({
                 <TableCellForm
                   selectedContainer={selectedContainer}
                   sharedRequests={sharedRequests}
+                  resizeTarget={allowResourceEdit && !pod?.terminating ? namespacedName : undefined}
                 />
               </section>
             )}
@@ -392,6 +437,7 @@ export function PodContainerPanel({
 export function PodContainerDialog({
   namespacedName,
   setNamespacedName,
+  allowResourceEdit,
   ActionComponent,
   type,
 }: PodContainerDialogProps & {
@@ -406,7 +452,7 @@ export function PodContainerDialog({
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen} modal={true}>
       <DialogContent
-        className="h-[calc(100vh_-2rem)] w-[calc(100vw_-2rem)] max-w-[calc(100vw_-2rem)] gap-5 sm:h-[calc(100vh_-104px)] sm:w-[calc(100vw_-104px)] sm:max-w-full"
+        className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] auto-rows-max gap-5 overflow-y-auto sm:h-[calc(100dvh-104px)] sm:w-[calc(100vw-104px)] sm:max-w-full"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
           // 当类型为 shell 时，阻止 ESC 关闭对话框
@@ -417,7 +463,7 @@ export function PodContainerDialog({
       >
         <DialogHeader>
           <DialogTitle className="flex flex-row items-center gap-1.5 font-semibold">
-            <span className="font-mono">{namespacedName?.name}</span>
+            <span className="min-w-0 font-mono wrap-anywhere">{namespacedName?.name}</span>
             <TipBadge title={type} className="uppercase" />
           </DialogTitle>
         </DialogHeader>
@@ -425,6 +471,7 @@ export function PodContainerDialog({
           <PodContainerPanel
             key={`${namespacedName.namespace}/${namespacedName.name}`}
             namespacedName={namespacedName}
+            allowResourceEdit={allowResourceEdit}
             renderContainer={(props) => <ActionComponent {...props} />}
             dialog
           />

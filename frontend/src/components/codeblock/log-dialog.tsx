@@ -421,11 +421,16 @@ export function LogCard({
   )
 }
 
-export default function LogDialog({ namespacedName, setNamespacedName }: PodContainerDialogProps) {
+export default function LogDialog({
+  namespacedName,
+  setNamespacedName,
+  allowResourceEdit,
+}: PodContainerDialogProps) {
   return (
     <PodContainerDialog
       namespacedName={namespacedName}
       setNamespacedName={setNamespacedName}
+      allowResourceEdit={allowResourceEdit}
       ActionComponent={LogCard}
       type="log"
     />

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -216,6 +217,20 @@ func (s *BillingService) ServingPodUsage(
 		return nil, err
 	}
 	return &ServingPodRun{UID: usage.PodUID, StartedAt: usage.StartedAt, EndedAt: *usage.EndedAt}, nil
+}
+
+// ServingBilledPoints returns a deployment's settled charges without loading its Pod history.
+func (s *BillingService) ServingBilledPoints(
+	ctx context.Context, deploymentID string, userID, accountID uint,
+) (*float64, error) {
+	var total sql.NullInt64
+	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
+		Where("last_settled_at IS NOT NULL").Select("SUM(billed_points_total)").Row().Scan(&total)
+	if err != nil || !total.Valid {
+		return nil, err
+	}
+	points := ToDisplayPoints(total.Int64)
+	return &points, nil
 }
 
 func (s *BillingService) ServingBilling(

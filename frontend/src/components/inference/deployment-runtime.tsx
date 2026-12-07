@@ -47,7 +47,14 @@ export function DeploymentRuntime({
   const [selectedUID, setSelectedUID] = useState('')
   const pods = service.pods ?? []
   const current = pods.find((pod) => pod.uid === selectedUID) ?? pods[0]
-  const rows = pods.map((pod) => ({ ...pod, nodename: pod.nodeName, resource: pod.resources }))
+  const regularContainers =
+    current?.containers.filter((container) => !container.isInitContainer) ?? []
+  const rows = pods.map((pod) => ({
+    ...pod,
+    nodename: pod.nodeName,
+    resource: pod.resources,
+    terminating: pod.stage === 'terminating',
+  }))
   const columns: ColumnDef<(typeof rows)[number]>[] = [
     {
       accessorKey: 'name',
@@ -142,17 +149,20 @@ export function DeploymentRuntime({
             }}
             pod={{
               ...current,
-              ready: current.podReady ?? current.ready,
-              stage: current.stage === 'ready' ? undefined : current.stage,
+              terminating: current.stage === 'terminating',
+              stage:
+                current.stage === 'ready' || current.stage === 'terminating'
+                  ? undefined
+                  : current.stage,
             }}
             instanceFields={[
               [
                 t('kthena.runtime.instance'),
                 [current.role, current.instance].filter(Boolean).join(' · ') || '—',
               ],
-              [
+              regularContainers.length > 1 && [
                 t('kthena.runtime.readyContainers'),
-                `${current.containers.filter((c) => !c.isInitContainer && c.ready).length}/${current.containers.filter((c) => !c.isInitContainer).length}`,
+                `${regularContainers.filter((container) => container.ready).length}/${regularContainers.length}`,
               ],
             ]}
           />

@@ -75,6 +75,13 @@ jobs:
           go test -count=1 ./internal/service/inference ./internal/kthena/... ./internal/reclaim
           go test -gcflags="all=-N -l" -count=1 ./pkg/extender -run 'Test(Serving|MalformedServing|ConcurrentWorkloads)'
 
+      - name: Test resource billing units, precision and settlement
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./internal/service -run '^Test(CalcJobCostMicroPoints|CalcSettlementCharge|ServingBill|ServingPriceChange|ServingUsagePersists)'
+
       - name: Test client info parsing and upsert
         env:
           GIN_MODE: debug

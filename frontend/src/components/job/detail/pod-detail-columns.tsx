@@ -8,6 +8,7 @@ import { DataTableColumnHeader } from '@/components/query-table/column-header'
 
 interface PodFields {
   phase: string
+  terminating?: boolean
   nodename?: string
   ip?: string
   resource?: Record<string, string>
@@ -21,7 +22,11 @@ export function podDetailColumns<T extends PodFields>(
       accessorKey: 'phase',
       header: ({ column }) => <DataTableColumnHeader column={column} title={label('phase')} />,
       cell: ({ row }) => (
-        <PodPhaseLabel podPhase={row.original.phase} nodeName={row.original.nodename} />
+        <PodPhaseLabel
+          podPhase={row.original.phase}
+          nodeName={row.original.nodename}
+          terminating={row.original.terminating}
+        />
       ),
       filterFn: (row, id, value) => (value as string[]).includes(row.getValue(id)),
     },

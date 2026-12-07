@@ -206,7 +206,7 @@ func (mgr *ResourceMgr) listBillingPrices(c *gin.Context, showConfiguredPrices b
 	for i := range resources {
 		unitPrice := 0.0
 		if showConfiguredPrices {
-			unitPrice = service.ToDisplayPoints(resources[i].UnitPrice)
+			unitPrice = float64(resources[i].UnitPrice) / float64(service.BillingPointScale)
 		}
 		resp = append(resp, ResourceBillingPriceResp{
 			ID:        resources[i].ID,

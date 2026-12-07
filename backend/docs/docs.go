@@ -19913,11 +19913,17 @@ const docTemplate = `{
                 "access": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaAccess"
                 },
+                "account": {
+                    "type": "string"
+                },
                 "admitted": {
                     "type": "boolean"
                 },
                 "allocatedResources": {
                     "$ref": "#/definitions/v1.ResourceList"
+                },
+                "billedPoints": {
+                    "type": "number"
                 },
                 "configuration": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration"

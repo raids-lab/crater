@@ -50,7 +50,9 @@ const PageTitle: FC<PageTitleProps> = ({
       <div className="min-w-0">
         {title && (
           <div className="flex min-w-0 items-center gap-1.5 text-xl font-bold">
-            <p className="min-w-0 truncate">{title}</p>
+            <p className="min-w-0 truncate" title={title}>
+              {title}
+            </p>
             {tipComponent}
             {tipContent && <TipBadge title={tipContent} />}
           </div>
@@ -58,11 +60,14 @@ const PageTitle: FC<PageTitleProps> = ({
         {description && (
           <p
             className={cn(
-              'text-muted-foreground hidden items-center gap-1 md:flex',
+              'text-muted-foreground min-w-0 items-center gap-1',
+              descriptionCopiable ? 'flex' : 'hidden md:flex',
               title ? 'text-sm' : 'text-base'
             )}
           >
-            {description}
+            <span className="truncate" title={description}>
+              {description}
+            </span>
             {descriptionCopiable && <CopyButton content={description} />}
           </p>
         )}

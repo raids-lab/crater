@@ -578,6 +578,8 @@ If LDAP is enabled, the system will automatically complete account registration 
 
 If you do not have such requirements, you can directly set `auth.ldap.enable` to `false`, and other LDAP configuration items can be left at their default values.
 
+When upgrading an installation with LDAP enabled, check `backendConfig.auth.ldap.attributeMapping`. For each mapped profile field (`phone`, `expiredAt`, `email`, `teacher`, or `group`), add the corresponding field under `backendConfig.userFields`, for example `email: {}`. The backend and the migration init container validate these settings at startup.
+
 [User fields and sign-in times](./more/user-fields)
 
 ```yaml

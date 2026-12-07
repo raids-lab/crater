@@ -77,11 +77,11 @@ const getPodMonitorUrl = (baseURL: string, pod: PodDetail) => {
 const PodInfo = ({ pod, actions }: { pod: PodDetail; actions: React.ReactNode }) => (
   <DetailPageLog
     namespacedName={pod}
+    allowResourceEdit
     pod={{
       ...pod,
       nodeName: pod.nodename,
       resources: pod.resource,
-      stage: pod.terminating ? 'terminating' : undefined,
     }}
   >
     <div className="grid grid-cols-2 gap-2">{actions}</div>
@@ -101,18 +101,21 @@ export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
 
   const actions = useCallback(
     (pod: PodDetail, inline = false) => {
+      const canConnect = pod.phase === 'Running' && !pod.terminating
       const access = [
         {
           name: '网页终端',
           icon: TerminalIcon,
           color: 'text-primary',
           run: () => setShowTerminal(pod),
+          disabled: !canConnect,
         },
         {
           name: '外部访问',
           icon: EthernetPort,
           color: 'text-highlight-purple',
           run: () => setShowIngress(pod),
+          disabled: !canConnect,
         },
       ]
       const items = inline
@@ -124,21 +127,23 @@ export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
               icon: GaugeIcon,
               color: 'text-highlight-green',
               run: () => openMonitor(pod),
+              disabled: pod.phase !== 'Running',
             },
             {
               name: '容器日志',
               icon: LogsIcon,
               color: 'text-highlight-orange',
               run: () => setShowLog(pod.name),
+              disabled: false,
             },
           ]
-      return items.map(({ name, icon: Icon, color, run }) => (
+      return items.map(({ name, icon: Icon, color, run, disabled }) => (
         <TooltipButton
           key={name}
           variant="outline"
           size={inline ? 'sm' : 'icon'}
           className={inline ? 'min-w-0' : 'h-8 w-8'}
-          disabled={name !== '容器日志' && pod.phase !== 'Running'}
+          disabled={disabled}
           onClick={run}
           aria-label={name}
           tooltipContent={name}
@@ -192,6 +197,7 @@ export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
   }
 
   const logPod = query.data.find((pod) => pod.name === showLog)
+  const terminalPod = query.data.find((pod) => pod.name === showTerminal?.name)
   return (
     <>
       {query.data.length === 1 ? (
@@ -217,7 +223,11 @@ export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
           {logPod && <PodInfo key={logPod.name} pod={logPod} actions={actions(logPod, true)} />}
         </DialogContent>
       </Dialog>
-      <TerminalDialog namespacedName={showTerminal} setNamespacedName={setShowTerminal} />
+      <TerminalDialog
+        namespacedName={showTerminal}
+        setNamespacedName={setShowTerminal}
+        allowResourceEdit={!!terminalPod && !terminalPod.terminating}
+      />
       <PodIngressDialog
         namespacedName={showIngress}
         setNamespacedName={setShowIngress}

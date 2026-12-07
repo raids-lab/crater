@@ -47,7 +47,7 @@ type KthenaServiceResp struct {
 	Phase             string         `json:"phase"`
 	UserID            uint           `json:"-"`
 	AccountID         uint           `json:"-"`
-	Account           string         `json:"-"`
+	Account           string         `json:"account,omitempty"`
 	Nodes             []string       `json:"-"`
 
 	DesiredReplicas    int64                          `json:"desiredReplicas"`
@@ -58,6 +58,7 @@ type KthenaServiceResp struct {
 	TotalResources     corev1.ResourceList            `json:"totalResources"`
 	InstanceResources  corev1.ResourceList            `json:"instanceResources,omitempty"`
 	Configuration      *KthenaConfiguration           `json:"configuration,omitempty"`
+	BilledPoints       *float64                       `json:"billedPoints,omitempty"`
 	History            *service.ServingBillingSummary `json:"history,omitempty"`
 	HistoryUnavailable bool                           `json:"historyUnavailable,omitempty"`
 	Pods               []KthenaPod                    `json:"pods,omitempty"`
