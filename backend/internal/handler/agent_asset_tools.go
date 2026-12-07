@@ -122,7 +122,7 @@ func agentDataDownload(ctx context.Context, row *model.Dataset, publicPath strin
 	return task, err
 }
 
-// agentDataStorage only accepts the logical location of an authorized catalog row.
+// agentDataStorage only accepts the logical location from an authorized resource record.
 func agentDataStorage(ctx context.Context, userID uint, logicalPath string, public bool) gin.H {
 	relative, matched := strings.CutPrefix(logicalPath, model.PublicPath+"/")
 	if !public || !matched || relative == "." || !fs.ValidPath(relative) {
@@ -141,9 +141,16 @@ func agentDataStorage(ctx context.Context, userID uint, logicalPath string, publ
 		return gin.H{"status": "not_found"}
 	case err != nil:
 		return gin.H{"status": agentReadUnavailable}
-	default:
-		return gin.H{"status": service.AgentEvidenceAvailable, "type": item.Type, "modifiedAt": item.ModifiedAt}
 	}
+	result := gin.H{"status": service.AgentEvidenceAvailable, "type": item.Type, "modifiedAt": item.ModifiedAt}
+	if item.Type == "directory" {
+		const maxFileExamples = 5
+		files, err := ceph.ListStorageMetadata(ctx, model.PublicPath, relative, "", 0, maxFileExamples, storagePrefixes())
+		if err == nil {
+			result["files"] = files
+		}
+	}
+	return result
 }
 
 func agentImageDetail(c *gin.Context, claims *service.AgentContextClaims, _ struct{}) (any, error) {
@@ -191,6 +198,7 @@ type agentDownloadItem struct {
 	UpdatedAt       time.Time                 `json:"updatedAt"`
 	CanViewLogs     bool                      `json:"canViewLogs"`
 	Evidence        gin.H                     `json:"evidence,omitempty"`
+	PublicStorage   gin.H                     `json:"publicStorage,omitempty"`
 }
 
 var downloadSpeedFormat = regexp.MustCompile(`^\d{1,19}([.]\d{2})? (B|KB|MB|GB)/s$`)
@@ -220,7 +228,7 @@ func agentDownloadTasks(c *gin.Context, claims *service.AgentContextClaims, opti
 	}
 	limit := options.PageSize
 	rows, err := base.Select(q.ID, q.Name, q.Category, q.Source, q.Status, q.CreatorID,
-		q.DownloadedBytes, q.SizeBytes, q.DownloadSpeed, q.UpdatedAt).
+		q.DownloadedBytes, q.SizeBytes, q.DownloadSpeed, q.UpdatedAt, q.Path).
 		Order(q.UpdatedAt.Desc(), q.ID.Desc()).Offset((options.Page - 1) * limit).Limit(limit + 1).Find()
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "read download tasks failed")
@@ -240,13 +248,21 @@ func agentDownloadTasks(c *gin.Context, claims *service.AgentContextClaims, opti
 	for _, row := range page {
 		item := projectAgentDownload(row, downloadRelation(row.CreatorID, claims.UserID, slices.Contains(joined, row.ID)), admin)
 		if options.ID != 0 {
-			item.Evidence = agentDownloadEvidence(ctx, &item)
+			addAgentDownloadDetails(ctx, claims.UserID, row, &item)
 		}
 		items = append(items, item)
 	}
 	out := agentCatalogResult(options.agentCatalogPage, "Crater download task records", items, len(rows) > limit)
 	out["scope"] = scope
 	return out, nil
+}
+
+func addAgentDownloadDetails(ctx context.Context, userID uint, row *model.ModelDownload, item *agentDownloadItem) {
+	item.Evidence = agentDownloadEvidence(ctx, item)
+	if row.Status == model.ModelDownloadStatusReady {
+		public := validateDownloadStoragePath(row) == nil
+		item.PublicStorage = agentDataStorage(ctx, userID, row.Path, public)
+	}
 }
 
 func projectAgentDownload(row *model.ModelDownload, relation string, admin bool) agentDownloadItem {

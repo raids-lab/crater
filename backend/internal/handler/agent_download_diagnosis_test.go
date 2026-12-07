@@ -65,6 +65,9 @@ func seedAgentDownloadDiagnosis(t *testing.T, db *gorm.DB) {
 		{Model: gorm.Model{ID: 110}, Name: "fixture/two-providers", CreatorID: downloadFixtureCreator,
 			Category: model.DownloadCategoryDataset, Status: model.ModelDownloadStatusDownloading,
 			Path: "public/Datasets/fixture/two-providers", Source: model.ModelSourceModelScope},
+		{Model: gorm.Model{ID: 111}, Name: "fixture/ready-with-files", CreatorID: downloadFixtureCreator,
+			Category: model.DownloadCategoryDataset, Status: model.ModelDownloadStatusReady,
+			Path: "public/Datasets/fixture/ready-with-files"},
 	}
 	for _, fixture := range []any{
 		&rows,
@@ -98,13 +101,25 @@ func agentDownloadFixtureStorage(t *testing.T) {
 			}
 			return
 		}
-		if r.URL.Path != "/internal/storage/file-metadata" || r.URL.Query().Get("root") != wantRoot ||
-			r.URL.Query().Get("path") != "Datasets/fixture/ready-missing" {
-			t.Errorf("unexpected storage request %s", r.URL)
-			w.WriteHeader(http.StatusBadRequest)
+		query := r.URL.Query()
+		if query.Get("root") != wantRoot {
+			t.Errorf("unexpected storage root %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		w.WriteHeader(http.StatusNotFound)
+		switch {
+		case r.URL.Path == "/internal/storage/file-metadata" && query.Get("path") == "Datasets/fixture/ready-missing":
+			w.WriteHeader(http.StatusNotFound)
+		case r.URL.Path == "/internal/storage/file-metadata" && query.Get("path") == "Datasets/fixture/ready-with-files":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"type":"directory"}`))
+		case r.URL.Path == "/internal/storage/file-list" && query.Get("path") == "Datasets/fixture/ready-with-files":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":[{"name":"sample.txt","type":"file","sizeBytes":42}],"truncated":true}`))
+		default:
+			t.Errorf("unexpected storage request %s", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
 	}))
 	t.Cleanup(storage.Close)
 	originalURL := cfg.Storage.Quota.StorageServerURL
@@ -262,6 +277,45 @@ func TestAgentDownloadReadyDatasetStorage(t *testing.T) {
 		}
 	}
 	request(t, "/datasets/202?checkStorage=true", downloadFixtureActor, service.AgentIdentityUser, http.StatusNotFound, nil)
+}
+
+func TestAgentDownloadReadyPublicFilesWithoutCatalog(t *testing.T) {
+	db, request := newAgentDownloadTest(t)
+	var page struct {
+		Items []struct {
+			PublicStorage struct {
+				Status string
+				Files  struct {
+					Truncated bool
+					Items     []struct {
+						Name      string
+						SizeBytes int64
+					}
+				}
+			}
+		}
+	}
+	const task = "/download-tasks?scope=visible&id=111"
+	request(t, task, downloadFixtureActor, service.AgentIdentityUser, http.StatusOK, &page)
+	if len(page.Items) != 1 || page.Items[0].PublicStorage.Status != service.AgentEvidenceAvailable {
+		t.Fatalf("unexpected download storage evidence: %+v", page.Items)
+	}
+	files := page.Items[0].PublicStorage.Files
+	if !files.Truncated || len(files.Items) != 1 || files.Items[0].Name != "sample.txt" || files.Items[0].SizeBytes != 42 {
+		t.Fatalf("unexpected public file sample: %+v", files)
+	}
+	request(t, task, downloadFixtureCreator, service.AgentIdentityUser, http.StatusOK, &page)
+	if len(page.Items) != 1 || page.Items[0].PublicStorage.Status != "restricted" {
+		t.Fatalf("unexpected storage permission: %+v", page.Items)
+	}
+	if err := db.Model(&model.ModelDownload{}).Where("id = ?", 111).
+		Update("path", "public/Datasets/fixture/ready-missing").Error; err != nil {
+		t.Fatal(err)
+	}
+	request(t, task, downloadFixtureActor, service.AgentIdentityUser, http.StatusOK, &page)
+	if len(page.Items) != 1 || page.Items[0].PublicStorage.Status != "unavailable" {
+		t.Fatalf("unexpected storage evidence for mismatched path: %+v", page.Items)
+	}
 }
 
 func TestAgentDownloadMissingAndReadFailed(t *testing.T) {

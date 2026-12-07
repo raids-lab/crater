@@ -19,7 +19,7 @@ export const modelTools = {
   }),
   list_download_tasks: readTool({
     description:
-      "Diagnose Crater model or dataset downloads (including public/Models and public/Datasets paths). Use category and repository search with scope=visible for a named public download. The item source is the stored provider; a name or public path may match more than one provider. Filter by source only when specified. The default user view shows personal created/requested tasks. Use the returned id and scope=visible to recheck the same task and read authorized redacted failure evidence. Progress, last recorded speed, and record update time describe the observed record. For Ready resources, use the catalog to verify availability.",
+      "Diagnose Crater model or dataset downloads, including public/Models and public/Datasets paths. Search the repository name with scope=visible for public tasks. A name or path may match more than one source; use each task's stored provider. The default user view shows personal created/requested tasks. Recheck the exact task with id and scope=visible for authorized redacted failure evidence and public storage metadata for Ready records, even when the catalog has no entry. Progress, last recorded speed and update time describe the observed record.",
     inputSchema: catalogSchema.extend({
       id: idSchema.shape.id.optional(),
       source: z.enum(["huggingface", "modelscope"]).optional(),
