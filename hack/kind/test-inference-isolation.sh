@@ -20,6 +20,7 @@ trap cleanup EXIT
 for ns in "$backend" "$jobs" "$router"; do
   kubectl create namespace "$ns"
   created+=("$ns")
+  kubectl -n "$ns" wait --for=create serviceaccount/default --timeout=90s
 done
 
 helm template crater "$repo/charts/crater" --namespace "$backend" --set namespaces.job="$jobs" \
