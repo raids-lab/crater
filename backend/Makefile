@@ -271,9 +271,10 @@ build-storage: fmt lint ## Build storage server binary.
 	@echo "$(GREEN)Storage server binary built successfully: bin/storage-server$(RESET)"
 
 .PHONY: test-dataset-postgres
-test-dataset-postgres: ## Execute dataset list regressions on an isolated PostgreSQL 16 database.
+test-dataset-postgres: ## Execute dataset list and reclaim-protected update regressions on an isolated PostgreSQL 16 database.
 	@test -n "$(CRATER_TEST_POSTGRES_DSN)" || (echo "CRATER_TEST_POSTGRES_DSN is required" >&2; exit 1)
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/service/dataset -count=1 -v
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/handler -run '^TestUpdateDatasetWithReclaim$$' -count=1 -v
 
 .PHONY: test-job-phases
 test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
