@@ -562,7 +562,6 @@
   "craterAgent.progress.phase.tools": "Calling tools…",
   "craterAgent.progress.phase.waiting": "Waiting for a response…",
   "craterAgent.reasoning.duration": "Thought for {{seconds}} s",
-  "craterAgent.reasoning.noSummary": "The model did not return a public reasoning summary.",
   "craterAgent.reasoning.title": "Reasoning",
   "craterAgent.regenerateForm": "Regenerate for the current form",
   "craterAgent.reject": "Cancel",

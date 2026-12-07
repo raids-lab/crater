@@ -561,7 +561,6 @@
   "craterAgent.progress.phase.tools": "도구 호출 중…",
   "craterAgent.progress.phase.waiting": "응답 대기 중…",
   "craterAgent.reasoning.duration": "생각한 시간 {{seconds}}초",
-  "craterAgent.reasoning.noSummary": "표시할 수 있는 추론 요약이 없습니다.",
   "craterAgent.reasoning.title": "추론",
   "craterAgent.regenerateForm": "현재 양식으로 다시 생성",
   "craterAgent.reject": "취소",

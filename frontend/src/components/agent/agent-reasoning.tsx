@@ -18,6 +18,13 @@ export function AgentReasoning({ part, thinking }: { part: ReasoningUIPart; thin
           ),
         })
       : t('craterAgent.reasoning.title')
+  const label = thinking ? <AgentProgressCard progress={{ phase: 'thinking' }} /> : title
+
+  if (!part.text) {
+    return (
+      <div className="text-muted-foreground flex min-h-7 items-center px-1.5 text-xs">{label}</div>
+    )
+  }
 
   return (
     <Collapsible key={thinking ? 'thinking' : 'finished'} className="text-muted-foreground">
@@ -27,18 +34,16 @@ export function AgentReasoning({ part, thinking }: { part: ReasoningUIPart; thin
           variant="ghost"
           className="group h-auto min-h-7 max-w-full justify-start gap-1 px-1.5 py-0 text-xs font-normal"
         >
-          {thinking ? <AgentProgressCard progress={{ phase: 'thinking' }} /> : title}
+          {label}
           <ChevronRightIcon
             aria-hidden="true"
             className="size-3.5 group-data-[state=open]:rotate-90"
           />
         </Button>
       </CollapsibleTrigger>
-      {(part.text || !thinking) && (
-        <CollapsibleContent className="border-border mt-1 ml-2 border-l py-1 pl-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
-          {part.text || t('craterAgent.reasoning.noSummary')}
-        </CollapsibleContent>
-      )}
+      <CollapsibleContent className="border-border mt-1 ml-2 border-l py-1 pl-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
+        {part.text}
+      </CollapsibleContent>
     </Collapsible>
   )
 }

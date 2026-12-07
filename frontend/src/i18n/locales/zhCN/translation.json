@@ -562,7 +562,6 @@
   "craterAgent.progress.phase.tools": "正在调用工具…",
   "craterAgent.progress.phase.waiting": "等待响应…",
   "craterAgent.reasoning.duration": "思考了 {{seconds}} 秒",
-  "craterAgent.reasoning.noSummary": "未收到可展示的推理摘要。",
   "craterAgent.reasoning.title": "推理过程",
   "craterAgent.regenerateForm": "按当前表单重新生成",
   "craterAgent.reject": "取消",
