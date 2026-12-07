@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Link, linkOptions } from '@tanstack/react-router'
+import { linkOptions } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
 
 import { IUserInfo } from '@/services/api/vcjob'
@@ -25,7 +25,7 @@ import { globalHideUsername } from '@/utils/store'
 
 import { cn } from '@/lib/utils'
 
-import SimpleTooltip from './simple-tooltip'
+import TooltipLink from './tooltip-link'
 
 const adminUserLinkOptions = linkOptions({
   to: '/admin/users/$name',
@@ -49,7 +49,10 @@ const UserLabel = ({ info, className }: { info: IUserInfo; className?: string })
     : info.nickname || info.username
 
   return (
-    <SimpleTooltip
+    <TooltipLink
+      {...(isAdminMode ? adminUserLinkOptions : portalUserLinkOptions)}
+      params={{ name: info.username }}
+      name={<span className={cn('truncate text-sm font-normal', className)}>{displayName}</span>}
       tooltip={
         <p>
           查看{displayName}
@@ -59,14 +62,7 @@ const UserLabel = ({ info, className }: { info: IUserInfo; className?: string })
           信息
         </p>
       }
-    >
-      <Link
-        {...(isAdminMode ? adminUserLinkOptions : portalUserLinkOptions)}
-        params={{ name: info.username }}
-      >
-        <span className={cn('truncate text-sm font-normal', className)}>{displayName}</span>
-      </Link>
-    </SimpleTooltip>
+    />
   )
 }
 

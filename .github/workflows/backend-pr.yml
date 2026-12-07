@@ -149,6 +149,11 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: make test-cron-cleanup
 
+      - name: Test Agent audit snapshots on PostgreSQL 16
+        env:
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
+        run: make test-agent-audit-postgres
+
       - name: Test client info migration and persistence on PostgreSQL 16
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable

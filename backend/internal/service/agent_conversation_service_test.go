@@ -620,7 +620,7 @@ func agentTestStringPointer(value string) *string {
 	return &value
 }
 
-func mustAgentTestNoError(t *testing.T, err error) {
+func mustAgentTestNoError(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

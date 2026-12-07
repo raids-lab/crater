@@ -6,8 +6,46 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 import { buildRemoteSearchParams } from '../src/components/query-table/remote-state.ts'
+import { migrateApprovalOrderSorting } from '../src/utils/approval-order-list.ts'
 
 const source = (path) => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
+
+test('only the old approval order default resets the saved page, once per list', (t) => {
+  const values = new Map()
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: (key) => values.delete(key),
+    },
+  }
+  t.after(() => delete globalThis.window)
+  const oldPortalSort = [
+    { id: 'status', desc: false },
+    { id: 'createdAt', desc: true },
+  ]
+  for (const role of ['portal', 'admin']) {
+    const key = role + '_approvalorder_management'
+    for (const [sort, reset] of [
+      [undefined, true],
+      [[], true],
+      [oldPortalSort, role === 'portal'],
+      [[{ id: 'name', desc: false }], false],
+      [[{ id: 'createdAt', desc: true }], false],
+    ]) {
+      values.clear()
+      if (sort) values.set(key + '-sorting', JSON.stringify(sort))
+      values.set(key + '-page-index', '4')
+      migrateApprovalOrderSorting(role)
+      assert.equal(values.get(key + '-page-index'), reset ? undefined : '4')
+      assert.equal(values.get(key + '-sorting'), reset ? undefined : JSON.stringify(sort))
+
+      values.set(key + '-page-index', '2')
+      migrateApprovalOrderSorting(role)
+      assert.equal(values.get(key + '-page-index'), '2')
+    }
+  }
+})
 
 test('admin user rows retain the full query observer used by the common remote table', () => {
   const users = source('routes/admin/users/index.tsx')
