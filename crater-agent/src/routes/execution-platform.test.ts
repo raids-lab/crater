@@ -42,6 +42,10 @@ void test("dataset download follow-up fetches the same public task again", async
         const system = request.messages.find(({ role }) => role === "system");
         assert.match(
           JSON.stringify(system),
+          /本人下载清单时.*scope=mine.*只汇总本人任务/,
+        );
+        assert.match(
+          JSON.stringify(system),
           /scope=visible.*下载排查不调用训练作业工具/,
         );
         assert.equal(

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -202,6 +203,24 @@ func TestAgentDownloadProgress(t *testing.T) {
 			task.RecordedSpeed != "2.00 MB/s" || time.Since(task.UpdatedAt) < 40*time.Minute {
 			t.Fatalf("unexpected progress: %+v", task)
 		}
+	}
+}
+
+func TestAgentDownloadPersonalFailures(t *testing.T) {
+	_, request := newAgentDownloadTest(t)
+	var page struct{ Items []agentDownloadItem }
+	request(t, "/download-tasks?category=dataset&scope=mine&status=Failed", downloadFixtureActor, service.AgentIdentityUser, http.StatusOK, &page)
+	got := make(map[uint]string, len(page.Items))
+	for _, item := range page.Items {
+		got[item.ID] = item.Relation
+	}
+	want := map[uint]string{
+		103: ModelDownloadRelationSubmitted,
+		106: ModelDownloadRelationCreator,
+		108: ModelDownloadRelationCreator,
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("personal failed downloads = %+v, want %+v", got, want)
 	}
 }
 
