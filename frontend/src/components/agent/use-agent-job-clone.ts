@@ -23,8 +23,9 @@ import { getNewJobLink } from '@/components/job/new-job-button'
 import type { AgentChatMessage, AgentIdentity } from '@/services/api/agent'
 import { JobType, apiJobGetDetail } from '@/services/api/vcjob'
 
-import type { AgentConversationScope, AgentFormRuntime } from './agent-context'
+import { type AgentConversationScope, type AgentFormRuntime, sameAgentScope } from './agent-context'
 import type { PreparedAgentSubmission } from './agent-form-submission'
+import { matchesAgentForm } from './agent-page-context'
 import type { AgentToolPart } from './agent-tool-card'
 import { readAgentSubmission } from './agent-tool-status'
 import { agentNavigationFormTarget } from './form-capabilities'
@@ -79,7 +80,7 @@ interface CloneOptions {
   ) => Promise<Record<string, unknown> | undefined>
   runAction: <T>(action: () => Promise<T>) => Promise<T>
   synchronize: (conversationId: string) => Promise<AgentChatMessage[] | undefined>
-  queueEdits: (messageId: string, toolCallId: string, path: string, capabilityId: string) => void
+  queueEdits: (messageId: string, toolCallId: string) => void
   clearPending: (toolCallId: string) => void
   hidePanel: () => void
   track: (jobName: string) => void
@@ -104,14 +105,6 @@ function patchInstance(patch?: AgentToolPart) {
   return input && typeof input === 'object' && 'instanceId' in input ? input.instanceId : undefined
 }
 
-function sameScope(previous: AgentConversationScope, current: AgentConversationScope | undefined) {
-  return (
-    current?.conversationId === previous.conversationId &&
-    current.userId === previous.userId &&
-    current.account === previous.account
-  )
-}
-
 export function useAgentJobClone(options: CloneOptions) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<CloneDraft>()
@@ -121,12 +114,10 @@ export function useAgentJobClone(options: CloneOptions) {
   function matchingForm(target: CloneTarget) {
     const runtime = options.form()
     if (
+      !matchesAgentForm(runtime, options.pathname(), target.path, target.capabilityId) ||
       !runtime?.submission ||
-      runtime.capability.id !== target.capabilityId ||
-      runtime.capability.route !== target.path ||
       runtime.submission.sourceJob !== target.source ||
-      runtime.account !== options.scope()?.account ||
-      options.pathname() !== target.path
+      runtime.account !== options.scope()?.account
     )
       return
     return { runtime, submission: runtime.submission }
@@ -195,7 +186,7 @@ export function useAgentJobClone(options: CloneOptions) {
           JobType.Pytorch,
           JobType.Tensorflow,
         ].includes(job.jobType) ||
-        !sameScope(scope, options.scope())
+        !sameAgentScope(scope, options.scope())
       ) {
         throw stale()
       }
@@ -208,11 +199,11 @@ export function useAgentJobClone(options: CloneOptions) {
             assistanceStatus: 'waiting',
           })
           .catch(() => savedCloneOutput(scope, messageId, part))
-        if (saved?.status !== 'accepted' || !sameScope(scope, options.scope())) throw stale()
+        if (saved?.status !== 'accepted' || !sameAgentScope(scope, options.scope())) throw stale()
       }
       await options.navigate({ ...destination, search: { fromJob: target.source } })
-      if (!sameScope(scope, options.scope())) return
-      if (edit) options.queueEdits(messageId, part.toolCallId, target.path, target.capabilityId)
+      if (!sameAgentScope(scope, options.scope())) return
+      if (edit) options.queueEdits(messageId, part.toolCallId)
     })
   }
 
@@ -236,7 +227,7 @@ export function useAgentJobClone(options: CloneOptions) {
       const plan = await submission.prepare()
       if (!plan) throw new Error(t('craterAgent.clone.validation'))
       if (
-        !sameScope(scope, options.scope()) ||
+        !sameAgentScope(scope, options.scope()) ||
         matchingForm(target)?.runtime !== runtime ||
         !submission.matches(plan.revision) ||
         (patchToolCallId && !runtime.hasAppliedPatch(patchToolCallId))
@@ -280,7 +271,7 @@ export function useAgentJobClone(options: CloneOptions) {
       const { runtime, submission } = form
       const check = () => {
         if (
-          !sameScope(plan, options.scope()) ||
+          !sameAgentScope(plan, options.scope()) ||
           matchingForm(target)?.runtime !== runtime ||
           !submission.matches(plan.revision)
         )
@@ -330,7 +321,7 @@ export function useAgentJobClone(options: CloneOptions) {
         if (!confirmationRequested) throw new Error(t('craterAgent.clone.validation'))
       } finally {
         setDraft(undefined)
-        if (confirmationRequested && sameScope(plan, options.scope()))
+        if (confirmationRequested && sameAgentScope(plan, options.scope()))
           await options.synchronize(plan.conversationId).catch(() => undefined)
       }
     })
@@ -353,7 +344,7 @@ export function useAgentJobClone(options: CloneOptions) {
     const current =
       draft?.messageId === messageId &&
       draft.toolCallId === part.toolCallId &&
-      sameScope(draft, options.scope()) &&
+      sameAgentScope(draft, options.scope()) &&
       form?.runtime.instanceId === draft.instanceId &&
       form.submission.matches(draft.revision)
         ? draft
@@ -371,8 +362,18 @@ export function useAgentJobClone(options: CloneOptions) {
       },
       retryEdits: async () => {
         if (!form) return openForm(messageId, part, target)
-        await form.runtime.retryOptions?.()
-        options.queueEdits(messageId, part.toolCallId, target.path, target.capabilityId)
+        return options.runAction(async () => {
+          const scope = options.scope()
+          await form.runtime.retryOptions?.()
+          if (
+            !scope ||
+            !sameAgentScope(scope, options.scope()) ||
+            matchingForm(target)?.runtime !== form.runtime
+          ) {
+            throw stale()
+          }
+          options.queueEdits(messageId, part.toolCallId)
+        })
       },
       submit: () => (current ? confirm(messageId, part, target, current) : Promise.reject(stale())),
       edit: async () => {
@@ -399,10 +400,11 @@ export function useAgentJobClone(options: CloneOptions) {
 
   function cancel(messageId: string, part: AgentToolPart) {
     return options.runAction(async () => {
-      await options.save(messageId, part, {
+      const saved = await options.save(messageId, part, {
         status: 'accepted',
         submission: { phase: 'canceled', revision: readAgentSubmission(part.output)?.revision },
       })
+      if (readAgentSubmission(saved)?.phase !== 'canceled') throw stale()
       options.clearPending(part.toolCallId)
       setDraft(undefined)
     })

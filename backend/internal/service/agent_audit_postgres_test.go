@@ -197,19 +197,7 @@ func TestAgentClonePostgresOneTimeConfirmation(t *testing.T) {
 
 	race := func(action func(*AgentConversationService) error) {
 		t.Helper()
-		begin := make(chan struct{})
-		results := make(chan error, 2)
-		for _, actor := range []*AgentConversationService{writer, reader} {
-			go func() {
-				<-begin
-				results <- action(actor)
-			}()
-		}
-		close(begin)
-		first, second := <-results, <-results
-		if (first == nil) == (second == nil) {
-			t.Fatalf("expected exactly one transition, got %v and %v", first, second)
-		}
+		raceAgentCloneTransitions(t, func() error { return action(writer) }, func() error { return action(reader) })
 	}
 	next.Phase = jobConfirmed
 	race(func(actor *AgentConversationService) error {
@@ -220,7 +208,7 @@ func TestAgentClonePostgresOneTimeConfirmation(t *testing.T) {
 	// The client lost the confirmation response. Neither reconciliation nor
 	// issuing a new preparation can consume the previous confirmation.
 	reconcile := next
-	reconcile.Phase = "reconcile"
+	reconcile.Phase = jobReconcile
 	result, err := saveAgentClone(t, reader, id, scope, &reconcile, scope.AccountID)
 	mustAgentTestNoError(t, err)
 	mustAgentTestEqual(t, agentClonePhase(t, result), jobConfirmed)
@@ -256,4 +244,60 @@ func TestAgentClonePostgresOneTimeConfirmation(t *testing.T) {
 	result, err = saveAgentClone(t, reader, id, scope, &reconcile, scope.AccountID)
 	mustAgentTestNoError(t, err)
 	mustAgentTestEqual(t, agentClonePhase(t, result), jobSubmitted)
+}
+
+func TestAgentClonePostgresCrossAccountCancellation(t *testing.T) {
+	writerDB, schema := newAgentAuditPostgresDB(t)
+	readerDB := openAgentAuditPostgres(t)
+	mustAgentTestNoError(t, readerDB.Exec("SET search_path TO "+schema).Error)
+	writer, reader := NewAgentConversationService(writerDB), NewAgentConversationService(readerDB)
+	id, scope := prepareAgentCloneFixture(t, writer, false)
+	next := AgentJobSubmission{
+		Phase: jobPrepared, Revision: uuid.NewString(), InstanceID: scope.PageContext.Form.InstanceID,
+		SchemaVersion: 1, RequestDigest: strings.Repeat("a", 64),
+	}
+	_, err := saveAgentClone(t, writer, id, scope, &next, scope.AccountID)
+	mustAgentTestNoError(t, err)
+	next.Phase = jobConfirmed
+	_, err = saveAgentClone(t, writer, id, scope, &next, scope.AccountID)
+	mustAgentTestNoError(t, err)
+	ref := AgentJobSubmissionRef{ConversationID: id, MessageID: "answer", ToolCallID: "first", Revision: next.Revision}
+	header, err := json.Marshal(ref)
+	mustAgentTestNoError(t, err)
+	cancellation := AgentJobSubmission{Phase: jobSubmissionCanceled, Revision: next.Revision}
+	var claim *AgentJobSubmissionClaim
+	cancellationWon := raceAgentCloneTransitions(t, func() error {
+		_, err := saveAgentClone(t, reader, id, scope, &cancellation, scope.AccountID+1)
+		return err
+	}, func() error {
+		var err error
+		claim, err = writer.TakeJobSubmission(t.Context(), 1, scope.AccountID, "jpt", string(header), next.RequestDigest)
+		return err
+	})
+	result, err := saveAgentClone(t, reader, id, scope, &cancellation, scope.AccountID+1)
+	if cancellationWon {
+		mustAgentTestNoError(t, err)
+		mustAgentTestEqual(t, agentClonePhase(t, result), jobSubmissionCanceled)
+		return
+	}
+	mustAgentTestError(t, err)
+	mustAgentTestNoError(t, writer.FinishJobSubmission(t.Context(), claim))
+	next.Phase = jobReconcile
+	result, err = saveAgentClone(t, reader, id, scope, &next, scope.AccountID)
+	mustAgentTestNoError(t, err)
+	mustAgentTestEqual(t, agentClonePhase(t, result), jobSubmitted)
+}
+
+func raceAgentCloneTransitions(t *testing.T, first, second func() error) bool {
+	t.Helper()
+	begin := make(chan struct{})
+	firstResult, secondResult := make(chan error, 1), make(chan error, 1)
+	go func() { <-begin; firstResult <- first() }()
+	go func() { <-begin; secondResult <- second() }()
+	close(begin)
+	a, b := <-firstResult, <-secondResult
+	if (a == nil) == (b == nil) {
+		t.Fatalf("expected exactly one transition, got %v and %v", a, b)
+	}
+	return a == nil
 }

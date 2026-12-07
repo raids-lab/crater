@@ -142,7 +142,7 @@ func TestAgentCloneReconcilesOnlyCompletedActivation(t *testing.T) {
 	mustAgentTestEqual(t, request(jobPrepared), jobPrepared)
 	next.RequestDigest = strings.Repeat("2", sha256.Size*2)
 	mustAgentTestEqual(t, request(jobConfirmed), jobConfirmed)
-	mustAgentTestEqual(t, request("reconcile"), jobConfirmed)
+	mustAgentTestEqual(t, request(jobReconcile), jobConfirmed)
 	header, _ := json.Marshal(AgentJobSubmissionRef{ConversationID: id, MessageID: "answer", ToolCallID: "first", Revision: next.Revision})
 	claim, err := s.TakeJobSubmission(t.Context(), 1, scope.AccountID, "jpt", string(header), next.RequestDigest)
 	mustAgentTestNoError(t, err)
@@ -155,13 +155,13 @@ func TestAgentCloneReconcilesOnlyCompletedActivation(t *testing.T) {
 	mustAgentTestNoError(t, s.db.Select("UserID", "AccountID", "JobName", "Attributes").Create(&job).Error)
 	mustAgentTestNoError(t, s.db.Delete(&job).Error)
 	// A job that appeared and was rolled back has no completion marker.
-	mustAgentTestEqual(t, request("reconcile"), jobSubmissionUnknown)
+	mustAgentTestEqual(t, request(jobReconcile), jobSubmissionUnknown)
 	actual := job.Attributes.Data()
 	actual.Annotations[vcjob.AnnotationKeyAgentJobCompleted] = next.Revision
 	mustAgentTestNoError(t, s.db.Unscoped().Model(&job).Update("attributes", datatypes.NewJSONType(actual)).Error)
-	mustAgentTestEqual(t, request("reconcile"), jobSubmitted)
+	mustAgentTestEqual(t, request(jobReconcile), jobSubmitted)
 	mustAgentTestNoError(t, s.db.Unscoped().Delete(&job).Error)
-	mustAgentTestEqual(t, request("reconcile"), jobSubmitted)
+	mustAgentTestEqual(t, request(jobReconcile), jobSubmitted)
 }
 
 func TestAgentCloneRequiresCurrentAppliedPatchOrExplicitKeep(t *testing.T) {
@@ -199,12 +199,13 @@ func TestAgentCloneRequiresCurrentAppliedPatchOrExplicitKeep(t *testing.T) {
 	mustAgentTestEqual(t, agentClonePhase(t, reprepared), jobPrepared)
 }
 
-func TestAgentCloneCancelsPendingProposal(t *testing.T) {
+func TestAgentCloneCancelInAnotherAccountRetiresPendingProposal(t *testing.T) {
 	s := NewAgentConversationService(newAgentConversationTestDB(t))
 	id, scope := prepareAgentCloneFixture(t, s, true)
 	prepareClonePatch(t, s, id, scope)
-	canceled, err := saveAgentClone(t, s, id, scope, &AgentJobSubmission{Phase: jobSubmissionCanceled}, scope.AccountID)
+	canceled, err := saveAgentClone(t, s, id, scope, &AgentJobSubmission{Phase: jobSubmissionCanceled}, scope.AccountID+1)
 	mustAgentTestNoError(t, err)
+	mustAgentTestEqual(t, agentClonePhase(t, canceled), jobSubmissionCanceled)
 	parts, err := decodeAgentActions(canceled.Message.Parts)
 	mustAgentTestNoError(t, err)
 	patch := parts[agentActionIndex(parts, "patch-clone")]
@@ -216,6 +217,55 @@ func TestAgentCloneCancelsPendingProposal(t *testing.T) {
 	saveAgentActionTest(t, s, id, "second", scope, `{"status":"accepted","path":"/portal/env/images"}`)
 }
 
+func TestAgentCloneContinuationRetiresOnlyDuplicateSuggestionsForItsForm(t *testing.T) {
+	s := NewAgentConversationService(newAgentConversationTestDB(t))
+	id, scope := prepareAgentCloneFixture(t, s, true)
+	var message model.AgentMessage
+	mustAgentTestNoError(t, s.db.Where("conversation_id = ? AND id = ?", id, "answer").First(&message).Error)
+	parts, err := decodeAgentActions(message.Parts)
+	mustAgentTestNoError(t, err)
+	for _, tc := range []struct {
+		id, instance string
+		cpu          int
+	}{
+		{"duplicate", scope.PageContext.Form.InstanceID, 1},
+		{"different-value", scope.PageContext.Form.InstanceID, 2},
+		{"different-form", uuid.NewString(), 1},
+	} {
+		input, err := json.Marshal(map[string]any{
+			"instanceId": tc.instance, "capabilityId": scope.PageContext.Form.CapabilityID, "schemaVersion": 1,
+			"patches": []map[string]any{{"path": "task.resource.cpu", "value": tc.cpu, "reason": "Different explanation"}},
+		})
+		mustAgentTestNoError(t, err)
+		parts = append(parts, map[string]json.RawMessage{"type": mustMarshalJSON(agentToolFormPatch),
+			"toolCallId": mustMarshalJSON(tc.id), "state": mustMarshalJSON(agentToolStatePending), "input": input})
+	}
+	encoded, err := encodeAgentMessageParts(parts)
+	mustAgentTestNoError(t, err)
+	mustAgentTestNoError(t, s.db.Model(&message).Update("parts", datatypes.JSON(encoded)).Error)
+	prepareClonePatch(t, s, id, scope)
+	mustAgentTestNoError(t, s.db.First(&message, "id = ?", "answer").Error)
+	parts, err = decodeAgentActions(message.Parts)
+	mustAgentTestNoError(t, err)
+	for _, name := range []string{"different-value", "different-form", "patch-clone"} {
+		mustAgentTestEqual(t, agentPartString(parts[agentActionIndex(parts, name)], "state"), agentToolStatePending)
+	}
+	duplicate := parts[agentActionIndex(parts, "duplicate")]
+	mustAgentTestEqual(t, agentPartString(duplicate, "state"), agentToolStateAvailable)
+	mustAgentTestEqual(t, string(duplicate["output"]), `{"status":"superseded"}`)
+	// A history saved before deduplication can still cancel its old suggestions.
+	duplicate["state"] = mustMarshalJSON(agentToolStatePending)
+	delete(duplicate, "output")
+	encoded, err = encodeAgentMessageParts(parts)
+	mustAgentTestNoError(t, err)
+	mustAgentTestNoError(t, s.db.Model(&message).Update("parts", datatypes.JSON(encoded)).Error)
+	canceled, err := saveAgentClone(t, s, id, scope, &AgentJobSubmission{Phase: jobSubmissionCanceled}, scope.AccountID+1)
+	mustAgentTestNoError(t, err)
+	parts, err = decodeAgentActions(canceled.Message.Parts)
+	mustAgentTestNoError(t, err)
+	mustAgentTestEqual(t, string(parts[agentActionIndex(parts, "duplicate")]["output"]), `{"status":"superseded"}`)
+}
+
 func prepareClonePatch(t *testing.T, s *AgentConversationService, id string, scope AgentRunScope) {
 	t.Helper()
 	var message model.AgentMessage
@@ -225,8 +275,11 @@ func prepareClonePatch(t *testing.T, s *AgentConversationService, id string, sco
 	mustAgentTestNoError(t, err)
 	parts, err := decodeAgentActions(run.Messages[len(run.Messages)-1].Parts)
 	mustAgentTestNoError(t, err)
-	input, err := json.Marshal(agentActionInput{InstanceID: scope.PageContext.Form.InstanceID,
-		CapabilityID: scope.PageContext.Form.CapabilityID, SchemaVersion: 1, SourceToolCallID: "first"})
+	input, err := json.Marshal(map[string]any{
+		"instanceId": scope.PageContext.Form.InstanceID, "capabilityId": scope.PageContext.Form.CapabilityID,
+		"schemaVersion": 1, "sourceToolCallId": "first",
+		"patches": []map[string]any{{"path": "task.resource.cpu", "value": 1}},
+	})
 	mustAgentTestNoError(t, err)
 	parts = append(parts, map[string]json.RawMessage{"type": mustMarshalJSON(agentToolFormPatch),
 		"toolCallId": mustMarshalJSON("patch-clone"), "state": mustMarshalJSON(agentToolStatePending), "input": input})

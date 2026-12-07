@@ -14,15 +14,17 @@
  * limitations under the License.
  */
 import { CheckIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+
+import ResourceBadges from '@/components/badge/resource-badges'
 
 import type { AgentToolStatus } from '@/services/api/agent'
 
 import { ConfirmationToolCard, ToolActions } from './agent-action-card'
-import { readAgentSubmission } from './agent-tool-status'
+import { agentSubmissionState, readAgentSubmission } from './agent-tool-status'
 import type { AgentCloneCardActions } from './use-agent-job-clone'
 
 export function AgentCloneCard({
@@ -31,6 +33,7 @@ export function AgentCloneCard({
   actions,
   status,
   blocked,
+  busy,
   working,
   errorText,
   run,
@@ -41,6 +44,7 @@ export function AgentCloneCard({
   actions: AgentCloneCardActions
   status: AgentToolStatus
   blocked: boolean
+  busy: boolean
   working: boolean
   errorText?: string
   run: (action: () => Promise<void>) => Promise<void>
@@ -49,19 +53,21 @@ export function AgentCloneCard({
   const { t } = useTranslation()
   const receipt = readAgentSubmission(output)
   const phase = receipt?.phase
+  const lifecycle = agentSubmissionState(phase)
+  const [trackingEnded, setTrackingEnded] = useState(false)
   const { readiness } = actions
   const draft =
     phase === 'prepared' && actions.draft?.revision === receipt?.revision
       ? actions.draft
       : undefined
-  const terminal = phase === 'failed' || phase === 'canceled' || status === 'canceled'
-  const reconcile = phase === 'submitting' || phase === 'unknown'
+  const canPrepare = status !== 'canceled' && (!lifecycle || lifecycle.needsDecision)
+  const reconcile = lifecycle?.canReconcile
   const jobName = phase === 'submitted' ? receipt?.jobName : undefined
-  const disabled = blocked || working
+  const disabled = busy || working
   const note =
     working && draft
       ? 'submitting'
-      : terminal && !phase
+      : status === 'canceled' && !phase
         ? 'canceled'
         : phase === 'prepared' && !draft
           ? 'stale'
@@ -85,7 +91,9 @@ export function AgentCloneCard({
       {draft && <CloneJobConfiguration draft={draft} />}
       {phase === 'failed' && receipt?.errorCode && (
         <p className="text-destructive text-xs">
-          {t(`craterAgent.clone.error.${receipt.errorCode}`)}
+          {t(`craterAgent.clone.error.${receipt.errorCode}`, {
+            defaultValue: t('craterAgent.clone.error.request_failed'),
+          })}
         </p>
       )}
       {jobName ? (
@@ -99,7 +107,7 @@ export function AgentCloneCard({
               type="button"
               size="sm"
               variant="outline"
-              disabled={blocked}
+              disabled={disabled || blocked}
               onClick={() => actions.track(jobName)}
             >
               {t('craterAgent.followUp.jobStatus')}
@@ -107,24 +115,55 @@ export function AgentCloneCard({
           </div>
         </>
       ) : reconcile ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => void run(actions.reconcile)}
-        >
-          {t('craterAgent.clone.reconcile')}
-        </Button>
+        <>
+          {receipt?.jobName && (
+            <p className="text-xs wrap-anywhere">
+              {t('craterAgent.clone.reservedJob', { jobName: receipt.jobName })}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {trackingEnded ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setTrackingEnded(false)}
+              >
+                {t('craterAgent.clone.resumeTracking')}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void run(actions.reconcile)}
+                >
+                  {t('craterAgent.clone.reconcile')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={working}
+                  onClick={() => setTrackingEnded(true)}
+                >
+                  {t('craterAgent.clone.endTracking')}
+                </Button>
+              </>
+            )}
+          </div>
+        </>
       ) : (
-        !terminal && (
+        canPrepare && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={disabled}
+                disabled={disabled || blocked}
                 onClick={() => void run(actions.edit)}
               >
                 {t('craterAgent.clone.edit')}
@@ -136,7 +175,7 @@ export function AgentCloneCard({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={disabled}
+                      disabled={disabled || blocked}
                       onClick={() => void run(actions.retryEdits)}
                     >
                       {t('craterAgent.regenerateForm')}
@@ -146,7 +185,7 @@ export function AgentCloneCard({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={disabled}
+                    disabled={disabled || blocked}
                     onClick={() => void run(() => actions.prepare(true))}
                   >
                     {t('craterAgent.clone.keepCurrent')}
@@ -156,7 +195,9 @@ export function AgentCloneCard({
             </div>
             <ToolActions
               disabled={disabled}
-              confirmDisabled={!draft && (readiness === 'loading' || readiness === 'waiting-edit')}
+              confirmDisabled={
+                blocked || (!draft && (readiness === 'loading' || readiness === 'waiting-edit'))
+              }
               working={working}
               confirmIcon={draft ? CheckIcon : undefined}
               confirmLabel={t(`craterAgent.clone.${reviewLabel}`)}
@@ -187,12 +228,7 @@ function CloneJobConfiguration({ draft }: { draft: NonNullable<AgentCloneCardAct
         aria-label={t('craterAgent.clone.totals')}
       >
         <span className="mr-1 font-medium">{t('craterAgent.clone.totals')}</span>
-        {Object.entries(summary.totals).map(([resource, quantity]) => (
-          <Badge variant="secondary" key={resource}>
-            {resource === 'cpu' || resource === 'memory' ? fieldLabel(resource) : resource}{' '}
-            {quantity}
-          </Badge>
-        ))}
+        <ResourceBadges resources={summary.totals} showFullNames className="flex-row" />
       </div>
       <ul className="divide-y">
         {summary.tasks.map((task) => (
@@ -201,12 +237,7 @@ function CloneJobConfiguration({ draft }: { draft: NonNullable<AgentCloneCardAct
               {t('craterAgent.clone.task', { name: task.name, count: task.replicas })}
             </p>
             <p>{task.image}</p>
-            <p>
-              {task.cpu} CPU · {task.memory} GiB · GPU {task.gpu?.count ?? 0}
-              {task.gpu?.model && ` (${task.gpu.model})`}
-              {task.rdma && ` · RDMA ${task.rdma}`}
-              {task.vgpu?.map(({ label, value }) => ` · ${value} ${label}`)}
-            </p>
+            <ResourceBadges resources={task.resources} showFullNames className="flex-row" />
             {task.workingDir && (
               <p>
                 {fieldLabel('workingDir')} · {task.workingDir}

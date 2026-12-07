@@ -137,7 +137,7 @@ pre-commit-check: test-model-download test-tensorboard-templates test-job-phases
 
 .PHONY: test-agent-assistant
 test-agent-assistant: ## Check Agent guidance, progress and navigation behavior.
-	node --test hack/agent_assistant.test.mjs hack/agent_navigation.test.mjs
+	node --test hack/agent_*.test.mjs
 
 .PHONY: lint-fix
 lint-fix: ## 🔧 Fix ESLint issues automatically

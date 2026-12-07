@@ -88,10 +88,16 @@ func agentNavigationUnfinished(part map[string]json.RawMessage) bool {
 	if agentPartString(part, "state") == agentToolStatePending {
 		return true
 	}
+	if agentPartString(part, "state") != agentToolStateAvailable {
+		return false
+	}
 	var input agentActionInput
 	var output agentActionOutput
 	_ = json.Unmarshal(part["input"], &input)
 	_ = json.Unmarshal(part["output"], &output)
+	if output.Submission != nil {
+		return isUnconsumedJobSubmission(output.Submission)
+	}
 	return input.AssistForm && agentActionHasFormRoute(input.Path) && output.Status == agentActionAccepted &&
 		output.AssistanceStatus != AgentRunStatusCompleted && output.AssistanceStatus != agentActionSkipped
 }
@@ -166,8 +172,7 @@ func startAgentActionRun(
 		_ = json.Unmarshal(part["input"], &proposal)
 		if agentPartString(part, "type") == agentToolFormPatch && proposal.SourceToolCallID == scope.ToolCallID &&
 			agentPartString(part, "state") == agentToolStatePending {
-			part["state"] = mustMarshalJSON(agentToolStateAvailable)
-			part["output"] = json.RawMessage(`{"status":"superseded"}`)
+			resolvePendingAgentAction(part, auditToolSuperseded)
 		}
 	}
 	setAgentActionStatus(parts, scope.ToolCallID, AgentRunStatusRunning, runID)
@@ -248,6 +253,10 @@ func saveAgentActionProposal(
 	if len(after) < len(before) {
 		return bizerr.BadRequest.ParameterError.New("Agent continuation lost previous actions")
 	}
+	var navigation agentActionInput
+	if index := agentActionIndex(before, run.TriggerToolCallID); index >= 0 {
+		_ = json.Unmarshal(before[index]["input"], &navigation)
+	}
 	status := AgentRunStatusCompleted
 	for _, part := range after[len(before):] {
 		if agentPartString(part, "type") == agentToolFormPatch {
@@ -258,6 +267,9 @@ func saveAgentActionProposal(
 			}
 			// Later continuations change the navigation output but keep this proposal.
 			part[agentProposalRunIDKey] = mustMarshalJSON(run.ID)
+			if validAgentCloneInput(&navigation) {
+				retireRedundantCloneSuggestions(before, part)
+			}
 			status = agentActionProposed
 		}
 		before = append(before, part)
@@ -320,7 +332,11 @@ func mergeScopedAgentToolOutput(ctx context.Context, tx *gorm.DB, message *model
 		if !isAgentActionCancellation(incoming) {
 			return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
 		}
-		return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
+		if incoming.Submission == nil {
+			return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
+		}
+		// Explicit clone cancellation still uses its original Run, revision and
+		// the same locked state transition as cancellation in the active account.
 	}
 	if err := applyScopedAgentToolOutput(tx, message, origin, parts, index, &input, incoming, result); err != nil {
 		return nil, err
@@ -518,8 +534,7 @@ func cancelAgentFormPatches(parts []map[string]json.RawMessage, navigationID str
 		_ = json.Unmarshal(patch["output"], &output)
 		switch {
 		case agentPartString(patch, "state") == agentToolStatePending:
-			patch["state"] = mustMarshalJSON(agentToolStateAvailable)
-			patch["output"] = json.RawMessage(`{"status":"rejected"}`)
+			resolvePendingAgentAction(patch, agentActionRejected)
 		case output.Application == agentPatchPending:
 			output.Application = agentPatchCanceled
 			_ = recordAgentActionOutput(patch, &output)
@@ -527,51 +542,9 @@ func cancelAgentFormPatches(parts []map[string]json.RawMessage, navigationID str
 	}
 }
 
-func updateClonePatch(tx *gorm.DB, message *model.AgentMessage, origin *model.AgentRun,
-	navigation, patch map[string]json.RawMessage, input *agentActionInput, incoming *agentActionOutput, page *AgentPageContext,
-) error {
-	var source, previous agentActionOutput
-	_ = json.Unmarshal(navigation["output"], &source)
-	_ = json.Unmarshal(patch["output"], &previous)
-	if !clonePatchIsCurrent(&source, patch) {
-		return jobSubmissionChanged()
-	}
-	if incoming.Status == agentActionAccepted {
-		if err := validateAgentProposalBinding(tx, message, origin, input, page); err != nil {
-			return err
-		}
-	}
-	if agentPartString(patch, "state") == agentToolStatePending {
-		if incoming.Status == agentActionAccepted && incoming.Application != agentPatchPending {
-			return jobSubmissionChanged()
-		}
-		patch["state"] = mustMarshalJSON(agentToolStateAvailable)
-		return recordAgentActionOutput(patch, &agentActionOutput{
-			Status: incoming.Status, Application: incoming.Application, ChangedPaths: incoming.ChangedPaths,
-		})
-	}
-	if alreadyRecordedCloneApplication(&previous, incoming) {
-		return nil
-	}
-	if previous.Status != agentActionAccepted || previous.Application != agentPatchPending ||
-		incoming.Status != agentActionAccepted ||
-		(incoming.Application != agentPatchApplied && incoming.Application != agentPatchFailed) {
-		return jobSubmissionChanged()
-	}
-	previous.Application = incoming.Application
-	return recordAgentActionOutput(patch, &previous)
-}
-
-func alreadyRecordedCloneApplication(previous, incoming *agentActionOutput) bool {
-	return previous.Status == agentActionAccepted && incoming.Status == agentActionAccepted &&
-		previous.Application == incoming.Application &&
-		(previous.Application == agentPatchApplied || previous.Application == agentPatchFailed)
-}
-
-func clonePatchIsCurrent(navigation *agentActionOutput, patch map[string]json.RawMessage) bool {
-	return navigation.Status == agentActionAccepted && navigation.AssistanceStatus != agentActionSkipped &&
-		navigation.RunID != "" && navigation.RunID == agentPartString(patch, agentProposalRunIDKey) &&
-		(navigation.Submission == nil || navigation.Submission.Phase == jobPrepared)
+func resolvePendingAgentAction(part map[string]json.RawMessage, status string) {
+	part["state"] = mustMarshalJSON(agentToolStateAvailable)
+	part["output"], _ = json.Marshal(map[string]string{"status": status})
 }
 
 func cancelAgentActionRun(tx *gorm.DB, accountID uint, conversationID, messageID, toolCallID string) error {
@@ -612,6 +585,9 @@ func readAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage) (*model.Age
 }
 
 func isAgentActionCancellation(output *agentActionOutput) bool {
+	if output.Submission != nil {
+		return output.Status == agentActionAccepted && output.Submission.Phase == jobSubmissionCanceled
+	}
 	return output.Status == agentActionRejected ||
 		(output.Status == agentActionAccepted && output.AssistanceStatus == agentActionSkipped)
 }
@@ -624,9 +600,19 @@ func cancelOtherAccountActions(tx *gorm.DB, message *model.AgentMessage, account
 			continue
 		}
 		if agentPartString(part, "state") == agentToolStatePending {
-			part["state"], part["output"] = mustMarshalJSON(agentToolStateAvailable), json.RawMessage(`{"status":"rejected"}`)
+			resolvePendingAgentAction(part, agentActionRejected)
 		} else if agentNavigationUnfinished(part) {
-			setAgentActionStatus(parts, agentPartString(part, "toolCallId"), agentActionSkipped, "")
+			var output agentActionOutput
+			_ = json.Unmarshal(part["output"], &output)
+			id := agentPartString(part, "toolCallId")
+			if output.Submission == nil {
+				setAgentActionStatus(parts, id, agentActionSkipped, "")
+			} else if err := cancelJobSubmission(&output, output.Submission.Revision); err != nil {
+				return nil, err
+			} else if err := recordAgentActionOutput(part, &output); err != nil {
+				return nil, err
+			}
+			cancelAgentFormPatches(parts, id)
 		}
 	}
 	if err := cancelAgentActionRun(tx, accountID, message.ConversationID, message.ID, ""); err != nil {

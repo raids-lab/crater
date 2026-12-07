@@ -102,7 +102,7 @@ test('a form edit before confirmation or during the durable claim cannot submit 
     undefined
   )
   const updated = await runtime.prepare()
-  assert.equal(updated.summary.tasks[0].gpu.count, 2)
+  assert.equal(updated.summary.tasks[0].resources['nvidia.com/v100'], '2')
   await assert.rejects(
     runtime.submit(
       updated.revision,

@@ -9,7 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import type { AgentFormPatch, AgentFormRuntime } from '@/components/agent/agent-context'
 import {
   isAgentNavigationDestination,
-  needsAgentFormOptions,
+  isAgentNavigationUnfinished,
 } from '@/components/agent/form-capabilities'
 
 import type { AgentIdentity, AgentToolStatus } from '@/services/api/agent'
@@ -24,7 +24,13 @@ import {
 } from './agent-action-card'
 import { AgentCloneCard } from './agent-clone-card'
 import { toolDisplayName, toolStatusLabel } from './agent-tool-label'
-import { readAgentSubmission, resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
+import {
+  isAgentConfirmationTool,
+  isRecord,
+  readAgentSubmission,
+  resolveToolGroupStatus,
+  resolveToolStatus,
+} from './agent-tool-status'
 import { formatAgentFormPatchPreview } from './form-patch-values'
 import type { AgentCloneCardActions } from './use-agent-job-clone'
 
@@ -37,13 +43,7 @@ export interface AgentToolPart {
   errorText?: string
 }
 
-export function isAgentConfirmationTool(type: string) {
-  return (
-    type === 'tool-navigate_to_page' ||
-    type === 'tool-navigate_to_job_detail' ||
-    type === 'tool-propose_form_patch'
-  )
-}
+export { isAgentConfirmationTool } from './agent-tool-status'
 
 export function isAgentMetricTrend(part: AgentToolPart) {
   const { type, output } = part
@@ -112,18 +112,8 @@ export function AgentToolCard({
   const resolved = part.state === 'output-available' || part.state === 'output-error'
   const output = isRecord(part.output) ? part.output : {}
   // A tool error has no user decision to show.
-  const applicationLabel =
-    typeof output.application === 'string'
-      ? t(`craterAgent.formApplication.${output.application}`)
-      : undefined
   const confirmationResult =
-    part.state === 'output-available' ? (
-      <ToolResult
-        accepted={output.status === 'accepted'}
-        type={part.type}
-        label={applicationLabel}
-      />
-    ) : null
+    part.state === 'output-available' ? <ToolResult output={output} type={part.type} /> : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = toolDisplayName(toolName, t)
   const status = resolveToolStatus(part.state, part.output, actionError)
@@ -155,7 +145,8 @@ export function AgentToolCard({
           output={part.output}
           actions={clone}
           status={status}
-          blocked={busy || navigationBlocked || !allowed}
+          blocked={navigationBlocked || !allowed}
+          busy={busy}
           working={working}
           errorText={errorText}
           run={run}
@@ -163,10 +154,7 @@ export function AgentToolCard({
         />
       )
     }
-    const assistance =
-      needsAgentFormOptions(input, path) &&
-      output.status === 'accepted' &&
-      !['completed', 'skipped'].includes(String(output.assistanceStatus))
+    const assistance = part.state === 'output-available' && isAgentNavigationUnfinished(part)
     return (
       <ConfirmationToolCard
         title={title}
@@ -359,7 +347,7 @@ export function AgentRecordedToolCard({
       trend={isAgentMetricTrend(part)}
     >
       {isAgentConfirmationTool(part.type) && part.state === 'output-available' && (
-        <ToolResult accepted={output.status === 'accepted'} type={part.type} />
+        <ToolResult output={output} type={part.type} />
       )}
     </ToolFrame>
   )
@@ -489,20 +477,18 @@ function ToolDetail({
   )
 }
 
-function ToolResult({
-  accepted,
-  type,
-  label,
-}: {
-  accepted: boolean
-  type: string
-  label?: string
-}) {
+function ToolResult({ output, type }: { output: Record<string, unknown>; type: string }) {
   const { t } = useTranslation()
+  if (output.status === 'superseded') return null
+  const accepted = output.status === 'accepted'
+  const label =
+    typeof output.application === 'string'
+      ? t(`craterAgent.formApplication.${output.application}`)
+      : t(accepted ? acceptedReceipt(type) : 'craterAgent.toolRejected')
   return (
     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
       {accepted ? <CheckIcon className="text-success size-4" /> : <XIcon className="size-4" />}
-      {label ?? (accepted ? t(acceptedReceipt(type)) : t('craterAgent.toolRejected'))}
+      {label}
     </p>
   )
 }
@@ -529,10 +515,6 @@ function displayValue(value: unknown, pretty = false) {
   } catch {
     return String(value)
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function stringValue(value: unknown) {

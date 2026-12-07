@@ -1,6 +1,7 @@
 import type { UIMessage } from 'ai'
+import { HTTPError } from 'ky'
 
-import { apiClient, apiRequest, apiV1Get } from '@/services/client'
+import { apiClient, apiFetch, apiRequest, apiV1Get } from '@/services/client'
 
 import { IPage, IResponse } from '../types'
 
@@ -8,6 +9,36 @@ export type LLMConfigSource = 'personal' | 'platform' | ''
 export type AgentIdentity = 'user' | 'admin'
 
 export const agentIdentityHeader = 'X-Crater-Agent-Identity'
+export const agentChatEndpoint = '/api/v1/agent/chat'
+
+export class AgentRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+    this.name = 'AgentRequestError'
+  }
+}
+
+export async function fetchAgentStream(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await apiFetch(input, init).catch((error: unknown) => {
+    if (error instanceof HTTPError) return error.response
+    throw error
+  })
+  if (response.ok) return response
+  const payload = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as {
+    msg?: string
+    error?: string
+  } | null
+  throw new AgentRequestError(
+    payload?.msg || payload?.error || 'AI service returned status ' + response.status,
+    response.status
+  )
+}
 
 const identityOptions = (identity: AgentIdentity) => ({
   headers: { [agentIdentityHeader]: identity },
@@ -136,6 +167,16 @@ export const apiGetAgentConversationMessages = (identity: AgentIdentity, convers
     `agent/conversations/${conversationID}/messages`,
     identity
   )
+
+export const apiGenerateAgentConversationTitle = (
+  identity: AgentIdentity,
+  conversationId: string,
+  firstMessage: string
+) =>
+  agentRequest<{ title?: string }>('post', 'agent/title', identity, {
+    conversationId,
+    firstMessage,
+  })
 
 export const apiCancelAgentConversationRun = (
   identity: AgentIdentity,

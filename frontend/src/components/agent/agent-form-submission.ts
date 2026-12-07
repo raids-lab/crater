@@ -4,12 +4,11 @@ import type { ConfirmJobSubmission, IJobCreateResult } from '@/services/api/vcjo
 import type { IResponse } from '@/services/types'
 
 import {
-  type ResourceSchema,
   type TaskSchema,
   aggregateResourceLists,
   buildNodeSelectors,
-  convertToResourceList,
   convertToTaskRequest,
+  requestedAccelerators,
 } from '@/utils/form'
 
 export interface AgentJobSummary {
@@ -18,11 +17,7 @@ export interface AgentJobSummary {
     name: string
     replicas: number
     image: string
-    cpu: number
-    memory: number
-    gpu?: ResourceSchema['gpu']
-    vgpu?: ResourceSchema['vgpu']['models']
-    rdma?: string
+    resources: Record<string, string>
     workingDir?: string
     changes: string[]
   }[]
@@ -71,16 +66,6 @@ function differentFields(before: Record<string, unknown>, after: Record<string, 
   )
 }
 
-function requestedAccelerators(resource: ResourceSchema) {
-  const { gpu, network, vgpu } = resource
-  const hasGPU = gpu.count > 0 && Boolean(gpu.model)
-  return {
-    gpu: hasGPU ? gpu : undefined,
-    rdma: hasGPU && network.enabled ? network.model || undefined : undefined,
-    vgpu: hasGPU && vgpu.enabled && vgpu.models?.length ? vgpu.models : undefined,
-  }
-}
-
 export function agentJobSummary(values: FieldValues, baseline?: FieldValues): AgentJobSummary {
   // Use the same roles, replica counts and resources as the create request.
   const roles = values.task ? ['task'] : ['ps', 'worker']
@@ -88,11 +73,9 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
   const tasks = roles.map((role) => {
     const task = values[role] as TaskSchema
     const previous = baseline?.[role] as TaskSchema | undefined
-    const { resource } = task
-    const request = values.task
-      ? { name: task.taskName, replicas: 1, resource: convertToResourceList(resource) }
-      : convertToTaskRequest(task)
-    totals.push({ resources: request.resource, replicas: request.replicas })
+    const request = convertToTaskRequest(task)
+    const replicas = values.task ? 1 : request.replicas
+    totals.push({ resources: request.resource, replicas })
     const comparable = (task: TaskSchema) => ({
       replicas: values.task ? 1 : task.replicas,
       cpu: task.resource.cpu,
@@ -108,11 +91,9 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
     const changes = previous ? differentFields(comparable(previous), comparable(task)) : []
     return {
       name: request.name,
-      replicas: request.replicas,
+      replicas,
       image: task.image.imageLink.replace(/(\/\/[^/\s]*@)|[?#].*$/g, ''),
-      cpu: resource.cpu,
-      memory: resource.memory,
-      ...requestedAccelerators(resource),
+      resources: request.resource,
       workingDir: task.workingDir,
       changes,
     }
@@ -128,6 +109,7 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
     privileges: Boolean(form.sysAdminEnabled),
     cpuPinning: Boolean(form.cpuPinningEnabled),
   })
+  const current = normalize(values)
   return {
     name: String(values.jobName),
     tasks,
@@ -135,12 +117,10 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
     mounts: Array.isArray(values.volumeMounts)
       ? values.volumeMounts.map(({ mountPath }) => String(mountPath))
       : [],
-    selectors: values.nodeSelector
-      ? (buildNodeSelectors(values.nodeSelector)?.map(
-          ({ operator, values }) => `${operator}: ${values?.join(', ') ?? ''}`
-        ) ?? [])
-      : [],
-    changes: baseline ? differentFields(normalize(baseline), normalize(values)) : [],
+    selectors: current.selectors.map(
+      ({ operator, values }) => `${operator}: ${values?.join(', ') ?? ''}`
+    ),
+    changes: baseline ? differentFields(normalize(baseline), current) : [],
   }
 }
 

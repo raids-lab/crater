@@ -80,6 +80,17 @@ export interface AgentConversationScope {
   account: string
 }
 
+export function sameAgentScope(
+  expected: AgentConversationScope,
+  current: AgentConversationScope | undefined
+) {
+  return (
+    current?.conversationId === expected.conversationId &&
+    current.userId === expected.userId &&
+    current.account === expected.account
+  )
+}
+
 export interface AgentCreatedJob extends AgentConversationScope {
   kind: 'job'
   jobName: string

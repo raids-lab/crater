@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ const (
 	jobSubmissionFailed      = "failed"
 	jobSubmissionUnknown     = "unknown"
 	jobSubmissionCanceled    = "canceled"
+	jobReconcile             = "reconcile"
 )
 
 // AgentJobSubmission records the consent and outcome, without the submitted configuration.
@@ -99,24 +101,22 @@ func updateAgentJobSubmission(
 	previous := output.Submission
 	switch next.Phase {
 	case jobPrepared, jobConfirmed:
+		if err := ensureAgentActionOrder(parts, index); err != nil {
+			return err
+		}
 		if err := acceptJobSubmissionForm(parts, &output, input, result, next); err != nil {
 			return err
 		}
 	case jobSubmissionCanceled:
-		if previous != nil && !matchesUnconsumedRevision(previous, next.Revision) {
-			return jobSubmissionChanged()
+		if err := cancelJobSubmission(&output, next.Revision); err != nil {
+			return err
 		}
-		output.AssistanceStatus = agentActionSkipped
-		if previous == nil {
-			previous = &AgentJobSubmission{}
-		}
-		previous.Phase, previous.RequestDigest = jobSubmissionCanceled, ""
-		output.Submission = previous
+		retireSavedCloneDuplicates(parts, result.ToolCallID)
 		updateAgentActionDependencies(parts, agentToolNavigate, input, &output, result.ToolCallID)
 		if err := cancelAgentActionRun(tx, origin.AccountID, origin.ConversationID, result.MessageID, result.ToolCallID); err != nil {
 			return err
 		}
-	case "reconcile":
+	case jobReconcile:
 		if err := reconcileJobSubmission(tx, origin, previous, next.Revision); err != nil {
 			return err
 		}
@@ -127,7 +127,28 @@ func updateAgentJobSubmission(
 }
 
 func matchesUnconsumedRevision(previous *AgentJobSubmission, revision string) bool {
-	return previous.Revision == revision && (previous.Phase == jobPrepared || previous.Phase == jobConfirmed)
+	return previous.Revision == revision && isUnconsumedJobSubmission(previous)
+}
+
+func isUnconsumedJobSubmission(previous *AgentJobSubmission) bool {
+	return previous.Phase == jobPrepared || previous.Phase == jobConfirmed
+}
+
+func cancelJobSubmission(output *agentActionOutput, revision string) error {
+	previous := output.Submission
+	if previous == nil {
+		if revision != "" {
+			return jobSubmissionChanged()
+		}
+		previous = &AgentJobSubmission{}
+	} else if previous.Phase == jobSubmissionCanceled && previous.Revision == revision {
+		return nil
+	} else if !matchesUnconsumedRevision(previous, revision) {
+		return jobSubmissionChanged()
+	}
+	previous.Phase, previous.RequestDigest = jobSubmissionCanceled, ""
+	output.Submission, output.AssistanceStatus = previous, agentActionSkipped
+	return nil
 }
 
 func acceptJobSubmissionForm(parts []map[string]json.RawMessage, output *agentActionOutput,
@@ -164,6 +185,91 @@ func matchesJobSubmissionForm(input *agentActionInput, page *AgentPageContext, s
 	return page != nil && page.Form != nil && page.Route == input.Path &&
 		page.Form.CapabilityID == input.CapabilityID && page.Form.InstanceID == submission.InstanceID &&
 		page.Form.SchemaVersion == submission.SchemaVersion && uuid.Validate(submission.Revision) == nil
+}
+
+func updateClonePatch(tx *gorm.DB, message *model.AgentMessage, origin *model.AgentRun,
+	navigation, patch map[string]json.RawMessage, input *agentActionInput, incoming *agentActionOutput, page *AgentPageContext,
+) error {
+	var source, previous agentActionOutput
+	_ = json.Unmarshal(navigation["output"], &source)
+	_ = json.Unmarshal(patch["output"], &previous)
+	if !clonePatchIsCurrent(&source, patch) {
+		return jobSubmissionChanged()
+	}
+	if incoming.Status == agentActionAccepted {
+		if err := validateAgentProposalBinding(tx, message, origin, input, page); err != nil {
+			return err
+		}
+	}
+	if agentPartString(patch, "state") == agentToolStatePending {
+		if incoming.Status == agentActionAccepted && incoming.Application != agentPatchPending {
+			return jobSubmissionChanged()
+		}
+		patch["state"] = mustMarshalJSON(agentToolStateAvailable)
+		return recordAgentActionOutput(patch, &agentActionOutput{
+			Status: incoming.Status, Application: incoming.Application, ChangedPaths: incoming.ChangedPaths,
+		})
+	}
+	if alreadyRecordedCloneApplication(&previous, incoming) {
+		return nil
+	}
+	if previous.Status != agentActionAccepted || previous.Application != agentPatchPending ||
+		incoming.Status != agentActionAccepted ||
+		(incoming.Application != agentPatchApplied && incoming.Application != agentPatchFailed) {
+		return jobSubmissionChanged()
+	}
+	previous.Application = incoming.Application
+	return recordAgentActionOutput(patch, &previous)
+}
+
+func alreadyRecordedCloneApplication(previous, incoming *agentActionOutput) bool {
+	return previous.Status == agentActionAccepted && incoming.Status == agentActionAccepted &&
+		previous.Application == incoming.Application &&
+		(previous.Application == agentPatchApplied || previous.Application == agentPatchFailed)
+}
+
+func clonePatchIsCurrent(navigation *agentActionOutput, patch map[string]json.RawMessage) bool {
+	return navigation.Status == agentActionAccepted && navigation.AssistanceStatus != agentActionSkipped &&
+		navigation.RunID != "" && navigation.RunID == agentPartString(patch, agentProposalRunIDKey) &&
+		(navigation.Submission == nil || navigation.Submission.Phase == jobPrepared)
+}
+
+type agentCloneSuggestion struct {
+	agentActionInput
+	Patches []struct {
+		Path  string `json:"path"`
+		Value any    `json:"value"`
+	} `json:"patches"`
+}
+
+func retireRedundantCloneSuggestions(parts []map[string]json.RawMessage, linked map[string]json.RawMessage) {
+	var current agentCloneSuggestion
+	if json.Unmarshal(linked["input"], &current) != nil || len(current.Patches) == 0 || current.InstanceID == "" {
+		return
+	}
+	for _, part := range parts {
+		if agentPartString(part, "type") != agentToolFormPatch || agentPartString(part, "state") != agentToolStatePending {
+			continue
+		}
+		var previous agentCloneSuggestion
+		if json.Unmarshal(part["input"], &previous) == nil && previous.SourceToolCallID == "" &&
+			previous.InstanceID == current.InstanceID && previous.CapabilityID == current.CapabilityID &&
+			previous.SchemaVersion == current.SchemaVersion && reflect.DeepEqual(previous.Patches, current.Patches) {
+			resolvePendingAgentAction(part, auditToolSuperseded)
+		}
+	}
+}
+
+func retireSavedCloneDuplicates(parts []map[string]json.RawMessage, navigationID string) {
+	for _, part := range parts {
+		if agentPartString(part, "type") != agentToolFormPatch {
+			continue
+		}
+		var input agentActionInput
+		if json.Unmarshal(part["input"], &input) == nil && input.SourceToolCallID == navigationID {
+			retireRedundantCloneSuggestions(parts, part)
+		}
+	}
 }
 
 func jobSubmissionPatchReady(parts []map[string]json.RawMessage, navigation *agentActionOutput,

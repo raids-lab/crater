@@ -116,12 +116,18 @@ export default function AgentMetricChart({ output }: { output: unknown }) {
                 }
               />
               <ChartTooltip
-                content={
+                content={({ active, label, payload }) => (
                   <ChartTooltipContent
-                    labelFormatter={(value: number) => dateTime.format(value)}
+                    active={active}
+                    payload={payload}
+                    labelFormatter={
+                      typeof label === 'number' && Number.isFinite(label)
+                        ? () => dateTime.format(label)
+                        : undefined
+                    }
                     formatter={(value) => <span>{showValue(Number(value))}</span>}
                   />
-                }
+                )}
               />
               <Line
                 dataKey="value"

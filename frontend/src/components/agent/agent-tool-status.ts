@@ -15,6 +15,14 @@
  */
 import type { AgentToolStatus } from '@/services/api/agent'
 
+export function isAgentConfirmationTool(type: string) {
+  return (
+    type === 'tool-navigate_to_page' ||
+    type === 'tool-navigate_to_job_detail' ||
+    type === 'tool-propose_form_patch'
+  )
+}
+
 export type AgentSubmissionPhase =
   | 'prepared'
   | 'confirmed'
@@ -33,6 +41,27 @@ export interface AgentSubmissionRecord {
   errorCode?: string
 }
 
+const submissionStates: Record<
+  AgentSubmissionPhase,
+  {
+    status: AgentToolStatus
+    needsDecision?: boolean
+    canReconcile?: boolean
+  }
+> = {
+  prepared: { status: 'awaitingConfirmation', needsDecision: true },
+  confirmed: { status: 'waiting', needsDecision: true },
+  submitting: { status: 'waiting', canReconcile: true },
+  submitted: { status: 'success' },
+  failed: { status: 'error' },
+  unknown: { status: 'unavailable', canReconcile: true },
+  canceled: { status: 'canceled' },
+}
+
+export function agentSubmissionState(phase?: AgentSubmissionPhase) {
+  return phase ? submissionStates[phase] : undefined
+}
+
 export function readAgentSubmission(output: unknown): AgentSubmissionRecord | undefined {
   if (!output || typeof output !== 'object' || !('submission' in output)) return
   const record = output.submission
@@ -40,9 +69,8 @@ export function readAgentSubmission(output: unknown): AgentSubmissionRecord | un
     !record ||
     typeof record !== 'object' ||
     !('phase' in record) ||
-    !['prepared', 'confirmed', 'submitting', 'submitted', 'failed', 'unknown', 'canceled'].includes(
-      String(record.phase)
-    )
+    typeof record.phase !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(submissionStates, record.phase)
   )
     return
   return record as AgentSubmissionRecord
@@ -114,21 +142,8 @@ export function resolveAvailableToolStatus(output: unknown): AgentToolStatus {
 }
 
 function resolveActionStatus(output: Record<string, unknown>): AgentToolStatus | undefined {
-  switch (readAgentSubmission(output)?.phase) {
-    case 'prepared':
-      return 'awaitingConfirmation'
-    case 'confirmed':
-    case 'submitting':
-      return 'waiting'
-    case 'submitted':
-      return 'success'
-    case 'failed':
-      return 'error'
-    case 'unknown':
-      return 'unavailable'
-    case 'canceled':
-      return 'canceled'
-  }
+  const submission = agentSubmissionState(readAgentSubmission(output)?.phase)
+  if (submission) return submission.status
   switch (output.application) {
     case 'pending':
       return 'waiting'
@@ -203,6 +218,6 @@ function retainedStatus(count: number): TruncationStatus {
   return count > 0 ? 'partial' : 'unavailable'
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

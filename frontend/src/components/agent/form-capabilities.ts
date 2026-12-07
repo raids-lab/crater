@@ -1,7 +1,13 @@
 import type { AgentFormCapability } from '@/components/agent/agent-context'
 
-import type { AgentIdentity } from '@/services/api/agent'
+import type { AgentChatMessage, AgentIdentity } from '@/services/api/agent'
 
+import {
+  agentSubmissionState,
+  isAgentConfirmationTool,
+  isRecord,
+  readAgentSubmission,
+} from './agent-tool-status'
 import catalog from './form-capabilities.json'
 
 export const agentFormCapabilities = Object.fromEntries(
@@ -58,6 +64,9 @@ export function isAgentNavigationUnfinished(part: {
 }) {
   if (!isNavigationPart(part.type)) return false
   if (part.state === 'input-available') return true
+  if (part.state !== 'output-available') return false
+  const submission = agentSubmissionState(readAgentSubmission(part.output)?.phase)
+  if (submission) return submission.needsDecision === true
   const input = part.input as { assistForm?: boolean; path?: string } | undefined
   const output = part.output as { status?: string; assistanceStatus?: string } | undefined
   return (
@@ -66,6 +75,38 @@ export function isAgentNavigationUnfinished(part: {
     output.assistanceStatus !== 'completed' &&
     output.assistanceStatus !== 'skipped'
   )
+}
+
+export function isAgentCloneNavigation(part: { type: string; input?: unknown }) {
+  return (
+    part.type === 'tool-navigate_to_page' &&
+    isRecord(part.input) &&
+    typeof part.input.cloneJobName === 'string'
+  )
+}
+
+export function agentMessageNeedsConfirmation(message: AgentChatMessage) {
+  if (message.run?.status === 'canceled') return false
+  // Clone consent is bound to its own form and account. It can stay in history
+  // while the user sends a new turn or works in another account.
+  return message.parts.some((part) => {
+    if (!('state' in part) || !isAgentConfirmationTool(part.type)) return false
+    if (isAgentCloneNavigation(part)) return false
+    if (part.type === 'tool-propose_form_patch' && isRecord(part.input)) {
+      const source = part.input.sourceToolCallId
+      if (
+        typeof source === 'string' &&
+        message.parts.some(
+          (candidate) =>
+            'toolCallId' in candidate &&
+            candidate.toolCallId === source &&
+            isAgentCloneNavigation(candidate)
+        )
+      )
+        return false
+    }
+    return part.state === 'input-available' || isAgentNavigationUnfinished(part)
+  })
 }
 
 function isNavigationPart(type: string | undefined) {

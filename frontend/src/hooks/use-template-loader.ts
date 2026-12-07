@@ -15,7 +15,7 @@
  */
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useStore } from 'jotai'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FieldValues, UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -40,7 +40,7 @@ export interface UIStateUpdater<T> {
   value: boolean
 }
 
-interface TemplateLoaderOptions<T extends FieldValues> {
+interface TemplateFormOptions<T extends FieldValues> {
   /** The form object to populate */
   form: UseFormReturn<T>
   /** Metadata configuration for import/export */
@@ -51,25 +51,26 @@ interface TemplateLoaderOptions<T extends FieldValues> {
   onSuccess?: (data: T) => void
   /** Optional additional data processing */
   dataProcessor?: (data: T) => T
-  /** Search Params */
+}
+
+interface TemplateLoaderOptions<T extends FieldValues> extends TemplateFormOptions<T> {
   searchParams: PublishSearch
 }
 
-interface ImageTemplateLoaderOptions<T extends FieldValues> {
-  /** The form object to populate */
-  form: UseFormReturn<T>
-  /** Metadata configuration for import/export */
-  metadata: MetadataFormType
-  /** Optional UI state updaters for accordions, tabs, etc. */
-  uiStateUpdaters?: UIStateUpdater<T>[]
-  /** Optional callback when template loaded successfully */
-  onSuccess?: (data: T) => void
-  /** Required ImagePackName */
+interface ImageTemplateLoaderOptions<T extends FieldValues> extends TemplateFormOptions<T> {
   imagePackName: string
-  /** Required set ImagePackName func */
   setImagePackName: (imagePackName: string) => void
-  /** Optional additional data processing */
-  dataProcessor?: (data: T) => T
+}
+
+function applyTemplate<T extends FieldValues>(options: TemplateFormOptions<T>, json: string) {
+  const data = importFromJsonString<T>(options.metadata, json)
+  const values = options.dataProcessor ? options.dataProcessor(data) : data
+  options.form.reset(values)
+  options.uiStateUpdaters?.forEach(({ condition, setter, value }) => {
+    if (condition(values)) setter(value)
+  })
+  options.onSuccess?.(values)
+  return values
 }
 
 interface TemplateRequest {
@@ -111,10 +112,13 @@ export function useTemplateLoader<T extends FieldValues>(options: TemplateLoader
   const result = useRef<LoadedTemplate<T> | undefined>(undefined)
   const [state, setState] = useState<LoadedTemplate<T>>()
   const hasSource = Boolean(fromJob || fromTemplate)
-  const sameScope = () =>
-    active.current === request &&
-    store.get(atomUserInfo)?.id === request.userId &&
-    store.get(atomUserContext)?.queue === request.account
+  const sameScope = useCallback(
+    () =>
+      active.current === request &&
+      store.get(atomUserInfo)?.id === request.userId &&
+      store.get(atomUserContext)?.queue === request.account,
+    [request, store]
+  )
 
   useEffect(() => {
     if (!hasSource) {
@@ -124,11 +128,7 @@ export function useTemplateLoader<T extends FieldValues>(options: TemplateLoader
     }
     previouslyLoadedSource.current = true
     let current = true
-    const isCurrent = () =>
-      current &&
-      active.current === request &&
-      store.get(atomUserInfo)?.id === request.userId &&
-      store.get(atomUserContext)?.queue === request.account
+    const isCurrent = () => current && sameScope()
     const complete = (load: LoadedTemplate<T>) => {
       result.current = load
       setState(load)
@@ -146,14 +146,7 @@ export function useTemplateLoader<T extends FieldValues>(options: TemplateLoader
             .join(`/home/${request.username}`)
         }
         if (!isCurrent()) return
-        const { metadata, dataProcessor, uiStateUpdaters, onSuccess } = loader.current
-        const data = importFromJsonString<T>(metadata, json)
-        const values = dataProcessor ? dataProcessor(data) : data
-        form.reset(values)
-        uiStateUpdaters?.forEach(({ condition, setter, value }) => {
-          if (condition(values)) setter(value)
-        })
-        onSuccess?.(values)
+        const values = applyTemplate(loader.current, json)
         complete({ request, values, templateData, status: 'ready' })
       } catch (error) {
         if (!isCurrent()) return
@@ -165,7 +158,7 @@ export function useTemplateLoader<T extends FieldValues>(options: TemplateLoader
     return () => {
       current = false
     }
-  }, [form, hasSource, request, store])
+  }, [form, hasSource, request, sameScope])
 
   return {
     fromJob,
@@ -183,37 +176,15 @@ export function useTemplateLoader<T extends FieldValues>(options: TemplateLoader
   } as const
 }
 
-export function useImageTemplateLoader<T extends FieldValues>({
-  form,
-  metadata,
-  uiStateUpdaters = [],
-  onSuccess,
-  imagePackName,
-  setImagePackName,
-}: ImageTemplateLoaderOptions<T>) {
+export function useImageTemplateLoader<T extends FieldValues>(
+  options: ImageTemplateLoaderOptions<T>
+) {
+  const { form, imagePackName, setImagePackName } = options
   const { mutate: loadImageTemplate } = useMutation({
     mutationFn: (imagePackName: string) => apiUserGetImageTemplate(imagePackName),
     onSuccess: (response) => {
       try {
-        // Import the template data
-        const kanikoInfo = importFromJsonString<T>(metadata, response.data)
-
-        // Reset the form with the loaded data
-        form.reset(kanikoInfo)
-        // toast.success(JSON.stringify(kanikoInfo));
-        // Update UI states based on the loaded data
-        uiStateUpdaters.forEach(({ condition, setter, value }) => {
-          if (condition(kanikoInfo)) {
-            setter(value)
-          }
-        })
-
-        // Call the success callback
-        if (onSuccess) {
-          onSuccess(kanikoInfo)
-        }
-
-        // toast.success(`已加载镜像 ${imagePackName} 的模板配置`);
+        applyTemplate(options, response.data)
       } catch (error) {
         showErrorToast(error)
       }
