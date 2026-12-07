@@ -1207,7 +1207,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/admin/agent/conversations/{id}/messages": {
+        "/v1/admin/agent/conversations/{id}/audit": {
             "get": {
                 "security": [
                     {
@@ -1220,7 +1220,7 @@ const docTemplate = `{
                 "tags": [
                     "Agent Admin"
                 ],
-                "summary": "Get Agent conversation messages as an administrator",
+                "summary": "Get Agent conversation execution audit as an administrator",
                 "parameters": [
                     {
                         "type": "string",
@@ -1234,7 +1234,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_AgentUIMessage"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     }
                 }
@@ -16695,6 +16701,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentConversationPage": {
             "type": "object",
             "properties": {
@@ -17607,6 +17628,132 @@ const docTemplate = `{
                 },
                 "msg": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail": {
+            "type": "object",
+            "properties": {
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage"
+                    }
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditRun"
+                    }
+                },
+                "unattributedTools": {
+                    "description": "UnattributedTools contains tools from earlier branches that have no known run.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool"
+                    }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "runId": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool"
+                    }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AdminAgentAuditRun": {
+            "type": "object",
+            "properties": {
+                "accountId": {
+                    "type": "integer"
+                },
+                "accountName": {
+                    "type": "string"
+                },
+                "accountNickname": {
+                    "type": "string"
+                },
+                "failureReason": {
+                    "type": "string"
+                },
+                "finishedAt": {
+                    "type": "integer"
+                },
+                "formAssistance": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "startedAt": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "superseded": {
+                    "type": "boolean"
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool"
+                    }
+                },
+                "triggerMessageId": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AdminAgentAuditTool": {
+            "type": "object",
+            "properties": {
+                "assistanceStatus": {
+                    "description": "AssistanceStatus summarizes the current preparation before its continuation exists.",
+                    "type": "string",
+                    "enum": [
+                        "waiting",
+                        "options-error",
+                        "skipped"
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reused": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "waiting",
+                        "success",
+                        "error",
+                        "canceled",
+                        "superseded",
+                        "awaitingConfirmation",
+                        "skipped",
+                        "partial",
+                        "unavailable",
+                        "unknown"
+                    ]
                 }
             }
         },

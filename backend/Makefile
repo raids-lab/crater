@@ -189,18 +189,27 @@ test-cron-cleanup: ## Test cleanup policies, including concurrency and execution
 test-llm-config-audit: ## Test secret-free LLM audit metadata without database initialization.
 	go test -race internal/handler/llm_config_audit.go internal/handler/llm_config_audit_test.go
 
-.PHONY: test-agent-tools
-test-agent-tools: ## Test Agent services without loading cluster configuration.
-	go test internal/service/agent_identity.go internal/service/agent_context.go \
+AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/agent_context.go \
 		internal/service/agent_page_context.go internal/service/agent_page_context_test.go \
 		internal/service/agent_conversation_service.go internal/service/agent_conversation_service_test.go \
+		internal/service/agent_audit_service.go internal/service/agent_audit_service_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
 		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
 		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \
 		internal/service/agent_node_resources.go \
 		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go
+
+.PHONY: test-agent-tools
+test-agent-tools: ## Test Agent services without loading cluster configuration.
+	go test $(AGENT_SERVICE_TEST_FILES)
 	go test ./pkg/jobevents
 	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
+
+.PHONY: test-agent-audit-postgres
+test-agent-audit-postgres: ## Test Agent audit snapshots and form retries against an isolated PostgreSQL database.
+	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL test database" >&2; exit 1)
+	go test -count=1 -v -run '^TestAdminAgentAuditPostgres' \
+		$(AGENT_SERVICE_TEST_FILES) internal/service/agent_audit_postgres_test.go
 
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).
