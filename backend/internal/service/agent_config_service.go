@@ -52,6 +52,7 @@ type AgentConfigService struct {
 const (
 	personalLLMCheckResponseLimit = 2 << 20
 	personalLLMCheckTimeout       = 10 * time.Second
+	personalLLMDNSAddressEnv      = "CRATER_AGENT_PERSONAL_LLM_DNS"
 )
 
 var blockedPersonalLLMCIDRs = []*net.IPNet{
@@ -59,6 +60,7 @@ var blockedPersonalLLMCIDRs = []*net.IPNet{
 	{IP: net.IPv4(198, 18, 0, 0), Mask: net.CIDRMask(15, 32)},   //nolint:mnd // Standard benchmark network.
 	{IP: net.IPv4(240, 0, 0, 0), Mask: net.CIDRMask(4, 32)},     //nolint:mnd // Reserved IPv4 network.
 	{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}, //nolint:mnd // Standard NAT64 prefix.
+	{IP: net.ParseIP("2001:2::"), Mask: net.CIDRMask(48, 128)},  //nolint:mnd // Standard IPv6 benchmark network.
 }
 
 func NewAgentConfigService(db *gorm.DB, platformConfig *ConfigService) *AgentConfigService {
@@ -148,7 +150,7 @@ func (s *AgentConfigService) SavePersonalConfig(
 	}
 	if validate {
 		if err := checkPersonalLLMConnection(ctx, resolved); err != nil {
-			return bizerr.Conflict.ResourceStatusError.Wrap(err, "personal LLM connection check failed")
+			return err
 		}
 	}
 
@@ -184,10 +186,7 @@ func (s *AgentConfigService) CheckPersonalConfig(
 	if err := validatePersonalLLMConfig(resolved); err != nil {
 		return err
 	}
-	if err := checkPersonalLLMConnection(ctx, resolved); err != nil {
-		return bizerr.Conflict.ResourceStatusError.Wrap(err, "personal LLM connection check failed")
-	}
-	return nil
+	return checkPersonalLLMConnection(ctx, resolved)
 }
 
 func (s *AgentConfigService) DeletePersonalConfig(
@@ -311,12 +310,18 @@ func NewLLMHTTPClient(source LLMConfigSource, timeout time.Duration) *http.Clien
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	resolver := net.DefaultResolver
+	if dnsAddress := strings.TrimSpace(os.Getenv(personalLLMDNSAddressEnv)); dnsAddress != "" {
+		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, dnsAddress)
+		}}
+	}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, bizerr.BadRequest.ParameterError.Wrap(err, "invalid personal LLM address")
 		}
-		addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		addresses, err := resolver.LookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, bizerr.BadGateway.BadGateway.Wrap(err, "failed to resolve personal LLM host")
 		}
@@ -326,7 +331,7 @@ func NewLLMHTTPClient(source LLMConfigSource, timeout time.Duration) *http.Clien
 		for _, resolved := range addresses {
 			if !isPublicIP(resolved.IP) {
 				return nil, bizerr.Forbidden.PermissionDenied.New(
-					"personal LLM host resolves to a private network address",
+					"personal model domain resolves to a non-public address. Check DNS or proxy settings on the backend host",
 				)
 			}
 		}
@@ -386,9 +391,15 @@ func checkPersonalLLMConnection(ctx context.Context, cfg *LLMConfig) error {
 	client := NewLLMHTTPClient(LLMConfigSourcePersonal, personalLLMCheckTimeout)
 	resp, err := client.Do(req)
 	if err != nil {
+		if checkError, ok := bizerr.FromError(err); ok {
+			return checkError
+		}
 		return bizerr.BadGateway.BadGateway.Wrap(err, "personal LLM endpoint is unavailable")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return bizerr.Conflict.ResourceStatusError.New("personal model provider rejected the API key")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return bizerr.Conflict.ResourceStatusError.New(
 			"personal LLM endpoint returned status " + strconv.Itoa(resp.StatusCode),
