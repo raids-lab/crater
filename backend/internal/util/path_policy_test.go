@@ -45,3 +45,26 @@ func TestResourcePathPolicyDefaultsCannotBeRemoved(t *testing.T) {
 		t.Fatal("configured root allowed")
 	}
 }
+
+func TestIsBlockedResourcePath(t *testing.T) {
+	builtIn := buildPublicPathPolicy(nil)
+	policy := buildPublicPathPolicy([]string{"public/Models/Org/Repository"})
+	for _, test := range []struct {
+		path             string
+		builtIn, blocked bool
+	}{
+		{"shared", true, true},
+		{"shared/Models", true, true},
+		{"shared/Datasets", true, true},
+		{"shared/Models/Org/Repository", false, true},
+		{"shared/Models/Org/Repository/files", false, false},
+		{"users/editor/Archive", false, false},
+	} {
+		if got := isBlockedResourcePath(test.path, "shared", builtIn); got != test.builtIn {
+			t.Errorf("path %q: built-in = %t, want %t", test.path, got, test.builtIn)
+		}
+		if got := isBlockedResourcePath(test.path, "shared", policy); got != test.blocked {
+			t.Errorf("path %q: blocked = %t, want %t", test.path, got, test.blocked)
+		}
+	}
+}
