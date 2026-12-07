@@ -22180,6 +22180,9 @@ const docTemplate = `{
         "internal_handler_vcjob.JobDetailResp": {
             "type": "object",
             "properties": {
+                "billedPointsTotal": {
+                    "type": "number"
+                },
                 "clientInfo": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },

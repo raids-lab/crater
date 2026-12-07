@@ -46,6 +46,7 @@ import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
+import { BillingPricePreview } from '@/components/custom/billing-price-preview'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
 import FormExportButton from '@/components/form/form-export-button'
@@ -565,6 +566,22 @@ function RouteComponent() {
           onSubmit={form.handleSubmit(onSubmit)}
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:col-span-3 lg:grid-cols-3"
         >
+          <BillingPricePreview
+            className="lg:col-span-3"
+            entries={[
+              {
+                label: 'PS',
+                multiplier: form.watch('ps.replicas'),
+                resourceList: convertToResourceList(form.watch('ps.resource')),
+              },
+              {
+                label: 'Worker',
+                multiplier: form.watch('worker.replicas'),
+                resourceList: convertToResourceList(form.watch('worker.resource')),
+              },
+            ]}
+          />
+
           <PageTitle
             title="TensorFlow PS 作业"
             description="创建基于 Tensorflow 框架的分布式训练任务"
@@ -671,6 +688,7 @@ function RouteComponent() {
                   )}
                 />
                 <ResourceFormFields
+                  showBilling={false}
                   form={form}
                   cpuPath="ps.resource.cpu"
                   memoryPath="ps.resource.memory"
@@ -806,6 +824,7 @@ function RouteComponent() {
                   )}
                 />
                 <ResourceFormFields
+                  showBilling={false}
                   form={form}
                   cpuPath="worker.resource.cpu"
                   memoryPath="worker.resource.memory"

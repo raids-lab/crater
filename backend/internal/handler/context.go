@@ -304,15 +304,7 @@ type (
 	}
 )
 
-type BillingSummaryResp struct {
-	PeriodFreeBalance          float64    `json:"periodFreeBalance"`
-	ExtraBalance               float64    `json:"extraBalance"`
-	TotalAvailable             float64    `json:"totalAvailable"`
-	LastIssuedAt               *time.Time `json:"lastIssuedAt"`
-	NextIssueAt                *time.Time `json:"nextIssueAt"`
-	EffectiveIssueAmount       float64    `json:"effectiveIssueAmount"`
-	EffectiveIssuePeriodMinute int        `json:"effectiveIssuePeriodMinutes"`
-}
+type BillingSummaryResp = service.BillingSummary
 
 func (mgr *ContextMgr) GetBillingSummary(c *gin.Context) {
 	resp := BillingSummaryResp{}
@@ -352,22 +344,7 @@ func (mgr *ContextMgr) GetBillingSummary(c *gin.Context) {
 		return
 	}
 
-	issueAmount, periodMinutes := mgr.billingService.ResolveEffectiveIssueConfigForUserAccount(
-		c.Request.Context(),
-		ua,
-		account,
-	)
-	nextIssueAt := mgr.billingService.ComputeNextIssueAt(account.BillingLastIssuedAt, periodMinutes, time.Now())
-
-	resp = BillingSummaryResp{
-		PeriodFreeBalance:          service.ToDisplayPoints(ua.PeriodFreeBalance),
-		ExtraBalance:               service.ToDisplayPoints(user.ExtraBalance),
-		TotalAvailable:             service.ToDisplayPoints(ua.PeriodFreeBalance + user.ExtraBalance),
-		LastIssuedAt:               account.BillingLastIssuedAt,
-		NextIssueAt:                nextIssueAt,
-		EffectiveIssueAmount:       service.ToDisplayPoints(issueAmount),
-		EffectiveIssuePeriodMinute: periodMinutes,
-	}
+	resp = mgr.billingService.LoadIssueConfig(c.Request.Context()).Summary(ua, account, user, time.Now())
 	resputil.Success(c, resp)
 }
 

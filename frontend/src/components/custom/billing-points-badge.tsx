@@ -11,13 +11,17 @@ interface BillingPointsBadgeProps {
 }
 
 export function BillingPointsBadge({
-  value = 0,
+  value,
   className,
   showLabel = false,
 }: BillingPointsBadgeProps) {
   return (
     <Badge variant="secondary" className={cn('font-mono font-normal', className)}>
-      {showLabel ? `累计 ${formatBillingPoints(value)}` : formatBillingPoints(value)}
+      {value === undefined
+        ? '计费信息不可用'
+        : showLabel
+          ? `累计 ${formatBillingPoints(value)}`
+          : formatBillingPoints(value)}
     </Badge>
   )
 }

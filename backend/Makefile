@@ -177,7 +177,14 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$(VERSION_LDFLAGS)" cmd/crater/main.go
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+pre-commit-check: lint docs test-billing test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+
+.PHONY: test-billing
+test-billing: ## Test billing and service regressions with Mockey-compatible compiler settings.
+	go test -gcflags='all=-N -l' ./internal/service -count=1
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test ./internal/handler ./internal/handler/vcjob \
+		-run '^Test(AccountBillingMemberConfigQueryCount|JobDetailBillingVisibility)$$' -count=1
 
 .PHONY: test-cron-cleanup
 test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.

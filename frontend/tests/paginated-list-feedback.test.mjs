@@ -224,6 +224,9 @@ test('partially successful member batches wait for all writes and invalidate pag
     '@/services/query/account-list-scope': accountScope,
     '@/services/query/pagination-cache': cache,
     '@/services/query/account': { queryAccountByID: () => ({}) },
+    '@/services/query/billing': {
+      billingStatusQueryOptions: () => ({ queryKey: ['system-config', 'billing-status'] }),
+    },
     '@/components/query-table/remote': { RemoteDataTable: () => null },
     '@/services/api/account': {
       Access: { RO: 1, RW: 2 },

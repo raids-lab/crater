@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { CoinsIcon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 
 import { apiBillingPriceList } from '@/services/api/billing'
-import { apiGetBillingStatus } from '@/services/api/system-config'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 
 import {
   BillingPriceEntryInput,
+  BillingPriceSource,
   formatBillingPoints,
   summarizeBillingPriceEntries,
 } from '@/utils/billing'
@@ -21,104 +23,130 @@ interface BillingPricePreviewProps {
 }
 
 export function BillingPricePreview({ entries, className }: BillingPricePreviewProps) {
-  const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status', 'price-preview'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
-    staleTime: 60 * 1000,
-  })
-  const billingVisible = isBillingVisibleForUser(billingStatus)
-  const { data: priceSources } = useQuery({
+  const statusQuery = useQuery(billingStatusQueryOptions())
+  const billingVisible = isBillingVisibleForUser(statusQuery.data)
+  const pricesQuery = useQuery({
     queryKey: ['resources', 'billing-price-preview'],
-    queryFn: () => apiBillingPriceList(),
+    queryFn: apiBillingPriceList,
     select: (res) =>
-      res.data.reduce<Record<string, { label: string; unitPrice: number }>>((acc, resource) => {
-        acc[resource.name] = {
-          label: resource.label || resource.name,
-          unitPrice: resource.unitPrice ?? 0,
-        }
-        return acc
-      }, {}),
-    staleTime: 60 * 1000,
+      Object.fromEntries(
+        res.data.map((resource) => [
+          resource.name,
+          {
+            label: resource.label || resource.name,
+            unitPrice: resource.unitPrice,
+          },
+        ])
+      ) as Record<string, BillingPriceSource>,
+    staleTime: 60_000,
     enabled: billingVisible,
   })
+  if (entries.length === 0 || (statusQuery.isSuccess && !billingVisible)) return null
 
-  const summaries = summarizeBillingPriceEntries(entries, priceSources ?? {})
-  const visibleSummaries = summaries.filter((entry) => entry.items.length > 0)
-  const totalPerHour = visibleSummaries.reduce((sum, entry) => sum + entry.subtotalPerHour, 0)
-  const uniqueItems = new Map<string, { label: string; unitPrice: number }>()
-
-  visibleSummaries.forEach((summary) => {
-    summary.items.forEach((item) => {
-      if (!uniqueItems.has(item.name)) {
-        uniqueItems.set(item.name, {
-          label: item.label,
-          unitPrice: item.unitPrice,
-        })
-      }
-    })
-  })
-
-  if (!billingVisible || entries.length === 0) {
-    return null
+  const failed = statusQuery.isError || pricesQuery.isError
+  const loading = statusQuery.isPending || pricesQuery.isPending
+  const summaries = summarizeBillingPriceEntries(entries, pricesQuery.data ?? {})
+  const total = summaries.every((summary) => summary.subtotalPerHour !== undefined)
+    ? summaries.reduce((sum, summary) => sum + summary.subtotalPerHour!, 0)
+    : undefined
+  const uniqueItems = new Map(
+    summaries.flatMap((summary) => summary.items.map((item) => [item.name, item] as const))
+  )
+  const retry = () => {
+    if (statusQuery.isError) void statusQuery.refetch()
+    if (pricesQuery.isError) void pricesQuery.refetch()
   }
 
   return (
-    <div className={cn('bg-muted/20 rounded-xl border p-4', className)}>
+    <section
+      aria-label="资源价格预览"
+      className={cn('bg-muted/20 min-w-0 rounded-xl border p-4', className)}
+    >
       <div className="flex items-center gap-2 text-sm font-medium">
-        <CoinsIcon className="text-primary size-4" />
+        <CoinsIcon className="text-primary size-4 shrink-0" />
         资源价格预览（点/单位/小时）
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {uniqueItems.size > 0 ? (
-          Array.from(uniqueItems.entries()).map(([name, item]) => (
-            <Badge key={name} variant="outline" className="bg-background font-normal">
-              <span className="text-muted-foreground mr-1">{item.label}</span>
-              <span className="font-mono">{formatBillingPoints(item.unitPrice)}</span>
-            </Badge>
-          ))
-        ) : (
-          <div className="text-muted-foreground bg-background rounded-lg border border-dashed px-3 py-2 text-xs">
-            当前配置中的资源单价均为 0.00，表示免费或暂未配置计费。
+      {failed ? (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          价格加载失败，暂时无法报价。
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            重试
+          </Button>
+        </div>
+      ) : loading ? (
+        <p role="status" className="text-muted-foreground mt-3 text-sm">
+          正在加载资源价格…
+        </p>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {Array.from(uniqueItems.values()).map((item) => (
+              <Badge
+                key={item.name}
+                variant="outline"
+                className="bg-background max-w-full font-normal break-words whitespace-normal"
+              >
+                {item.label}：
+                {item.amount === undefined
+                  ? '资源数量无效'
+                  : item.unitPrice === undefined
+                    ? '单价未提供'
+                    : formatBillingPoints(item.unitPrice)}
+              </Badge>
+            ))}
           </div>
-        )}
-      </div>
-
-      {visibleSummaries.length > 1 && (
-        <div className="mt-3 grid gap-2">
-          {visibleSummaries.map((summary, index) => (
-            <div
-              key={`${summary.label ?? 'default'}-${index}`}
-              className="bg-background/80 flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
-            >
-              <span className="text-muted-foreground">
-                {summary.label}
-                {summary.multiplier > 1 ? ` x${summary.multiplier}` : ''}
-              </span>
-              <span className="font-mono">{formatBillingPoints(summary.subtotalPerHour)}</span>
+          {summaries.length > 1 && (
+            <div className="mt-3 grid gap-2">
+              {summaries.map((summary, index) => (
+                <div
+                  key={index}
+                  className="bg-background/80 flex flex-wrap justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+                >
+                  <span>
+                    {summary.label} ×
+                    {Number.isFinite(summary.multiplier) ? summary.multiplier : '待填写'}
+                  </span>
+                  <span>
+                    单副本{' '}
+                    {summary.unitCostPerHour === undefined
+                      ? '待完善'
+                      : formatBillingPoints(summary.unitCostPerHour)}
+                    ；小计{' '}
+                    {summary.subtotalPerHour === undefined
+                      ? '待完善'
+                      : formatBillingPoints(summary.subtotalPerHour)}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+          <div className="bg-background mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2">
+            <div>
+              <div className="text-sm font-medium">
+                {total === undefined ? '已知资源小计（点/小时）' : '整个作业理论总价（点/小时）'}
+              </div>
+              <div className="text-muted-foreground text-xs">
+                {total === undefined
+                  ? '资源数量或单价不完整，完整报价暂不可用。'
+                  : total === 0
+                    ? '当前申请资源的单价均明确为零，免费。'
+                    : '按提交资源和副本数计算，按小时展示。'}
+              </div>
+            </div>
+            <div className="font-mono text-sm font-semibold">
+              {formatBillingPoints(
+                total ?? summaries.reduce((sum, summary) => sum + summary.knownSubtotalPerHour, 0)
+              )}
+            </div>
+          </div>
+        </>
+      )}
+      {statusQuery.isSuccess && (
+        <div className="text-muted-foreground mt-3 text-xs">
+          每个作业免费时长：{statusQuery.data.jobFreeMinutes}{' '}
+          分钟，从开始运行起算；免费时长结束后按上述单价结算。
         </div>
       )}
-
-      <div className="bg-background mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
-        <div>
-          <div className="text-sm font-medium">当前配置理论总价（点/小时）</div>
-          <div className="text-muted-foreground text-xs">
-            按小时展示并保留两位小数；0.00 表示免费或暂未配置，不参与提交前额度校验
-          </div>
-        </div>
-        <div className="font-mono text-sm font-semibold">{formatBillingPoints(totalPerHour)}</div>
-      </div>
-
-      <div className="bg-background mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
-        <div>
-          <div className="text-sm font-medium">当前每个作业免费时长</div>
-          <div className="text-muted-foreground text-xs">超出后按资源单价进入计费。</div>
-        </div>
-        <div className="font-mono text-sm font-semibold">
-          {billingStatus?.jobFreeMinutes ?? 0} 分钟
-        </div>
-      </div>
-    </div>
+    </section>
   )
 }

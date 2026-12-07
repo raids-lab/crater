@@ -2,7 +2,7 @@ import { V1ResourceList, convertKResourceToResource } from './resource'
 
 export interface BillingPriceSource {
   label: string
-  unitPrice: number
+  unitPrice?: number
 }
 
 export interface BillingPriceEntryInput {
@@ -14,15 +14,17 @@ export interface BillingPriceEntryInput {
 export interface BillingResourceCostItem {
   name: string
   label: string
-  amount: number
-  unitPrice: number
-  costPerHour: number
+  amount?: number
+  unitPrice?: number
+  costPerHour?: number
 }
 
 export interface BillingPriceEntrySummary {
   label?: string
   multiplier: number
-  subtotalPerHour: number
+  unitCostPerHour?: number
+  subtotalPerHour?: number
+  knownSubtotalPerHour: number
   items: BillingResourceCostItem[]
 }
 
@@ -32,44 +34,39 @@ export const formatBillingPoints = (value?: number) =>
     maximumFractionDigits: 2,
   }).format(value ?? 0)
 
-export const calcBillingAmount = (resourceName: string, rawValue?: string) => {
-  if (!rawValue) {
-    return 0
-  }
-  const normalized = convertKResourceToResource(resourceName, rawValue)
-  if (normalized == null || Number.isNaN(normalized)) {
-    return 0
-  }
-  return normalized
-}
+export const calcBillingAmount = (resourceName: string, rawValue?: string) =>
+  convertKResourceToResource(resourceName, rawValue)
 
 export const summarizeBillingPriceEntries = (
   entries: BillingPriceEntryInput[],
   priceSources: Record<string, BillingPriceSource>
 ): BillingPriceEntrySummary[] =>
   entries.map((entry) => {
-    const multiplier = Math.max(0, entry.multiplier ?? 1)
-    const resourceList = entry.resourceList ?? {}
-    const items = Object.entries(resourceList)
-      .map(([resourceName, rawValue]) => {
-        const source = priceSources[resourceName]
-        const unitPrice = source?.unitPrice ?? 0
-        const amount = calcBillingAmount(resourceName, rawValue)
-        const costPerHour = amount * unitPrice * multiplier
-        return {
-          name: resourceName,
-          label: source?.label ?? resourceName,
-          amount,
-          unitPrice,
-          costPerHour,
-        }
+    const multiplier = entry.multiplier ?? 1
+    const validMultiplier = Number.isFinite(multiplier) && multiplier >= 0
+    const items = Object.entries(entry.resourceList ?? {})
+      .map(([name, rawValue]) => {
+        const source = priceSources[name]
+        const amount = calcBillingAmount(name, rawValue)
+        const unitPrice =
+          Number.isFinite(source?.unitPrice) && source!.unitPrice! >= 0
+            ? source!.unitPrice
+            : undefined
+        const costPerHour =
+          validMultiplier && amount !== undefined && unitPrice !== undefined
+            ? amount * unitPrice * multiplier
+            : undefined
+        return { name, label: source?.label ?? name, amount, unitPrice, costPerHour }
       })
-      .filter((item) => item.unitPrice > 0 && item.amount > 0)
-
+      .filter((item) => item.amount !== 0 && multiplier !== 0)
+    const complete = validMultiplier && items.every((item) => item.costPerHour !== undefined)
+    const knownSubtotalPerHour = items.reduce((sum, item) => sum + (item.costPerHour ?? 0), 0)
     return {
       label: entry.label,
       multiplier,
-      subtotalPerHour: items.reduce((sum, item) => sum + item.costPerHour, 0),
       items,
+      knownSubtotalPerHour,
+      subtotalPerHour: complete ? knownSubtotalPerHour : undefined,
+      unitCostPerHour: complete && multiplier > 0 ? knownSubtotalPerHour / multiplier : undefined,
     }
   })

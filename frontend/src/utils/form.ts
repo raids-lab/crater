@@ -391,24 +391,7 @@ export const ensureImageCompatibility = (
   return imageField
 }
 
-export const convertToResourceList = (resource: ResourceSchema): V1ResourceList => {
-  const k8sResource: V1ResourceList = {
-    cpu: `${resource.cpu}`,
-    memory: `${resource.memory}Gi`,
-  }
-  if (resource.gpu.model && resource.gpu.count > 0) {
-    if (resource.network.enabled && resource.network.model) {
-      k8sResource[resource.network.model] = '1'
-    }
-    if (resource.vgpu.enabled && resource.vgpu.models && resource.vgpu.models?.length > 0) {
-      resource.vgpu.models.forEach((model) => {
-        k8sResource[model.label] = `${model.value}`
-      })
-    }
-    k8sResource[resource.gpu.model] = `${resource.gpu.count}`
-  }
-  return k8sResource
-}
+export { convertToResourceList } from './resource-request'
 
 const multiplyQuantity = (val: string, factor: number): string => {
   const match = val.match(/^([0-9]*\.?[0-9]+)(.*)$/)

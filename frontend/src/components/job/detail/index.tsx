@@ -75,7 +75,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { apiJobBillingDetail } from '@/services/api/billing'
 import { apiGetPodIngresses } from '@/services/api/tool'
 import {
   JobPhase,
@@ -91,6 +90,7 @@ import {
   getJobStateType,
   isSingleJob,
 } from '@/services/api/vcjob'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 import { queryJobApprovalOrders } from '@/services/query/job'
 
 import useIsAdmin from '@/hooks/use-admin'
@@ -98,6 +98,7 @@ import useFixedLayout from '@/hooks/use-fixed-layout'
 import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
+import { isBillingVisibleForUser } from '@/utils/billing-visibility'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
@@ -121,17 +122,13 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   const setAgentPageResourceContext = useSetAtom(atomAgentPageResourceContext)
   const { t } = useTranslation()
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false)
+  const { data: billingStatus } = useQuery(billingStatusQueryOptions())
 
   // 获取作业详情
   const { data, isLoading } = useQuery({
     queryKey: ['job', 'detail', jobName],
     queryFn: () => apiJobGetDetail(jobName),
     select: (res) => res.data,
-    refetchInterval: REFETCH_INTERVAL,
-  })
-  const { data: billingDetail } = useQuery({
-    queryKey: ['job', 'detail', jobName, 'billing'],
-    queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
     refetchInterval: REFETCH_INTERVAL,
   })
 
@@ -424,15 +421,21 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
               },
             ]
           : []),
-        {
-          title: '累计消耗',
-          icon: CoinsIcon,
-          value: (
-            <span className="font-mono text-sm">
-              {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
-            </span>
-          ),
-        },
+        ...(isBillingVisibleForUser(billingStatus)
+          ? [
+              {
+                title: '累计消耗',
+                icon: CoinsIcon,
+                value: (
+                  <span className="font-mono text-sm">
+                    {data.billedPointsTotal === undefined
+                      ? '计费信息不可用'
+                      : formatBillingPoints(data.billedPointsTotal)}
+                  </span>
+                ),
+              },
+            ]
+          : []),
         {
           title: '创建于',
           icon: CalendarIcon,

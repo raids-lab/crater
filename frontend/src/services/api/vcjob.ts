@@ -463,6 +463,7 @@ export interface ScheduleData {
 }
 
 export interface IJupyterDetail {
+  billedPointsTotal?: number
   name: string
   namespace: string
   username: string

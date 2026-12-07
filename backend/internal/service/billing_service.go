@@ -74,7 +74,7 @@ type billingStatusTargets struct {
 	currentBaseLoopCronEnabled      bool
 }
 
-type billingIssueConfig struct {
+type BillingIssueConfig struct {
 	defaultAmount         int64
 	defaultPeriod         int
 	amountOverrideEnabled bool
@@ -281,29 +281,20 @@ func (s *BillingService) ResolveEffectiveIssueConfigForAccount(
 	ctx context.Context,
 	account *model.Account,
 ) (issueAmount int64, periodMinutes int) {
-	return resolveEffectiveIssueConfig(
-		account,
-		s.IsAccountIssueAmountOverrideEnabled(ctx),
-		s.IsAccountIssuePeriodOverrideEnabled(ctx),
-		s.GetDefaultIssueAmount(ctx),
-		s.GetDefaultIssuePeriodMinutes(ctx),
-	)
+	return s.LoadIssueConfig(ctx).resolveForAccount(account)
 }
 
 func (s *BillingService) ResolveEffectiveIssueConfigForUserAccount(
-	ctx context.Context,
-	userAccount *model.UserAccount,
-	account *model.Account,
+	ctx context.Context, userAccount *model.UserAccount, account *model.Account,
 ) (issueAmount int64, periodMinutes int) {
-	issueAmount, periodMinutes = s.ResolveEffectiveIssueConfigForAccount(ctx, account)
-	issueAmount = resolveUserIssueAmount(issueAmount, userAccount, s.IsAccountIssueAmountOverrideEnabled(ctx))
-	if periodMinutes <= 0 {
-		periodMinutes = 0
-	}
-	return issueAmount, periodMinutes
+	return s.LoadIssueConfig(ctx).ResolveForUserAccount(userAccount, account)
 }
 
 func (s *BillingService) ComputeNextIssueAt(lastIssuedAt *time.Time, periodMinutes int, now time.Time) *time.Time {
+	return computeNextIssueAt(lastIssuedAt, periodMinutes, now)
+}
+
+func computeNextIssueAt(lastIssuedAt *time.Time, periodMinutes int, now time.Time) *time.Time {
 	if periodMinutes <= 0 {
 		return nil
 	}
@@ -685,9 +676,10 @@ func (s *BillingService) settleAllRunningJobsAtTx(ctx context.Context, tx *gorm.
 	for i := range foundJobs {
 		runningJobs = append(runningJobs, *foundJobs[i])
 	}
+	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	settledJobs := 0
 	for i := range runningJobs {
-		charged, err := settleOneJobTx(ctx, tx, runningJobs[i].ID, settleAt, priceMap)
+		charged, err := settleOneJobWithFreeMinutesTx(tx, runningJobs[i].ID, settleAt, priceMap, freeMinutes)
 		if err != nil {
 			return 0, err
 		}
@@ -752,6 +744,13 @@ func (s *BillingService) settleOneJobByIdentity(ctx context.Context, jobID uint,
 }
 
 func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.Time, priceMap map[string]int64) (int64, error) {
+	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
+	return settleOneJobWithFreeMinutesTx(tx, jobID, settleAt, priceMap, freeMinutes)
+}
+
+func settleOneJobWithFreeMinutesTx(
+	tx *gorm.DB, jobID uint, settleAt time.Time, priceMap map[string]int64, jobFreeMinutes int,
+) (int64, error) {
 	job, err := loadJobForSettlementTx(tx, jobID)
 	if err != nil {
 		return 0, err
@@ -759,7 +758,6 @@ func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.
 	if job == nil || job.RunningTimestamp.IsZero() {
 		return 0, nil
 	}
-	jobFreeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	if jobFreeMinutes < 0 {
 		jobFreeMinutes = defaultBillingJobFreeMinutes
 	}
@@ -1138,9 +1136,10 @@ func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID
 		return 0, err
 	}
 
+	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	settledJobs := 0
 	for i := range foundJobs {
-		charged, settleErr := settleOneJobTx(ctx, tx, foundJobs[i].ID, settleAt, priceMap)
+		charged, settleErr := settleOneJobWithFreeMinutesTx(tx, foundJobs[i].ID, settleAt, priceMap, freeMinutes)
 		if settleErr != nil {
 			return 0, settleErr
 		}
@@ -1246,7 +1245,7 @@ func resolveUserIssueAmount(issueAmount int64, userAccount *model.UserAccount, a
 	return issueAmount
 }
 
-func (cfg billingIssueConfig) resolveForAccount(account *model.Account) (issueAmount int64, periodMinutes int) {
+func (cfg BillingIssueConfig) resolveForAccount(account *model.Account) (issueAmount int64, periodMinutes int) {
 	return resolveEffectiveIssueConfig(
 		account,
 		cfg.amountOverrideEnabled,
@@ -1294,15 +1293,6 @@ func getSystemIntWithTx(ctx context.Context, tx *gorm.DB, key string, def int) i
 	return v
 }
 
-func getDefaultIssueAmountWithTx(ctx context.Context, tx *gorm.DB) int64 {
-	cfgQuery := query.Use(tx).SystemConfig
-	cfg, err := cfgQuery.WithContext(ctx).Where(cfgQuery.Key.Eq(model.ConfigKeyBillingDefaultIssueAmount)).First()
-	if err != nil {
-		return defaultBillingIssueAmount
-	}
-	return ParseBillingAmountConfigValue(cfg.Value, defaultBillingIssueAmount)
-}
-
 func getSystemBoolWithTx(ctx context.Context, tx *gorm.DB, key string) bool {
 	cfgQuery := query.Use(tx).SystemConfig
 	cfg, err := cfgQuery.WithContext(ctx).Where(cfgQuery.Key.Eq(key)).First()
@@ -1321,23 +1311,6 @@ func minInt64(a, b int64) int64 {
 		return a
 	}
 	return b
-}
-
-func loadBillingIssueConfigTx(ctx context.Context, tx *gorm.DB) billingIssueConfig {
-	defaultAmount := getDefaultIssueAmountWithTx(ctx, tx)
-	if defaultAmount < 0 {
-		defaultAmount = defaultBillingIssueAmount
-	}
-	defaultPeriod := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingDefaultIssuePeriodMinute, defaultBillingIssuePeriodMinutes)
-	if defaultPeriod <= 0 {
-		defaultPeriod = defaultBillingIssuePeriodMinutes
-	}
-	return billingIssueConfig{
-		defaultAmount:         defaultAmount,
-		defaultPeriod:         defaultPeriod,
-		amountOverrideEnabled: getSystemBoolWithTx(ctx, tx, model.ConfigKeyBillingAccountIssueAmountOverrideEnabled),
-		periodOverrideEnabled: getSystemBoolWithTx(ctx, tx, model.ConfigKeyBillingAccountIssuePeriodOverrideEnabled),
-	}
 }
 
 func (s *BillingService) syncBillingCronState(ctx context.Context, shouldSuspend bool) error {
