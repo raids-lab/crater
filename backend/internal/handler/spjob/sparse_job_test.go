@@ -93,7 +93,7 @@ func sparseTestContext(t *testing.T, username string) (*gin.Context, *httptest.R
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 	util.SetJWTContext(c, util.JWTMessage{
 		Username:     username,
 		AccountName:  "default",
