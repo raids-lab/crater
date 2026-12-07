@@ -955,16 +955,14 @@ var approvalOrderSortFields = map[string]string{
 	"createdAt": "created_at",
 }
 
-// Preserve the portal's pending-first lifecycle order before taking a page.
-// The expression is static; request values only select a validated direction.
 const (
 	approvalOrderAdminStatus = "CASE WHEN deleted_at IS NOT NULL AND status = 'Pending' THEN 'Canceled' ELSE status END"
 	approvalOrderPriority    = " WHEN 'Pending' THEN 0 WHEN 'Queued' THEN 1 WHEN 'Approved' THEN 2 WHEN 'Rejected' THEN 3 "
 )
 
-func approvalOrderOrderExpressions(sortValue string, userList, adminDefault bool) []field.Expr {
+func approvalOrderOrderExpressions(sortValue string, userList, prioritizeAdminStatus bool) []field.Expr {
 	orders := pagination.SortFields(sortValue, approvalOrderSortFields, "id DESC")
-	if adminDefault {
+	if prioritizeAdminStatus {
 		priority := field.NewUnsafeFieldRaw("CASE (" + approvalOrderAdminStatus + ")" + approvalOrderPriority + "ELSE 4 END")
 		return append([]field.Expr{priority.Asc()}, orders...)
 	}
@@ -1028,14 +1026,8 @@ func (mgr *ApprovalOrderMgr) listApprovalOrdersPage(c *gin.Context, creatorID *u
 		resputil.HandleError(c, err)
 		return
 	}
-	// Keep the admin's historical UI priority for default paginated reads.
-	defaultSort := c.Query("sort") == ""
-	adminDefault := creatorID == nil && defaultSort && pagination.Requested(c.Request.URL.Query())
-	if creatorID != nil && defaultSort {
-		request.Sort = "status,-createdAt"
-	}
 	db := approvalOrderReadQuery(c.Request.Context(), creatorID, types, statuses, request.Search, creatorID == nil)
-	db = db.Order(approvalOrderOrderExpressions(request.Sort, creatorID != nil, adminDefault)...)
+	db = db.Order(approvalOrderOrderExpressions(request.Sort, creatorID != nil, false)...)
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	orders, total, err := pagination.FindPage(db, offset, limit)
 	if err != nil {

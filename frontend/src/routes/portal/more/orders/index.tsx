@@ -49,7 +49,14 @@ import type { IPage } from '@/services/types'
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import {
+  approvalOrderListDefaults,
+  approvalOrderTableKeys,
+  migrateApprovalOrderSorting,
+} from '@/utils/approval-order-list'
+
 export const Route = createFileRoute('/portal/more/orders/')({
+  beforeLoad: () => migrateApprovalOrderSorting('portal'),
   component: RouteComponent,
   validateSearch: (search: Record<string, unknown>): { requestLock?: boolean } => ({
     requestLock: search.requestLock === true ? true : undefined,
@@ -61,12 +68,7 @@ function RouteComponent() {
   const navigate = useNavigate()
   const { requestLock } = Route.useSearch()
   const [urgentApprovalOrder, setUrgentApprovalOrder] = useState<ApprovalOrder | null>(null)
-  const tableState = useRemoteTableState('portal_approvalorder_management', {
-    sorting: [
-      { id: 'status', desc: false },
-      { id: 'createdAt', desc: true },
-    ],
-  })
+  const tableState = useRemoteTableState(approvalOrderTableKeys.portal, approvalOrderListDefaults)
 
   const query = useQuery<IPage<ApprovalOrder>, Error>({
     queryKey: buildRemoteQueryKey('approval-orders-me', tableState.params),
@@ -152,7 +154,7 @@ function RouteComponent() {
       <ApprovalOrderDataTable
         query={query}
         remoteState={tableState}
-        storageKey="portal_approvalorder_management"
+        storageKey={approvalOrderTableKeys.portal}
         info={{
           title: t('ApprovalOrderTable.info.title'),
           description: t('ApprovalOrderTable.info.description'),
