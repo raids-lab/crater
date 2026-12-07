@@ -328,14 +328,67 @@ func TestShouldBlockJobCreateForBalance(t *testing.T) {
 	}
 }
 
+func TestCalcSettlementChargeResourceUnits(t *testing.T) {
+	t.Parallel()
+
+	const unitPrice = BillingPointScale / 5 // 0.2 points per billing unit per hour.
+	tests := []struct {
+		name     string
+		resource v1.ResourceName
+		quantity string
+		duration time.Duration
+		price    int64
+		wantCost int64
+	}{
+		{"memory Gi", v1.ResourceMemory, "1Gi", time.Hour, unitPrice, unitPrice},
+		{"memory Mi", v1.ResourceMemory, "1024Mi", time.Hour, unitPrice, unitPrice},
+		{"memory Ki", v1.ResourceMemory, "1048576Ki", time.Hour, unitPrice, unitPrice},
+		{"memory bytes", v1.ResourceMemory, "1073741824", time.Hour, unitPrice, unitPrice},
+		{"memory Ti", v1.ResourceMemory, "1Ti", time.Hour, unitPrice, 1024 * unitPrice},
+		{"memory below GiB", v1.ResourceMemory, "512Mi", time.Hour, unitPrice, unitPrice / 2},
+		{"memory fractional Gi", v1.ResourceMemory, "1.5Gi", time.Hour, unitPrice, 3 * unitPrice / 2},
+		{"memory half hour", v1.ResourceMemory, "1Gi", 30 * time.Minute, unitPrice, unitPrice / 2},
+		{"memory micro point floor", v1.ResourceMemory, "1Mi", time.Hour, unitPrice, 195},
+		{"memory free", v1.ResourceMemory, "1Gi", time.Hour, 0, 0},
+		{"CPU millicores", v1.ResourceCPU, "500m", time.Hour, unitPrice, unitPrice / 2},
+		{"GPU count", "nvidia.com/gpu", "2", time.Hour, unitPrice, 2 * unitPrice},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			job := &model.Job{
+				Resources: datatypes.NewJSONType(v1.ResourceList{
+					tc.resource: apiresource.MustParse(tc.quantity),
+				}),
+				BilledPointsTotal: BillingPointScale,
+			}
+			newTotalMicro, jobCost := calcSettlementCharge(
+				job, map[string]int64{string(tc.resource): tc.price}, tc.duration,
+			)
+			if jobCost != tc.wantCost {
+				t.Fatalf("jobCost = %d, want %d", jobCost, tc.wantCost)
+			}
+			if wantTotal := BillingPointScale + tc.wantCost; newTotalMicro != wantTotal {
+				t.Fatalf("newTotalMicro = %d, want %d", newTotalMicro, wantTotal)
+			}
+		})
+	}
+}
+
 func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
 	t.Parallel()
 
 	resources := v1.ResourceList{
-		v1.ResourceCPU: apiresource.MustParse("2"),
+		v1.ResourceCPU:    apiresource.MustParse("2"),
+		v1.ResourceMemory: apiresource.MustParse("512Mi"),
+		"nvidia.com/gpu":  apiresource.MustParse("2"),
 	}
 	priceMap := map[string]int64{
-		string(v1.ResourceCPU): 3 * BillingPointScale,
+		string(v1.ResourceCPU):    3 * BillingPointScale,
+		string(v1.ResourceMemory): BillingPointScale / 5,
+		"nvidia.com/gpu":          5 * BillingPointScale,
 	}
 
 	job := &model.Job{
@@ -343,11 +396,12 @@ func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
 		BilledPointsTotal: BillingPointScale,
 	}
 	newTotalMicro, jobCost := calcSettlementCharge(job, priceMap, 30*time.Minute)
-	if jobCost != 3*BillingPointScale {
-		t.Fatalf("jobCost = %d, want %d", jobCost, 3*BillingPointScale)
+	const wantCost = 8_050_000 // (2*3 + 0.5*0.2 + 2*5) * 0.5 hours.
+	if jobCost != wantCost {
+		t.Fatalf("jobCost = %d, want %d", jobCost, wantCost)
 	}
-	if newTotalMicro != 4*BillingPointScale {
-		t.Fatalf("newTotalMicro = %d, want %d", newTotalMicro, 4*BillingPointScale)
+	if wantTotal := BillingPointScale + wantCost; newTotalMicro != wantTotal {
+		t.Fatalf("newTotalMicro = %d, want %d", newTotalMicro, wantTotal)
 	}
 }
 

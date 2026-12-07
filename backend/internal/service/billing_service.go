@@ -1202,6 +1202,10 @@ func calcJobCostMicroPoints(
 		if err != nil || amountRat.Sign() <= 0 {
 			continue
 		}
+		if name == v1.ResourceMemory {
+			// Memory quantities are bytes; the unit price is per GiB per hour.
+			amountRat.Quo(amountRat, big.NewRat(bytesPerGiB, 1))
+		}
 		line := new(big.Rat).Mul(amountRat, big.NewRat(price, 1))
 		line.Mul(line, durationRat)
 		total.Add(total, line)
