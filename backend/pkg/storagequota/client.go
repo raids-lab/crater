@@ -58,9 +58,13 @@ type Client struct {
 }
 
 func NewClient(baseURL, accessTokenSecret string) *Client {
+	token := strings.TrimSpace(os.Getenv(InternalTokenEnv))
+	if token == "" {
+		token = DeriveInternalToken(accessTokenSecret)
+	}
 	return &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		token:   DeriveInternalToken(accessTokenSecret),
+		token:   token,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},

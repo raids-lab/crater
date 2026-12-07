@@ -21151,6 +21151,9 @@ const docTemplate = `{
                 },
                 "pageContext": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext"
+                },
+                "pageRoute": {
+                    "type": "string"
                 }
             }
         },
