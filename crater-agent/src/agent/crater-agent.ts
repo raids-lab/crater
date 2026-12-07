@@ -98,6 +98,7 @@ export async function streamCraterTurn(
     },
     maxOutputTokens: 4_096,
     maxRetries: 0,
+    include: { rawChunks: true },
     prepareStep: ({ stepNumber, messages }) => {
       latestStepMessages = messages;
       const reason = budget.startStep(stepNumber);
@@ -173,6 +174,7 @@ export async function streamCraterTurn(
       toolChoice: "none",
       maxOutputTokens: 4_096,
       maxRetries: 0,
+      include: { rawChunks: true },
       abortSignal: budget.signal,
       onStepEnd: (step) => {
         budget.recordCompletedStep(step.toolCalls.length, false);

@@ -27,7 +27,7 @@ const source = await readFile(
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { getAgentResponseProgress: progress, getSavedAgentFailure } = await import(
+const { getAgentResponseProgress: progress, getSavedAgentProgress } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
 const statusSource = await readFile(
@@ -363,6 +363,21 @@ test('reasoning-only streams show processing without disclosing model reasoning'
   assert.equal(JSON.stringify(result).includes('private-model-reasoning'), false)
 })
 
+test('approved reasoning signals drive the thinking phase only while streaming', () => {
+  const reasoning = {
+    type: 'reasoning',
+    text: '',
+    state: 'streaming',
+    providerMetadata: { crater: { reasoningDisplay: true } },
+  }
+  assert.equal(progress([user, answer([reasoning])], 'streaming').phase, 'thinking')
+  assert.equal(progress([user, answer([reasoning])], 'ready', 'stopped').phase, 'stopped')
+  assert.equal(
+    progress([user, answer([{ ...reasoning, state: 'done' }])], 'streaming').phase,
+    'processing'
+  )
+})
+
 test('streaming text and automatic tools select the actual active phase', () => {
   assert.equal(progress([user, answer([text('streaming')])], 'streaming').phase, 'responding')
   for (const state of ['input-streaming', 'input-available']) {
@@ -459,13 +474,17 @@ test('restoring a failed reply keeps its reason with that reply after resending'
     run: { id: 'second-run', status: 'completed' },
   }
   const history = JSON.parse(JSON.stringify([user, failed, retryUser, retry]))
-  assert.deepEqual(getSavedAgentFailure(history[1]), {
+  assert.deepEqual(getSavedAgentProgress(history[1]), {
     phase: 'failed',
     messageID: failed.id,
     detail: 'Query failed. Please retry.',
   })
-  assert.equal(getSavedAgentFailure(history[3]), undefined)
-  assert.equal(getSavedAgentFailure(answer([text()])), undefined)
+  assert.equal(getSavedAgentProgress(history[3]), undefined)
+  assert.equal(getSavedAgentProgress(answer([text()])), undefined)
+  assert.deepEqual(getSavedAgentProgress({ ...retry, run: { status: 'canceled' } }), {
+    phase: 'stopped',
+    messageID: retry.id,
+  })
   assert.deepEqual(progress(history, 'ready', 'complete'), {
     phase: 'complete',
     messageID: retry.id,

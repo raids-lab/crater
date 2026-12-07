@@ -100,6 +100,38 @@ func TestAgentConversationLifecycleAndEditHistory(t *testing.T) {
 	}
 }
 
+func TestAgentConversationFiltersPrivateReasoningOnSaveAndReload(t *testing.T) {
+	t.Parallel()
+	db := newAgentConversationTestDB(t)
+	svc := NewAgentConversationService(db)
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	user := testAgentMessage("user", "user", "Read the version")
+	run, err := svc.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend, &user)
+	mustAgentTestNoError(t, err)
+	parts := json.RawMessage(`[
+		{"type":"reasoning","text":"PRIVATE_FIXTURE"},
+		{"type":"reasoning-file","url":"ENCRYPTED_FIXTURE"},
+		{"type":"reasoning","text":"Public summary","providerMetadata":{"crater":{"reasoningDisplay":true,"durationMs":123}}},
+		{"type":"text","text":"Final answer"}
+	]`)
+	mustAgentTestNoError(t, svc.CompleteRun(ctx, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
+		Status:  AgentRunStatusCompleted,
+		Message: &AgentUIMessage{ID: "assistant", Role: "assistant", Parts: parts},
+	}))
+	var stored model.AgentMessage
+	mustAgentTestNoError(t, db.Take(&stored, "id = ?", "assistant").Error)
+	if strings.Contains(string(stored.Parts), "_FIXTURE") {
+		t.Fatal("private reasoning was persisted")
+	}
+	stored.Parts = []byte(parts) // Model a record saved before reasoning was filtered.
+	projected := string(messageRecordToDTO(&stored).Parts)
+	if strings.Contains(projected, "_FIXTURE") || !strings.Contains(projected, "Public summary") ||
+		!strings.Contains(projected, "Final answer") {
+		t.Fatalf("unexpected projected history: %s", projected)
+	}
+}
+
 func TestAgentContinuationRequiresAcceptedNavigation(t *testing.T) {
 	s, id, scope := newAgentActionFixture(t)
 	answer := &AgentUIMessage{ID: "answer", Role: agentRoleAssistant}

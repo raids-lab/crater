@@ -31,6 +31,7 @@ import {
   generateFormProposal,
   isConfirmedFormNavigation,
 } from "../agent/form-assistance.js";
+import { publicReasoningStream } from "../agent/public-reasoning.js";
 import { buildModelContext } from "../model-context.js";
 import {
   agentIdentitySchema,
@@ -317,7 +318,8 @@ export function createChatRoutes(config: AgentConfig) {
     return createUIMessageStreamResponse({
       stream: withStreamErrorMessages(
         toUIMessageStream({
-          stream,
+          stream: publicReasoningStream(stream),
+          sendReasoning: true,
           originalMessages: messages,
           onError: (error) => publicErrorMessage(error),
           generateMessageId: generateId,

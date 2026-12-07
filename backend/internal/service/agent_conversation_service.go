@@ -595,13 +595,11 @@ func (s *AgentConversationService) CompleteRun(
 	if !isTerminalRunStatus(completion.Status) {
 		return bizerr.BadRequest.ParameterError.New("run status is invalid")
 	}
-	if completion.Message != nil && hasAgentMessageParts(completion.Message.Parts) {
-		if err := validateAgentUIMessage(completion.Message, agentRoleAssistant); err != nil {
-			return err
-		}
-	} else {
-		completion.Message = nil
+	message, err := publicAgentReply(completion.Message)
+	if err != nil {
+		return err
 	}
+	completion.Message = message
 	if completion.Status == AgentRunStatusCompleted && completion.Message == nil {
 		return bizerr.BadRequest.MissingParameter.New("completed Agent run requires an assistant message")
 	}
@@ -1214,12 +1212,66 @@ func messageRecordsToDTO(records []model.AgentMessage) []AgentUIMessage {
 }
 
 func messageRecordToDTO(record *model.AgentMessage) AgentUIMessage {
+	parts := cloneJSON(record.Parts)
+	if record.Role == agentRoleAssistant {
+		parts = publicAgentMessageParts(parts)
+	}
 	return AgentUIMessage{
 		ID:       record.ID,
 		Role:     record.Role,
-		Parts:    cloneJSON(record.Parts),
+		Parts:    parts,
 		Metadata: cloneJSON(record.Metadata),
 	}
+}
+
+func publicAgentReply(message *AgentUIMessage) (*AgentUIMessage, error) {
+	if message == nil || !hasAgentMessageParts(message.Parts) {
+		return nil, nil
+	}
+	if err := validateAgentUIMessage(message, agentRoleAssistant); err != nil {
+		return nil, err
+	}
+	public := *message
+	public.Parts = publicAgentMessageParts(message.Parts)
+	if !hasAgentMessageParts(public.Parts) {
+		return nil, nil
+	}
+	return &public, nil
+}
+
+// Legacy SDK responses can contain unmarked provider reasoning in saved history.
+// Only Runtime's display projection is allowed across the user-facing boundary.
+func publicAgentMessageParts(parts json.RawMessage) json.RawMessage {
+	var records []json.RawMessage
+	if err := json.Unmarshal(parts, &records); err != nil {
+		return json.RawMessage("[]")
+	}
+	public := records[:0]
+	for _, raw := range records {
+		var part struct {
+			Type             string          `json:"type"`
+			ProviderMetadata json.RawMessage `json:"providerMetadata"`
+		}
+		if json.Unmarshal(raw, &part) != nil || part.Type == "reasoning-file" {
+			continue
+		}
+		if part.Type == "reasoning" {
+			var metadata struct {
+				Crater struct {
+					ReasoningDisplay bool `json:"reasoningDisplay"`
+				} `json:"crater"`
+			}
+			if json.Unmarshal(part.ProviderMetadata, &metadata) != nil || !metadata.Crater.ReasoningDisplay {
+				continue
+			}
+		}
+		public = append(public, raw)
+	}
+	if len(public) == len(records) {
+		return parts
+	}
+	encoded, _ := json.Marshal(public)
+	return encoded
 }
 
 func (record *agentMessageWithRun) toDTO() AgentUIMessage {

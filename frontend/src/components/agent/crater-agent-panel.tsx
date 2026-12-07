@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { DefaultChatTransport, type UIMessage } from 'ai'
+import { DefaultChatTransport, type ReasoningUIPart, type UIMessage } from 'ai'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { HTTPError } from 'ky'
 import {
@@ -50,11 +50,12 @@ import type {
   AgentResourceContext,
 } from '@/components/agent/agent-context'
 import { AgentProgressCard } from '@/components/agent/agent-progress-card'
+import { AgentReasoning } from '@/components/agent/agent-reasoning'
 import {
   type AgentResponseOutcome,
   type AgentResponseProgress,
   getAgentResponseProgress,
-  getSavedAgentFailure,
+  getSavedAgentProgress,
 } from '@/components/agent/agent-response-progress'
 import {
   AgentToolCard,
@@ -118,6 +119,17 @@ const agentMarkdownComponents: Components = {
       </table>
     </div>
   ),
+}
+
+function AgentMarkdown({ children }: { children: string }) {
+  return (
+    <MarkdownRenderer
+      components={agentMarkdownComponents}
+      className="[&_h2]:text-foreground max-w-full min-w-0 space-y-3 leading-relaxed wrap-anywhere [&_h1]:mt-4 [&_h1]:text-xl [&_h2]:mt-4 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-sm [&_li]:my-1 [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:max-w-full [&_pre]:p-3 [&_pre]:text-xs [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:space-y-1 [&_ul]:pl-5"
+    >
+      {children}
+    </MarkdownRenderer>
+  )
 }
 
 type PendingConversationTitle = {
@@ -314,6 +326,34 @@ function isPendingConfirmationToolPart(part: AgentToolPart) {
   return isConfirmationToolPart(part) && part.state === 'input-available'
 }
 
+type AssistantBlock =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; part: ReasoningUIPart }
+  | { type: 'tools'; parts: AgentToolPart[] }
+  | { type: 'confirmation'; part: AgentToolPart }
+
+function assistantBlocks(parts: UIMessage['parts']): AssistantBlock[] {
+  const blocks: AssistantBlock[] = []
+  for (const part of parts) {
+    const previous = blocks.at(-1)
+    if (part.type === 'text' && part.text) {
+      if (previous?.type === 'text') previous.text += part.text
+      else blocks.push({ type: 'text', text: part.text })
+    } else if (
+      part.type === 'reasoning' &&
+      part.providerMetadata?.crater?.reasoningDisplay === true
+    ) {
+      blocks.push({ type: 'reasoning', part })
+    } else if (part.type.startsWith('tool-')) {
+      const tool = part as AgentToolPart
+      if (isConfirmationToolPart(tool)) blocks.push({ type: 'confirmation', part: tool })
+      else if (previous?.type === 'tools') previous.parts.push(tool)
+      else blocks.push({ type: 'tools', parts: [tool] })
+    }
+  }
+  return blocks
+}
+
 function confirmationLeadText(parts: readonly AgentToolPart[]) {
   for (const part of parts) {
     if (typeof part.input !== 'object' || part.input === null || Array.isArray(part.input)) continue
@@ -352,11 +392,12 @@ function ChatMessage({
   const toolParts = message.parts.filter((part): part is typeof part & AgentToolPart =>
     part.type.startsWith('tool-')
   )
-  const automaticToolParts = toolParts.filter((part) => !isConfirmationToolPart(part))
   const confirmationToolParts = toolParts.filter(isConfirmationToolPart)
   const fromUser = message.role === 'user'
-  const displayText = fromUser ? text : text || confirmationLeadText(confirmationToolParts)
-  if (!displayText && toolParts.length === 0 && !progress) return null
+  const blocks = fromUser ? [] : assistantBlocks(message.parts)
+  const confirmationText = !fromUser && !text ? confirmationLeadText(confirmationToolParts) : ''
+  const displayText = text || confirmationText
+  if (!displayText && blocks.length === 0 && !progress) return null
   const renderToolCard = (part: AgentToolPart, navigationBlocked = false) => (
     <AgentToolCard
       key={part.toolCallId}
@@ -426,33 +467,38 @@ function ChatMessage({
               : 'space-y-3 py-0.5'
           )}
         >
-          {!fromUser && progress && <AgentProgressCard progress={progress} />}
-          {!fromUser && automaticToolParts.length === 1 && renderToolCard(automaticToolParts[0])}
-          {!fromUser && automaticToolParts.length > 1 && (
-            <AgentToolGroup parts={automaticToolParts}>
-              {automaticToolParts.map((part) => renderToolCard(part))}
-            </AgentToolGroup>
+          {!fromUser && progress && progress.phase !== 'thinking' && (
+            <AgentProgressCard progress={progress} />
           )}
-          {fromUser ? (
-            <p className="wrap-anywhere whitespace-pre-wrap">{displayText}</p>
-          ) : displayText ? (
-            <MarkdownRenderer
-              components={agentMarkdownComponents}
-              className="[&_h2]:text-foreground max-w-full min-w-0 space-y-3 leading-relaxed wrap-anywhere [&_h1]:mt-4 [&_h1]:text-xl [&_h2]:mt-4 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-sm [&_li]:my-1 [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:max-w-full [&_pre]:p-3 [&_pre]:text-xs [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:space-y-1 [&_ul]:pl-5"
-            >
-              {displayText}
-            </MarkdownRenderer>
-          ) : null}
-          {!fromUser && confirmationToolParts.length > 0 && (
-            <div className="space-y-2">
-              {confirmationToolParts.map((part) =>
-                renderToolCard(
-                  part,
-                  isAgentNavigationBlocked(confirmationToolParts, part.toolCallId)
+          {fromUser && <p className="wrap-anywhere whitespace-pre-wrap">{displayText}</p>}
+          {confirmationText && <AgentMarkdown>{confirmationText}</AgentMarkdown>}
+          {blocks.map((block, index) => {
+            switch (block.type) {
+              case 'text':
+                return <AgentMarkdown key={index}>{block.text}</AgentMarkdown>
+              case 'reasoning':
+                return (
+                  <AgentReasoning
+                    key={index}
+                    part={block.part}
+                    thinking={progress?.phase === 'thinking' && block.part.state === 'streaming'}
+                  />
                 )
-              )}
-            </div>
-          )}
+              case 'confirmation':
+                return renderToolCard(
+                  block.part,
+                  isAgentNavigationBlocked(confirmationToolParts, block.part.toolCallId)
+                )
+              case 'tools':
+                return block.parts.length === 1 ? (
+                  renderToolCard(block.parts[0])
+                ) : (
+                  <AgentToolGroup key={index} parts={block.parts}>
+                    {block.parts.map((part) => renderToolCard(part))}
+                  </AgentToolGroup>
+                )
+            }
+          })}
         </div>
         <div
           className={cn(
@@ -1512,7 +1558,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     user={user}
                     busy={busy}
                     progress={
-                      getSavedAgentFailure(message) ??
+                      getSavedAgentProgress(message) ??
                       (responseProgress?.messageID === message.id ? responseProgress : undefined)
                     }
                     editing={message.id === editingMessageID}

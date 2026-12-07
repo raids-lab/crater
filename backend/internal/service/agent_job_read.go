@@ -136,7 +136,7 @@ func projectAgentContainers(spec []v1.Container, statuses []v1.ContainerStatus) 
 			item.Ready, item.Restarts = &status.Ready, status.RestartCount
 			switch {
 			case status.State.Running != nil:
-				item.State = "running" //nolint:goconst // Kubernetes container state, independent of Agent run state.
+				item.State = "running"
 			case status.State.Waiting != nil:
 				item.State, item.Reason = "waiting", agentPodStateReason(status.State.Waiting.Reason)
 			case status.State.Terminated != nil:

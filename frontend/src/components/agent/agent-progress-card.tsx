@@ -23,7 +23,9 @@ import { cn } from '@/lib/utils'
 export function AgentProgressCard({ progress }: { progress: AgentResponseProgress }) {
   const { t } = useTranslation()
   if (progress.phase === 'complete') return null
-  const active = ['waiting', 'processing', 'tools', 'responding'].includes(progress.phase)
+  const active = ['waiting', 'processing', 'thinking', 'tools', 'responding'].includes(
+    progress.phase
+  )
   const Icon = active
     ? LoaderCircleIcon
     : progress.phase === 'failed' || progress.phase === 'stopped'
@@ -31,7 +33,7 @@ export function AgentProgressCard({ progress }: { progress: AgentResponseProgres
       : CircleEllipsisIcon
 
   return (
-    <div
+    <span
       role="status"
       className={cn(
         'text-muted-foreground flex min-w-0 items-start gap-2 py-1 text-xs',
@@ -46,6 +48,6 @@ export function AgentProgressCard({ progress }: { progress: AgentResponseProgres
         {t(`craterAgent.progress.phase.${progress.phase}`)}
         {progress.detail && <span className="mt-0.5 block">{progress.detail}</span>}
       </span>
-    </div>
+    </span>
   )
 }

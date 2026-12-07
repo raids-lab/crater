@@ -23,12 +23,17 @@ type Call = [string, Record<string, unknown>];
 const internalToken = "isolated-test-internal-token-value";
 const runId = "d351c5d6-7c0e-4188-bcfb-c649637bb6b2";
 
-function emitModel(response: ServerResponse, reply: string | Call[]) {
+function emitModel(
+  response: ServerResponse,
+  reply: string | Call[],
+  opening: object[] = [],
+) {
   response.setHeader("Content-Type", "text/event-stream");
   const write = (delta: object, finish_reason: string | null) =>
     response.write(
       `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
     );
+  for (const delta of opening) write(delta, null);
   if (typeof reply === "string") {
     if (reply) write({ content: reply }, null);
   } else {
@@ -186,6 +191,77 @@ function assertNoTools(request: ModelRequest | undefined) {
     request.tool_choice === "none" || request.tool_choice === undefined,
   );
 }
+
+void test("public reasoning uses typed summaries and native boundaries while private parts stay off the UI and history", async (t) => {
+  const env = await fixture(t, (step, request, response) => {
+    if (step === 1) {
+      const summary = (text: string) => ({
+        reasoning_details: [{ type: "reasoning.summary", summary: text }],
+      });
+      emitModel(
+        response,
+        [["get_platform_info", {}]],
+        [
+          { reasoning_content: "RAW_PRIVATE_REASONING_FIXTURE" },
+          {
+            reasoning_details: [
+              { type: "reasoning.encrypted", data: "ENCRYPTED_FIXTURE" },
+            ],
+          },
+          summary("I identified the current platform settings. "),
+          summary("Authorization: Bear"),
+          summary("er PRIVATE_CREDENTIAL_FIXTURE. "),
+          summary("I will check the running version."),
+        ],
+      );
+      return;
+    }
+    assert.doesNotMatch(
+      JSON.stringify(request.messages),
+      /I identified the current platform/,
+    );
+    return "The version was checked.";
+  });
+  const wire = await (await env.chat()).text();
+  assert.match(wire, /I identified the current platform settings/);
+  assert.match(wire, /I will check the running version/);
+  assert.doesNotMatch(
+    wire,
+    /RAW_PRIVATE_REASONING_FIXTURE|ENCRYPTED_FIXTURE|PRIVATE_CREDENTIAL_FIXTURE/,
+  );
+  assert.ok(
+    wire.indexOf('"type":"reasoning-end"') <
+      wire.indexOf('"type":"tool-input-available"'),
+  );
+  assert.ok(
+    wire.indexOf('"type":"tool-output-available"') <
+      wire.lastIndexOf('"type":"text-start"'),
+  );
+  const message = env.completions[0]?.message;
+  assert.ok(message);
+  assert.equal(
+    message.parts.filter(({ type }) => type === "reasoning").length,
+    1,
+  );
+  assert.match(
+    JSON.stringify(message),
+    /"reasoningDisplay":true,"durationMs":\d+/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(message),
+    /RAW_PRIVATE_REASONING_FIXTURE|ENCRYPTED_FIXTURE|PRIVATE_CREDENTIAL_FIXTURE/,
+  );
+  const followup = await env.chat({}, undefined, [
+    {
+      id: "q",
+      role: "user",
+      parts: [{ type: "text", text: "Read resources" }],
+    },
+    message,
+    { id: "q2", role: "user", parts: [{ type: "text", text: "Thanks" }] },
+  ]);
+  assert.doesNotMatch(await followup.text(), /reasoning-start|reasoning-delta/);
+});
 
 void test("dataset download follow-up fetches the same public task again", async (t) => {
   const name = "vidore/esg_reports_v2";

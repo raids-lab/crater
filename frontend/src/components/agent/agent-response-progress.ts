@@ -22,6 +22,7 @@ export type AgentProgressPhase =
   | AgentResponseOutcome
   | 'waiting'
   | 'processing'
+  | 'thinking'
   | 'tools'
   | 'responding'
   | 'confirmation'
@@ -32,9 +33,14 @@ export type AgentResponseProgress = {
   detail?: string
 }
 
-export function getSavedAgentFailure(message: AgentChatMessage): AgentResponseProgress | undefined {
-  if (message.role !== 'assistant' || message.run?.status !== 'failed') return undefined
-  return { phase: 'failed', messageID: message.id, detail: message.run.error }
+export function getSavedAgentProgress(
+  message: AgentChatMessage
+): AgentResponseProgress | undefined {
+  if (message.role !== 'assistant') return undefined
+  if (message.run?.status === 'canceled') return { phase: 'stopped', messageID: message.id }
+  if (message.run?.status === 'failed') {
+    return { phase: 'failed', messageID: message.id, detail: message.run.error }
+  }
 }
 
 const confirmationTools = new Set([
@@ -77,12 +83,25 @@ export function getAgentResponseProgress(
     }
   }
   const streamingText = parts.some((part) => part.type === 'text' && part.state === 'streaming')
+  const streamingReasoning = parts.some(
+    (part) =>
+      part.type === 'reasoning' &&
+      part.state === 'streaming' &&
+      part.providerMetadata?.crater?.reasoningDisplay === true
+  )
   let phase: AgentProgressPhase
   if (status === 'error' || (!generating && outcome === 'failed')) phase = 'failed'
   else if (!generating && outcome === 'stopped') phase = 'stopped'
   else if (status === 'submitted') phase = 'waiting'
   else if (status === 'streaming') {
-    phase = runningTools > 0 ? 'tools' : streamingText ? 'responding' : 'processing'
+    phase =
+      runningTools > 0
+        ? 'tools'
+        : streamingText
+          ? 'responding'
+          : streamingReasoning
+            ? 'thinking'
+            : 'processing'
   } else phase = pendingConfirmation ? 'confirmation' : 'complete'
 
   return {
