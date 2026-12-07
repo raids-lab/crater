@@ -12,6 +12,7 @@ const toolNameKeys: Record<string, string> = {
   get_cluster_capacity: 'craterAgent.toolName.clusterCapacity',
   get_gpu_utilization: 'craterAgent.toolName.gpuUtilization',
   get_job_resource_metrics: 'craterAgent.toolName.jobResourceMetrics',
+  get_node_network_metrics: 'craterAgent.toolName.nodeNetworkMetrics',
   get_job_logs: 'craterAgent.toolName.jobLogs',
   get_account_queue: 'craterAgent.toolName.accountQueue',
   get_resource_quota: 'craterAgent.toolName.resourceQuota',

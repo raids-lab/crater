@@ -252,6 +252,7 @@ export function DataTablePagination<TData>({
     <div
       className={cn(
         'flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
+        '[body:has([data-crater-agent-launcher])_&]:pe-20',
         className
       )}
     >

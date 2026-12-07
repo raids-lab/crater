@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"regexp"
 	"slices"
@@ -30,21 +31,30 @@ const (
 )
 
 type AgentJobMetrics struct {
-	JobName    string               `json:"jobName"`
-	Source     string               `json:"source"`
-	ObservedAt time.Time            `json:"observedAt"`
-	From       *time.Time           `json:"from,omitempty"`
-	To         *time.Time           `json:"to,omitempty"`
-	Status     string               `json:"status"`
-	Requests   map[string]string    `json:"jobRequests"`
-	Profile    *monitor.ProfileData `json:"profile,omitempty"`
-	Pods       []string             `json:"pods,omitempty"`
-	Truncated  bool                 `json:"truncated"`
+	JobName       string               `json:"jobName"`
+	Source        string               `json:"source"`
+	ObservedAt    time.Time            `json:"observedAt"`
+	From          *time.Time           `json:"from,omitempty"`
+	To            *time.Time           `json:"to,omitempty"`
+	Status        string               `json:"status"`
+	Requests      map[string]string    `json:"jobRequests"`
+	Profile       *monitor.ProfileData `json:"profile,omitempty"`
+	Trend         *monitor.MetricTrend `json:"trend,omitempty"`
+	Pods          []string             `json:"pods,omitempty"`
+	Truncated     bool                 `json:"truncated"`
+	NetworkShared bool                 `json:"networkShared,omitempty"`
+}
+
+type AgentJobMetricOptions struct {
+	Pod       string
+	Window    time.Duration
+	FromStart bool
+	Metrics   []string
 }
 
 func (s *AgentJobDiagnosticService) GetResourceMetrics(
 	ctx context.Context, claims *AgentContextClaims, source monitor.PrometheusInterface,
-	name, podName string, window time.Duration,
+	name string, options AgentJobMetricOptions,
 ) (*AgentJobMetrics, error) {
 	job, err := s.getAuthorizedJob(ctx, claims.UserID, claims.AccountID, claims.IdentityScope, name)
 	if err != nil {
@@ -55,13 +65,13 @@ func (s *AgentJobDiagnosticService) GetResourceMetrics(
 		JobName: job.JobName, Source: "Prometheus", ObservedAt: now, Status: agentEvidenceUnavailable,
 		Requests: agentResourceStrings(job.Resources.Data()),
 	}
-	if window == 0 && podName == "" && useStoredAgentProfile(job, result) {
+	if useStoredAgentProfile(job, result, options) {
 		return result, nil
 	}
 	if source == nil || job.RunningTimestamp.IsZero() {
 		return result, nil
 	}
-	pods, truncated, err := s.agentJobPods(ctx, job, podName)
+	pods, truncated, err := s.agentJobPods(ctx, job, options.Pod)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +82,14 @@ func (s *AgentJobDiagnosticService) GetResourceMetrics(
 	if len(result.Pods) == 0 {
 		return result, nil
 	}
-	if window == 0 {
-		window = 15 * time.Minute
+	if options.Window == 0 {
+		options.Window = 15 * time.Minute
 	}
-	start, end := agentMetricsWindow(job, now, window)
+	start, end := agentMetricsWindow(job, now, options.Window, options.FromStart)
 	result.From, result.To = &start, &end
+	if len(options.Metrics) > 0 {
+		return queryAgentJobTrend(ctx, source, result, pods, options.Metrics, start, end)
+	}
 	profile, err := source.QueryProfileDataContext(ctx, pods[0].Namespace, result.Pods, start, end)
 	if err != nil {
 		return nil, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "job monitoring query failed")
@@ -87,10 +100,56 @@ func (s *AgentJobDiagnosticService) GetResourceMetrics(
 	return result, nil
 }
 
-func agentMetricsWindow(job *model.Job, now time.Time, window time.Duration) (start, end time.Time) {
+func queryAgentJobTrend(
+	ctx context.Context, source monitor.PrometheusInterface, result *AgentJobMetrics,
+	pods []v1.Pod, metrics []string, start, end time.Time,
+) (*AgentJobMetrics, error) {
+	coverageLimited := result.Truncated
+	for i := range pods {
+		if launched := pods[i].CreationTimestamp.Time; launched.After(start) {
+			start, coverageLimited = launched, true
+		}
+	}
+	if !end.After(start) {
+		return result, nil
+	}
+	// Host-network Pods share interface counters with the node.
+	hostNetwork := slices.ContainsFunc(pods, func(pod v1.Pod) bool { return pod.Spec.HostNetwork })
+	if hostNetwork {
+		requested := len(metrics)
+		metrics = slices.DeleteFunc(slices.Clone(metrics), monitor.IsNetworkTrafficMetric)
+		result.NetworkShared = requested != len(metrics)
+		coverageLimited = coverageLimited || result.NetworkShared
+		if len(metrics) == 0 {
+			return result, nil
+		}
+	}
+	trend, err := source.QueryJobMetricTrends(ctx, pods[0].Namespace, result.Pods, metrics, start, end)
+	if errors.Is(err, monitor.ErrUnknownJobMetric) {
+		return nil, bizerr.BadRequest.ParameterError.New("unknown job monitoring metric")
+	}
+	if err != nil {
+		return nil, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "job monitoring query failed")
+	}
+	result.Trend, result.Status = trend, trend.Status
+	result.From, result.To = &trend.From, &trend.To
+	if coverageLimited && result.Status == AgentEvidenceAvailable {
+		result.Status = monitor.MetricTrendPartial
+	}
+	return result, nil
+}
+
+func agentMetricsWindow(job *model.Job, now time.Time, window time.Duration, fromStart bool) (start, end time.Time) {
 	end = now
 	if !job.CompletedTimestamp.IsZero() && job.CompletedTimestamp.Before(now) {
 		end = job.CompletedTimestamp
+	}
+	if fromStart {
+		start = job.RunningTimestamp
+		if firstWindow := start.Add(window); firstWindow.Before(end) {
+			end = firstWindow
+		}
+		return start, end
 	}
 	start = end.Add(-window)
 	if start.Before(job.RunningTimestamp) {
@@ -99,7 +158,10 @@ func agentMetricsWindow(job *model.Job, now time.Time, window time.Duration) (st
 	return start, end
 }
 
-func useStoredAgentProfile(job *model.Job, result *AgentJobMetrics) bool {
+func useStoredAgentProfile(job *model.Job, result *AgentJobMetrics, options AgentJobMetricOptions) bool {
+	if options.Window != 0 || options.Pod != "" || options.FromStart || len(options.Metrics) != 0 {
+		return false
+	}
 	if job.ProfileData == nil || job.ProfileData.Data() == nil {
 		return false
 	}

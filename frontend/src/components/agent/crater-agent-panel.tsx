@@ -1402,6 +1402,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         <SheetTrigger asChild>
           <Button
             aria-label={t('craterAgent.open')}
+            data-crater-agent-launcher=""
             className="fixed right-6 bottom-6 z-40 size-14 rounded-full shadow-xl"
             size="icon"
           >

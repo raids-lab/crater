@@ -16,29 +16,61 @@ export const monitoringTools = {
         .optional(),
       windowSeconds: z.int().min(60).max(900).default(300),
     }),
-    path: ({ nodes, device, windowSeconds }) => {
-      const params = new URLSearchParams({
-        windowSeconds: String(windowSeconds),
-      });
-      if (device !== undefined) params.set("device", device);
-      for (const node of [...new Set(nodes)].sort())
-        params.append("node", node);
-      return `/api/agent/gpu-utilization?${params.toString()}`;
-    },
+    path: ({ nodes, device, windowSeconds }) =>
+      queryPath("gpu-utilization", {
+        windowSeconds,
+        device,
+        node: [...new Set(nodes)].sort(),
+      }),
   }),
   get_job_resource_metrics: readTool({
     account: "user",
     timeoutMs: 45_000,
     description:
-      "Read an authorized job's resource requests and observed CPU cores, memory MiB, GPU utilization ratio (0–1), and GPU memory MiB. A stored profile describes a historical window; live-window results are aggregates across observed samples. Absent metrics are unknown.",
+      "Read metrics for an authorized job or Pod. Without metrics, return the stored profile for history when available or an aggregate over the recent window (default 15 minutes, maximum four hours). Set fromStart=true with windowSeconds for a window beginning at execution start. To draw a chart or read Pod network throughput, request up to four named metrics. Return the observed window, numeric samples, summaries and gaps. Null samples are gaps. networkShared means Pod network counters cannot be attributed because a selected Pod uses host networking. Never attribute node-only RDMA counters to a job.",
     inputSchema: z.object({
       jobName: resourceNameSchema,
       pod: resourceNameSchema.optional(),
       windowSeconds: z.int().min(60).max(14_400).optional(),
+      fromStart: z.boolean().optional(),
+      metrics: z
+        .array(
+          z.enum([
+            "cpu",
+            "memory",
+            "gpu_util",
+            "gpu_memory",
+            "gpu_sm_active",
+            "gpu_sm_occupancy",
+            "gpu_tensor_active",
+            "gpu_dram_active",
+            "network_rx",
+            "network_tx",
+          ]),
+        )
+        .min(1)
+        .max(4)
+        .optional(),
     }),
-    path: ({ jobName, pod, windowSeconds }) =>
+    path: ({ jobName, pod, windowSeconds, fromStart, metrics }) =>
       queryPath(`jobs/${encodeURIComponent(jobName)}/resource-metrics`, {
         pod,
+        windowSeconds,
+        fromStart: fromStart === true ? true : undefined,
+        metric: metrics ? [...new Set(metrics)].sort() : undefined,
+      }),
+  }),
+  get_node_network_metrics: readTool({
+    feature: "monitoring",
+    timeoutMs: 40_000,
+    description:
+      "Read a Kubernetes node's Prometheus time series for network interface and InfiniBand/RDMA receive and transmit throughput. Rates sum the available interface or RDMA port counters. Node interfaces can include virtual interfaces. Results describe the node and cannot establish any job's RDMA usage. Missing samples are unknown.",
+    inputSchema: z.object({
+      nodeName: resourceNameSchema,
+      windowSeconds: z.int().min(60).max(14_400).default(900),
+    }),
+    path: ({ nodeName, windowSeconds }) =>
+      queryPath(`nodes/${encodeURIComponent(nodeName)}/network-metrics`, {
         windowSeconds,
       }),
   }),

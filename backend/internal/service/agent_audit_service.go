@@ -319,7 +319,8 @@ func auditToolName(kind string) string {
 	switch kind {
 	case "tool-list_jobs", "tool-get_job_diagnostic_snapshot", "tool-get_job_diagnostic_snapshots",
 		"tool-get_job_scheduling_diagnosis", "tool-list_nodes", "tool-get_node_capacity", "tool-get_cluster_capacity",
-		"tool-get_gpu_utilization", "tool-get_job_resource_metrics", "tool-get_job_logs", "tool-get_account_queue",
+		"tool-get_gpu_utilization", "tool-get_job_resource_metrics", "tool-get_node_network_metrics",
+		"tool-get_job_logs", "tool-get_account_queue",
 		"tool-get_resource_quota", "tool-get_node_health", "tool-list_models", "tool-list_datasets", "tool-list_images",
 		"tool-get_storage_quota", "tool-get_job_detail", "tool-find_job_by_pod", "tool-list_job_pods",
 		"tool-check_job_admission", "tool-estimate_job_cost", "tool-list_job_templates", "tool-get_job_template",

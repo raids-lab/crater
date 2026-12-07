@@ -7,7 +7,12 @@ import { MarkdownRenderer } from '@/components/form/markdown-renderer'
 import { cn } from '@/lib/utils'
 
 import { AgentReasoning } from './agent-reasoning'
-import { AgentToolGroup, type AgentToolPart, isAgentConfirmationTool } from './agent-tool-card'
+import {
+  AgentToolGroup,
+  type AgentToolPart,
+  isAgentConfirmationTool,
+  isAgentMetricTrend,
+} from './agent-tool-card'
 
 const markdownComponents: Components = {
   table: ({ children, className, ...props }) => (
@@ -41,7 +46,7 @@ type AssistantBlock =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; part: ReasoningUIPart }
   | { type: 'tools'; parts: AgentToolPart[] }
-  | { type: 'confirmation'; part: AgentToolPart }
+  | { type: 'tool'; part: AgentToolPart }
 
 export function agentAssistantBlocks(parts: UIMessage['parts']): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
@@ -57,7 +62,8 @@ export function agentAssistantBlocks(parts: UIMessage['parts']): AssistantBlock[
       blocks.push({ type: 'reasoning', part })
     } else if (part.type.startsWith('tool-')) {
       const tool = part as AgentToolPart
-      if (isAgentConfirmationTool(tool.type)) blocks.push({ type: 'confirmation', part: tool })
+      if (isAgentConfirmationTool(tool.type) || isAgentMetricTrend(tool))
+        blocks.push({ type: 'tool', part: tool })
       else if (previous?.type === 'tools') previous.parts.push(tool)
       else blocks.push({ type: 'tools', parts: [tool] })
     }
@@ -88,7 +94,7 @@ export function AgentAssistantContent({
             thinking={thinking && block.part.state === 'streaming'}
           />
         )
-      case 'confirmation':
+      case 'tool':
         return renderTool(block.part)
       case 'tools':
         return block.parts.length === 1 ? (

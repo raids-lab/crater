@@ -16,11 +16,15 @@ export const pageSchema = {
 
 export function queryPath(
   path: string,
-  params: Record<string, string | number | boolean | undefined>,
+  params: Record<string, string | number | boolean | string[] | undefined>,
 ) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") query.set(key, String(value));
+    if (Array.isArray(value)) {
+      for (const entry of value) query.append(key, entry);
+    } else if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
   }
   return query.size
     ? `/api/agent/${path}?${query.toString()}`

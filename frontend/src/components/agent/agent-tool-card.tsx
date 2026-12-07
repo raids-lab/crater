@@ -11,7 +11,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -48,6 +48,20 @@ export function isAgentConfirmationTool(type: string) {
     type === 'tool-propose_form_patch'
   )
 }
+
+export function isAgentMetricTrend(part: AgentToolPart) {
+  const { type, output } = part
+  if (type !== 'tool-get_job_resource_metrics' && type !== 'tool-get_node_network_metrics')
+    return false
+  return (
+    part.state === 'output-available' &&
+    isRecord(output) &&
+    isRecord(output.data) &&
+    isRecord(output.data.trend)
+  )
+}
+
+const AgentMetricChart = lazy(() => import('./agent-metric-chart'))
 
 export function confirmedAgentJobName(part: AgentToolPart) {
   if (part.type !== 'tool-navigate_to_job_detail' || part.state !== 'output-available') return
@@ -297,6 +311,7 @@ export function AgentToolCard({
       input={part.input}
       output={part.output}
       errorText={errorText}
+      trend={isAgentMetricTrend(part)}
     />
   )
 }
@@ -329,6 +344,7 @@ export function AgentRecordedToolCard({
       input={part.input}
       output={part.output}
       errorText={part.errorText || stringValue(output.error)}
+      trend={isAgentMetricTrend(part)}
     >
       {isAgentConfirmationTool(part.type) && part.state === 'output-available' && (
         <ToolResult accepted={output.status === 'accepted'} type={part.type} />
@@ -399,6 +415,7 @@ function ToolFrame({
   input,
   output,
   errorText,
+  trend = false,
   children,
 }: {
   toolName?: string
@@ -408,6 +425,7 @@ function ToolFrame({
   input?: unknown
   output?: unknown
   errorText?: string
+  trend?: boolean
   children?: React.ReactNode
 }) {
   const { t } = useTranslation()
@@ -415,7 +433,7 @@ function ToolFrame({
   const reused = isRecord(output) && output.executionStatus === 'reused'
   const label = statusLabel ?? toolStatusLabel(status, t, reused)
 
-  return (
+  const card = (
     <Collapsible
       open={open}
       onOpenChange={setOpen}
@@ -456,6 +474,17 @@ function ToolFrame({
         </div>
       </CollapsibleContent>
     </Collapsible>
+  )
+
+  if (!trend) return card
+
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Suspense>
+        <AgentMetricChart output={output} />
+      </Suspense>
+      {card}
+    </div>
   )
 }
 

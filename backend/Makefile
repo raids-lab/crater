@@ -188,7 +188,9 @@ AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/
 .PHONY: test-agent-tools
 test-agent-tools: ## Test Agent services without loading cluster configuration.
 	go test $(AGENT_SERVICE_TEST_FILES)
+	go test ./internal/service -run '^TestAgent(ResourceMetrics|JobTrend)'
 	go test ./pkg/jobevents
+	go test ./pkg/monitor -run '^Test(JobMetricTrends|NodeNetworkTrend)'
 	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-agent-audit-postgres

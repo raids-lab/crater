@@ -55,6 +55,7 @@ func agentResourceName(name string) bool {
 func (mgr *AgentMgr) registerCoreTools(g *gin.RouterGroup) {
 	g.GET("/gpu-utilization", agentQuery(mgr, mgr.agentGPUUtilization))
 	g.GET("/jobs/:name/resource-metrics", agentQuery(mgr, mgr.agentJobMetrics))
+	g.GET("/nodes/:name/network-metrics", agentQuery(mgr, mgr.agentNodeNetworkMetrics))
 	g.GET("/jobs/:name/logs", agentQuery(mgr, mgr.agentJobLogs))
 	g.GET("/account-queue", agentQuery(mgr, mgr.agentJobQueue))
 	g.GET("/resource-quota", agentQuery(mgr, mgr.agentResourceQuota))
@@ -84,8 +85,10 @@ func (mgr *AgentMgr) agentGPUUtilization(c *gin.Context, claims *service.AgentCo
 }
 
 type agentJobMetricsQuery struct {
-	Pod           string `form:"pod" binding:"max=253"`
-	WindowSeconds int    `form:"windowSeconds" binding:"min=0,max=14400"`
+	Pod           string   `form:"pod" binding:"max=253"`
+	WindowSeconds int      `form:"windowSeconds" binding:"min=0,max=14400"`
+	FromStart     bool     `form:"fromStart"`
+	Metrics       []string `form:"metric" binding:"max=4,unique,dive,required,max=24"`
 }
 
 func (mgr *AgentMgr) agentJobMetrics(c *gin.Context, claims *service.AgentContextClaims, options agentJobMetricsQuery) (any, error) {
@@ -93,7 +96,19 @@ func (mgr *AgentMgr) agentJobMetrics(c *gin.Context, claims *service.AgentContex
 		return nil, bizerr.BadRequest.ParameterError.New("invalid pod name")
 	}
 	return mgr.diagnostics.GetResourceMetrics(c.Request.Context(), claims, mgr.agentMonitor,
-		c.Param("name"), options.Pod, time.Duration(options.WindowSeconds)*time.Second)
+		c.Param("name"), service.AgentJobMetricOptions{
+			Pod: options.Pod, Window: time.Duration(options.WindowSeconds) * time.Second,
+			FromStart: options.FromStart, Metrics: options.Metrics,
+		})
+}
+
+type agentNodeNetworkQuery struct {
+	WindowSeconds int `form:"windowSeconds,default=900" binding:"min=60,max=14400"`
+}
+
+func (mgr *AgentMgr) agentNodeNetworkMetrics(c *gin.Context, _ *service.AgentContextClaims, options agentNodeNetworkQuery) (any, error) {
+	return mgr.platformRead.GetNodeNetworkMetrics(c.Request.Context(), mgr.agentMonitor,
+		c.Param("name"), time.Duration(options.WindowSeconds)*time.Second)
 }
 
 type agentJobLogsQuery struct {

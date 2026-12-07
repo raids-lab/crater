@@ -23,6 +23,8 @@ type PrometheusInterface interface {
 
 	QueryGPUReadings(ctx context.Context, nodes []string, device string, since time.Duration, at time.Time) ([]GPUReading, error)
 
+	QueryNodeNetworkTrends(ctx context.Context, addresses []string, from, to time.Time) (*MetricTrend, error)
+
 	// QueryNodeGPUPodMapping queries the GPU-Pod mapping for a specific node
 	// Returns a map where key is GPU ID and value is NodeGPUUtil containing pod info
 	QueryNodeGPUPodMapping(nodeName string) map[string]NodeGPUUtil
@@ -61,6 +63,8 @@ type PrometheusInterface interface {
 
 	// QueryProfileDataContext returns nil, nil when no samples are available.
 	QueryProfileDataContext(ctx context.Context, namespace string, podNames []string, from, to time.Time) (*ProfileData, error)
+
+	QueryJobMetricTrends(ctx context.Context, namespace string, podNames, metrics []string, from, to time.Time) (*MetricTrend, error)
 
 	GetPodOwner(podName string) string
 
