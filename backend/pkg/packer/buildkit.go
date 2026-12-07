@@ -261,6 +261,7 @@ func dockerfileJob(data *BuildKitReq, buildkitContainer []corev1.Container, volu
 			AnnotationKeySource:      string(data.BuildSource),
 			AnnotationKeyTemplate:    data.Template,
 			AnnotationKeyArchs:       string(archString),
+			AnnotationKeyClientInfo:  clientInfoAnnotation(data.ClientInfo),
 		},
 	}
 	jobSpec := batchv1.JobSpec{

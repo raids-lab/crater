@@ -154,6 +154,16 @@ func DecodeClientInfo(raw []byte) *ClientInfo {
 	return &info
 }
 
+// EncodeClientInfo serializes normalized metadata for persistence or Job
+// annotations. The result is nil only if JSON encoding fails.
+func EncodeClientInfo(info ClientInfo) []byte {
+	data, err := json.Marshal(NormalizeClientInfo(info))
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
 // NormalizeClientInfo clamps metadata to the supported shape.
 func NormalizeClientInfo(info ClientInfo) ClientInfo {
 	info.Type = normalizeClientType(info.Type)

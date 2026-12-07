@@ -19717,6 +19717,9 @@ const docTemplate = `{
                 "category": {
                     "type": "string"
                 },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -21549,6 +21552,9 @@ const docTemplate = `{
                 },
                 "buildSource": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildSource"
+                },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },
                 "createdAt": {
                     "type": "string"
