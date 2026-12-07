@@ -1,8 +1,11 @@
 import { Banner } from 'fumadocs-ui/components/banner'
 import { getTranslations } from 'next-intl/server'
+import manifest from '../../docs-versions.json'
+import { docsBuildContext } from '@/lib/docs-routing.mjs'
 
 export async function EmbeddedDocsNotice({ lang }: { lang: string }) {
-  if (process.env.CRATER_DOCS_EMBEDDED !== 'true') {
+  const context = docsBuildContext(manifest)
+  if (!context.embedded) {
     return null
   }
 
@@ -17,6 +20,9 @@ export async function EmbeddedDocsNotice({ lang }: { lang: string }) {
       className="border-b"
     >
       <p>
+        {context.missingSnapshot
+          ? t('missingSnapshot', { version: context.requestedVersion!, fallback: context.entryVersion })
+          : t('buildVersion', { version: context.appVersion!, docs: context.entryVersion })}{' '}
         {t('description')}{' '}
         <a
           href={`https://raids-lab.github.io/crater/${lang}/`}

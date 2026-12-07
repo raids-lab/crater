@@ -5,7 +5,7 @@ description: "Crater プラットフォーム Helm Chart の詳細な設定パ�
 
 <ChartBadge />
 
-Crater は Kubernetes 向けに設計された総合的な AI 開発プラットフォームであり、GPU リソース管理、コンテナ化された開発環境、およびワークフローのオーケストレーション機能を提供します。本ドキュメントでは、Helm を使用して Crater をデプロイする際の設定可能なすべての項目について詳しく説明します。
+Crater は Kubernetes 向けに設計された総合的な AI 開発プラットフォームであり、GPU リソース管理、コンテナ化された開発環境、およびワークフローのオーケストレーション機能を提供します。このページは主要な設定項目をまとめたガイドであり、`charts/crater/values.yaml` から自動生成された完全なパラメータリファレンスは [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) を参照してください。
 
 **プロジェクトホームページ：** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
@@ -15,9 +15,11 @@ Crater は Kubernetes 向けに設計された総合的な AI 開発プラット
 | ---- | ------ | --- |
 | RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
 
-## ソースコード
+## ソースコードと完全リファレンス
 
-* [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+* 自動生成された完全リファレンス：[`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* デフォルト設定ファイル：[`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart ディレクトリ：[https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
 
 ## 基本設定 (Global Values)
 
@@ -114,8 +116,8 @@ Crater は Kubernetes 向けに設計された総合的な AI 開発プラット
 | backendConfig.auth.ldap.uid.rid.offset | int | `10000` | source が `rid` の場合の UID/GID 計算オフセット（UID/GID = RID + offset） |
 | backendConfig.auth.ldap.uid.rid.sidAttribute | string | `"objectSid"` | source が `rid` の場合、ユーザーのバイナリ SID を格納する LDAP 属性名（UID 計算に使用） |
 | backendConfig.auth.ldap.uid.rid.pgidAttribute | string | `"primaryGroupID"` | source が `rid` の場合、主グループ RID を格納する LDAP 属性名（GID 計算に使用） |
-| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `""` | source が `ldap` の場合の UID 属性名 |
-| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `""` | source が `ldap` の場合の GID 属性名 |
+| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `"uidNumber"` | source が `ldap` の場合の UID 属性名 |
+| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `"gidNumber"` | source が `ldap` の場合の GID 属性名 |
 | backendConfig.auth.normal.allowRegister | bool | `true` | プラットフォームでの直接登録を許可するかどうか |
 | backendConfig.auth.normal.allowLogin | bool | `true` | ローカルデータベースアカウントでのログインを許可するかどうか |
 
@@ -131,7 +133,7 @@ Crater は Kubernetes 向けに設計された総合的な AI 開発プラット
 | backendConfig.registry.buildTools.proxyConfig.httpsProxy | string | `null` | イメージビルドと Hugging Face ダウンロード Job が使用する HTTPS 出力プロキシ |
 | backendConfig.registry.buildTools.proxyConfig.noProxy | string | `null` | イメージビルドと Hugging Face ダウンロード Job がプロキシを使用しないアドレス一覧（カンマ区切り） |
 
-### 邮件サービス設定 (backendConfig.smtp)
+### メールサービス設定 (backendConfig.smtp)
 
 | パラメータ | 型 | デフォルト値 | 説明 |
 |-----|------|---------|-------------|
@@ -239,3 +241,27 @@ backendConfig:
 | images.frontend.repository | string | `"..."` | フロントエンドサービスのイメージリポジトリ |
 | images.storage.repository | string | `"..."` | ストレージ管理サービスのイメージリポジトリ |
 | images.buildkit.tag | string | `"v0.23.1"` | Buildkit コアイメージのタグ |
+| images.tensorboard.tag | string | `"2.20.0"` | 動的 TensorBoard パネルで使用するイメージタグ |
+
+## Crater-Agent 設定 (agent)
+
+| パラメータ | 型 | デフォルト値 | 説明 |
+|-----|------|---------|-------------|
+| agent.enabled | bool | `false` | 内部 Crater-Agent サービスをデプロイするかどうか |
+| agent.replicas | int | `1` | ステートレス Agent のレプリカ数 |
+| agent.existingSecretName | string | `""` | 有効時は必須。`internal-token`、`context-signing-key`、`encryption-key` を含む既存 Secret 名 |
+| agent.secretRevision | string | `""` | 外部 Secret ローテーション後にこの値を更新し、backend と Agent Pod をロールアウト |
+
+Chart で `agent` を有効にしても内部サービスが起動するだけで、ツールやモデルへのアクセス権は自動付与されません。運用と監査の詳細は [Crater-Agent 管理](./more/crater-agent) を参照してください。
+
+## TensorBoard パネル設定 (tensorboard)
+
+| パラメータ | 型 | デフォルト値 | 説明 |
+|-----|------|---------|-------------|
+| tensorboard.idleTimeoutSeconds | int | `57600` | アクセスがない場合に自動終了するまでの秒数（既定値 `57600`＝16 時間） |
+| tensorboard.ingressAuthEnabled | bool | `true` | Crater の認証コールバックで TensorBoard Ingress を保護するかどうか |
+| tensorboard.nodeSelector | object | `{"kubernetes.io/arch": "amd64"}` | TensorBoard Pod に適用するノードセレクタ |
+| tensorboard.tolerations | list | `[]` | TensorBoard Pod に適用するトレレーション |
+| tensorboard.affinity | object | 非 GPU ノード優先 | `nvidia.com/gpu.present` を持たないノードを優先 |
+
+これらの `tensorboard.*` 値はプラットフォーム側のパネルサービス設定であり、ジョブ投入時に指定する `TENSORBOARD_LOGDIR` とは別です。詳細は [TensorBoard パネルのデプロイと運用](./more/tensorboard-panels) を参照してください。

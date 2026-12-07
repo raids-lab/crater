@@ -5,7 +5,7 @@ description: "Crater 平台 Helm Chart 详细配置参数说明，涵盖后端�
 
 <ChartBadge />
 
-Crater 是一个专为 Kubernetes 设计的综合性 AI 开发平台，提供 GPU 资源管理、容器化开发环境和工作流编排功能。本文档详细列出了通过 Helm 部署 Crater 时的所有可配置项。
+Crater 是一个专为 Kubernetes 设计的综合性 AI 开发平台，提供 GPU 资源管理、容器化开发环境和工作流编排功能。本页为常用 Helm 配置指引；由 `charts/crater/values.yaml` 自动生成的完整字段参考以 [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) 为准。
 
 **项目主页：** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
@@ -15,9 +15,11 @@ Crater 是一个专为 Kubernetes 设计的综合性 AI 开发平台，提供 GP
 | ---- | ------ | --- |
 | RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
 
-## 源码
+## 源码与完整参数参考
 
-* [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+* Chart 完整参数参考：[`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* 默认配置文件：[`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart 目录：[https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
 
 ## 基础配置 (Global Values)
 
@@ -114,8 +116,8 @@ Crater 是一个专为 Kubernetes 设计的综合性 AI 开发平台，提供 GP
 | backendConfig.auth.ldap.uid.rid.offset | int | `10000` | 当 source 为 `rid` 时的 UID/GID 计算偏移量（UID/GID = RID + offset） |
 | backendConfig.auth.ldap.uid.rid.sidAttribute | string | `"objectSid"` | 当 source 为 `rid` 时，存储用户二进制 SID 的 LDAP 属性名（用于计算 UID） |
 | backendConfig.auth.ldap.uid.rid.pgidAttribute | string | `"primaryGroupID"` | 当 source 为 `rid` 时，存储主组 RID 的 LDAP 属性名（用于计算 GID） |
-| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `""` | 当 source 为 `ldap` 时的 UID 属性名 |
-| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `""` | 当 source 为 `ldap` 时的 GID 属性名 |
+| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `"uidNumber"` | 当 source 为 `ldap` 时的 UID 属性名 |
+| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `"gidNumber"` | 当 source 为 `ldap` 时的 GID 属性名 |
 | backendConfig.auth.normal.allowRegister | bool | `true` | 是否允许平台本地直接注册 |
 | backendConfig.auth.normal.allowLogin | bool | `true` | 是否允许使用本地数据库账号登录 |
 
@@ -239,3 +241,27 @@ backendConfig:
 | images.frontend.repository | string | `"..."` | 前端服务镜像仓库 |
 | images.storage.repository | string | `"..."` | 存储管理服务镜像仓库 |
 | images.buildkit.tag | string | `"v0.23.1"` | Buildkit 核心镜像标签 |
+| images.tensorboard.tag | string | `"2.20.0"` | 动态 TensorBoard 面板使用的镜像标签 |
+
+## Crater-Agent 配置 (agent)
+
+| 参数 | 类型 | 默认值 | 描述 |
+|-----|------|---------|-------------|
+| agent.enabled | bool | `false` | 是否部署内部 Crater-Agent 服务 |
+| agent.replicas | int | `1` | Agent 无状态副本数 |
+| agent.existingSecretName | string | `""` | 启用时必填；须包含 `internal-token`、`context-signing-key`、`encryption-key` 三个键的已有 Secret |
+| agent.secretRevision | string | `""` | 外部 Secret 轮换后更新此值，以滚动重启 backend 与 Agent Pod |
+
+在 Chart 中启用 `agent` 只会部署内部服务，不会单独授权平台工具或模型访问；管理员运维与会话审查要求参见 [Crater-Agent 管理](./more/crater-agent)。
+
+## TensorBoard 面板配置 (tensorboard)
+
+| 参数 | 类型 | 默认值 | 描述 |
+|-----|------|---------|-------------|
+| tensorboard.idleTimeoutSeconds | int | `57600` | 连续无用户访问的自动退出时长（秒，默认 `57600` 即 16 小时） |
+| tensorboard.ingressAuthEnabled | bool | `true` | 是否通过 Crater 认证回调保护 TensorBoard Ingress 访问 |
+| tensorboard.nodeSelector | object | `{"kubernetes.io/arch": "amd64"}` | TensorBoard Pod 节点选择器 |
+| tensorboard.tolerations | list | `[]` | TensorBoard Pod 容忍度 |
+| tensorboard.affinity | object | 倾向无 GPU 节点 | 优先调度到不含 `nvidia.com/gpu.present` 的节点 |
+
+这里的 `tensorboard.*` 为平台级面板服务的 Chart 参数，与单个训练作业提交时指定的 `TENSORBOARD_LOGDIR` 相互独立；完整部署与生命周期说明参见 [部署与运维 TensorBoard 面板](./more/tensorboard-panels)。

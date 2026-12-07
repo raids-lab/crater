@@ -20,7 +20,7 @@ import { FileText, Mail } from "lucide-react";
 import { GithubIcon } from '@/components/github-icon';
 import { useTranslations } from "next-intl";
 import { Link } from '@/i18n/navigation';
-import { defaultDocsVersion } from '@/lib/docs-version';
+import { entryDocsVersion } from '@/lib/docs-version';
 
 export function GetStarted() {
   const t = useTranslations("GetStarted");
@@ -40,7 +40,7 @@ export function GetStarted() {
 
         <div className="grid md:grid-cols-3 gap-6">
           <Link
-            href={`/docs/${defaultDocsVersion}/admin/`}
+            href={`/docs/${entryDocsVersion}/admin/`}
             className="flex flex-col items-center bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm hover:shadow-md transition-shadow text-center"
           >
             <div className="p-3 bg-blue-100 dark:bg-blue-900/30 rounded-lg mb-4">

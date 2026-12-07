@@ -19,7 +19,7 @@ import { CraterChartVersionNotice } from "@/components/mdx/crater-chart-version-
 import { ChartBadge } from "@/components/mdx/chart-badge";
 import { Mermaid } from "@/components/mdx/mermaid";
 import type { MDXComponents } from "mdx/types";
-import { chartSourceUrl, chartVersionFor, versionedAssetHref, versionedDocHref, type DocsVersion } from '@/lib/docs-version';
+import { chartSourceUrl, chartVersionFor, versionedAssetHref, resolveDocHref, type DocsVersion } from '@/lib/docs-version';
 
 // use this function to get MDX components, you will need it for rendering MDX
 export function getMDXComponents(
@@ -30,10 +30,7 @@ export function getMDXComponents(
   const chartVersion = chartVersionFor(version);
   function link(href: string | undefined) {
     if (!href) return href;
-    const resolved = resolveHref(versionedDocHref(href, lang, version.id));
-    return /^\/(?:crater\/)?[^?#]+\.(?:webp|png|jpe?g|gif|svg|pdf)(?:[?#]|$)/i.test(resolved)
-      ? versionedAssetHref(resolved, version.id)
-      : resolved;
+    return resolveDocHref(href, lang, version, resolveHref);
   }
   return {
     ...defaultMdxComponents,

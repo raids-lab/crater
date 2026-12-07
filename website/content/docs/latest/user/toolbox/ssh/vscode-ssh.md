@@ -28,7 +28,7 @@ ssh-keygen -t rsa -b 4096 -C "your_email@example.com"
 
 ## 创建 Jupyter 作业
 
-用户创建 Jupyter 作业，具体创建方法可参考详见 [交互式作业](../quick-start/interactive.md)，示例作业如下：
+用户创建 Jupyter 作业，具体创建方法可参考详见 [交互式作业](../../quick-start/interactive.md)，示例作业如下：
 
 ![](./img/vscode-ssh/job.webp)
 
@@ -114,7 +114,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 NodePort 规则允许用户通过集群节点的 IP 地址和指定的端口号进行访问。如果您希望通过 SSH 连接到集群中的某个节点，Kubernetes 会为该服务分配一个端口，您可以通过该端口号从外部进行连接。
 
-在 Jupyter 作业详情页创建 NodePort 规则，详细创建流程介绍参见 [设置 NodePort 访问规则](../toolbox/external-access/nodeport-rule.md)。
+在 Jupyter 作业详情页创建 NodePort 规则，详细创建流程介绍参见 [设置 NodePort 访问规则](../external-access/nodeport-rule.md)。
 
 ![](./img/vscode-ssh/nodeport.webp)
 

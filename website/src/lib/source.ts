@@ -19,6 +19,7 @@ import { i18n } from "@/lib/i18n";
 import { loader } from "fumadocs-core/source";
 import { icons } from "lucide-react";
 import { createElement } from "react";
+import { posix } from 'node:path';
 
 // See https://fumadocs.vercel.app/docs/headless/source-api for more info
 export const source = loader({
@@ -31,3 +32,15 @@ export const source = loader({
   },
   source: docs.toFumadocsSource(),
 });
+
+/** Resolve authored page paths, including legacy .md links to renamed .mdx files. */
+export function resolvePageHref(href: string, page: ReturnType<typeof source.getPages>[number]): string {
+  const native = source.resolveHref(href, page);
+  if (native !== href || !/^\.\.?\//.test(href)) return native;
+  const [path] = href.split(/[?#]/, 1);
+  const slug = posix.join(posix.dirname(page.path), decodeURI(path))
+    .replace(/(?:\.(?:en|zh|jp|ko))?\.mdx?$/, '')
+    .replace(/(?:^|\/)index$/, '');
+  const target = source.getPage(slug.split('/').filter(Boolean), page.locale);
+  return target ? href.replace(/^[^?#]*/, target.url) : href;
+}

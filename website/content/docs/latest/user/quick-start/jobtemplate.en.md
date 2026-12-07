@@ -36,3 +36,9 @@ On the job template page, you can select delete by clicking on the identifier in
 ![image-20250528115052427](./assets/jobtemplateoperator.webp)
 
 ![image-20250528115231577](./assets/jobtemplatedelete.webp)
+
+## Configuration Import/Export and Reproducibility
+
+- **Envelope and migrations**: Exported/imported JSON uses the `{version, type, data}` envelope, where `version` is the **form format version**, not the Crater software or documentation release version. On import, the form validates `type` and runs the migration chain across known older formats (handling updates such as node selection, removed `scheduleType`, and `tensorboardLogDir`). If `type` mismatches or no migration path exists, import fails—use the matching job form or recreate and re-export from the current form instead of manually editing `version`.
+- **Review after import**: Import populates the form and applies normalizations (for example, resetting `sysAdminEnabled` to `false`; imported templates do not retain privileged mode). Before submitting, review the active account (scheduling queue), image, resources, node restrictions, mounts, and environment variables (see the [Job Configuration Reference](./job-configuration.md)).
+- **Scope and reproducibility**: A template stores form configuration, including entered environment values; remove sensitive values before sharing. Image contents and dataset files are provided separately. For reproducible runs, also record the source code revision, image digest, dataset version, resource request, and output path, and maintain access permissions to the referenced resources.

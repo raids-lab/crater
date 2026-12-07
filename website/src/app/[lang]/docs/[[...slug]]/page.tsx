@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { source } from "@/lib/source";
+import { source, resolvePageHref } from "@/lib/source";
 import {
   DocsPage,
   DocsBody,
@@ -29,6 +29,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { defaultDocsVersion, docsHref, getDocsVersion } from '@/lib/docs-version';
 import { MissingVersionPageNotice } from '@/components/docs/version-notice';
+import { markdownUrl } from '@/lib/docs-export';
 
 const documentActionClassName = "w-fit border flex items-center gap-2 no-underline rounded-md p-2 font-medium text-sm text-fd-secondary-foreground bg-fd-secondary transition-colors hover:text-fd-accent-foreground hover:bg-fd-accent";
 
@@ -70,9 +71,12 @@ export default async function Page(props: {
         <DocsDescription>{page.data.description}</DocsDescription>
         <DocsBody>
         <MDXContent
-          components={getMDXComponents(version, params.lang, (href) => source.resolveHref(href, page))}
+          components={getMDXComponents(version, params.lang, (href) => resolvePageHref(href, page))}
         />
         <div data-pagefind-ignore className="mt-2 flex flex-wrap items-center gap-2">
+          <a href={markdownUrl(page, params.lang)} className={documentActionClassName}>
+            Markdown
+          </a>
           <a
             href={`https://github.com/raids-lab/crater/blob/main/website/content/docs/${page.path}`}
             rel="noreferrer noopener"
@@ -112,5 +116,6 @@ export async function generateMetadata(props: {
   return {
     title: page.data.title,
     description: page.data.description,
+    alternates: { types: { 'text/markdown': markdownUrl(page, params.lang) } },
   };
 }

@@ -24,4 +24,4 @@ After the job is successfully scheduled and started, you can view the log inform
 
 ![log](./image/log.webp)
 
-For possible issues you might encounter, please refer to [Common Issues](../category/Common Issues/).
+For possible issues you might encounter, please refer to [Common Issues](../problems/jupyter-failed.mdx).

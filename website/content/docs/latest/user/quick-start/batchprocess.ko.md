@@ -184,6 +184,8 @@ if __name__ == '__main__':
 
 ### 작업 정보 입력
 
+자원, 이미지, 노드 제어, 환경 변수, 시작 명령 및 마운트에 대한 공통 규칙은 [작업 설정 참조](./job-configuration.md)를 확인하십시오. 다중 노드 분산 학습에는 [PyTorch DDP](./pytorch-ddp.md) 또는 [TensorFlow PS](./tensorflow-ps.md) 문서를 참고하십시오.
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### 컨테이너 이미지 선택
@@ -251,8 +253,8 @@ python train.py
 
 새로운 배치 작업을 생성할 때 환경 문제를 마주치는 경우, **시작 명령**에 sleep 명령을 추가하여 디버깅할 수 있습니다. 예를 들어:
 
-```
-sleep 600;//프로그램을 10분간 일시 중지
+```bash
+sleep 600 # 프로그램을 10분간 일시 중지
 ```
 
 그런 다음 터미널 및 로그를 통해 원하는 정보를 확인할 수 있습니다.
@@ -261,10 +263,12 @@ sleep 600;//프로그램을 10분간 일시 중지
 
 ## 작업 결과 저장
 
-이미지 공간의 현재 폴더에 저장된 내용은 사용자 공간의 원본 폴더에 저장됩니다. 예시 코드에서 실행 후 mnist_cnn.pt 파일이 train.py가 있는 원본 폴더 mnist에 저장됩니다.
+`torch.save(model.state_dict(), "mnist_cnn.pt")`처럼 상대 경로를 사용하면 프로세스의 현재 작업 디렉터리(`cwd`)에 저장됩니다. **작업 종료 또는 삭제 후에도 보존되는 것은 영구 마운트 경로에 저장한 결과물뿐입니다.**
 
-```
+```python
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
+
+이 예제에서는 `/mnt/mnist`가 사용자 원본 디렉터리에 마운트되어 있고 시작 명령에서 `cd /mnt/mnist`로 작업 디렉터리를 이동하므로 `mnist_cnn.pt`가 보존됩니다. `/tmp`나 컨테이너 루트 파일시스템에 저장한 파일은 유지되지 않습니다.
 
 ![jobsave](./assets/jobsave.webp)

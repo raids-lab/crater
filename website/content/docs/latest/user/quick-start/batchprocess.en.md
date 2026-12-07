@@ -184,6 +184,8 @@ Select the custom single-machine batch job in the batch job.
 
 ### Fill in Job Information
 
+For shared rules covering resources, images, node control, environment variables, startup commands, and mounts, see the [Job Configuration Reference](./job-configuration.md). For multi-node distributed jobs, see [PyTorch DDP](./pytorch-ddp.md) or [TensorFlow PS](./tensorflow-ps.md).
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### Container Image Selection
@@ -251,8 +253,8 @@ If the status changes to **Completed**, it indicates that the batch job has been
 
 At the same time, when creating a new batch job, you may encounter some environmental issues. You can add the sleep command in the **Startup Command** for debugging. For example:
 
-```
-sleep 600;//pause the program for 10 minutes
+```bash
+sleep 600 # Pause for 10 minutes
 ```
 
 Then, you can check the information you want through the terminal and logs.
@@ -261,10 +263,12 @@ Then, you can check the information you want through the terminal and logs.
 
 ## Job Result Saving
 
-The content saved in the current folder of the image space during the execution of the file will be saved to the original folder in the user space. For example, in the sample code, after running, it will save the mnist_cnn.pt file to the original folder mnist where train.py is located.
+A relative path such as `torch.save(model.state_dict(), "mnist_cnn.pt")` writes to the process's current working directory (`cwd`). **Only files written inside a persistent mount path survive after the job ends or is deleted.**
 
-```
+```python
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
+
+In this example, `/mnt/mnist` is mounted to the user source directory and the startup command changes into `/mnt/mnist` (`cwd`), so `mnist_cnn.pt` persists in that source directory. Writing to `/tmp` or the container root filesystem does not persist.
 
 ![jobsave](./assets/jobsave.webp)

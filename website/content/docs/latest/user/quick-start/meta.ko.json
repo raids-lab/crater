@@ -4,6 +4,9 @@
     "user-account",
     "interactive",
     "batchprocess",
+    "job-configuration",
+    "pytorch-ddp",
+    "tensorflow-ps",
     "jobtemplate"
   ],
   "title": "빠른 시작",

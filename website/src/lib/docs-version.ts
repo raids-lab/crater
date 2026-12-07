@@ -1,4 +1,5 @@
 import manifest from '../../docs-versions.json';
+import { versionedSourceHref } from './docs-routing.mjs';
 
 export interface DocsVersion {
   id: string;
@@ -12,6 +13,7 @@ export interface DocsVersion {
 
 export const docsVersions: DocsVersion[] = manifest.versions;
 export const defaultDocsVersion = manifest.defaultVersion;
+export const entryDocsVersion = process.env.NEXT_PUBLIC_CRATER_DOCS_ENTRY_VERSION ?? defaultDocsVersion;
 
 export function getDocsVersion(id: string): DocsVersion | undefined {
   return docsVersions.find((version) => version.id === id);
@@ -19,7 +21,7 @@ export function getDocsVersion(id: string): DocsVersion | undefined {
 
 export function versionFromPath(pathname: string): string {
   const match = pathname.match(/\/docs\/([^/]+)/);
-  return match && getDocsVersion(match[1]) ? match[1] : defaultDocsVersion;
+  return match && getDocsVersion(match[1]) ? match[1] : entryDocsVersion;
 }
 
 export function docsHref(lang: string, version: string, slug = ''): string {
@@ -43,6 +45,14 @@ export function versionedAssetHref(src: string, version: string): string {
   const path = src.replace(/^\/crater(?=\/)/, '');
   if (path.startsWith('/_next/') || path.startsWith('/docs-assets/')) return src;
   return `/crater/docs-assets/${version}${path}`;
+}
+
+/** Link policy shared by rendered MDX and its machine-readable form. */
+export function resolveDocHref(href: string, lang: string, version: DocsVersion, resolveHref: (href: string) => string): string {
+  const resolved = resolveHref(versionedDocHref(versionedSourceHref(href, version.ref), lang, version.id));
+  return /^\/(?:crater\/)?[^?#]+\.(?:webp|png|jpe?g|gif|svg|pdf)(?:[?#]|$)/i.test(resolved)
+    ? versionedAssetHref(resolved, version.id)
+    : resolved;
 }
 
 export function chartVersionFor(version: DocsVersion): string {

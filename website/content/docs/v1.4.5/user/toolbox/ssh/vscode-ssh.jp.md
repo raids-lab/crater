@@ -28,7 +28,7 @@ ssh-keygen -t rsa -b 4096 -C "your_email@example.com"
 
 ## Jupyter ジョブの作成
 
-ユーザーが Jupyter ジョブを作成します。具体的な作成方法については [インタラクティブなジョブ](../quick-start/interactive.md) を参照してください。作成されたジョブの例は以下の通りです：
+ユーザーが Jupyter ジョブを作成します。具体的な作成方法については [インタラクティブなジョブ](../../quick-start/interactive.md) を参照してください。作成されたジョブの例は以下の通りです：
 
 ![](./img/vscode-ssh/job.webp)
 
@@ -114,7 +114,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 NodePort ルールを使用すると、クラスタノードの IP アドレスと指定されたポート番号を通じてアクセスできます。クラスター内のノードに SSH で接続したい場合は、Kubernetes がそのサービスにポートを自動的に割り当て、外部からそのポート番号を通じてアクセスできます。
 
-Jupyter ジョブの詳細ページで NodePort ルールを作成します。詳細な作成手順については [NodePort アクセスルールの設定](../toolbox/external-access/nodeport-rule.md) を参照してください。
+Jupyter ジョブの詳細ページで NodePort ルールを作成します。詳細な作成手順については [NodePort アクセスルールの設定](../external-access/nodeport-rule.md) を参照してください。
 
 ![](./img/vscode-ssh/nodeport.webp)
 

@@ -22,7 +22,7 @@ import { useTranslations } from "next-intl";
 import { Link } from '@/i18n/navigation';
 import { useEffect, useState } from 'react';
 import { checkInternalNetwork } from '@/lib/utils';
-import { defaultDocsVersion } from '@/lib/docs-version';
+import { entryDocsVersion } from '@/lib/docs-version';
 
 const portalUrl = 'https://gpu.act.buaa.edu.cn/portal';
 
@@ -52,14 +52,14 @@ export function HeroSection() {
           </p>
           <div className="flex flex-col sm:flex-row gap-4">
             <Link
-              href={portalAvailable ? portalUrl : `/docs/${defaultDocsVersion}/admin/`}
+              href={portalAvailable ? portalUrl : `/docs/${entryDocsVersion}/admin/`}
               className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors"
             >
               {t("buttons.getStarted")}
               <ArrowRight size={18} />
             </Link>
             <Link
-              href={`/docs/${defaultDocsVersion}/`}
+              href={`/docs/${entryDocsVersion}/`}
               className="flex items-center justify-center gap-2 bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 px-6 py-3 rounded-lg transition-colors"
             >
               {t("buttons.readDocs")}

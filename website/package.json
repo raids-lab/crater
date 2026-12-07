@@ -11,7 +11,8 @@
     "start": "next start",
     "postinstall": "fumadocs-mdx",
     "pagefind": "pagefind --site out",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "test:docs:export": "node --test scripts/docs-export.test.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -26,7 +27,11 @@
     "next-themes": "^0.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-stringify": "^11.0.0",
     "tailwind-merge": "^3.7.3",
+    "unified": "^11.0.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

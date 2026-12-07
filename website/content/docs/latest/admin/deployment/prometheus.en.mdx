@@ -44,7 +44,7 @@ To fully enable Crater monitoring, please ensure the following components are **
 
 | Dependency         | Purpose                                           | Reference                                                                 |
 |--------------------|---------------------------------------------------|---------------------------------------------------------------------------|
-| `rook-ceph-rbd`    | Persistent storage backend                        | [docs/rook-ceph.md](./rook-ceph.md)                                       |
+| `rook-ceph-rbd`    | Persistent storage backend                        | [Rook Ceph](./storage.mdx)                                       |
 | `gpu-operator`     | DCGM Exporter (NVIDIA GPU metrics)                | [docs/gpu-operator.md](./gpu-operator.md)                                 |
 | `metrics-server`   | Basic CPU/Memory resource metrics                 | [docs/metrics-server.md](./metrics-server.md)                             |
 
@@ -71,4 +71,4 @@ Please review and edit these configurations to match your cluster setup, includi
 
 We recommend using the official Helm chart with Crater's preconfigured values.
  
-📖 Detailed guide: [`deployments/prometheus-stack/README.md`](../deployments/prometheus-stack/README.md)
+[Crater cluster deployment guide](../deploy-on-cluster.mdx)

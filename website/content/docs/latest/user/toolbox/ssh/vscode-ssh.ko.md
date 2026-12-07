@@ -28,7 +28,7 @@ ssh-keygen -t rsa -b 4096 -C "your_email@example.com"
 
 ## Jupyter 작업 생성
 
-사용자는 Jupyter 작업을 생성해야 합니다. 구체적인 생성 방법은 [대화형 작업](../quick-start/interactive.md)을 참조하세요. 예시 작업은 다음과 같습니다:
+사용자는 Jupyter 작업을 생성해야 합니다. 구체적인 생성 방법은 [대화형 작업](../../quick-start/interactive.md)을 참조하세요. 예시 작업은 다음과 같습니다:
 
 ![](./img/vscode-ssh/job.webp)
 
@@ -114,7 +114,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 NodePort 규칙은 사용자가 클러스터 노드의 IP 주소와 지정된 포트 번호를 통해 서비스에 액세스할 수 있도록 허용합니다. Kubernetes는 서비스에 포트 범위 30000에서 32767 사이에 포트를 할당하고, 외부에서 해당 포트 번호를 통해 연결할 수 있도록 합니다.
 
-Jupyter 작업의 세부 정보 페이지에서 NodePort 규칙을 생성하십시오. 상세한 생성 절차는 [NodePort 액세스 규칙 설정](../toolbox/external-access/nodeport-rule.md)을 참조하십시오.
+Jupyter 작업의 세부 정보 페이지에서 NodePort 규칙을 생성하십시오. 상세한 생성 절차는 [NodePort 액세스 규칙 설정](../external-access/nodeport-rule.md)을 참조하십시오.
 
 ![](./img/vscode-ssh/nodeport.webp)
 

@@ -17,7 +17,7 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import { i18n } from "@/lib/i18n";
 import { BookUserIcon, BookKeyIcon, ExternalLinkIcon } from "lucide-react";
-import { defaultDocsVersion, docsHref } from '@/lib/docs-version';
+import { entryDocsVersion, docsHref } from '@/lib/docs-version';
 
 import { SVGProps, Ref, forwardRef } from "react";
 
@@ -75,19 +75,19 @@ export function baseOptions(
       {
         text: t('userGuide'),
         icon: <BookUserIcon />,
-        url: docsHref(lang, defaultDocsVersion, 'user'),
+        url: docsHref(lang, entryDocsVersion, 'user'),
         active: "nested-url",
       },
       {
         text: t('adminGuide'),
         icon: <BookKeyIcon />,
-        url: docsHref(lang, defaultDocsVersion, 'admin'),
+        url: docsHref(lang, entryDocsVersion, 'admin'),
         active: "nested-url",
       },
       {
         text: t('getStarted'),
         icon: <ExternalLinkIcon />,
-        url: docsHref(lang, defaultDocsVersion, 'admin'),
+        url: docsHref(lang, entryDocsVersion, 'admin'),
       },
     ],
     githubUrl: 'https://github.com/raids-lab/crater',

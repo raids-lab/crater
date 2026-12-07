@@ -24,4 +24,4 @@ description: Documentation for Logger
 
 ![log](./image/log.webp)
 
-有关可能遇到的问题，请参考 [常见问题](../category/常见问题/)。
+有关可能遇到的问题，请参考 [常见问题](../problems/jupyter-failed.mdx)。

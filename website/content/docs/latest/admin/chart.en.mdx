@@ -5,7 +5,7 @@ description: "Detailed explanation of Crater platform Helm Chart configuration p
 
 <ChartBadge />
 
-Crater is a comprehensive AI development platform designed for Kubernetes, providing GPU resource management, containerized development environments, and workflow orchestration. This document details all configurable items when deploying Crater via Helm.
+Crater is a comprehensive AI development platform designed for Kubernetes, providing GPU resource management, containerized development environments, and workflow orchestration. This page serves as a common configuration guide; for the complete field reference generated from `charts/crater/values.yaml`, see [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md).
 
 **Project Homepage:** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
@@ -15,9 +15,11 @@ Crater is a comprehensive AI development platform designed for Kubernetes, provi
 | ---- | ------ | --- |
 | RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
 
-## Source Code
+## Source Code and Full Reference
 
-* [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+* Full generated Chart reference: [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* Default values file: [`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart directory: [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
 
 ## Global Values
 
@@ -114,8 +116,8 @@ Crater is a comprehensive AI development platform designed for Kubernetes, provi
 | backendConfig.auth.ldap.uid.rid.offset | int | `10000` | UID/GID calculation offset when source is `rid` (UID/GID = RID + offset) |
 | backendConfig.auth.ldap.uid.rid.sidAttribute | string | `"objectSid"` | LDAP attribute storing the user's binary SID when source is `rid` (used to compute UID) |
 | backendConfig.auth.ldap.uid.rid.pgidAttribute | string | `"primaryGroupID"` | LDAP attribute storing the primary group RID when source is `rid` (used to compute GID) |
-| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `""` | UID attribute name when source is `ldap` |
-| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `""` | GID attribute name when source is `ldap` |
+| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `"uidNumber"` | UID attribute name when source is `ldap` |
+| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `"gidNumber"` | GID attribute name when source is `ldap` |
 | backendConfig.auth.normal.allowRegister | bool | `true` | Whether to allow direct registration on the platform |
 | backendConfig.auth.normal.allowLogin | bool | `true` | Whether to allow login with local database accounts |
 
@@ -239,3 +241,27 @@ The refresh job only processes existing `Ready` download records. Incomplete or 
 | images.frontend.repository | string | `"..."` | Frontend service image repository |
 | images.storage.repository | string | `"..."` | Storage management service image repository |
 | images.buildkit.tag | string | `"v0.23.1"` | Buildkit core image tag |
+| images.tensorboard.tag | string | `"2.20.0"` | Image tag for dynamically created TensorBoard panels |
+
+## Crater-Agent Configuration (agent)
+
+| Parameter | Type | Default | Description |
+|-----|------|---------|-------------|
+| agent.enabled | bool | `false` | Whether to deploy the internal Crater-Agent service |
+| agent.replicas | int | `1` | Number of stateless Agent replicas |
+| agent.existingSecretName | string | `""` | Required when enabled; existing Secret containing `internal-token`, `context-signing-key`, and `encryption-key` |
+| agent.secretRevision | string | `""` | Update after rotating the external Secret to roll backend and Agent Pods |
+
+Enabling `agent` in the Chart deploys only the internal service and does not authorize external tools or model access on its own. See [Crater-Agent Administration](./more/crater-agent) for admin settings and session auditing.
+
+## TensorBoard Panel Configuration (tensorboard)
+
+| Parameter | Type | Default | Description |
+|-----|------|---------|-------------|
+| tensorboard.idleTimeoutSeconds | int | `57600` | Seconds without user HTTP requests before normal exit (default `57600`, 16 hours) |
+| tensorboard.ingressAuthEnabled | bool | `true` | Protect TensorBoard Ingress requests through Crater authentication |
+| tensorboard.nodeSelector | object | `{"kubernetes.io/arch": "amd64"}` | Node selector applied to TensorBoard Pods |
+| tensorboard.tolerations | list | `[]` | Tolerations applied to TensorBoard Pods |
+| tensorboard.affinity | object | Prefer non-GPU nodes | Prefers nodes without `nvidia.com/gpu.present` |
+
+These `tensorboard.*` settings configure the cluster-wide panel service and are separate from per-job `TENSORBOARD_LOGDIR` values. See [Deploying and Operating TensorBoard Panels](./more/tensorboard-panels).

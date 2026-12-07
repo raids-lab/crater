@@ -8,6 +8,7 @@ import { DocsLayout, type DocsLayoutProps } from 'fumadocs-ui/layouts/docs';
 import { getLayoutTabs } from 'fumadocs-ui/layouts/shared';
 import { flattenTree } from 'fumadocs-core/page-tree';
 import { defaultDocsVersion, docsHref, versionFromPath } from '@/lib/docs-version';
+import { missingPageHref } from '@/lib/docs-routing.mjs';
 
 function EmptyOverviewTree() {
   return null;
@@ -33,7 +34,7 @@ export function VersionLayout({ lang, ...props }: DocsLayoutProps & { lang: stri
         title: targetVersion,
         description: t(targetVersion === 'latest' ? 'development' : targetVersion === defaultDocsVersion ? 'stable' : 'archived'),
         // Keep the native root dropdown, and make a missing-page fallback explicit.
-        props: { href: exists ? target : `${tab.url}?missing-page=1` },
+        props: { href: exists ? target : missingPageHref(tab.url, slug.replace(/^\/+|\/+$/g, '')) },
       };
     },
   }), [props.tree, pathname, lang, version, t]);

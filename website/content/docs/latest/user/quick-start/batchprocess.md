@@ -184,6 +184,8 @@ if __name__ == '__main__':
 
 ### 填写作业信息
 
+关于资源、镜像、节点控制、环境变量、启动命令与挂载路径等通用配置规则，可参考[作业配置参考](./job-configuration.md)；若需运行多机分布式训练，请参见 [PyTorch DDP](./pytorch-ddp.md) 或 [TensorFlow PS](./tensorflow-ps.md)。
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### 容器镜像选择
@@ -251,8 +253,8 @@ python train.py
 
 同时，在新建批处理作业的时候可能遇到一些环境问题，可通过在**启动命令**中添加 sleep 指令，来进行调试。如：
 
-```
-sleep 600;//让程序暂停10分钟
+```bash
+sleep 600 # 让程序暂停 10 分钟
 ```
 
 然后通过终端和日志查看你想查看的信息
@@ -261,10 +263,12 @@ sleep 600;//让程序暂停10分钟
 
 ## 作业结果保存
 
-在执行文件中保存在镜像空间的当前文件夹下的内容会保存到用户空间的源文件夹中，如在示例代码中，运行后会将 mnist_cnn.pt 保存到 train.py 所在的源文件夹 mnist 中
+代码中如 `torch.save(model.state_dict(), "mnist_cnn.pt")` 使用相对路径时，文件会写入进程当前的工作目录（`cwd`）；**只有位于持久化挂载路径下的输出才会在作业结束后保留**。
 
-```
+```python
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
+
+在本示例中，`/mnt/mnist` 已挂载到用户空间下的源目录，且启动命令通过 `cd /mnt/mnist` 将工作目录切换到该挂载路径，因此 `mnist_cnn.pt` 会持久化保存到源目录中；若输出写到 `/tmp` 或容器根文件系统等非挂载目录，则不会自动保留。
 
 ![jobsave](./assets/jobsave.webp)

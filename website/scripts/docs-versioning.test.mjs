@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { snapshotDocs } from './snapshot-docs.mjs';
 import { writeDocRedirects } from './write-doc-redirects.mjs';
+import { docsBuildContext, missingPageHref, versionedSourceHref } from '../src/lib/docs-routing.mjs';
 
 const scripts = dirname(fileURLToPath(import.meta.url));
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -30,6 +31,8 @@ function temporaryWebsite(t) {
   for (const script of ['snapshot-docs.mjs', 'write-doc-redirects.mjs']) {
     copyFileSync(join(scripts, script), join(website, 'scripts', script));
   }
+  mkdirSync(join(website, 'src/lib'), { recursive: true });
+  copyFileSync(join(scripts, '../src/lib/docs-routing.mjs'), join(website, 'src/lib/docs-routing.mjs'));
   return { root, website };
 }
 
@@ -232,7 +235,7 @@ test('redirect CLI covers four languages and old/new slug union, preserves query
       assert.match(fallback, new RegExp(`rel="canonical" href="/crater/${language}/docs/v1.4.5/"`));
       const target = followRedirect(fallback, '?q=a%20b&x=1&x=2', '#section');
       assert.equal(target.pathname, `/crater/${language}/docs/v1.4.5/`);
-      assert.equal(target.search, `?q=a%20b&x=1&x=2&from=${slug}`);
+      assert.equal(target.search, `?q=a%20b&x=1&x=2&missing-page=${slug}`);
       assert.equal(target.hash, '#section');
     }
     const homepage = followRedirect(readFileSync(join(docs, 'index.html'), 'utf8'), '?source=old', '#overview');
@@ -279,4 +282,48 @@ test('rerunning redirects after an explicit default change updates only generate
   assert.equal(retired.pathname, '/crater/en/docs/v1.4.4/retired/');
   assert.equal(retired.search, '');
   assert.equal(retired.hash, '#intro');
+});
+
+test('public, matching release, development and release-before-snapshot builds choose the correct entry', (t) => {
+  const { website, manifest } = redirectFixture(t);
+  const scenarios = [
+    [{}, 'v1.4.5', false],
+    [{ CRATER_DOCS_EMBEDDED: 'true', CRATER_DOCS_APP_VERSION: '1.4.4', CRATER_DOCS_BUILD_TYPE: 'release' }, 'v1.4.4', false],
+    [{ CRATER_DOCS_EMBEDDED: 'true', CRATER_DOCS_APP_VERSION: '1.4.5+dev.1.gabcdef', CRATER_DOCS_BUILD_TYPE: 'development' }, 'latest', false],
+    [{ CRATER_DOCS_EMBEDDED: 'true', CRATER_DOCS_APP_VERSION: '1.4.6', CRATER_DOCS_BUILD_TYPE: 'release' }, 'latest', true],
+  ];
+  for (const [env, entry, missing] of scenarios) {
+    const context = docsBuildContext(manifest, env);
+    assert.equal(context.entryVersion, entry);
+    assert.equal(context.missingSnapshot ?? false, missing);
+    writeDocRedirects(website, env);
+    const target = followRedirect(readFileSync(join(website, 'out/en/docs/guide/index.html'), 'utf8'), '?x=a%20b', '#steps');
+    assert.equal(target.pathname, `/crater/en/docs/${entry}/guide/`);
+    assert.equal(target.search, '?x=a%20b');
+    assert.equal(target.hash, '#steps');
+  }
+  // A later image build with the separately reviewed release snapshot selects it.
+  const updated = { ...manifest, versions: [...manifest.versions, { id: 'v1.4.6' }] };
+  const env = scenarios[3][0];
+  assert.equal(docsBuildContext(updated, env).entryVersion, 'v1.4.6');
+  assert.equal(docsBuildContext(updated, env).missingSnapshot, false);
+  assert.throws(() => docsBuildContext(manifest, { CRATER_DOCS_EMBEDDED: 'true' }), /require/);
+});
+
+test('repository source links pin only main, preserving explicit refs, external repos and query/hash', () => {
+  for (const prefix of ['https://github.com/raids-lab/crater/blob/', 'https://github.com/raids-lab/crater/tree/', 'https://raw.githubusercontent.com/raids-lab/crater/']) {
+    const suffix = '/charts/crater/values.yaml?raw=1#L10';
+    assert.equal(versionedSourceHref(`${prefix}main${suffix}`, 'v1.4.4'), `${prefix}v1.4.4${suffix}`);
+    assert.equal(versionedSourceHref(`${prefix}v1.4.5${suffix}`, 'v1.4.4'), `${prefix}v1.4.5${suffix}`);
+    assert.equal(versionedSourceHref(`${prefix}main${suffix}`, 'main'), `${prefix}main${suffix}`);
+  }
+  const external = 'https://github.com/another/crater/blob/main/README.md';
+  assert.equal(versionedSourceHref(external, 'v1.4.4'), external);
+});
+
+test('missing-page links encode the original path without interpreting markup or query syntax', () => {
+  const requested = 'user/<script>alert(1)</script>?x=1&b=2';
+  const target = new URL(missingPageHref('/crater/en/docs/v1.4.4/', requested), 'https://example.com');
+  assert.equal(target.searchParams.get('missing-page'), requested);
+  assert.equal(target.searchParams.size, 1);
 });

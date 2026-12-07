@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersionsManifest } from './snapshot-docs.mjs';
+import { docsBuildContext, missingPageHref } from '../src/lib/docs-routing.mjs';
 
 const websiteRoot = fileURLToPath(new URL('../', import.meta.url));
 const marker = '<!-- crater-doc-redirect -->';
@@ -14,7 +15,7 @@ const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
 })[char]);
 
 function redirectHtml(language, canonical, missingPage) {
-  const target = canonical + (missingPage ? `?from=${encodeURIComponent(missingPage)}` : '');
+  const target = missingPage ? missingPageHref(canonical, missingPage) : canonical;
   const scriptTarget = JSON.stringify(target).replaceAll('<', '\\u003c');
   return `<!doctype html>
 ${marker}
@@ -55,8 +56,9 @@ function routeSlugs(directory, prefix = '') {
   return slugs;
 }
 
-export function writeDocRedirects(directory = websiteRoot) {
+export function writeDocRedirects(directory = websiteRoot, env = process.env) {
   const manifest = readVersionsManifest(directory);
+  const { entryVersion } = docsBuildContext(manifest, env);
   const out = join(directory, 'out');
   const versionIds = new Set(manifest.versions.map(({ id }) => id));
   const outputLanguages = readdirSync(out, { withFileTypes: true })
@@ -67,10 +69,10 @@ export function writeDocRedirects(directory = websiteRoot) {
   const redirects = [];
   for (const language of outputLanguages) {
     const docs = join(out, language, 'docs');
-    const root = `/crater/${language}/docs/${manifest.defaultVersion}/`;
-    const defaultRoot = join(docs, manifest.defaultVersion);
+    const root = `/crater/${language}/docs/${entryVersion}/`;
+    const defaultRoot = join(docs, entryVersion);
     if (!existsSync(join(defaultRoot, 'index.html'))) {
-      throw new Error(`Missing default documentation homepage: ${language}/${manifest.defaultVersion}`);
+      throw new Error(`Missing default documentation homepage: ${language}/${entryVersion}`);
     }
     const slugs = new Set();
     for (const { id } of manifest.versions) {
@@ -93,7 +95,7 @@ export function writeDocRedirects(directory = websiteRoot) {
     }
   }
   redirects.push({ filename: join(out, 'index.html'), language: 'zh',
-    canonical: `/crater/zh/docs/${manifest.defaultVersion}/` });
+    canonical: `/crater/zh/docs/${entryVersion}/` });
 
   // Check every collision before writing anything; reruns may replace only our pages.
   for (const { filename } of redirects) {
@@ -105,7 +107,7 @@ export function writeDocRedirects(directory = websiteRoot) {
     mkdirSync(dirname(filename), { recursive: true });
     writeFileSync(filename, redirectHtml(language, canonical, missingPage));
   }
-  return { redirects: redirects.length, languages: outputLanguages, defaultVersion: manifest.defaultVersion };
+  return { redirects: redirects.length, languages: outputLanguages, defaultVersion: entryVersion };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

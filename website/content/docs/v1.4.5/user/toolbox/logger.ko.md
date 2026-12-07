@@ -24,4 +24,4 @@ description: Logger 에 대한 문서
 
 ![log](./image/log.webp)
 
-발생할 수 있는 문제에 대해서는 [자주 묻는 질문](../category/자주_묻는_질문/)을 참조하세요.
+발생할 수 있는 문제에 대해서는 [자주 묻는 질문](../problems/jupyter-failed.mdx)을 참조하세요.

@@ -1,6 +1,84 @@
 ---
-title: 通过 CLI 连接作业与执行命令
-description: 使用 Crater CLI 进入作业 shell、连接 SSH 或运行自动化命令。
+title: Crater CLI 使用指南
+description: 安装并登录 Crater CLI，按任务提交与排查作业、管理远端文件、连接作业 shell 与 SSH。
+audience: user
+keywords:
+  - Crater CLI
+  - crater job
+  - crater file
+  - crater auth
+  - job exec
+  - job ssh
+related:
+  - ../quick-start/job-configuration.md
+  - ../quick-start/user-account.mdx
+  - ./ssh/ssh-func.md
+---
+
+Crater CLI（`@raids-lab/crater-cli`）用于通过命令行登录平台、切换调度账户、提交与排查作业、读写远端文件以及进入运行中容器。完整命令契约与参数说明以 [`cli/docs/COMMANDS.md`](https://github.com/raids-lab/crater/blob/main/cli/docs/COMMANDS.md) 为准。
+
+## 安装、登录与环境检查
+
+```bash
+npm install -g @raids-lab/crater-cli
+crater version
+crater auth login --platform https://crater.example.com --mode normal
+crater compatibility
+```
+
+`crater auth login` 在未传入 `--username` / `--password` 时会按交互提示完成登录（认证模式可选 `normal` 或 `ldap`）。如需切换当前调度账户或检查集群资源与排队状态，可运行：
+
+```bash
+crater account ls
+crater account current
+crater account use NAME
+crater job ls
+crater job queue --mine
+crater node ls
+crater resource ls
+```
+
+`crater account use NAME` 需传入 `crater account ls` 返回的精确 `name`，而非昵称或数字 ID。普通用户命令位于资源域下（如 `crater job ...`、`crater image ...`）；平台管理员命令统一放在 `crater admin ...` 下，不使用 `--admin` 切换。
+
+## 常见任务速查
+
+| 任务场景 | 常用命令 | 说明 |
+| --- | --- | --- |
+| 查看排队与详情 | `crater job get JOB`、`crater job pods JOB`、`crater job events JOB`、`crater job logs JOB` | `JOB` 为 `crater job ls` 返回的平台作业名 |
+| 提交单机与交互作业 | `crater job create custom`、`crater job create jupyter\|webide` | 常用字段可通过参数构造，也支持 `--file <json>` |
+| 提交分布式作业 | `crater job create pytorch --file <json>`、`crater job create tensorflow --file <json>` | `--file` 消费**后端请求 JSON**，不可直接传入 Web 模板信封 |
+| 读写远端文件 | `crater file ls [remote-path]`、`crater file upload <local-file> <remote-path>`、`crater file download <remote-file> [local-path]` | 远端逻辑根仅限 `user`、`public`、`account` |
+| 模型与数据集下载 | `crater download create`、`crater download model <NAME>`、`crater download dataset <NAME>`、`crater download ls`、`crater download logs <ID>` | 下载在平台侧执行，不直接拉取到本机 |
+| 镜像与构建查询 | `crater image ls`、`crater image build ls` | 用 `crater image ls --available` 查看提交作业可用的镜像 |
+| 工单与模板查询 | `crater order ls`、`crater order get <ID>`、`crater template ls`、`crater template get <ID>` | 查看申请工单与已保存模板详情 |
+
+### 提交与跟踪自定义训练作业
+
+以下示例演示通过 CLI 提交单机训练作业（需提前替换为当前账户可访问的镜像与已存在的远端目录；CLI 与 Web 默认值差异见[作业配置参考](../quick-start/job-configuration.md)）：
+
+```bash
+crater file ls user
+crater file upload ./train.py user/project/train.py
+crater job create custom \
+  --name training \
+  --image IMAGE \
+  --cpu 2 \
+  --memory 4Gi \
+  --volume user/project:/workspace \
+  --working-dir /workspace \
+  --shell sh \
+  --command 'python train.py --output-dir /workspace/output'
+```
+
+提交后使用返回结果中的平台作业名跟进状态与输出日志：
+
+```bash
+crater job ls
+crater job logs JOB
+```
+
+提交分布式作业时，`crater job create pytorch --file <json>` 与 `crater job create tensorflow --file <json>` 需使用与后端请求 DTO 对齐的 JSON 文件，不能直接传入从 Web 导出的 `{version, type, data}` 模板信封。
+
 ---
 
 登录 Crater CLI 后，先用 `crater job ls` 确认平台作业名，再连接自己的运行中作业。以下命令中的 `JOB` 为平台作业名。命令适用于纯 CPU、国产加速卡和其他平台支持的节点；`job exec` 需要支持该功能的后端（API v7），无需本机 kubectl、kubeconfig 或容器 SSH 服务。
@@ -51,7 +129,6 @@ crater job exec JOB --env-mode container -- env
 crater job exec JOB -- conda run -n myenv python script.py
 crater job exec JOB -- /opt/conda/envs/myenv/bin/python script.py
 ```
-
 
 ## 平台管理员进入作业
 

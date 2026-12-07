@@ -19,6 +19,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docsBuildContext } from './src/lib/docs-routing.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -37,6 +38,7 @@ function getChartVersion() {
 }
 
 const chartVersion = getChartVersion();
+const docsContext = docsBuildContext(JSON.parse(readFileSync(resolve(__dirname, 'docs-versions.json'), 'utf8')));
 
 const withMDX = createMDX();
 const withNextIntl = createNextIntlPlugin();
@@ -55,6 +57,7 @@ const config = {
   },
   env: {
     NEXT_PUBLIC_CRATER_CHART_VERSION: chartVersion,
+    NEXT_PUBLIC_CRATER_DOCS_ENTRY_VERSION: docsContext.entryVersion,
   },
 };
 

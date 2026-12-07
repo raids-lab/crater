@@ -28,7 +28,7 @@ ssh-keygen -t rsa -b 4096 -C "your_email@example.com"
 
 ## Create a Jupyter Job
 
-Users can create a Jupyter job. For specific creation methods, please refer to [Interactive Jobs](../quick-start/interactive.md). An example job is shown below:
+Users can create a Jupyter job. For specific creation methods, please refer to [Interactive Jobs](../../quick-start/interactive.md). An example job is shown below:
 
 ![](./img/vscode-ssh/job.webp)
 
@@ -114,7 +114,7 @@ You can expose the service port by setting the **NodePort rule** in the external
 
 NodePort rules allow users to access through the IP address of a cluster node and a specified port number. If you want to connect to a node in the cluster via SSH, Kubernetes will assign a port for the service, and you can connect externally using this port number.
 
-Create a NodePort rule on the Jupyter job details page. For detailed creation steps, refer to [Setting NodePort Access Rules](../toolbox/external-access/nodeport-rule.md).
+Create a NodePort rule on the Jupyter job details page. For detailed creation steps, refer to [Setting NodePort Access Rules](../external-access/nodeport-rule.md).
 
 ![](./img/vscode-ssh/nodeport.webp)
 

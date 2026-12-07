@@ -24,4 +24,4 @@ description: Logger のドキュメンテーション
 
 ![log](./image/log.webp)
 
-発生する可能性のある問題については、[よくある質問](../category/よくある質問/) を参照してください。
+発生する可能性のある問題については、[よくある質問](../problems/jupyter-failed.mdx) を参照してください。
