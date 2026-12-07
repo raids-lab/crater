@@ -299,11 +299,22 @@ void test("dataset download follow-up fetches the same public task again", async
   const name = "vidore/esg_reports_v2";
   const path = "public/Datasets/" + name;
   const history: UIMessage[] = [];
-  const questions = ["无法下载" + name, path + " 现在启动了 还是无法下载"];
+  const questions = [
+    "无法下载" + name,
+    path + " 现在启动了 还是无法下载",
+    "现在进度有变化吗？",
+  ];
+  const snapshots = [
+    { observedAt: "2026-12-07T04:15:00Z", downloadedBytes: 25 },
+    { observedAt: "2026-12-07T05:00:00Z", downloadedBytes: 25 },
+    { observedAt: "2026-12-07T05:01:00Z", downloadedBytes: 64 },
+  ];
+  let downloadReads = 0;
   const env = await fixture(
     t,
     (step, request) => {
-      if (step === 1 || step === 3) {
+      const turn = Math.floor((step - 1) / 2);
+      if (step % 2 === 1) {
         const system = request.messages.find(({ role }) => role === "system");
         assert.match(
           JSON.stringify(system),
@@ -311,7 +322,7 @@ void test("dataset download follow-up fetches the same public task again", async
         );
         assert.equal(
           request.messages.findLast(({ role }) => role === "user")?.content,
-          questions[step === 1 ? 0 : 1],
+          questions[turn],
         );
         if (step === 1)
           return [
@@ -336,34 +347,32 @@ void test("dataset download follow-up fetches the same public task again", async
         .map(({ content }) => String(content))
         .find((content) => content.includes(name));
       assert.ok(task);
-      assert.match(
-        task,
-        new RegExp('"downloadedBytes":' + (step === 2 ? "25" : "64")),
+      const snapshot = snapshots[turn];
+      assert.ok(snapshot);
+      assert.ok(task.includes(snapshot.observedAt));
+      assert.ok(
+        task.includes(`"downloadedBytes":${String(snapshot.downloadedBytes)}`),
       );
-      return step === 2
-        ? "公共下载任务正在下载，已记录 25 字节。"
-        : "同一下载任务已记录 64 字节。";
+      return `同一下载任务已记录 ${String(snapshot.downloadedBytes)} 字节。`;
     },
     {
       toolReply: (request) => {
         const url = new URL(request, "http://localhost");
-        const followUp = url.searchParams.get("id") === "101";
+        if (!url.pathname.endsWith("/download-tasks")) return { items: [] };
+        const snapshot = snapshots[downloadReads++];
+        assert.ok(snapshot);
         return {
-          observedAt: followUp
-            ? "2026-12-07T04:30:00Z"
-            : "2026-12-07T04:15:00Z",
-          items: url.pathname.endsWith("/download-tasks")
-            ? [
-                {
-                  id: 101,
-                  name,
-                  relation: "none",
-                  status: "Downloading",
-                  downloadedBytes: followUp ? 64 : 25,
-                  sizeBytes: 100,
-                },
-              ]
-            : [],
+          observedAt: snapshot.observedAt,
+          items: [
+            {
+              id: 101,
+              name,
+              relation: "none",
+              status: "Downloading",
+              downloadedBytes: snapshot.downloadedBytes,
+              sizeBytes: 100,
+            },
+          ],
           page: 1,
           hasMore: false,
         };
@@ -380,7 +389,7 @@ void test("dataset download follow-up fetches the same public task again", async
     const completion = env.completions[index];
     assert.equal(completion?.status, "completed");
     assert.ok(completion.message);
-    assert.match(stream, index === 0 ? /25 字节/ : /64 字节/);
+    assert.match(stream, index === 2 ? /64 字节/ : /25 字节/);
     history.push({ ...completion.message, metadata: { agentAccountId: 17 } });
   }
   const requests = env.backend.map(
@@ -389,9 +398,10 @@ void test("dataset download follow-up fetches the same public task again", async
   const downloads = requests.filter(({ pathname }) =>
     pathname.endsWith("/download-tasks"),
   );
-  assert.equal(downloads.length, 2);
+  assert.equal(downloads.length, 3);
   assert.equal(downloads[0]?.searchParams.get("search"), path);
   assert.equal(downloads[1]?.searchParams.get("id"), "101");
+  assert.equal(downloads[2]?.searchParams.get("id"), "101");
   assert.ok(
     downloads.every(
       ({ searchParams }) => searchParams.get("scope") === "visible",
