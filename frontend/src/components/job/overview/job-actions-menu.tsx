@@ -73,6 +73,9 @@ interface JobActionsMenuProps {
   onDelete: (jobName: string) => void
   isAdminView?: boolean
   onLockSuccess?: () => void
+  hideClone?: boolean
+  hideTensorBoard?: boolean
+  hideLock?: boolean
 }
 
 export const JobActionsMenu = ({
@@ -80,6 +83,9 @@ export const JobActionsMenu = ({
   onDelete,
   isAdminView = false,
   onLockSuccess,
+  hideClone = false,
+  hideTensorBoard = false,
+  hideLock = false,
 }: JobActionsMenuProps) => {
   const { t } = useTranslation()
   const [isLockSheetOpen, setIsLockSheetOpen] = useState(false)
@@ -112,7 +118,7 @@ export const JobActionsMenu = ({
   const detailLinkOptions = isAdminView ? adminJobDetailLinkOptions : portalJobDetailLinkOptions
   const shouldStop = jobInfo.status !== 'Deleted' && jobInfo.status !== 'Freed'
 
-  const canLockInAdminView = isAdminView && canManageJobLock(jobInfo.status)
+  const canLockInAdminView = isAdminView && !hideLock && canManageJobLock(jobInfo.status)
 
   return (
     <>
@@ -143,19 +149,23 @@ export const JobActionsMenu = ({
             </DropdownMenuItem>
             {!isAdminView && (
               <>
-                <DropdownMenuItem asChild>
-                  <Link {...option} search={{ fromJob: jobInfo.jobName }}>
-                    <RedoDotIcon className="text-highlight-purple size-4" />
-                    {t('jobs.actions.dropdown.clone')}
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/portal/jobs/new/tensorboard" search={{ sourceJob: jobInfo.jobName }}>
-                    <ChartLineIcon className="text-highlight-blue size-4" />
-                    {t('tensorboard.jobAction.createPanel')}
-                  </Link>
-                </DropdownMenuItem>
-                {canExtend && jobStatus === JobStatus.Running && (
+                {!hideClone && (
+                  <DropdownMenuItem asChild>
+                    <Link {...option} search={{ fromJob: jobInfo.jobName }}>
+                      <RedoDotIcon className="text-highlight-purple size-4" />
+                      {t('jobs.actions.dropdown.clone')}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {!hideTensorBoard && (
+                  <DropdownMenuItem asChild>
+                    <Link to="/portal/jobs/new/tensorboard" search={{ sourceJob: jobInfo.jobName }}>
+                      <ChartLineIcon className="text-highlight-blue size-4" />
+                      {t('tensorboard.jobAction.createPanel')}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {!hideLock && canExtend && jobStatus === JobStatus.Running && (
                   <JobLockMenuItem jobInfo={jobInfo} onLock={() => setIsLockSheetOpen(true)} />
                 )}
               </>

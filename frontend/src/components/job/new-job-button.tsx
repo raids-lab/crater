@@ -62,6 +62,14 @@ export const linkSingleJob = linkOptions({
   },
 })
 
+export const linkSEACSJob = linkOptions({
+  to: '/portal/jobs/new/seacs-job',
+  search: { fromJob: '', fromTemplate: 0 },
+  get label() {
+    return t('jobs.new.seacsJob')
+  },
+})
+
 export const interOptions = [linkJupyterJob, linkWebIDEJob]
 
 export const customOptions = [linkPyTorchDDPJob, linkTensorFlowPSJob, linkSingleJob]
@@ -85,16 +93,18 @@ export const getNewJobLink = (jobType: JobType) => {
   }
 }
 
-const ListedNewJobButton = ({ mode }: { mode: 'inter' | 'custom' | 'all' }) => {
+const ListedNewJobButton = ({ mode }: { mode: 'inter' | 'custom' | 'all' | 'sparse' }) => {
   const navigate = useNavigate()
   const { t } = useTranslation()
 
-  const getOptionsByMode = (mode: 'inter' | 'custom' | 'all') => {
+  const getOptionsByMode = (mode: 'inter' | 'custom' | 'all' | 'sparse') => {
     switch (mode) {
       case 'inter':
         return interOptions
       case 'custom':
         return customOptions
+      case 'sparse':
+        return [linkSEACSJob]
       case 'all':
         return allOptions
       default:

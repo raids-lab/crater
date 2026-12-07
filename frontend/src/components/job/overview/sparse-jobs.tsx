@@ -13,33 +13,49 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
+import NodeBadges from '@/components/badge/node-badges'
+import ResourceBadges from '@/components/badge/resource-badges'
 import { TimeDistance } from '@/components/custom/time-distance'
 import { jobClientColumn } from '@/components/job/job-client-column'
+import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { getHeader } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 
-import { IJobInfo, apiSparseJobList } from '@/services/api/vcjob'
+import { IJobInfo, apiJobDelete, apiSparseJobList } from '@/services/api/vcjob'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
+import ListedNewJobButton from '../new-job-button'
+
 const SparseOverview = () => {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
 
   const query = useQuery({
     queryKey: ['job', 'sparse'],
     queryFn: apiSparseJobList,
     select: (res) => res.data,
     refetchInterval: REFETCH_INTERVAL,
+  })
+
+  const { mutate: deleteJob } = useMutation({
+    mutationFn: apiJobDelete,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['job', 'sparse'] })
+      await query.refetch()
+      toast.success(t('jobs.successMessage'))
+    },
   })
 
   const columns = useMemo<ColumnDef<IJobInfo>[]>(
@@ -76,6 +92,26 @@ const SparseOverview = () => {
         cell: ({ row }) => <JobPhaseLabel jobPhase={row.original.status} />,
       },
       {
+        accessorKey: 'nodes',
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('nodes')} />
+        ),
+        cell: ({ row }) => <NodeBadges nodes={row.original.nodes ?? []} />,
+      },
+      {
+        accessorKey: 'resources',
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={getHeader('resources')} />
+        ),
+        cell: ({ row }) => (
+          <ResourceBadges
+            resources={(row.original.resources ?? undefined) as Record<string, string> | undefined}
+          />
+        ),
+      },
+      {
         accessorKey: 'createdAt',
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={getHeader('createdAt')} />
@@ -83,8 +119,21 @@ const SparseOverview = () => {
         cell: ({ row }) => <TimeDistance date={row.getValue('createdAt')} />,
         sortingFn: 'datetime',
       },
+      {
+        id: 'actions',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <JobActionsMenu
+            jobInfo={row.original}
+            onDelete={deleteJob}
+            hideClone
+            hideTensorBoard
+            hideLock
+          />
+        ),
+      },
     ],
-    []
+    [deleteJob]
   )
 
   return (
@@ -104,7 +153,9 @@ const SparseOverview = () => {
         filterOptions: [],
         getHeader: getHeader,
       }}
-    />
+    >
+      <ListedNewJobButton mode="sparse" />
+    </DataTable>
   )
 }
 

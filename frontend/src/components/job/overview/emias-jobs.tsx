@@ -16,6 +16,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, linkOptions } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
+import { useAtomValue } from 'jotai'
 import { EllipsisVerticalIcon as DotsHorizontalIcon } from 'lucide-react'
 import { Trash2Icon } from 'lucide-react'
 import { useMemo } from 'react'
@@ -66,8 +67,9 @@ import {
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
 
-import { isBillingVisibleForUser } from '@/utils/billing-visibility'
+import { isBillingQueryEnabled } from '@/utils/billing-visibility'
 import { logger } from '@/utils/loglevel'
+import { globalJobUrl } from '@/utils/store'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
@@ -158,7 +160,8 @@ const ColocateOverview = () => {
     queryKey: ['system-config', 'billing-status'],
     queryFn: () => apiGetBillingStatus().then((res) => res.data),
   })
-  const billingVisible = isBillingVisibleForUser(billingStatus)
+  const jobUrl = useAtomValue(globalJobUrl)
+  const billingEnabled = isBillingQueryEnabled(jobUrl, billingStatus)
 
   const batchQuery = useQuery({
     queryKey: ['job', 'batch'],
@@ -178,19 +181,19 @@ const ColocateOverview = () => {
         return acc
       }, {}),
     refetchInterval: REFETCH_INTERVAL,
-    enabled: billingVisible,
+    enabled: billingEnabled,
   })
   const mergedBatchQuery = useMemo(
     () =>
       ({
         data: (batchQuery.data ?? []).map((job) => ({
           ...job,
-          billedPointsTotal: billingQuery.data?.[job.jobName] ?? 0,
+          billedPointsTotal: billingEnabled ? (billingQuery.data?.[job.jobName] ?? 0) : 0,
         })),
-        isLoading: batchQuery.isLoading || (billingVisible && billingQuery.isLoading),
+        isLoading: batchQuery.isLoading || (billingEnabled && billingQuery.isLoading),
         dataUpdatedAt: Math.max(
           batchQuery.dataUpdatedAt,
-          billingVisible ? billingQuery.dataUpdatedAt : 0
+          billingEnabled ? billingQuery.dataUpdatedAt : 0
         ),
         refetch: batchQuery.refetch,
       }) as typeof batchQuery,
@@ -199,7 +202,7 @@ const ColocateOverview = () => {
       batchQuery.dataUpdatedAt,
       batchQuery.isLoading,
       batchQuery.refetch,
-      billingVisible,
+      billingEnabled,
       billingQuery.data,
       billingQuery.dataUpdatedAt,
       billingQuery.isLoading,
@@ -332,7 +335,7 @@ const ColocateOverview = () => {
           return (value as string[]).includes(row.getValue(id))
         },
       },
-      ...(billingVisible
+      ...(billingEnabled
         ? [
             {
               accessorKey: 'billedPointsTotal',
@@ -421,7 +424,7 @@ const ColocateOverview = () => {
         },
       },
     ],
-    [billingVisible, deleteTask, t, priorities, profilingStatuses]
+    [billingEnabled, deleteTask, t, priorities, profilingStatuses]
   )
 
   return (

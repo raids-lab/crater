@@ -1,6 +1,7 @@
 package spjob
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/handler/vcjob"
 	"github.com/raids-lab/crater/internal/resputil"
@@ -105,6 +107,89 @@ func (mgr *SparseJobMgr) rolePermit(token *util.JWTMessage, reqName string) bool
 
 func clientInfoFromAnnotations(annotations map[string]string) *util.ClientInfo {
 	return util.DecodeClientInfo([]byte(vcjobservice.ResolveClientInfo(annotations)))
+}
+
+func sparseJobPhase(phase recommenddljobapi.TrainingJobStatus) batch.JobPhase {
+	switch phase {
+	case recommenddljobapi.TrainingJobRunning:
+		return batch.Running
+	case recommenddljobapi.TrainingJobFinished:
+		return batch.Completed
+	case recommenddljobapi.TrainingJobFailed:
+		return batch.Failed
+	default:
+		return batch.Pending
+	}
+}
+
+func sparseJobResources(job *recommenddljobapi.RecommendDLJob) corev1.ResourceList {
+	if job == nil || len(job.Spec.Template.Spec.Containers) == 0 {
+		return nil
+	}
+	resources := job.Spec.Template.Spec.Containers[0].Resources
+	if len(resources.Limits) > 0 {
+		return resources.Limits
+	}
+	return resources.Requests
+}
+
+func buildSparseJobResp(
+	job *recommenddljobapi.RecommendDLJob,
+	pod *corev1.Pod,
+	user *model.User,
+	queue string,
+) vcjob.JobResp {
+	status := sparseJobPhase(job.Status.Phase)
+	runningTimestamp := v1.Time{}
+	completedTimestamp := v1.Time{}
+	resources := sparseJobResources(job)
+	nodes := []string{}
+	if pod != nil {
+		status = jobStatusMap[pod.Status.Phase]
+		if len(pod.Spec.Containers) > 0 {
+			resources = pod.Spec.Containers[0].Resources.Limits
+		}
+		if pod.Spec.NodeName != "" {
+			nodes = []string{pod.Spec.NodeName}
+		}
+		for _, condition := range pod.Status.Conditions {
+			if condition.Type == corev1.PodReady {
+				runningTimestamp = condition.LastTransitionTime
+			}
+		}
+		if (pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed) &&
+			len(pod.Status.Conditions) > 0 {
+			completedTimestamp = pod.Status.Conditions[len(pod.Status.Conditions)-1].LastTransitionTime
+		}
+	}
+
+	name := job.Annotations[AnnotationKeyTaskName]
+	if name == "" {
+		name = job.Name
+	}
+	userInfo := model.UserInfo{}
+	if user != nil {
+		userInfo = model.UserInfo{Nickname: user.Nickname, Username: user.Name}
+	}
+	return vcjob.JobResp{
+		Name:               name,
+		JobName:            job.Name,
+		Owner:              job.Spec.Username,
+		UserInfo:           userInfo,
+		JobType:            "training",
+		ClientInfo:         clientInfoFromAnnotations(job.Annotations),
+		Queue:              queue,
+		Status:             string(status),
+		CreationTimestamp:  job.CreationTimestamp,
+		RunningTimestamp:   runningTimestamp,
+		CompletedTimestamp: completedTimestamp,
+		Nodes:              nodes,
+		Resources:          resources,
+	}
+}
+
+func (mgr *SparseJobMgr) getPods(ctx context.Context, name string) ([]*corev1.Pod, error) {
+	return mgr.jobclient.GetRecommendDLJobPodList(ctx, name, dlNamespace)
 }
 
 type (
@@ -249,22 +334,13 @@ func (mgr *SparseJobMgr) List(c *gin.Context) {
 		if !mgr.rolePermit(&token, spjob.Spec.Username) {
 			continue
 		}
-		pods := mgr.GetPodsByName(c, spjob.Name)
-		if len(pods) < 1 {
-			klog.Infof("skip spjob %q", spjob.Name)
-			continue
+		pods, podErr := mgr.getPods(c, spjob.Name)
+		if podErr != nil {
+			klog.Infof("get pods for spjob %q failed, using job status: %v", spjob.Name, podErr)
 		}
-		pod := pods[0]
-		conditions := pod.Status.Conditions
-		var runningTimestamp v1.Time
-		var completedTimestamp v1.Time
-		for _, condition := range conditions {
-			if condition.Type == corev1.PodReady {
-				runningTimestamp = condition.LastTransitionTime
-			}
-		}
-		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-			completedTimestamp = conditions[len(conditions)-1].LastTransitionTime
+		var pod *corev1.Pod
+		if len(pods) > 0 {
+			pod = pods[0]
 		}
 
 		u := query.User
@@ -274,26 +350,7 @@ func (mgr *SparseJobMgr) List(c *gin.Context) {
 			return
 		}
 
-		clientInfo := clientInfoFromAnnotations(spjob.Annotations)
-		job := vcjob.JobResp{
-			Name:    spjob.Annotations[AnnotationKeyTaskName],
-			JobName: spjob.Name,
-			Owner:   spjob.Spec.Username,
-			UserInfo: model.UserInfo{
-				Nickname: user.Nickname,
-				Username: user.Name,
-			},
-			JobType:            "training",
-			ClientInfo:         clientInfo,
-			Queue:              token.AccountName,
-			Status:             string(jobStatusMap[pod.Status.Phase]),
-			CreationTimestamp:  spjob.CreationTimestamp,
-			RunningTimestamp:   runningTimestamp,
-			CompletedTimestamp: completedTimestamp,
-			Nodes:              []string{pod.Spec.NodeName},
-			Resources:          pod.Spec.Containers[0].Resources.Limits,
-		}
-		jobs = append(jobs, job)
+		jobs = append(jobs, buildSparseJobResp(spjob, pod, user, token.AccountName))
 	}
 
 	sort.Slice(jobs, func(i, j int) bool {
@@ -326,33 +383,25 @@ func (mgr *SparseJobMgr) GetByName(c *gin.Context) {
 		resputil.Error(c, fmt.Sprintf("bind request query failed, err:%v", err), resputil.NotSpecified)
 		return
 	}
-	var job *recommenddljobapi.RecommendDLJob
-	var err error
-	if job, err = mgr.jobclient.GetRecommendDLJob(c, req.Name, dlNamespace); err != nil {
+	job, err := mgr.jobclient.GetRecommendDLJob(c, req.Name, dlNamespace)
+	if err != nil {
 		resputil.Error(c, fmt.Sprintf("get recommenddljob failed, err:%v", err), resputil.NotSpecified)
 		return
 	}
-
-	var pods []*corev1.Pod
-
-	if pods = mgr.GetPodsByName(c, job.Name); pods == nil {
-		resputil.Error(c, "get recommenddljob failed, err: nil pods", resputil.NotSpecified)
+	if !mgr.rolePermit(&token, job.Spec.Username) {
+		resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New(
+			"you do not have permission to view this job",
+		))
 		return
 	}
-	pod := pods[0]
-	conditions := pod.Status.Conditions
 
-	var runningTimestamp v1.Time
-	for _, condition := range conditions {
-		if condition.Type == corev1.PodReady {
-			runningTimestamp = condition.LastTransitionTime
-		} else {
-			runningTimestamp = v1.Time{}
-		}
+	pods, podErr := mgr.getPods(c, job.Name)
+	if podErr != nil {
+		klog.Infof("get pods for spjob %q failed, using job status: %v", job.Name, podErr)
 	}
-	completeTimestamp := v1.Time{}
-	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-		completeTimestamp = pod.Status.ContainerStatuses[0].State.Terminated.FinishedAt
+	var pod *corev1.Pod
+	if len(pods) > 0 {
+		pod = pods[0]
 	}
 
 	u := query.User
@@ -362,22 +411,20 @@ func (mgr *SparseJobMgr) GetByName(c *gin.Context) {
 		return
 	}
 
-	clientInfo := clientInfoFromAnnotations(job.Annotations)
+	base := buildSparseJobResp(job, pod, user, token.AccountName)
 	ret := vcjob.JobDetailResp{
-		Name:     job.Name,
-		JobName:  job.Name,
-		Username: token.Username,
-		UserInfo: model.UserInfo{
-			Nickname: user.Nickname,
-			Username: user.Name,
-		},
+		Name:               base.Name,
+		JobName:            base.JobName,
+		Username:           base.Owner,
+		UserInfo:           base.UserInfo,
 		Namespace:          dlNamespace,
-		ClientInfo:         clientInfo,
-		Queue:              token.AccountName,
-		Status:             batch.JobPhase(string(jobStatusMap[pod.Status.Phase])),
-		CreationTimestamp:  job.CreationTimestamp,
-		RunningTimestamp:   runningTimestamp,
-		CompletedTimestamp: completeTimestamp,
+		ClientInfo:         base.ClientInfo,
+		Queue:              base.Queue,
+		Resources:          base.Resources,
+		Status:             batch.JobPhase(base.Status),
+		CreationTimestamp:  base.CreationTimestamp,
+		RunningTimestamp:   base.RunningTimestamp,
+		CompletedTimestamp: base.CompletedTimestamp,
 	}
 
 	resputil.Success(c, ret)
