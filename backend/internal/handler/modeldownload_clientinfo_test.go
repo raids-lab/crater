@@ -92,6 +92,31 @@ func TestDownloadClientInfoIsRecordedOnCreateAndPreservedOnReuse(t *testing.T) {
 	requireDownloadClientInfo(t, stored.ClientInfo, model.ClientTypeCLI, "1.2.3")
 }
 
+func TestDownloadClientInfoRecordsWebOnFirstCreate(t *testing.T) {
+	db, mgr := newResumePreparationTestManager(t, "download_client_info_web")
+	if err := db.AutoMigrate(&model.UserModelDownload{}); err != nil {
+		t.Fatal(err)
+	}
+
+	download, created, err := mgr.getOrCreateDownload(
+		newClientInfoDownloadContext(
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "+
+				"(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		),
+		query.Use(db), &CreateDownloadReq{Name: "owner/web", Revision: "main"},
+		util.JWTMessage{UserID: 1, Username: "alice"},
+		model.ModelSourceModelScope, model.DownloadCategoryModel,
+		"public/Models/owner/web", "main",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatal("first web request did not create a download")
+	}
+	requireDownloadClientInfo(t, download.ClientInfo, model.ClientTypeWeb, "")
+}
+
 func TestDownloadClientInfoSurvivesResume(t *testing.T) {
 	db, mgr := newResumePreparationTestManager(t, "download_client_info_resume")
 	download := model.ModelDownload{
