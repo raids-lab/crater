@@ -47,8 +47,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageFormField } from '@/components/form/image-form-field'
 import { OtherOptionsFormCard } from '@/components/form/other-options-form-field'
@@ -249,13 +248,14 @@ function RouteComponent() {
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="单机训练作业"
             description="适用于各类深度学习训练任务"
             className="lg:col-span-3"
             tipContent={`版本 ${MetadataFormSingle.version}`}
           >
             <div className="items-centor flex w-full flex-wrap justify-start gap-2 sm:w-fit sm:flex-nowrap sm:justify-end sm:gap-3">
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormSingle}
                 form={form}
                 dataProcessor={dataProcessor}
@@ -268,7 +268,6 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormSingle} form={form} />
               <JobSubmitButton isLoading={isPending} />
             </div>
           </PageTitle>

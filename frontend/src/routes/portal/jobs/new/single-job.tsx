@@ -59,8 +59,7 @@ import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submissi
 import TipBadge from '@/components/badge/tip-badge'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ForwardFormCard } from '@/components/form/forward-form-field'
 import { ImageFormField } from '@/components/form/image-form-field'
@@ -301,6 +300,7 @@ function RouteComponent() {
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="新建自定义作业"
             description="使用自定义作业进行训练、推理等任务"
             className="lg:col-span-3"
@@ -316,7 +316,7 @@ function RouteComponent() {
                   capabilityId: agentFormCapabilities.singleJob.id,
                 }}
               />
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormCustom}
                 form={form}
                 dataProcessor={dataProcessor}
@@ -329,7 +329,6 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormCustom} form={form} />
               <PublishConfigForm
                 config={MetadataFormCustom}
                 configform={form}

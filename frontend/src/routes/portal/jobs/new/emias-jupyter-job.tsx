@@ -38,8 +38,7 @@ import { Input } from '@/components/ui/input'
 
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ForwardFormCard } from '@/components/form/forward-form-field'
 import { ImageFormField } from '@/components/form/image-form-field'
@@ -267,13 +266,14 @@ function RouteComponent() {
           className="grid items-start gap-4 md:gap-6 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="新建协同 Jupyter"
             description="提供交互式的 Web 实验环境，可用于代码调试"
             className="lg:col-span-3"
             tipContent={`版本 ${MetadataFormJupyterEmias.version}`}
           >
             <div className="items-centor flex w-full flex-wrap justify-start gap-2 sm:w-fit sm:flex-nowrap sm:justify-end sm:gap-3">
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormJupyterEmias}
                 dataProcessor={dataProcessor}
                 form={form}
@@ -286,7 +286,6 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormJupyterEmias} form={form} />
               <PublishConfigForm
                 config={MetadataFormJupyterEmias}
                 configform={form}

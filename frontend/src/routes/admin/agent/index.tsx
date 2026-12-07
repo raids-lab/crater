@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { format } from 'date-fns'
-import { ArrowLeftIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon } from 'lucide-react'
+import { ArrowLeftIcon, BotIcon, EyeIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDebounceValue } from 'usehooks-ts'
@@ -43,6 +43,7 @@ import { AgentProgressCard } from '@/components/agent/agent-progress-card'
 import { getSavedAgentProgress } from '@/components/agent/agent-response-progress'
 import { AgentRecordedToolCard } from '@/components/agent/agent-tool-card'
 import PageTitle from '@/components/layout/page-title'
+import { PaginationNav } from '@/components/query-table/pagination'
 
 import {
   type AdminAgentConversation,
@@ -52,6 +53,8 @@ import {
   apiAdminGetAgentConversations,
   apiAdminGetAgentSubjects,
 } from '@/services/api/agent'
+
+import { useClampPageIndex } from '@/hooks/use-remote-table-state'
 
 import { cn } from '@/lib/utils'
 
@@ -164,13 +167,17 @@ function ConversationMessages({ conversation }: { conversation: AdminAgentConver
 
 function SubjectConversationList({
   subject,
+  pageIndex,
+  setPageIndex,
   onSelect,
 }: {
   subject: AdminAgentSubject
+  pageIndex: number
+  setPageIndex: (pageIndex: number) => void
   onSelect: (conversation: AdminAgentConversation) => void
 }) {
   const { t } = useTranslation()
-  const [page, setPage] = useState(1)
+  const page = pageIndex + 1
   const pageSize = 20
   const { data, isLoading } = useQuery({
     queryKey: [
@@ -190,12 +197,13 @@ function SubjectConversationList({
         identityScope: subject.identityScope,
       }).then((res) => res.data),
   })
+  useClampPageIndex(pageIndex, pageSize, data?.total, setPageIndex)
   const conversations = data?.items ?? []
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
 
   return (
     <div className="space-y-4">
-      <ScrollArea className="h-[min(56vh,600px)] pr-3">
+      <ScrollArea key={page} className="h-[min(54vh,580px)] pr-3">
         <div className="overflow-x-auto rounded-md border">
           <Table>
             <TableHeader>
@@ -247,29 +255,13 @@ function SubjectConversationList({
           </Table>
         </div>
       </ScrollArea>
-      <div className="flex items-center justify-end gap-3">
-        <span className="text-muted-foreground text-sm">
-          {t('agentAudit.pagination', { page, totalPages, total: data?.total ?? 0 })}
-        </span>
-        <Button
-          size="icon"
-          variant="outline"
-          aria-label={t('agentAudit.previousPage')}
-          disabled={page <= 1 || isLoading}
-          onClick={() => setPage((current) => Math.max(1, current - 1))}
-        >
-          <ChevronLeftIcon />
-        </Button>
-        <Button
-          size="icon"
-          variant="outline"
-          aria-label={t('agentAudit.nextPage')}
-          disabled={page >= totalPages || isLoading}
-          onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-        >
-          <ChevronRightIcon />
-        </Button>
-      </div>
+      <PaginationNav
+        currentPage={page}
+        totalPages={totalPages}
+        totalItems={data?.total}
+        disabled={isLoading}
+        onPageChange={(nextPage) => setPageIndex(nextPage - 1)}
+      />
     </div>
   )
 }
@@ -279,7 +271,9 @@ function AgentOperationsPage() {
   const [search, setSearch] = useState('')
   const [debouncedSearch] = useDebounceValue(search.trim(), 300)
   const [identity, setIdentity] = useState<'all' | AgentIdentity>('all')
-  const [page, setPage] = useState(1)
+  const [pageIndex, setPageIndex] = useState(0)
+  const [conversationPageIndex, setConversationPageIndex] = useState(0)
+  const page = pageIndex + 1
   const [selectedSubject, setSelectedSubject] = useState<AdminAgentSubject>()
   const [selectedConversation, setSelectedConversation] = useState<AdminAgentConversation>()
   const pageSize = 20
@@ -294,9 +288,14 @@ function AgentOperationsPage() {
         identityScope: identity === 'all' ? undefined : identity,
       }).then((res) => res.data),
   })
+  useClampPageIndex(pageIndex, pageSize, data?.total, setPageIndex)
   const subjects = data?.items ?? []
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
 
+  const openSubject = (subject: AdminAgentSubject) => {
+    setSelectedSubject(subject)
+    setConversationPageIndex(0)
+  }
   const closeSubject = () => {
     setSelectedSubject(undefined)
     setSelectedConversation(undefined)
@@ -315,14 +314,14 @@ function AgentOperationsPage() {
               placeholder={t('agentAudit.searchPlaceholder')}
               onChange={(event) => {
                 setSearch(event.target.value)
-                setPage(1)
+                setPageIndex(0)
               }}
             />
             <Select
               value={identity}
               onValueChange={(value) => {
                 setIdentity(value as typeof identity)
-                setPage(1)
+                setPageIndex(0)
               }}
             >
               <SelectTrigger className="w-full sm:w-40" aria-label={t('agentAudit.identityFilter')}>
@@ -354,7 +353,7 @@ function AgentOperationsPage() {
                       <Button
                         variant="link"
                         className="h-auto flex-col items-start p-0 text-left"
-                        onClick={() => setSelectedSubject(subject)}
+                        onClick={() => openSubject(subject)}
                       >
                         <span className="font-medium">{subject.nickname || subject.username}</span>
                         <span className="text-muted-foreground text-xs font-normal">
@@ -375,7 +374,7 @@ function AgentOperationsPage() {
                         size="icon"
                         variant="ghost"
                         aria-label={t('agentAudit.viewHistory')}
-                        onClick={() => setSelectedSubject(subject)}
+                        onClick={() => openSubject(subject)}
                       >
                         <EyeIcon />
                       </Button>
@@ -399,29 +398,13 @@ function AgentOperationsPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="flex items-center justify-end gap-3">
-            <span className="text-muted-foreground text-sm">
-              {t('agentAudit.subjectPagination', { page, totalPages, total: data?.total ?? 0 })}
-            </span>
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label={t('agentAudit.previousPage')}
-              disabled={page <= 1 || isLoading}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label={t('agentAudit.nextPage')}
-              disabled={page >= totalPages || isLoading}
-              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </div>
+          <PaginationNav
+            currentPage={page}
+            totalPages={totalPages}
+            totalItems={data?.total}
+            disabled={isLoading}
+            onPageChange={(nextPage) => setPageIndex(nextPage - 1)}
+          />
         </CardContent>
       </Card>
 
@@ -469,6 +452,8 @@ function AgentOperationsPage() {
             <SubjectConversationList
               key={`${selectedSubject.userId}-${selectedSubject.identityScope}`}
               subject={selectedSubject}
+              pageIndex={conversationPageIndex}
+              setPageIndex={setConversationPageIndex}
               onSelect={setSelectedConversation}
             />
           )}

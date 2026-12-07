@@ -50,8 +50,7 @@ import {
 import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageFormField } from '@/components/form/image-form-field'
 import { OtherOptionsFormCard } from '@/components/form/other-options-form-field'
@@ -473,6 +472,7 @@ function RouteComponent() {
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:col-span-3 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="TensorFlow PS 作业"
             description="创建基于 Tensorflow 框架的分布式训练任务"
             className="lg:col-span-3"
@@ -489,7 +489,7 @@ function RouteComponent() {
                   capabilityId: agentFormCapabilities.tensorflowJob.id,
                 }}
               />
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormTensorflow}
                 dataProcessor={dataProcessor}
                 form={form}
@@ -502,7 +502,6 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormTensorflow} form={form} />
               <PublishConfigForm
                 config={MetadataFormTensorflow}
                 configform={form}

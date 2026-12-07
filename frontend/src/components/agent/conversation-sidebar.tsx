@@ -29,9 +29,15 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 
+import { PaginationNav } from '@/components/query-table/pagination'
+
 import type { AgentConversation } from '@/services/api/agent'
 
+import { useClampPageIndex } from '@/hooks/use-remote-table-state'
+
 import { cn } from '@/lib/utils'
+
+const historyPageSize = 10
 
 type ConversationSidebarProps = {
   conversations: AgentConversation[]
@@ -59,6 +65,9 @@ export function ConversationSidebar({
   const [editingTitle, setEditingTitle] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<AgentConversation>()
   const [menuOpenID, setMenuOpenID] = useState<string>()
+  const [pageIndex, setPageIndex] = useState(0)
+  useClampPageIndex(pageIndex, historyPageSize, conversations.length, setPageIndex)
+  const offset = pageIndex * historyPageSize
   const untitled = t('craterAgent.untitledConversation')
 
   const beginRename = (conversation: AgentConversation) => {
@@ -93,12 +102,15 @@ export function ConversationSidebar({
           disabled={busy}
           aria-label={t('craterAgent.newConversation')}
           title={t('craterAgent.newConversation')}
-          onClick={onCreate}
+          onClick={() => {
+            setPageIndex(0)
+            onCreate()
+          }}
         >
           <PlusIcon className="size-4" />
         </Button>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div key={pageIndex} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="w-full min-w-0 space-y-0.5 px-2 pb-2">
           {!conversations.some((conversation) => conversation.id === activeConversationID) && (
             <div className="bg-accent text-accent-foreground truncate rounded-md px-2 py-2 text-xs font-medium">
@@ -110,7 +122,7 @@ export function ConversationSidebar({
               {t('craterAgent.emptyHistory')}
             </p>
           )}
-          {conversations.map((conversation) =>
+          {conversations.slice(offset, offset + historyPageSize).map((conversation) =>
             editingID === conversation.id ? (
               <form
                 key={conversation.id}
@@ -219,6 +231,17 @@ export function ConversationSidebar({
           )}
         </div>
       </div>
+      {conversations.length > historyPageSize && (
+        <div className="border-t p-1">
+          <PaginationNav
+            compact
+            disabled={busy}
+            currentPage={pageIndex + 1}
+            totalPages={Math.ceil(conversations.length / historyPageSize)}
+            onPageChange={(page) => setPageIndex(page - 1)}
+          />
+        </div>
+      )}
       <AlertDialog
         open={deleteTarget !== undefined}
         onOpenChange={(dialogOpen) => {
