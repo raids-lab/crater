@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
+import { ListQueryField } from '@/components/form/list-query-field'
 import { EventTimeline } from '@/components/layout/timeline/event-timeline'
-import Loading from '@/components/placeholder/loading-spinner'
 import { NothingCore } from '@/components/placeholder/nothing'
 
 import { apiKthenaEvents } from '@/services/api/inference'
@@ -39,20 +38,13 @@ export function DeploymentEvents({ id, admin = false }: { id: string; admin?: bo
         </Button>
       </CardHeader>
       <CardContent>
-        {events.isError && (
-          <Alert variant="destructive">
-            <AlertDescription className="col-start-1 wrap-anywhere">
-              {events.error.message}
-            </AlertDescription>
-          </Alert>
-        )}
-        {events.isPending && <Loading />}
-        {events.isSuccess &&
-          (events.data.length ? (
+        <ListQueryField query={events} errorMessage={events.error?.message}>
+          {events.data?.length ? (
             <EventTimeline items={events.data} />
           ) : (
             <NothingCore title={t('kthena.detail.noEvents')} className="min-h-32 text-center" />
-          ))}
+          )}
+        </ListQueryField>
       </CardContent>
     </Card>
   )

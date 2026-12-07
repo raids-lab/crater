@@ -28,6 +28,7 @@ import (
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/jobevents"
+	"github.com/raids-lab/crater/pkg/podinfo"
 )
 
 //nolint:gochecknoinits // This is the standard way to register a gin handler.
@@ -700,18 +701,8 @@ type (
 		PodName   string `uri:"name" binding:"required"`
 	}
 
-	ContainerStatus struct {
-		Name            string            `json:"name"`
-		Image           string            `json:"image"`
-		State           v1.ContainerState `json:"state"`
-		Resources       v1.ResourceList   `json:"resources,omitempty"`
-		RestartCount    int32             `json:"restartCount"`
-		IsInitContainer bool              `json:"isInitContainer"`
-		Node            string            `json:"node"`
-	}
-
 	PodContainersResp struct {
-		Containers []ContainerStatus `json:"containers"`
+		Containers []podinfo.Container `json:"containers"`
 	}
 )
 
@@ -763,42 +754,7 @@ func (mgr *APIServerMgr) GetPodContainers(c *gin.Context) {
 		return
 	}
 
-	var resourceRequestMap = make(map[string]v1.ResourceList)
-	for i := range pod.Spec.InitContainers {
-		container := &pod.Spec.InitContainers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
-	}
-	for i := range pod.Spec.Containers {
-		container := &pod.Spec.Containers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
-	}
-
-	containers := make([]ContainerStatus, len(pod.Spec.Containers)+len(pod.Spec.InitContainers))
-	for i := range pod.Status.InitContainerStatuses {
-		cs := &pod.Status.InitContainerStatuses[i]
-		containers[i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: true,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	for i := range pod.Status.ContainerStatuses {
-		cs := &pod.Status.ContainerStatuses[i]
-		containers[len(pod.Spec.InitContainers)+i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: false,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	resputil.Success(c, PodContainersResp{Containers: containers})
+	resputil.Success(c, PodContainersResp{Containers: podinfo.Containers(&pod)})
 }
 
 type (

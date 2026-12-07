@@ -14,21 +14,9 @@ import (
 	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
-// Kthena creates a PodGroup per serving group and copies this queue annotation
-// into PodGroup.spec.queue. Reuse the same queues as ordinary Volcano jobs.
-func (mgr *Service) prepareKthenaScheduling(ctx context.Context, token util.JWTMessage) error {
-	queueName := strings.TrimSpace(vcqueue.ResolveJobQueueName(token))
-	if err := mgr.checkKthenaScheduling(ctx, token, true); err != nil {
-		return err
-	}
-	if err := mgr.ensureKthenaAccountQueues(ctx, token, queueName); err != nil {
-		return err
-	}
-
-	return mgr.checkServingQueues(ctx, token, false)
-}
-
-func (mgr *Service) checkKthenaScheduling(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
+// Kthena submits to the same Volcano queues as training jobs. Inspect existing
+// queues from the API reader and only call the shared provisioner for missing queues.
+func (mgr *Service) prepareKthenaScheduling(ctx context.Context, token util.JWTMessage, preview bool) error {
 	queueName := strings.TrimSpace(vcqueue.ResolveJobQueueName(token))
 	if token.UserID == 0 || token.AccountID == 0 || queueName == "" {
 		return bizerr.BadRequest.ParameterError.New("current user and account queue are required")
@@ -36,59 +24,55 @@ func (mgr *Service) checkKthenaScheduling(ctx context.Context, token util.JWTMes
 	if err := mgr.client.List(ctx, &scheduling.PodGroupList{}, client.InNamespace(mgr.namespace), client.Limit(1)); err != nil {
 		return err
 	}
-	return mgr.checkServingQueues(ctx, token, allowMissing)
-}
-
-func (mgr *Service) checkServingQueues(ctx context.Context, token util.JWTMessage, allowMissing bool) error {
-	queueName := vcqueue.ResolveJobQueueName(token)
-	names := []string{queueName}
-	if token.AccountID != model.DefaultAccountID {
-		names = append(names, vcqueue.GetAccountLogicQueueName(token.AccountID))
+	if token.AccountID == model.DefaultAccountID {
+		_, err := mgr.checkServingQueue(ctx, queueName, "", false)
+		return err
 	}
-	for _, name := range names {
-		if err := mgr.checkServingQueue(ctx, token, name, allowMissing); err != nil {
+	parent := vcqueue.GetAccountLogicQueueName(token.AccountID)
+	queues := []struct {
+		name, parent string
+		provision    func() error
+	}{
+		{parent, "", func() error { return vcqueue.EnsureAccountQueueExists(ctx, mgr.client, token, token.AccountID) }},
+		{queueName, parent, func() error {
+			return vcqueue.EnsureUserQueueExists(ctx, mgr.client, token, token.AccountID, token.UserID)
+		}},
+	}
+	var missing []int
+	for i, queue := range queues {
+		exists, err := mgr.checkServingQueue(ctx, queue.name, queue.parent, true)
+		if err != nil {
+			return err
+		}
+		if !exists && !preview {
+			missing = append(missing, i)
+		}
+	}
+	for _, i := range missing {
+		queue := queues[i]
+		if err := queue.provision(); err != nil {
+			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference Volcano queue failed")
+		}
+		if _, err := mgr.checkServingQueue(ctx, queue.name, queue.parent, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (mgr *Service) checkServingQueue(ctx context.Context, token util.JWTMessage, queueName string, allowMissing bool) error {
-	queue, err := vcqueue.GetQueue(ctx, mgr.reader(), queueName)
-	if apierrors.IsNotFound(err) && allowMissing && token.AccountID != model.DefaultAccountID {
-		return nil
+func (mgr *Service) checkServingQueue(ctx context.Context, name, parent string, allowMissing bool) (bool, error) {
+	queue, err := vcqueue.GetQueue(ctx, mgr.reader(), name)
+	if apierrors.IsNotFound(err) && allowMissing {
+		return false, nil
 	}
 	if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "inference Volcano queue is unavailable")
+		return false, bizerr.Internal.K8sServiceError.Wrap(err, "inference Volcano queue is unavailable")
 	}
 	if strings.EqualFold(string(queue.Status.State), "Closed") || strings.EqualFold(string(queue.Status.State), "Closing") {
-		return bizerr.Conflict.ResourceStatusError.New("inference Volcano queue is closed")
+		return false, bizerr.Conflict.ResourceStatusError.New("inference Volcano queue is closed")
 	}
-	if token.AccountID != model.DefaultAccountID && queueName == vcqueue.ResolveJobQueueName(token) &&
-		queue.Spec.Parent != vcqueue.GetAccountLogicQueueName(token.AccountID) {
-		return bizerr.Conflict.ResourceStatusError.New("inference user queue does not belong to the current account")
+	if parent != "" && queue.Spec.Parent != parent {
+		return false, bizerr.Conflict.ResourceStatusError.New("inference user queue does not belong to the current account")
 	}
-	return nil
-}
-
-func (mgr *Service) ensureKthenaAccountQueues(ctx context.Context, token util.JWTMessage, queueName string) error {
-	if token.AccountID == model.DefaultAccountID {
-		return nil
-	}
-	parent := vcqueue.GetAccountLogicQueueName(token.AccountID)
-	if _, err := vcqueue.GetQueue(ctx, mgr.reader(), parent); apierrors.IsNotFound(err) {
-		if err := vcqueue.EnsureAccountQueueExists(ctx, mgr.client, token, token.AccountID); err != nil {
-			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference account queue failed")
-		}
-	} else if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "read inference account queue failed")
-	}
-	if _, err := vcqueue.GetQueue(ctx, mgr.reader(), queueName); apierrors.IsNotFound(err) {
-		if err := vcqueue.EnsureUserQueueExists(ctx, mgr.client, token, token.AccountID, token.UserID); err != nil {
-			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference user queue failed")
-		}
-	} else if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "read inference user queue failed")
-	}
-	return nil
+	return true, nil
 }

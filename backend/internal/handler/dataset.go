@@ -1197,22 +1197,11 @@ func visibleDataset(c *gin.Context, id uint) query.IDatasetDo {
 	if token.RolePlatform == model.RoleAdmin {
 		return row
 	}
-	return row.Where(field.Or(d.UserID.Eq(token.UserID), datasetShareCondition(ctx, token)))
+	return row.Where(field.Or(d.UserID.Eq(token.UserID), datasetservice.ShareCondition(ctx, query.Q, token)))
 }
 
 func sharedDatasets(ctx context.Context, token util.JWTMessage) query.IDatasetDo {
-	return query.Dataset.WithContext(ctx).Where(datasetShareCondition(ctx, token))
-}
-
-func datasetShareCondition(ctx context.Context, token util.JWTMessage) field.Expr {
-	d := query.Dataset
-	ud := query.UserDataset
-	ad := query.AccountDataset
-	userGrants := ud.WithContext(ctx).Select(ud.DatasetID).Where(ud.UserID.Eq(token.UserID))
-	accountGrants := ad.WithContext(ctx).Select(ad.DatasetID).
-		Where(ad.AccountID.In(model.DefaultAccountID, token.AccountID))
-	datasetID := d.WithContext(ctx).Columns(d.ID)
-	return field.Or(datasetID.In(userGrants), datasetID.In(accountGrants))
+	return query.Dataset.WithContext(ctx).Where(datasetservice.ShareCondition(ctx, query.Q, token))
 }
 
 // deduplicateDownloadedDatasets keeps one canonical row for a downloaded

@@ -24,7 +24,7 @@ func TestResourcesIncludeInitSidecarsOverheadAndAllRoles(t *testing.T) {
 	worker := corev1.PodSpec{Containers: []corev1.Container{container("4")}}
 	d := Deployment{
 		Replicas: 2,
-		Pods:     []RolePods{{Instances: 3, Workers: 1, Entry: entry, Worker: worker}, {Instances: 1, Entry: worker}},
+		Roles:    []Role{{Instances: 3, NodesPerInstance: 2, Entry: entry, Worker: worker}, {Instances: 1, Entry: worker}},
 	}
 	// 2 groups * (3 instances * (5.5 entry + 4 worker) + 1 decode * 4).
 	total := d.TotalResources()

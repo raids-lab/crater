@@ -71,6 +71,14 @@ func servingPostgres(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestPostgresServingBillingRetainsUnpaidIntervalForMissingPrincipal(t *testing.T) {
+	checkServingBillingMissingPrincipal(t, func(t *testing.T) (*BillingService, *gorm.DB) {
+		t.Helper()
+		db := servingPostgres(t)
+		return seedServingBilling(t, db), db
+	})
+}
+
 func TestPostgresAdmissionLeavesConnectionsForPolicyQueries(t *testing.T) {
 	policies := servingPostgres(t)
 	pool, err := policies.DB()

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   CalendarArrowDown,
   CalendarOff,
@@ -70,24 +70,9 @@ export interface PodLogSource {
   queryScope: readonly unknown[]
 }
 
-// 辅助函数：正确解码包含UTF-8字符的base64字符串
-const decodeBase64ToUtf8 = (base64: string): string => {
-  try {
-    // 将base64转换为二进制字符串
-    const binaryString = atob(base64)
-    // 创建一个Uint8Array来存储二进制数据
-    const bytes = new Uint8Array(binaryString.length)
-    // 将二进制字符串的每个字符转换为其对应的字节值
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i)
-    }
-    // 使用TextDecoder将字节数组解码为UTF-8字符串
-    return new TextDecoder('utf-8').decode(bytes)
-  } catch (error) {
-    logger.error('Base64解码失败:', error)
-    throw new Error('invalid log encoding')
-  }
-}
+const decoder = new TextDecoder()
+const decodeBase64ToUtf8 = (base64: string) =>
+  decoder.decode(Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0)))
 
 export function LogCard({
   namespacedName,
@@ -99,7 +84,6 @@ export function LogCard({
   source?: PodLogSource
 }) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
   const [timestamps, setTimestamps] = useState(false)
   const [showPrevious, setShowPrevious] = useState(false)
@@ -114,8 +98,7 @@ export function LogCard({
 
   const [streaming, setStreaming] = useState(false) // 新增：控制是否处于流式模式
   const [streamingPaused, setStreamingPaused] = useState(false) // 新增：控制流是否暂停
-  const [streamedLogs, setStreamedLogs] = useState<string[]>([]) // 新增：存储流式日志
-  const pauseAutoScroll = useRef(false)
+  const [streamedLogs, setStreamedLogs] = useState('')
   const streamAbortController = useRef<AbortController | null>(null) // 新增：用于取消 fetch 请求
 
   const logPath = source
@@ -219,7 +202,7 @@ export function LogCard({
     setTailLines(DEFAULT_TAIL_LINES)
     setCopied(false)
     setTimestamps(false)
-    void queryClient.invalidateQueries({ queryKey: ['logtext', ...identity] })
+    if (tailLines === DEFAULT_TAIL_LINES && !timestamps) void refetch()
   }
 
   // scroll to bottom when init
@@ -230,26 +213,16 @@ export function LogCard({
   }, [logText, tailLines])
 
   useEffect(() => {
-    if (streaming && !pauseAutoScroll.current) scrollLogToEnd(logAreaRef.current)
-  }, [streamedLogs, streaming])
+    if (streaming && !streamingPaused) scrollLogToEnd(logAreaRef.current)
+  }, [streamedLogs, streaming, streamingPaused])
 
-  const showMore = useMemo(() => {
-    if (logText) {
-      const lines = logText.split('\n').length
-      return lines > tailLines
-    }
-    return false
-  }, [logText, tailLines])
+  const showMore = useMemo(
+    () => !!logText && logText.split('\n').length > tailLines,
+    [logText, tailLines]
+  )
 
-  const handleShowMore = () => {
-    setTailLines((prev) => prev + DEFAULT_TAIL_LINES)
-  }
-
-  // 添加启动和停止流式日志的函数
   const startStreaming = async () => {
-    if (streamAbortController.current) {
-      stopStreaming()
-    }
+    if (streamAbortController.current) return
 
     const abortController = new AbortController()
     try {
@@ -282,51 +255,30 @@ export function LogCard({
         throw new Error(t('podLogs.streamMissing'))
       }
 
-      setStreamedLogs([])
+      setStreamedLogs('')
       setStreaming(true)
       toast.info(t('podLogs.liveConnected'))
 
-      // 读取流数据
-      const decoder = new TextDecoder()
-      let buffer = '' // 用于处理不完整的行
-
-      while (true) {
+      const text = new TextDecoder()
+      let remainder = ''
+      for (;;) {
         const { done, value } = await reader.read()
-
-        if (done || abortController.signal.aborted) {
-          break
-        }
-
-        // 解码数据并添加到缓冲区
-        buffer += decoder.decode(value, { stream: true })
-
-        // 按行分割数据
-        const lines = buffer.split('\n')
-        // 保留最后一个可能不完整的行
-        buffer = lines.pop() || ''
-
-        // 处理完整的行
-        for (const line of lines) {
-          if (line.trim()) {
+        if (abortController.signal.aborted) break
+        const lines = (remainder + text.decode(value, { stream: !done })).split('\n')
+        remainder = done ? '' : (lines.pop() ?? '')
+        const decoded = lines
+          .flatMap((line) => {
+            if (!line.trim()) return []
             try {
-              // 后端发送的是 base64 编码的数据，直接解码
-              const logLine = decodeBase64ToUtf8(line.trim())
-              setStreamedLogs((prev) => [...prev, logLine])
+              return [decodeBase64ToUtf8(line.trim())]
             } catch (error) {
-              logger.error('处理流式日志失败:', error, 'Line:', line)
+              logger.error('处理流式日志失败:', error)
+              return []
             }
-          }
-        }
-      }
-
-      // 处理最后可能剩余的数据
-      if (buffer.trim()) {
-        try {
-          const logLine = decodeBase64ToUtf8(buffer.trim())
-          setStreamedLogs((prev) => [...prev, logLine])
-        } catch (error) {
-          logger.error('处理最后一行日志失败:', error)
-        }
+          })
+          .join('')
+        if (decoded) setStreamedLogs((current) => current + decoded)
+        if (done) break
       }
     } catch (error) {
       if (!abortController.signal.aborted) {
@@ -348,8 +300,7 @@ export function LogCard({
       toast.info(t('podLogs.liveStopped'))
     }
     setStreaming(false)
-    setStreamedLogs([]) // 清空之前的日志
-    pauseAutoScroll.current = false
+    setStreamedLogs('')
     setStreamingPaused(false)
   }
 
@@ -371,14 +322,17 @@ export function LogCard({
             <div ref={logAreaRef}>
               {showMore && (
                 <div className="flex justify-center pt-5 select-none">
-                  <Button size="sm" onClick={handleShowMore}>
+                  <Button
+                    size="sm"
+                    onClick={() => setTailLines((prev) => prev + DEFAULT_TAIL_LINES)}
+                  >
                     {t('podLogs.showMore')}
                   </Button>
                 </div>
               )}
               <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
                 {streaming
-                  ? displayLog(streamedLogs.join(''))
+                  ? displayLog(streamedLogs)
                   : (logText && displayLog(logText)) ||
                     (logQuery.error?.message ??
                       t(selectedContainer.state.waiting ? 'podLogs.waiting' : 'podLogs.empty'))}
@@ -387,94 +341,77 @@ export function LogCard({
             <ScrollBar orientation="horizontal" />
           </ScrollArea>
           <ButtonGroup className="border-input bg-background text-foreground absolute top-5 right-5 rounded-md border">
-            <TooltipButton
-              tooltipContent={t('common.refresh')}
-              onClick={handleRefresh}
-              className="hover:text-primary border-0 border-r focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              title={t('common.refresh')}
-            >
-              <RefreshCcw className="size-4" />
-            </TooltipButton>
-            <TooltipButton
-              onClick={() => setTimestamps((prev) => !prev)}
-              className="hover:text-primary border-0 border-r focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              tooltipContent={
-                timestamps ? t('podLogs.hideTimestamps') : t('podLogs.showTimestamps')
-              }
-            >
-              {timestamps ? (
-                <CalendarOff className="size-4" />
-              ) : (
-                <CalendarArrowDown className="size-4" />
-              )}
-            </TooltipButton>
-            {restarted && !selectedContainer.state.waiting && (
+            {[
+              {
+                key: 'refresh',
+                label: t('common.refresh'),
+                onClick: handleRefresh,
+                icon: RefreshCcw,
+              },
+              {
+                key: 'timestamps',
+                label: t(timestamps ? 'podLogs.hideTimestamps' : 'podLogs.showTimestamps'),
+                onClick: () => setTimestamps((value) => !value),
+                icon: timestamps ? CalendarOff : CalendarArrowDown,
+              },
+              ...(restarted && !selectedContainer.state.waiting
+                ? [
+                    {
+                      key: 'previous',
+                      label: t(previous ? 'podLogs.current' : 'podLogs.previous'),
+                      pressed: previous,
+                      onClick: () => {
+                        if (streamAbortController.current) stopStreaming()
+                        setShowPrevious((value) => !value)
+                      },
+                    },
+                  ]
+                : []),
+              {
+                key: 'copy',
+                label: t('podLogs.copy'),
+                onClick: copyCode,
+                icon: copied ? CopyCheckIcon : CopyIcon,
+              },
+              {
+                key: 'download',
+                label: t('podLogs.download'),
+                onClick: handleDownload,
+                icon: DownloadIcon,
+              },
+              ...(streaming
+                ? [
+                    {
+                      key: 'pause',
+                      label: t(streamingPaused ? 'podLogs.resumeScroll' : 'podLogs.pauseScroll'),
+                      onClick: () => setStreamingPaused((value) => !value),
+                      icon: streamingPaused ? Play : Pause,
+                    },
+                  ]
+                : []),
+              {
+                key: 'live',
+                label: t(streaming ? 'podLogs.stopLive' : 'podLogs.startLive'),
+                icon: streaming ? Square : PlayCircle,
+                onClick: streaming ? stopStreaming : startStreaming,
+                disabled: previous || !!selectedContainer.state.waiting,
+              },
+            ].map(({ key, label, icon: Icon, pressed, disabled, onClick }) => (
               <TooltipButton
-                onClick={() => {
-                  if (streamAbortController.current) stopStreaming()
-                  setShowPrevious((value) => !value)
-                }}
-                aria-pressed={previous}
-                className="border-0 border-r"
+                key={key}
+                tooltipContent={label}
+                aria-label={label}
+                title={label}
                 variant="ghost"
-                size="sm"
-                tooltipContent={t(previous ? 'podLogs.current' : 'podLogs.previous')}
+                size={Icon ? 'icon' : 'sm'}
+                aria-pressed={pressed}
+                disabled={disabled}
+                className="hover:text-primary border-0 border-r last:border-r-0 focus-visible:ring-0"
+                onClick={onClick}
               >
-                {t(previous ? 'podLogs.current' : 'podLogs.previous')}
+                {Icon ? <Icon className="size-4" /> : label}
               </TooltipButton>
-            )}
-            <TooltipButton
-              onClick={copyCode}
-              className="hover:text-primary border-0 border-r focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              tooltipContent={t('podLogs.copy')}
-            >
-              {copied ? <CopyCheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
-            </TooltipButton>
-            <TooltipButton
-              onClick={handleDownload}
-              className="hover:text-primary border-0 border-r focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              tooltipContent={t('podLogs.download')}
-            >
-              <DownloadIcon className="size-4" />
-            </TooltipButton>
-            <TooltipButton
-              onClick={() => {
-                pauseAutoScroll.current = !pauseAutoScroll.current
-                setStreamingPaused(pauseAutoScroll.current)
-              }}
-              className="hover:text-primary border-0 border-r focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              tooltipContent={
-                streamingPaused ? t('podLogs.resumeScroll') : t('podLogs.pauseScroll')
-              }
-              hidden={!streaming}
-            >
-              {streamingPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
-            </TooltipButton>
-            <TooltipButton
-              onClick={() => (streaming ? stopStreaming() : startStreaming())}
-              className="hover:text-primary border-0 focus-visible:ring-0"
-              variant="ghost"
-              size="icon"
-              tooltipContent={streaming ? t('podLogs.stopLive') : t('podLogs.startLive')}
-              aria-label={streaming ? t('podLogs.stopLive') : t('podLogs.startLive')}
-              disabled={previous || !!selectedContainer.state.waiting}
-            >
-              {streaming ? (
-                <Square className="size-4" /> // 停止图标
-              ) : (
-                <PlayCircle className="size-4" /> // 播放图标
-              )}
-            </TooltipButton>
+            ))}
           </ButtonGroup>
         </>
       ) : (

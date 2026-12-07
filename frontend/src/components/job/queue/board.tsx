@@ -25,6 +25,8 @@ import {
 } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
+import { DeploymentsUnavailableNotice } from '@/components/job/deployments-unavailable-notice'
+
 import type { QueueJob, QueueSnapshot } from '@/services/api/job-queue'
 import { queryJobQueue } from '@/services/query/job-queue'
 
@@ -221,6 +223,7 @@ export function QueueBoard({
   return (
     <QueueObservedAt.Provider value={Date.parse(data.observedAt) || query.dataUpdatedAt}>
       <div className="space-y-4">
+        <DeploymentsUnavailableNotice unavailable={data.deploymentsUnavailable} />
         {(!data.reasonsAvailable || query.isError) && (
           <p role="status" className="text-muted-foreground text-sm">
             {t(query.isError ? 'queueBoard.refreshError' : 'queueBoard.reasonError')}

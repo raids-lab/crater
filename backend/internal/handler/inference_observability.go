@@ -5,10 +5,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
+	_ "github.com/raids-lab/crater/internal/service/inference" // Swag resolves response types through the imports of this file.
 	"github.com/raids-lab/crater/pkg/podlogs"
 )
 
@@ -23,11 +25,18 @@ type servingLogQuery struct {
 	Previous   bool   `form:"previous"`
 }
 
-func (mgr *KthenaMgr) kthenaEvents(c *gin.Context, admin bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// kthenaEvents godoc
+//
+//	@Summary	List events for a model deployment
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Success	200	{object}	resputil.Response[[]inference.KthenaEvent]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/events [get]
+//	@Router		/v1/admin/kthena/inference-services/{id}/events [get]
+func (mgr *KthenaMgr) kthenaEvents(c *gin.Context, obj *unstructured.Unstructured) {
 	events, err := mgr.deployments.Events(c.Request.Context(), obj)
 	if err != nil {
 		resputil.HandleError(c, err)
@@ -36,11 +45,20 @@ func (mgr *KthenaMgr) kthenaEvents(c *gin.Context, admin bool) {
 	resputil.Success(c, events)
 }
 
-func (mgr *KthenaMgr) kthenaPodMetrics(c *gin.Context, admin bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// kthenaPodMetrics godoc
+//
+//	@Summary	Read resource monitoring for a deployment Pod
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodMetrics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/metrics [get]
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/metrics [get]
+func (mgr *KthenaMgr) kthenaPodMetrics(c *gin.Context, obj *unstructured.Unstructured) {
 	var req servingPodQuery
 	if err := c.ShouldBindQuery(&req); err != nil {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Pod UID is required"))
@@ -54,11 +72,48 @@ func (mgr *KthenaMgr) kthenaPodMetrics(c *gin.Context, admin bool) {
 	resputil.Success(c, metrics)
 }
 
-func (mgr *KthenaMgr) kthenaPodLog(c *gin.Context, admin, follow bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// kthenaPodLogStream godoc
+//
+//	@Summary	Follow logs for a deployment Pod container
+//	@Tags		kthena
+//	@Produce	application/octet-stream
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Success	200	{string}	string
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream [get]
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream [get]
+func (mgr *KthenaMgr) kthenaPodLogStream(c *gin.Context, obj *unstructured.Unstructured) {
+	mgr.readKthenaPodLog(c, obj, true)
+}
+
+// kthenaPodLog godoc
+//
+//	@Summary	Read logs for a deployment Pod container
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		pod	path	string	true	"Pod name"
+//	@Param		uid	query	string	true	"Current Pod UID"
+//	@Param		container	path	string	true	"Container name"
+//	@Param		tailLines	query	int	false	"Number of recent lines"
+//	@Param		timestamps	query	bool	false	"Include timestamps"
+//	@Param		previous	query	bool	false	"Read the previous container incarnation"
+//	@Success	200	{object}	resputil.Response[string]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log [get]
+//	@Router		/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log [get]
+func (mgr *KthenaMgr) kthenaPodLog(c *gin.Context, obj *unstructured.Unstructured) {
+	mgr.readKthenaPodLog(c, obj, false)
+}
+
+func (mgr *KthenaMgr) readKthenaPodLog(c *gin.Context, obj *unstructured.Unstructured, follow bool) {
 	var req servingLogQuery
 	if err := c.ShouldBindQuery(&req); err != nil {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "invalid Pod log options"))
@@ -94,11 +149,19 @@ func (mgr *KthenaMgr) kthenaPodLog(c *gin.Context, admin, follow bool) {
 	resputil.Success(c, data)
 }
 
-func (mgr *KthenaMgr) kthenaStatistics(c *gin.Context, admin bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// kthenaStatistics godoc
+//
+//	@Summary	Read historical resource statistics for a completed deployment Pod
+//	@Tags		kthena
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		uid	query	string	true	"Completed Pod UID"
+//	@Success	200	{object}	resputil.Response[inference.KthenaPodStatistics]
+//	@Failure	404	{object}	resputil.Response[any]	"Deployment or completed Pod not found"
+//	@Router		/v1/kthena/inference-services/{id}/statistics [get]
+//	@Router		/v1/admin/kthena/inference-services/{id}/statistics [get]
+func (mgr *KthenaMgr) kthenaStatistics(c *gin.Context, obj *unstructured.Unstructured) {
 	var req servingPodQuery
 	if err := c.ShouldBindQuery(&req); err != nil {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("completed Pod UID is required"))

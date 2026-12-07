@@ -24,35 +24,14 @@ func (e *ServingSettlementError) Unwrap() error { return e.Err }
 // leave the full interval available for retry after the Pod is released.
 func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *model.ServingUsage) error {
 	db := s.q.DB().WithContext(ctx)
+	checkpoint := *observed
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := lockServingBillingTimeline(tx, false); err != nil {
-			return err
-		}
-		initial := *observed
-		initial.EndedAt = nil
-		initial.ObservedUntil = initial.StartedAt
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&initial).Error; err != nil {
-			return err
-		}
-		var current model.ServingUsage
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "pod_uid = ?", observed.PodUID).Error; err != nil {
-			return err
-		}
-		if current.EndedAt != nil {
-			return nil
-		}
-		if observed.ObservedUntil.After(current.ObservedUntil) {
-			current.ObservedUntil = observed.ObservedUntil
-		}
-		if observed.EndedAt != nil {
-			current.EndedAt = observed.EndedAt
-			current.ObservedUntil = *observed.EndedAt
-		}
-		return tx.Model(&current).Updates(map[string]any{
-			"observed_until": current.ObservedUntil, "ended_at": current.EndedAt,
-		}).Error
+		return recordServingObservation(tx, &checkpoint)
 	}); err != nil {
 		return err
+	}
+	if checkpoint.SettlementBlockedAt != nil {
+		return nil
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		if err := lockServingBillingTimeline(tx, false); err != nil {
@@ -61,6 +40,10 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 		var current model.ServingUsage
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "pod_uid = ?", observed.PodUID).Error; err != nil {
 			return err
+		}
+		if current.SettlementBlockedAt != nil ||
+			(current.LastSettledAt != nil && !current.LastSettledAt.Before(current.ObservedUntil)) {
+			return nil
 		}
 		enabled, err := servingBillingEnabled(ctx, tx)
 		if err != nil {
@@ -73,12 +56,39 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 		if err != nil {
 			return err
 		}
-		_, err = settleServingUsageTx(ctx, tx, &current, prices)
+		epoch, err := servingBillingEpoch(tx)
+		if err != nil {
+			return err
+		}
+		_, err = settleServingUsageTx(ctx, tx, &current, prices, epoch)
 		return err
 	}); err != nil {
 		return &ServingSettlementError{Err: err}
 	}
 	return nil
+}
+
+func recordServingObservation(tx *gorm.DB, checkpoint *model.ServingUsage) error {
+	if err := lockServingBillingTimeline(tx, false); err != nil {
+		return err
+	}
+	if checkpoint.EndedAt != nil {
+		checkpoint.ObservedUntil = *checkpoint.EndedAt
+	} else if checkpoint.ObservedUntil.Before(checkpoint.StartedAt) {
+		checkpoint.ObservedUntil = checkpoint.StartedAt
+	}
+	// Keep the first final observation, even if concurrent collectors report stale running state.
+	return tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "pod_uid"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"observed_until": gorm.Expr(`CASE WHEN excluded.ended_at IS NOT NULL
+				OR excluded.observed_until > serving_usages.observed_until
+				THEN excluded.observed_until ELSE serving_usages.observed_until END`),
+			"ended_at":   gorm.Expr("excluded.ended_at"),
+			"updated_at": gorm.Expr("excluded.updated_at"),
+		}),
+		Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "serving_usages.ended_at IS NULL"}}},
+	}, clause.Returning{Columns: []clause.Column{{Name: "settlement_blocked_at"}}}).Create(checkpoint).Error
 }
 
 // Called by the same periodic, price-change and account-credit transactions as jobs.
@@ -88,14 +98,27 @@ func unsettledServingUsages(tx *gorm.DB, accountID uint) ([]model.ServingUsage, 
 	if accountID != 0 {
 		q = q.Where("account_id = ?", accountID)
 	}
-	err := q.Where("last_settled_at IS NULL OR last_settled_at < observed_until").Find(&usages).Error
+	err := q.Where("observed_until > started_at").
+		Where("last_settled_at IS NULL OR last_settled_at < observed_until").
+		Where(`settlement_blocked_at IS NULL OR (
+			EXISTS (SELECT 1 FROM users u WHERE u.id = serving_usages.user_id AND u.deleted_at IS NULL)
+			AND EXISTS (SELECT 1 FROM user_accounts ua WHERE ua.user_id = serving_usages.user_id
+				AND ua.account_id = serving_usages.account_id AND ua.deleted_at IS NULL)
+		)`).Find(&usages).Error
 	return usages, err
 }
 
 func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, usages []model.ServingUsage, prices map[string]int64) (int, error) {
+	if len(usages) == 0 {
+		return 0, nil
+	}
+	epoch, err := servingBillingEpoch(tx)
+	if err != nil {
+		return 0, err
+	}
 	count := 0
 	for i := range usages {
-		cost, err := settleServingUsageTx(ctx, tx, &usages[i], prices)
+		cost, err := settleServingUsageTx(ctx, tx, &usages[i], prices, epoch)
 		if err != nil {
 			return 0, err
 		}
@@ -106,20 +129,24 @@ func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, usages []model.Serv
 	return count, nil
 }
 
-func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.ServingUsage, prices map[string]int64) (int64, error) {
-	cursor := usage.LastSettledAt
+// Previous installs may still have a billing activation checkpoint.
+func servingBillingEpoch(tx *gorm.DB) (time.Time, error) {
 	var epoch model.SystemConfig
-	if err := tx.WithContext(ctx).Where("key = ?", model.ConfigKeyServingBillingEpoch).Limit(1).Find(&epoch).Error; err != nil {
-		return 0, err
+	if err := tx.Where("key = ?", model.ConfigKeyServingBillingEpoch).Limit(1).Find(&epoch).Error; err != nil {
+		return time.Time{}, err
 	}
-	if epoch.Value != "" {
-		activated, err := time.Parse(time.RFC3339Nano, epoch.Value)
-		if err != nil {
-			return 0, err
-		}
-		if cursor == nil || cursor.Before(activated) {
-			cursor = &activated
-		}
+	if epoch.Value == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339Nano, epoch.Value)
+}
+
+func settleServingUsageTx(
+	ctx context.Context, tx *gorm.DB, usage *model.ServingUsage, prices map[string]int64, epoch time.Time,
+) (int64, error) {
+	cursor := usage.LastSettledAt
+	if !epoch.IsZero() && (cursor == nil || cursor.Before(epoch)) {
+		cursor = &epoch
 	}
 	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	duration, until, ok := computeSettlementWindow(usage.StartedAt, cursor, usage.ObservedUntil, freeMinutes)
@@ -132,14 +159,20 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 	}
 	if cost > 0 {
 		if _, _, _, err := deductSettlementCost(tx, usage.UserID, usage.AccountID, cost); errors.Is(err, gorm.ErrRecordNotFound) {
-			klog.Warningf("Serving usage %s has an unsettled interval because its billing principal is no longer available", usage.PodUID)
+			if usage.SettlementBlockedAt != nil {
+				return 0, nil
+			}
+			if err := tx.Model(usage).Update("settlement_blocked_at", time.Now()).Error; err != nil {
+				return 0, err
+			}
+			klog.InfoS("serving settlement blocked: billing principal unavailable", "podUID", usage.PodUID)
 			return 0, nil
 		} else if err != nil {
 			return 0, err
 		}
 	}
 	total := usage.BilledPointsTotal + cost
-	err = tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "updated_at": time.Now()}).Error
+	err = tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "settlement_blocked_at": nil}).Error
 	return cost, err
 }
 
@@ -147,6 +180,7 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 type ServingBillingSummary struct {
 	BilledPoints      float64         `json:"billedPoints"`
 	LastSettledAt     *time.Time      `json:"lastSettledAt,omitempty"`
+	SettlementBlocked bool            `json:"settlementBlocked,omitempty"`
 	MeteredPods       int64           `json:"meteredPods"`
 	FirstPodStartedAt *time.Time      `json:"firstPodStartedAt,omitempty"`
 	LastPodEndedAt    *time.Time      `json:"lastPodEndedAt,omitempty"`
@@ -189,7 +223,7 @@ func (s *BillingService) ServingBilling(
 ) (ServingBillingSummary, error) {
 	var usage []model.ServingUsage
 	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
-		Select("pod_uid, started_at, observed_until, ended_at, last_settled_at, billed_points_total").
+		Select("pod_uid, started_at, observed_until, ended_at, last_settled_at, billed_points_total, settlement_blocked_at").
 		Order("started_at DESC, pod_uid").Find(&usage).Error
 	if err != nil {
 		return ServingBillingSummary{}, err
@@ -199,6 +233,7 @@ func (s *BillingService) ServingBilling(
 	for i := range usage {
 		pod := &usage[i]
 		billed += pod.BilledPointsTotal
+		summary.SettlementBlocked = summary.SettlementBlocked || pod.SettlementBlockedAt != nil
 		// Newest-first order leaves the earliest recorded start in the summary.
 		if !pod.StartedAt.IsZero() {
 			summary.FirstPodStartedAt = &pod.StartedAt

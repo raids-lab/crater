@@ -28,7 +28,7 @@ func TestServingStorageThroughQueueAndPodTermination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "engine", Namespace: ref.Namespace, Labels: labels}, Spec: d.Pods[0].Entry}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "engine", Namespace: ref.Namespace, Labels: labels}, Spec: d.Roles[0].Entry}
 	if err := unstructured.SetNestedField(obj.Object, int64(0), "spec", "replicas"); err != nil {
 		t.Fatal(err)
 	}

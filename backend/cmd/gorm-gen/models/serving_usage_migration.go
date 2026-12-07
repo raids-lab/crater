@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/gorm"
 
@@ -42,6 +44,19 @@ func modelDeploymentGrantMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "users", &userDeploymentGrant{}, "ModelDeploymentEnabled")
+		},
+	}
+}
+
+func servingSettlementBlockedMigration() *gormigrate.Migration {
+	type checkpoint struct{ SettlementBlockedAt *time.Time }
+	return &gormigrate.Migration{
+		ID: "202612070002",
+		Migrate: func(tx *gorm.DB) error {
+			return addColumnIfMissing(tx, "serving_usages", &checkpoint{}, "SettlementBlockedAt")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropColumnIfPresent(tx, "serving_usages", &checkpoint{}, "SettlementBlockedAt")
 		},
 	}
 }

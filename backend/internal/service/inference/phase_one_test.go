@@ -37,7 +37,7 @@ func TestKthenaSharedCallUsesCallerAndLiveGrant(t *testing.T) {
 	labels[kthena.AccountIDLabel] = strconv.Itoa(model.DefaultAccountID)
 	root.SetLabels(labels)
 	root.Object["status"] = map[string]any{"availableReplicas": int64(1)}
-	children := kthena.BuildNetworking(root, req)
+	children := kthena.BuildNetworking(root, kthena.EngineVLLM, req.ServedModel, kthena.EnginePort)
 	kube := kthenatest.Client(root, children[0], children[1])
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{

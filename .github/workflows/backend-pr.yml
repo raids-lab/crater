@@ -142,7 +142,7 @@ jobs:
           CRATER_PHASE_TEST_DATABASE: postgres
           CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
-        run: go test -count=1 ./internal/handler/vcjob -run '^TestPostgresDeploymentAndJobPagination$'
+        run: go test -count=1 ./internal/handler/vcjob -run '^(TestPostgresDeploymentAndJobPagination|TestMixedWorkloadViewsKeepTrainingOnServingFailure)$'
 
       - name: Test cleanup policies on PostgreSQL 16
         env:
@@ -159,7 +159,7 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: |
           go test -count=1 ./cmd/gorm-gen/models \
-            -run 'Test(JobClientInfo(Migration|Persistence)|ServingBillingHistoryMigration)Postgres'
+            -run 'Test(JobClientInfo(Migration|Persistence)|Serving(BillingHistory|BlockedSettlement)Migration)Postgres'
 
   inference-network-policy:
     runs-on: ubuntu-latest

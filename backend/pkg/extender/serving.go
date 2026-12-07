@@ -22,8 +22,6 @@ import (
 	"k8s.io/klog/v2"
 
 	v1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -68,7 +66,7 @@ func (s *Server) workloadName(ctx context.Context, req *requestJobInfo) (string,
 func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *scheduling.PodGroupList, namespace string) {
 	labels := client.MatchingLabels{kthena.ManagedByLabel: kthena.ManagedByValue}
 	servings, err := kthena.ListDeployments(ctx, s.reader, namespace, labels)
-	if err != nil && !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) && !runtime.IsNotRegisteredError(err) {
+	if err != nil && !kthena.APIAbsent(err) && !runtime.IsNotRegisteredError(err) {
 		snap.servingUsageUnavailable = true
 		klog.Warningf("list inference deployments for quota: %v", err)
 	}
@@ -97,6 +95,7 @@ func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *sc
 }
 
 func (snap *snapshot) addServingGroups(servings []unstructured.Unstructured, groups *scheduling.PodGroupList) []unstructured.Unstructured {
+	groupsByUID := kthena.ServingPodGroups(groups.Items)
 	valid := make([]unstructured.Unstructured, 0, len(servings))
 	snap.uncertainServingOwners = map[ownerKey]bool{}
 	for i := range servings {
@@ -113,8 +112,7 @@ func (snap *snapshot) addServingGroups(servings []unstructured.Unstructured, gro
 			continue
 		}
 		valid = append(valid, *serving)
-		for i := range groups.Items {
-			group := &groups.Items[i]
+		for _, group := range groupsByUID[serving.GetUID()] {
 			if !kthena.IsDesiredPodGroup(serving, group) {
 				continue
 			}
@@ -128,10 +126,10 @@ func (snap *snapshot) addServingGroups(servings []unstructured.Unstructured, gro
 
 func servingGroupView(serving *unstructured.Unstructured, deployment *kthena.Deployment, group *scheduling.PodGroup) *jobView {
 	job := &batch.Job{}
-	for i := range deployment.Pods {
-		role := &deployment.Pods[i]
+	for i := range deployment.Roles {
+		role := &deployment.Roles[i]
 		job.Spec.Tasks = append(job.Spec.Tasks, batch.TaskSpec{Template: v1.PodTemplateSpec{Spec: role.Entry}})
-		if role.Workers > 0 {
+		if role.NodesPerInstance > 1 {
 			job.Spec.Tasks = append(job.Spec.Tasks, batch.TaskSpec{Template: v1.PodTemplateSpec{Spec: role.Worker}})
 		}
 	}

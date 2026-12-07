@@ -5,14 +5,14 @@ import (
 	"path"
 	"strings"
 
-	"github.com/raids-lab/crater/internal/serving"
+	"github.com/raids-lab/crater/internal/kthena"
 
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 )
 
-func (mgr *Service) resolveServingModel(ctx context.Context, req *serving.DeploymentSpec, token util.JWTMessage) error {
+func (mgr *Service) resolveServingModel(ctx context.Context, req *kthena.CreateSpec, token util.JWTMessage) error {
 	dataset, err := mgr.loadAccessibleModelDataset(ctx, req.PlatformModelID, token)
 	if err != nil {
 		return err
@@ -26,8 +26,6 @@ func (mgr *Service) resolveServingModel(ctx context.Context, req *serving.Deploy
 	if req.ModelPVC == "" {
 		return bizerr.Conflict.ResourceStatusError.New("platform model storage is not configured")
 	}
-	req.ModelURI = datasetToKthenaModelURI(dataset)
 	req.ServedModel = dataset.Name
-	req.CacheURI = datasetModelCacheURI()
 	return nil
 }

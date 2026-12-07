@@ -30,8 +30,8 @@ const testServingNamespace = "jobs"
 //nolint:gocyclo // Check the cross-resource contract together, including pod/route/probe consistency.
 func TestKthenaNativeResourceContract(t *testing.T) {
 	req := kthenatest.Request(t)
-	req.Topology.Roles[0].Entry.Selectors = []corev1.NodeSelectorRequirement{{Key: "gpu", Operator: corev1.NodeSelectorOpExists}}
-	req.Topology.Roles[0].Entry.Tolerations = []corev1.Toleration{{Key: "gpu", Operator: corev1.TolerationOpExists}}
+	req.Selectors = []corev1.NodeSelectorRequirement{{Key: "gpu", Operator: corev1.NodeSelectorOpExists}}
+	req.Tolerations = []corev1.Toleration{{Key: "gpu", Operator: corev1.TolerationOpExists}}
 	serving := kthenatest.Root(t, req).DeepCopy()
 	backend, err := kthena.ReadDeployment(serving)
 	if err != nil {
@@ -58,13 +58,13 @@ func TestKthenaNativeResourceContract(t *testing.T) {
 	if role["replicas"] != int64(1) || role["workerReplicas"] != int64(0) {
 		t.Fatalf("role replicas = %v", role)
 	}
-	if engine.ReadinessProbe.HTTPGet.Port.IntVal != 9000 || engine.StartupProbe.HTTPGet.Port.IntVal != 9000 {
-		t.Fatal("engine probes do not follow configured port")
+	if engine.ReadinessProbe.HTTPGet.Port.IntVal != kthena.EnginePort || engine.StartupProbe.HTTPGet.Port.IntVal != kthena.EnginePort {
+		t.Fatal("engine probes do not use the phase-one serving port")
 	}
 	if pod.Affinity == nil || len(pod.Tolerations) != 1 || len(pod.InitContainers) != 0 {
 		t.Fatalf("pod = %+v", pod)
 	}
-	children := kthena.BuildNetworking(serving, req)
+	children := kthena.BuildNetworking(serving, kthena.EngineVLLM, req.ServedModel, kthena.EnginePort)
 	for _, child := range children {
 		child = child.DeepCopy()
 		if !kthena.OwnedBy(child, serving) {
@@ -78,7 +78,7 @@ func TestKthenaNativeResourceContract(t *testing.T) {
 	}
 
 	port, _, _ := unstructured.NestedInt64(children[0].Object, "spec", "workloadPort", "port")
-	if port != 9000 {
+	if port != kthena.EnginePort {
 		t.Fatalf("ModelServer port = %d", port)
 	}
 	selectors, _, _ := unstructured.NestedStringMap(children[0].Object, "spec", "workloadSelector", "matchLabels")
@@ -103,11 +103,8 @@ func TestKthenaNativeResourceContract(t *testing.T) {
 
 func TestKthenaNativePVCModelUsesMountedSource(t *testing.T) {
 	req := kthenatest.Request(t)
-	req.ModelSource = inferenceModelSourcePlatform
 	req.ModelPVC = "models"
 	req.ModelSubPath = "users/alice/qwen"
-	req.CacheURI = "pvc://models"
-	req.ModelURI = "pvc:///models/users/alice/qwen"
 	serving := kthenatest.Root(t, req)
 	roles, _, _ := unstructured.NestedSlice(serving.Object, "spec", "template", "roles")
 	spec, _, _ := unstructured.NestedMap(roles[0].(map[string]any), "entryTemplate", "spec")
@@ -206,7 +203,7 @@ func TestKthenaCreateAndReconcileReuseConcurrentlyCreatedChildren(t *testing.T) 
 			if err := c.Get(t.Context(), client.ObjectKeyFromObject(root), root); err != nil {
 				t.Fatalf("deployment disappeared: %v", err)
 			}
-			for _, expected := range kthena.BuildNetworking(root, req) {
+			for _, expected := range kthena.BuildNetworking(root, kthena.EngineVLLM, req.ServedModel, kthena.EnginePort) {
 				current := expected.DeepCopy()
 				if err := c.Get(t.Context(), client.ObjectKeyFromObject(expected), current); err != nil {
 					t.Fatal(err)
@@ -279,7 +276,7 @@ func TestKthenaDisplayNamePreservesLegacyCollisionChecks(t *testing.T) {
 func TestKthenaNativeOwnerUIDMustMatch(t *testing.T) {
 	req := kthenatest.Request(t)
 	serving := kthenatest.Root(t, req)
-	route := kthena.BuildNetworking(serving, req)[1]
+	route := kthena.BuildNetworking(serving, kthena.EngineVLLM, req.ServedModel, kthena.EnginePort)[1]
 	route.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: serving.GetAPIVersion(),
 		Kind: serving.GetKind(),
 		Name: serving.GetName(),
@@ -292,7 +289,7 @@ func TestKthenaNativeOwnerUIDMustMatch(t *testing.T) {
 func TestKthenaNativeMissingRouteCannotReportReady(t *testing.T) {
 	req := kthenatest.Request(t)
 	serving := kthenatest.Root(t, req)
-	serving.Object["status"] = map[string]any{"availableReplicas": req.Topology.Replicas}
+	serving.Object["status"] = map[string]any{"availableReplicas": int64(1)}
 	mgr := &Service{client: kthenatest.Client(serving)}
 	response, err := mgr.Detail(t.Context(), serving)
 	if err != nil {
@@ -306,7 +303,20 @@ func TestKthenaNativeMissingRouteCannotReportReady(t *testing.T) {
 func TestKthenaDefaultedRoutingIsNotUpdated(t *testing.T) {
 	req := kthenatest.Request(t)
 	serving := kthenatest.Root(t, req)
-	children := kthena.BuildNetworking(serving, req)
+	// An existing deployment may have a template port different from the creation default.
+	const storedPort int64 = 9000
+	roles, _, _ := unstructured.NestedSlice(serving.Object, "spec", "template", "roles")
+	role := roles[0].(map[string]any)
+	containers, _, _ := unstructured.NestedSlice(role, "entryTemplate", "spec", "containers")
+	ports := containers[0].(map[string]any)["ports"].([]any)
+	ports[0].(map[string]any)["containerPort"] = storedPort
+	if err := unstructured.SetNestedSlice(role, containers, "entryTemplate", "spec", "containers"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(serving.Object, roles, "spec", "template", "roles"); err != nil {
+		t.Fatal(err)
+	}
+	children := kthena.BuildNetworking(serving, kthena.EngineVLLM, req.ServedModel, storedPort)
 	if err := unstructured.SetNestedField(children[0].Object, "http", "spec", "workloadPort", "protocol"); err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +386,7 @@ func TestServingNameReuseKeepsDeploymentAuthorization(t *testing.T) {
 func TestServingReconcilePreservesRoutingPolicy(t *testing.T) {
 	spec := kthenatest.Request(t)
 	root := kthenatest.Root(t, spec)
-	children := kthena.BuildNetworking(root, spec)
+	children := kthena.BuildNetworking(root, kthena.EngineVLLM, spec.ServedModel, kthena.EnginePort)
 	server, route := children[0], children[1]
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
 	rule := rules[0].(map[string]any)

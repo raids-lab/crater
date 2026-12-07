@@ -17,8 +17,8 @@ import (
 
 const ServingNameLabel = "modelserving.volcano.sh/name"
 
-func ReadRouting(ctx context.Context, reader client.Reader, serving *unstructured.Unstructured) ([]RoutingResource, error) {
-	resources := make([]RoutingResource, 0, 2)
+func ReadRouting(ctx context.Context, reader client.Reader, serving *unstructured.Unstructured) (Routing, error) {
+	var resources Routing
 	for _, gvk := range []schema.GroupVersionKind{ServerGVK, RouteGVK} {
 		obj := &unstructured.Unstructured{}
 		obj.SetGroupVersionKind(gvk)
@@ -26,16 +26,16 @@ func ReadRouting(ctx context.Context, reader client.Reader, serving *unstructure
 			if APIAbsent(err) {
 				continue
 			}
-			return nil, err
+			return Routing{}, err
 		}
 		if isUsableServingResource(obj, serving) {
-			resources = append(resources, RoutingResource{Kind: gvk.Kind, Name: obj.GetName()})
+			resources.record(gvk, obj.GetName())
 		}
 	}
 	return resources, nil
 }
 
-func DeploymentPods(ctx context.Context, kube kubernetes.Interface, serving *unstructured.Unstructured) ([]corev1.Pod, error) {
+func DeploymentPods(ctx context.Context, kube kubernetes.Interface, serving *unstructured.Unstructured) ([]*corev1.Pod, error) {
 	if kube == nil {
 		return nil, nil
 	}
@@ -45,10 +45,10 @@ func DeploymentPods(ctx context.Context, kube kubernetes.Interface, serving *uns
 	if err != nil {
 		return nil, err
 	}
-	var owned []corev1.Pod
+	var owned []*corev1.Pod
 	for i := range pods.Items {
 		if OwnsPod(serving, &pods.Items[i]) {
-			owned = append(owned, pods.Items[i])
+			owned = append(owned, &pods.Items[i])
 		}
 	}
 	return owned, nil
@@ -109,7 +109,7 @@ func ListPods(
 // Match each child to its owner UID so a stale route for the same name cannot make a new deployment ready.
 func ListRouting(
 	ctx context.Context, reader client.Reader, namespace string, deployments []unstructured.Unstructured, scope client.MatchingLabels,
-) (map[string][]RoutingResource, error) {
+) (map[string]Routing, error) {
 	if len(deployments) == 0 {
 		return nil, nil
 	}
@@ -117,7 +117,7 @@ func ListRouting(
 	for i := range deployments {
 		owners[deployments[i].GetName()] = &deployments[i]
 	}
-	routing := make(map[string][]RoutingResource, len(deployments))
+	routing := make(map[string]Routing, len(deployments))
 	for _, kind := range []schema.GroupVersionKind{ServerGVK, RouteGVK} {
 		children := &unstructured.UnstructuredList{}
 		children.SetGroupVersionKind(kind.GroupVersion().WithKind(kind.Kind + "List"))
@@ -132,7 +132,9 @@ func ListRouting(
 			child := &children.Items[i]
 			name := child.GetName()
 			if owner := owners[name]; owner != nil && isUsableServingResource(child, owner) {
-				routing[name] = append(routing[name], RoutingResource{Kind: kind.Kind, Name: name})
+				route := routing[name]
+				route.record(kind, name)
+				routing[name] = route
 			}
 		}
 	}
@@ -190,9 +192,14 @@ func OwnedBy(obj, serving *unstructured.Unstructured) bool {
 	return false
 }
 
-type RoutingResource struct {
-	Kind string
-	Name string
+type Routing struct{ Server, Route string }
+
+func (r *Routing) record(kind schema.GroupVersionKind, name string) {
+	if kind == ServerGVK {
+		r.Server = name
+	} else {
+		r.Route = name
+	}
 }
 
 func APIAbsent(err error) bool { return meta.IsNoMatchError(err) || apierrors.IsNotFound(err) }

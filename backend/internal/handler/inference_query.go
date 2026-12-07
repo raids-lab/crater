@@ -3,18 +3,28 @@ package handler
 import (
 	"github.com/gin-gonic/gin"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
+	_ "github.com/raids-lab/crater/internal/service/inference" // Swag resolves response types through the imports of this file.
 	"github.com/raids-lab/crater/internal/util"
 )
 
-func (mgr *KthenaMgr) getKthenaService(c *gin.Context, admin bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// getKthenaService godoc
+//
+//	@Summary		Get inference service
+//	@Description	Get a Kthena inference service owned by the current user and account.
+//	@Tags			kthena
+//	@Accept			json
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			id	path		string	true	"Deployment UUID"
+//	@Success		200		{object}	resputil.Response[inference.KthenaServiceResp]
+//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
+//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Router			/v1/kthena/inference-services/{id} [get]
+//	@Router			/v1/admin/kthena/inference-services/{id} [get]
+func (mgr *KthenaMgr) getKthenaService(c *gin.Context, obj *unstructured.Unstructured) {
 	resp, err := mgr.deployments.Detail(c.Request.Context(), obj)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.ServiceError.Wrap(err, "failed to parse inference service"))
@@ -23,13 +33,22 @@ func (mgr *KthenaMgr) getKthenaService(c *gin.Context, admin bool) {
 	resputil.Success(c, resp)
 }
 
-func (mgr *KthenaMgr) deleteKthenaService(c *gin.Context, admin bool) {
-	obj, ok := mgr.loadKthenaService(c, admin)
-	if !ok {
-		return
-	}
+// deleteKthenaService godoc
+//
+//	@Summary		Delete inference service
+//	@Description	Delete a Kthena inference service owned by the current user and account.
+//	@Tags			kthena
+//	@Accept			json
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			id	path		string	true	"Deployment UUID"
+//	@Success		200		{object}	resputil.Response[string]
+//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
+//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Router			/v1/kthena/inference-services/{id} [delete]
+//	@Router			/v1/admin/kthena/inference-services/{id} [delete]
+func (mgr *KthenaMgr) deleteKthenaService(c *gin.Context, obj *unstructured.Unstructured) {
 	if err := mgr.deployments.Delete(c.Request.Context(), obj); err != nil {
-		klog.Errorf("delete inference service failed: %v", err)
 		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "delete inference service failed"))
 		return
 	}

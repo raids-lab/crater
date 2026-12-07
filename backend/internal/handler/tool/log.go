@@ -7,8 +7,10 @@ import (
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/rest"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/podlogs"
@@ -16,41 +18,15 @@ import (
 
 // 实现流式日志函数
 func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
-	var req PodContainerLogURIReq
-	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-
-	var param PodContainerLogQueryReq
-	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-
-	token := util.GetToken(c)
-	if token.RolePlatform != model.RoleAdmin && !strings.Contains(req.PodName, token.Username) {
-		resputil.Error(c, "user not allowed to visit pod log", resputil.UserNotAllowed)
-		return
-	}
-
-	pod, ok := mgr.resolveJobLogPod(c, req)
+	logReq, ok := mgr.jobLogRequest(c, true)
 	if !ok {
 		return
 	}
 
-	logReq := mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
-		Container:  req.ContainerName,
-		Follow:     true, // 强制为true
-		Timestamps: param.Timestamps,
-		TailLines:  param.TailLines,
-	})
-
-	// 使用流式方式获取日志
 	ctx := c.Request.Context()
 	stream, err := logReq.Stream(ctx)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log stream: %v", err), resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, fmt.Sprintf("failed to get log stream: %v", err)))
 		return
 	}
 	defer stream.Close()
@@ -89,38 +65,42 @@ func (mgr *APIServerMgr) resolveJobLogPod(c *gin.Context, req PodContainerLogURI
 //	@Failure		500			{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/namespaces/{namespace}/pods/{name}/containers/{container}/log [get]
 func (mgr *APIServerMgr) GetPodContainerLog(c *gin.Context) {
-	// Implementation for fetching and returning the pod container log
-	var req PodContainerLogURIReq
-	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-	var param PodContainerLogQueryReq
-	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-
-	pod, ok := mgr.resolveJobLogPod(c, req)
+	logReq, ok := mgr.jobLogRequest(c, false)
 	if !ok {
 		return
 	}
-
-	// 获取指定 Pod 的日志请求
-	logReq := mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
-		Container:  req.ContainerName,
-		Follow:     param.Follow,
-		TailLines:  param.TailLines,
-		Timestamps: param.Timestamps,
-		Previous:   param.Previous,
-	})
-
-	// 获取日志内容
-	logData, err := logReq.DoRaw(c)
+	data, err := logReq.DoRaw(c)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log: %v", err), resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, fmt.Sprintf("failed to get log: %v", err)))
 		return
 	}
+	resputil.Success(c, data)
+}
 
-	resputil.Success(c, logData)
+func (mgr *APIServerMgr) jobLogRequest(c *gin.Context, stream bool) (*rest.Request, bool) {
+	var req PodContainerLogURIReq
+	if err := c.ShouldBindUri(&req); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New(err.Error()))
+		return nil, false
+	}
+	var param PodContainerLogQueryReq
+	if err := c.ShouldBindQuery(&param); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New(err.Error()))
+		return nil, false
+	}
+	if stream {
+		token := util.GetToken(c)
+		if token.RolePlatform != model.RoleAdmin && !strings.Contains(req.PodName, token.Username) {
+			resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("user not allowed to visit pod log"))
+			return nil, false
+		}
+	}
+	pod, ok := mgr.resolveJobLogPod(c, req)
+	if !ok {
+		return nil, false
+	}
+	return mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
+		Container: req.ContainerName, Follow: stream || param.Follow,
+		Timestamps: param.Timestamps, TailLines: param.TailLines, Previous: param.Previous && !stream,
+	}), true
 }

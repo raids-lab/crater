@@ -13,6 +13,7 @@ import (
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
@@ -102,47 +103,32 @@ func (r *KthenaReconciler) pendingRuntimePods(
 	return pods
 }
 
+// Deployments written by older versions may still have replicas waiting in annotations.
 func (r *KthenaReconciler) admit(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
-	user, _ := strconv.ParseUint(obj.GetLabels()[kthena.UserIDLabel], 10, 64)
-	account, _ := strconv.ParseUint(obj.GetLabels()[kthena.AccountIDLabel], 10, 64)
-	return r.mgr.withAdmission(ctx, uint(user), uint(account), func() error { return r.admitLocked(ctx, obj, desired) })
-}
-func (r *KthenaReconciler) admitLocked(ctx context.Context, obj *unstructured.Unstructured, desired int64) error {
-	labels, annotations := obj.GetLabels(), obj.GetAnnotations()
-	userID, err := strconv.ParseUint(labels[kthena.UserIDLabel], 10, 64)
-	if err != nil {
-		return err
+	userID, accountID, valid := servingUsagePrincipal(obj)
+	if !valid {
+		return bizerr.Conflict.ResourceStatusError.New("queued deployment is missing billing ownership")
 	}
-	accountID, err := strconv.ParseUint(labels[kthena.AccountIDLabel], 10, 64)
-	if err != nil {
-		return err
+	annotations := obj.GetAnnotations()
+	token := util.JWTMessage{
+		UserID: userID, AccountID: accountID,
+		Username: annotations[kthena.UsernameAnnotation], AccountName: annotations[kthena.AccountAnnotation],
 	}
-	token := util.JWTMessage{UserID: uint(userID),
-		AccountID:   uint(accountID),
-		Username:    annotations[kthena.UsernameAnnotation],
-		AccountName: annotations[kthena.AccountAnnotation]}
-	if err := service.CheckWorkloadSubmission(ctx, r.mgr.db,
-		r.mgr.admissionBans,
-		r.mgr.billing,
-		r.mgr.quota,
-		token.UserID,
-		token.AccountID); err != nil {
-		return err
-	}
-	if err := r.mgr.prepareKthenaScheduling(ctx, token); err != nil {
-		return err
-	}
-	candidate := obj.DeepCopy()
-	if err := unstructured.SetNestedField(candidate.Object, desired, "spec", "replicas"); err != nil {
-		return err
-	}
-	err = r.mgr.validateServingQuota(ctx, candidate, token)
-	if err != nil {
-		return err
-	}
-	delete(annotations, kthena.QueuedReplicasAnnotation)
-	candidate.SetAnnotations(annotations)
-	return r.mgr.client.Update(ctx, candidate)
+	return r.mgr.withAdmission(ctx, userID, accountID, func() error {
+		if err := r.mgr.prepareSubmission(ctx, token); err != nil {
+			return err
+		}
+		candidate := obj.DeepCopy()
+		if err := unstructured.SetNestedField(candidate.Object, desired, "spec", "replicas"); err != nil {
+			return err
+		}
+		if err := r.mgr.validateServingQuota(ctx, candidate, token); err != nil {
+			return err
+		}
+		delete(annotations, kthena.QueuedReplicasAnnotation)
+		candidate.SetAnnotations(annotations)
+		return r.mgr.client.Update(ctx, candidate)
+	})
 }
 
 // reconcileRuntime records the first allocation and keeps any resulting

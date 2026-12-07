@@ -32,7 +32,7 @@ func (s *QueueQuotaService) servingSubmissionCount(ctx context.Context, userID, 
 	var count int64
 	for i := range objects {
 		obj := &objects[i]
-		replicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
+		replicas := kthena.Replicas(obj)
 		if obj.GetDeletionTimestamp().IsZero() &&
 			(replicas > 0 || obj.GetAnnotations()[kthena.QueuedReplicasAnnotation] != "") {
 			count++
@@ -46,9 +46,8 @@ type servingPodUsage struct {
 }
 
 type servingReservation struct {
-	queue             string
-	userID, accountID uint
-	resources         corev1.ResourceList
+	WorkloadReservation
+	servingPodUsage
 }
 
 // Reserve max(admitted desired, active Pods) plus terminating Pods, which cannot serve
@@ -82,90 +81,72 @@ func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID 
 // BuildServingQuotaReservations merges admitted serving groups and allocated Pods without double counting.
 func BuildServingQuotaReservations(objects []unstructured.Unstructured, pods *corev1.PodList,
 	groups *scheduling.PodGroupList) ([]WorkloadReservation, error) {
-	reservations, live := liveServingReservations(pods)
+	groupsByUID := kthena.ServingPodGroups(groups.Items)
+	reservations := make(map[string]*servingReservation, len(objects))
+	reservation := func(namespace, fallback string, labels, annotations map[string]string) *servingReservation {
+		id := labels[kthena.PodDeploymentLabel]
+		if id == "" {
+			id = fallback
+		}
+		user, account := labels[kthena.UserIDLabel], labels[kthena.AccountIDLabel]
+		key := namespace + "/" + user + "/" + account + "/" + id
+		if r := reservations[key]; r != nil {
+			return r
+		}
+		userID, _ := strconv.ParseUint(user, 10, 64)
+		accountID, _ := strconv.ParseUint(account, 10, 64)
+		r := &servingReservation{WorkloadReservation: WorkloadReservation{
+			ID: key, Kind: kthena.ServingKind, UserID: uint(userID), AccountID: uint(accountID),
+			Queue: annotations[scheduling.QueueNameAnnotationKey],
+		}}
+		reservations[key] = r
+		return r
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if kthena.PodConsumesResources(pod) {
+			r := reservation(pod.Namespace, "pod/"+pod.Name, pod.Labels, pod.Annotations)
+			r.add(pod)
+		}
+	}
 	for i := range objects {
 		obj := &objects[i]
-		d, err := kthena.ReadDeployment(obj)
+		deployment, err := kthena.ReadDeployment(obj)
 		if err != nil {
 			return nil, err
 		}
-		desired := ServingAdmittedResources(obj, d.GroupResources(), groups.Items)
-		key := servingReservationKey(obj.GetNamespace(), obj.GetLabels(), "serving/"+obj.GetName())
-		userID, _ := strconv.ParseUint(obj.GetLabels()[kthena.UserIDLabel], 10, 64)
-		accountID, _ := strconv.ParseUint(obj.GetLabels()[kthena.AccountIDLabel], 10, 64)
-		reservations[key] = &servingReservation{
-			queue:  obj.GetAnnotations()[scheduling.QueueNameAnnotationKey],
-			userID: uint(userID), accountID: uint(accountID),
-			resources: desired,
-		}
+		annotations := obj.GetAnnotations()
+		r := reservation(obj.GetNamespace(), "serving/"+obj.GetName(), obj.GetLabels(), annotations)
+		r.Queue = annotations[scheduling.QueueNameAnnotationKey]
+		r.Resources = ServingAdmittedResources(obj, deployment.GroupResources(), groupsByUID[obj.GetUID()])
 	}
-	return mergeServingReservations(reservations, live), nil
-}
 
-func servingReservationKey(namespace string, labels map[string]string, fallback string) string {
-	key := labels[kthena.PodDeploymentLabel]
-	if key == "" {
-		key = fallback
+	result := make([]WorkloadReservation, 0, len(reservations))
+	for _, r := range reservations {
+		resources, allocated := r.resources(r.Resources)
+		if len(resources) > 0 {
+			r.Resources, r.Occupied = resources, true
+			r.Running, r.Inqueue = len(allocated) > 0, len(allocated) == 0
+			result = append(result, r.WorkloadReservation)
+		}
 	}
-	return namespace + "/" + labels[kthena.UserIDLabel] + "/" + labels[kthena.AccountIDLabel] + "/" + key
-}
-
-func liveServingReservations(pods *corev1.PodList) (reservations map[string]*servingReservation, live map[string]*servingPodUsage) {
-	reservations = map[string]*servingReservation{}
-	live = map[string]*servingPodUsage{}
-	for i := range pods.Items {
-		p := &pods.Items[i]
-		if !kthena.PodConsumesResources(p) {
-			continue
-		}
-		key := servingReservationKey(p.Namespace, p.Labels, "pod/"+p.Name)
-		if live[key] == nil {
-			live[key] = &servingPodUsage{active: corev1.ResourceList{}, terminating: corev1.ResourceList{}}
-		}
-		live[key].add(p)
-		userID, _ := strconv.ParseUint(p.Labels[kthena.UserIDLabel], 10, 64)
-		accountID, _ := strconv.ParseUint(p.Labels[kthena.AccountIDLabel], 10, 64)
-		reservations[key] = &servingReservation{queue: p.Annotations[scheduling.QueueNameAnnotationKey],
-			userID: uint(userID), accountID: uint(accountID)}
-	}
-	return reservations, live
-}
-
-func mergeServingReservations(
-	reservations map[string]*servingReservation,
-	live map[string]*servingPodUsage,
-) []WorkloadReservation {
-	jobs := make([]WorkloadReservation, 0, len(reservations))
-	for key, reservation := range reservations {
-		pods := live[key]
-		if pods == nil {
-			pods = &servingPodUsage{}
-		}
-		resources, allocation := pods.resources(reservation.resources)
-		if len(resources) == 0 {
-			continue
-		}
-		allocated := len(allocation) > 0
-		jobs = append(jobs, WorkloadReservation{
-			ID: key, Kind: kthena.ServingKind, UserID: reservation.userID, AccountID: reservation.accountID,
-			Queue: reservation.queue, Occupied: true, Running: allocated, Inqueue: !allocated, Resources: resources,
-		})
-	}
-	return jobs
+	return result, nil
 }
 
 // ServingAdmittedResources returns requested capacity already admitted by Volcano.
 func ServingAdmittedResources(
-	obj *unstructured.Unstructured, groupRequests corev1.ResourceList, groups []scheduling.PodGroup,
+	obj *unstructured.Unstructured, groupRequests corev1.ResourceList, groups []*scheduling.PodGroup,
 ) corev1.ResourceList {
-	result := corev1.ResourceList{}
-	for i := range groups {
-		group := &groups[i]
+	var admitted int64
+	for _, group := range groups {
 		if kthena.IsDesiredPodGroup(obj, group) && utils.IsPodGroupAdmitted(group.Status.Phase) {
-			result = utils.SumResources(result, groupRequests)
+			admitted++
 		}
 	}
-	return result
+	if admitted == 0 {
+		return nil
+	}
+	return utils.MultiplyResources(groupRequests, admitted)
 }
 
 // ServingResources returns quota occupancy and actual node allocation for a deployment.

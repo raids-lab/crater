@@ -22,21 +22,14 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
+import { PodDetailFields } from '@/components/codeblock/pod-container-dialog'
 import Combobox from '@/components/form/combobox'
 import FormLabelMust from '@/components/form/form-label-must'
+import { ListQueryField } from '@/components/form/list-query-field'
 import { ResourceFormFields, ResourceFormPricePreview } from '@/components/form/resource-form-field'
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui-custom/alert-dialog'
+import { AlertDialog, ConfirmationContent } from '@/components/ui-custom/alert-dialog'
 
 import { apiGetDataset } from '@/services/api/dataset'
 import { type SingleNodeServingRequest, apiCreateKthenaService } from '@/services/api/inference'
@@ -134,15 +127,14 @@ export function DeploymentForm({
     },
   })
   const values = useWatch({ control: form.control })
-  const modelLabel = (id?: number) => {
-    const model = models.data?.find((item) => item.id === id)
-    return model
-      ? [model.name, `#${model.id}`, model.source].filter(Boolean).join(' · ')
-      : undefined
-  }
+  const modelOptions = (models.data ?? []).map((model) => ({
+    value: String(model.id),
+    label: [model.name, `#${model.id}`, model.source].filter(Boolean).join(' · '),
+  }))
+  const modelLabel = (id?: number) => modelOptions.find(({ value }) => value === String(id))?.label
   const summary = (request: Partial<SingleNodeServingRequest>) => {
     const gpu = gpus.data?.find((item) => item.name === request.gpuModel)
-    const rows = [
+    const rows: React.ComponentProps<typeof PodDetailFields>['fields'] = [
       [t('kthena.form.account'), currentQueue?.nickname || account?.queue],
       [t('kthena.table.model'), modelLabel(request.platformModelId)],
       [t('resourceForm.gpuModelLabel'), gpu && `${gpu.label || gpu.name} × ${request.gpuCount}`],
@@ -155,16 +147,7 @@ export function DeploymentForm({
           : t('kthena.detail.manualStop'),
       ],
     ]
-    return (
-      <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground wrap-anywhere">{label}</dt>
-            <dd className="font-medium wrap-anywhere">{value || '—'}</dd>
-          </div>
-        ))}
-      </dl>
-    )
+    return <PodDetailFields fields={rows} />
   }
   const create = useMutation({
     mutationFn: apiCreateKthenaService,
@@ -225,12 +208,7 @@ export function DeploymentForm({
                     </FormLabel>
                     <FormControl>
                       <Combobox
-                        items={(models.data ?? []).map((model) => ({
-                          value: String(model.id),
-                          label: [model.name, `#${model.id}`, model.source]
-                            .filter(Boolean)
-                            .join(' · '),
-                        }))}
+                        items={modelOptions}
                         disabled={models.isPending || models.isError || !models.data?.length}
                         current={modelLabel(field.value) ? String(field.value) : ''}
                         handleSelect={(value) => field.onChange(Number(value))}
@@ -249,26 +227,19 @@ export function DeploymentForm({
                   </FormItem>
                 )}
               />
-              {models.isPending ? (
-                <p role="status" className="text-muted-foreground text-sm">
-                  {t('kthena.form.loadingOptions')}
-                </p>
-              ) : models.isError ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="text-destructive text-sm">
-                    {t('kthena.form.modelsUnavailable')}
-                  </p>
-                  <Button type="button" variant="outline" onClick={() => void models.refetch()}>
-                    {t('common.refresh')}
+              <ListQueryField
+                query={models}
+                errorMessage={t('kthena.form.modelsUnavailable')}
+                loadingMessage={t('kthena.form.loadingOptions')}
+              >
+                {models.data?.length === 0 && (
+                  <Button variant="link" className="w-fit p-0" asChild>
+                    <Link to="/portal/data/models" search={{ organization: undefined }}>
+                      {t('kthena.form.modelEmpty')}
+                    </Link>
                   </Button>
-                </div>
-              ) : models.data?.length === 0 ? (
-                <Button variant="link" className="w-fit p-0" asChild>
-                  <Link to="/portal/data/models" search={{ organization: undefined }}>
-                    {t('kthena.form.modelEmpty')}
-                  </Link>
-                </Button>
-              ) : null}
+                )}
+              </ListQueryField>
             </CardContent>
           </Card>
           <Card className="min-w-0 lg:col-start-1">
@@ -289,24 +260,15 @@ export function DeploymentForm({
               />
               <p className="text-muted-foreground text-xs">{t('kthena.form.tensorParallelHint')}</p>
               <p className="text-muted-foreground text-xs">{t('kthena.form.quotaHint')}</p>
-              {gpus.isError && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="text-destructive text-sm">
-                    {t('kthena.form.gpusUnavailable')}
-                  </p>
-                  <Button type="button" variant="outline" onClick={() => void gpus.refetch()}>
-                    {t('common.refresh')}
-                  </Button>
-                </div>
-              )}
-              {gpus.isPending && (
-                <p role="status" className="text-muted-foreground text-sm">
-                  {t('kthena.form.loadingOptions')}
-                </p>
-              )}
-              {gpus.isSuccess && !gpus.data.length && (
-                <p className="text-muted-foreground text-sm">{t('kthena.form.noGpu')}</p>
-              )}
+              <ListQueryField
+                query={gpus}
+                errorMessage={t('kthena.form.gpusUnavailable')}
+                loadingMessage={t('kthena.form.loadingOptions')}
+              >
+                {gpus.data?.length === 0 && (
+                  <p className="text-muted-foreground text-sm">{t('kthena.form.noGpu')}</p>
+                )}
+              </ListQueryField>
             </CardContent>
           </Card>
           <aside className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
@@ -344,30 +306,25 @@ export function DeploymentForm({
           if (!open && !create.isPending) setConfirmation(null)
         }}
       >
-        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('kthena.form.confirmTitle')}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">
-              {t('kthena.singleNode.confirmCreate', { name: confirmation?.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {confirmation && summary(confirmation)}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={create.isPending}>
-              {t('kthena.actions.cancel')}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={create.isPending}
-              onClick={(event) => {
-                event.preventDefault()
-                if (confirmation) create.mutate(confirmation)
-              }}
-            >
+        <ConfirmationContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          title={t('kthena.form.confirmTitle')}
+          description={t('kthena.singleNode.confirmCreate', { name: confirmation?.name })}
+          cancel={t('kthena.actions.cancel')}
+          confirm={
+            <>
               {create.isPending && <Loader2Icon className="animate-spin" aria-hidden="true" />}
               {t(create.isPending ? 'kthena.form.creating' : 'kthena.actions.confirm')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+            </>
+          }
+          pending={create.isPending}
+          onConfirm={(event) => {
+            event.preventDefault()
+            if (confirmation) create.mutate(confirmation)
+          }}
+        >
+          {confirmation && summary(confirmation)}
+        </ConfirmationContent>
       </AlertDialog>
     </div>
   )

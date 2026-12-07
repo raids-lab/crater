@@ -164,6 +164,7 @@ export const apiJobAllFacets = (params: RemoteTableParams, signal?: AbortSignal)
   })
 
 interface ActiveJobCounts {
+  deploymentsUnavailable?: boolean
   running: number
   waiting: number
   activeUsers: number
@@ -358,6 +359,9 @@ export interface PodDetail {
   port: string
   resource?: Record<string, string>
   phase: string
+  ready?: boolean
+  createdAt?: string
+  terminating?: boolean
 }
 
 // {

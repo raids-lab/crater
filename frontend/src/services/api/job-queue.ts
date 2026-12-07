@@ -19,6 +19,7 @@ export interface QueueJob {
 }
 
 export interface QueueSnapshot {
+  deploymentsUnavailable?: boolean
   observedAt: string
   jobs: QueueJob[]
   reasonsAvailable: boolean

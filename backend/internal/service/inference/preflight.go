@@ -9,8 +9,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/raids-lab/crater/internal/serving"
-
 	"gorm.io/gorm"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -26,12 +24,12 @@ import (
 )
 
 type SingleNodeInput struct {
-	Name            string
-	PlatformModelID uint
-	CPU             int64
-	MemoryGiB       int64
-	GPUCount        int64
-	GPUModel        string
+	Name            string `json:"name"            binding:"required"`
+	PlatformModelID uint   `json:"platformModelId" binding:"required"`
+	CPU             int64  `json:"cpu"             binding:"min=1"`
+	MemoryGiB       int64  `json:"memoryGiB"       binding:"min=1"`
+	GPUCount        int64  `json:"gpuCount"        binding:"min=1"`
+	GPUModel        string `json:"gpuModel"        binding:"required"`
 }
 
 type ServingCreation struct {
@@ -50,7 +48,7 @@ type ServingStatus struct {
 
 func (mgr *Service) singleNodeServingSpec(
 	ctx context.Context, input SingleNodeInput, token util.JWTMessage,
-) (*serving.DeploymentSpec, error) {
+) (*kthena.CreateSpec, error) {
 	image, err := servingRuntimeImage()
 	if err != nil {
 		return nil, err
@@ -64,39 +62,21 @@ func (mgr *Service) singleNodeServingSpec(
 		}
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "look up GPU resource failed")
 	}
-	if !serving.SupportedGPU(input.GPUModel) {
+	if !kthena.SupportedGPU(input.GPUModel) {
 		return nil, bizerr.BadRequest.ParameterError.New("this vLLM runtime requires an NVIDIA GPU resource")
 	}
 	if input.GPUCount > accelerator.AmountSingleMax {
 		return nil, bizerr.BadRequest.ParameterError.New("the requested GPUs cannot fit on one node")
 	}
-	profile := serving.PodProfile{
-		Image:    image,
-		CPU:      strconv.FormatInt(input.CPU, 10),
-		Memory:   strconv.FormatInt(input.MemoryGiB, 10) + "Gi",
-		GPU:      strconv.FormatInt(input.GPUCount, 10),
-		GPUModel: input.GPUModel,
+	spec := &kthena.CreateSpec{
+		Name: input.Name, PlatformModelID: input.PlatformModelID, Image: image,
+		CPU: strconv.FormatInt(input.CPU, 10), Memory: strconv.FormatInt(input.MemoryGiB, 10) + "Gi",
+		GPU: strconv.FormatInt(input.GPUCount, 10), GPUModel: input.GPUModel,
 	}
 	if input.GPUModel == "nvidia.com/gpu" {
-		profile.Selectors = []corev1.NodeSelectorRequirement{
+		spec.Selectors = []corev1.NodeSelectorRequirement{
 			{Key: "nvidia.com/gpu.compute.major", Operator: corev1.NodeSelectorOpGt, Values: []string{"6"}},
 		}
-	}
-	role := serving.RoleSpec{
-		Name: "server",
-
-		Instances:        1,
-		NodesPerInstance: 1,
-		TensorParallel:   input.GPUCount,
-
-		Entry: profile,
-	}
-	spec := &serving.DeploymentSpec{Name: input.Name, PlatformModelID: input.PlatformModelID, ModelSource: inferenceModelSourcePlatform,
-		BackendType: kthena.EngineVLLM, Port: kthena.EnginePort,
-		Topology: serving.ServingTopology{Replicas: 1, Roles: []serving.RoleSpec{role}},
-	}
-	if err := spec.Validate(); err != nil {
-		return nil, bizerr.BadRequest.ParameterError.Wrap(err, "unsupported inference profile")
 	}
 	if err := mgr.resolveServingModel(ctx, spec, token); err != nil {
 		return nil, err
@@ -181,7 +161,7 @@ func (s *Service) Status(ctx context.Context, token util.JWTMessage) (ServingSta
 	}
 	return ServingStatus{
 		Enabled: policy.Enabled, CanCreate: granted, HasDeployments: len(items) > 0, HasSharedDeployments: hasShared,
-		MaxRuntimeMinutes: policy.MaxRuntimeMinutes, SupportedGPUModels: serving.SupportedGPUModels(),
+		MaxRuntimeMinutes: policy.MaxRuntimeMinutes, SupportedGPUModels: kthena.SupportedGPUModels(),
 	}, nil
 }
 

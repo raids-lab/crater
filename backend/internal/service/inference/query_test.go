@@ -19,12 +19,16 @@ import (
 func TestKthenaServiceOwnerUsesCreatorAnnotation(t *testing.T) {
 	t.Parallel()
 
-	obj := &unstructured.Unstructured{}
-	obj.SetAnnotations(map[string]string{
-		kthena.UsernameAnnotation: "  " + testServingUsername + "  ",
-	})
+	obj := kthenatest.Root(t, kthenatest.Request(t))
+	annotations := obj.GetAnnotations()
+	annotations[kthena.UsernameAnnotation] = "  " + testServingUsername + "  "
+	obj.SetAnnotations(annotations)
 
-	owner, userInfo := kthenaServiceOwner(obj)
+	response, err := inferenceServiceSummary(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, userInfo := response.Owner, response.UserInfo
 	if owner != testServingUsername {
 		t.Fatalf("owner = %q, want %q", owner, testServingUsername)
 	}

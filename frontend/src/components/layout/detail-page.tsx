@@ -15,7 +15,7 @@
  */
 import { linkOptions } from '@tanstack/react-router'
 import { ChevronDownIcon, LucideIcon } from 'lucide-react'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -103,16 +103,8 @@ export default function DetailPage({
 
   const [selectedSubTab, setSelectedSubTab] = useState<Record<string, string>>({})
 
-  const tabs = useMemo(() => {
-    return rawTabs.filter((tab) => !tab.hidden)
-  }, [rawTabs])
-
-  const tab = useMemo(() => {
-    if (tabs.length === 0) {
-      return ''
-    }
-    return currentTab === undefined || currentTab === '' ? tabs[0].key : currentTab
-  }, [currentTab, tabs])
+  const tabs = rawTabs.filter((tab) => !tab.hidden)
+  const tab = tabs.find(({ key }) => key === currentTab)?.key ?? tabs[0]?.key ?? ''
 
   // 获取当前选中的子选项卡
   const getCurrentSubTab = (tabKey: string) => {

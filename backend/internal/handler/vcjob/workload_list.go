@@ -13,6 +13,7 @@ import (
 	"gorm.io/gen/field"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
@@ -36,9 +37,9 @@ type DeploymentRow struct {
 	AllocatedResources corev1.ResourceList `json:"allocatedResources"`
 }
 
-func (mgr *VolcanojobMgr) visibleDeployments(c *gin.Context, scope jobListScope) ([]inference.KthenaServiceResp, error) {
+func (mgr *VolcanojobMgr) visibleDeployments(c *gin.Context, scope jobListScope) ([]inference.KthenaServiceResp, bool) {
 	if mgr.deployments == nil {
-		return nil, nil
+		return nil, true
 	}
 	token := util.GetToken(c)
 	if scope.AccountID == nil && token.RolePlatform != model.RoleAdmin {
@@ -46,9 +47,15 @@ func (mgr *VolcanojobMgr) visibleDeployments(c *gin.Context, scope jobListScope)
 	}
 	rows, err := mgr.deployments.ListForScope(c.Request.Context(), scope.UserID, scope.AccountID)
 	if err != nil {
-		return nil, bizerr.Internal.K8sServiceError.Wrap(err, "list inference deployments failed")
+		klog.ErrorS(err, "list inference deployments for mixed workload views")
+		return nil, false
 	}
-	return rows, nil
+	// The deployment page can show live allocation without PodGroups. The mixed
+	// view needs both sources to claim complete queue and quota figures.
+	if slices.ContainsFunc(rows, func(row inference.KthenaServiceResp) bool { return row.QuotaResources == nil }) {
+		return nil, false
+	}
+	return rows, true
 }
 
 func deploymentStatus(d *inference.KthenaServiceResp) (status, phase, group string) {
@@ -128,15 +135,12 @@ func deploymentJobRow(d *inference.KthenaServiceResp, token util.JWTMessage) Job
 
 func (mgr *VolcanojobMgr) findWorkloads(
 	c *gin.Context, scope jobListScope, req *jobListQuery, days int,
-) ([]JobResp, int64, error) {
+) (rows []JobResp, total int64, available bool, err error) {
 	ctx := c.Request.Context()
+	available = true
 	var deployments []inference.KthenaServiceResp
 	if req.IncludeDeployments && (len(req.JobTypes) == 0 || slices.Contains(req.JobTypes, deploymentJobType)) {
-		var err error
-		deployments, err = mgr.visibleDeployments(c, scope)
-		if err != nil {
-			return nil, 0, err
-		}
+		deployments, available = mgr.visibleDeployments(c, scope)
 	}
 	since := workloadSince(req, days)
 	deployments = slices.DeleteFunc(deployments, func(d inference.KthenaServiceResp) bool {
@@ -144,9 +148,10 @@ func (mgr *VolcanojobMgr) findWorkloads(
 	})
 	if len(deployments) == 0 {
 		jobs, total, err := findJobs(ctx, scope, req, days)
-		return convertJobResp(jobs), total, err
+		return convertJobResp(jobs), total, available, err
 	}
-	return pageWorkloads(ctx, scope, req, days, deployments, util.GetToken(c))
+	rows, total, err = pageWorkloads(ctx, scope, req, days, deployments, util.GetToken(c))
+	return rows, total, true, err
 }
 
 type workloadOrderRow struct {
@@ -287,10 +292,8 @@ func addDeploymentFacets(
 }
 
 func (mgr *VolcanojobMgr) addDeploymentCounts(c *gin.Context, counts *ActiveJobCounts) error {
-	deployments, err := mgr.visibleDeployments(c, jobListScope{})
-	if err != nil {
-		return err
-	}
+	deployments, available := mgr.visibleDeployments(c, jobListScope{})
+	counts.DeploymentsUnavailable = !available
 	activeUsers := map[uint]bool{}
 	for i := range deployments {
 		d := &deployments[i]

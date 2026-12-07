@@ -26,7 +26,7 @@ func TestKthenaNativeDeletionUsesRootIdentity(t *testing.T) {
 	ctx.Request = httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/", http.NoBody)
 	ctx.Params = gin.Params{{Key: "id", Value: serving.GetLabels()[kthena.PodDeploymentLabel]}}
 	util.SetJWTContext(ctx, util.JWTMessage{UserID: 1, AccountID: 2})
-	mgr.deleteKthenaService(ctx, false)
+	mgr.deploymentHandler(false, mgr.deleteKthenaService)(ctx)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", recorder.Code, recorder.Body.String())
 	}

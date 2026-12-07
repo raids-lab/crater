@@ -51,10 +51,10 @@ func (result *snapshot) scanModelServings(ctx context.Context, s *Service, manag
 				result.indexFor(ref).add("")
 				continue
 			}
-			for j := range d.Pods {
-				role := &d.Pods[j]
+			for j := range d.Roles {
+				role := &d.Roles[j]
 				result.addFor(ref, &role.Entry, ref.Namespace, managed)
-				if role.Workers > 0 {
+				if role.NodesPerInstance > 1 {
 					result.addFor(ref, &role.Worker, ref.Namespace, managed)
 				}
 			}

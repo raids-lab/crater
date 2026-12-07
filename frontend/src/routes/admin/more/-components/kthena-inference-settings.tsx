@@ -10,16 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui-custom/alert-dialog'
+import { AlertDialog, ConfirmationContent } from '@/components/ui-custom/alert-dialog'
 
 import {
   apiAdminGetKthenaInferenceStatus,
@@ -161,34 +152,24 @@ export function KthenaInferenceSettings() {
           if (!open && !update.isPending) setRuntimeConfirmation(undefined)
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('systemConfig.kthenaInference.runtimeConfirmTitle')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {runtimeConfirmation === 0
-                ? t('systemConfig.kthenaInference.runtimeConfirmManual')
-                : t('systemConfig.kthenaInference.runtimeConfirmDescription', {
-                    minutes: runtimeConfirmation,
-                  })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={update.isPending}>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={update.isPending || runtimeConfirmation === undefined}
-              onClick={(event) => {
-                event.preventDefault()
-                if (runtimeConfirmation !== undefined) {
-                  update.mutate({ maxRuntimeMinutes: runtimeConfirmation })
-                }
-              }}
-            >
-              {t(update.isPending ? 'common.loading' : 'common.confirm')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        <ConfirmationContent
+          title={t('systemConfig.kthenaInference.runtimeConfirmTitle')}
+          description={
+            runtimeConfirmation === 0
+              ? t('systemConfig.kthenaInference.runtimeConfirmManual')
+              : t('systemConfig.kthenaInference.runtimeConfirmDescription', {
+                  minutes: runtimeConfirmation,
+                })
+          }
+          cancel={t('common.cancel')}
+          confirm={t(update.isPending ? 'common.loading' : 'common.confirm')}
+          pending={update.isPending}
+          onConfirm={(event) => {
+            event.preventDefault()
+            if (runtimeConfirmation !== undefined)
+              update.mutate({ maxRuntimeMinutes: runtimeConfirmation })
+          }}
+        />
       </AlertDialog>
     </>
   )

@@ -46,7 +46,7 @@ func TestKthenaUsesSameVolcanoQueueAsOtherJobs(t *testing.T) {
 			}
 			c := schedulingTestClient(t, queues...)
 			mgr := &Service{client: c, apiReader: c, namespace: testServingNamespace}
-			if err := mgr.prepareKthenaScheduling(t.Context(), token); err != nil {
+			if err := mgr.prepareKthenaScheduling(t.Context(), token, false); err != nil {
 				t.Fatal(err)
 			}
 			req := kthenatest.Request(t)
@@ -62,7 +62,7 @@ func TestKthenaUsesSameVolcanoQueueAsOtherJobs(t *testing.T) {
 				t.Fatalf("scheduler = %s", scheduler)
 			}
 			minimum, _, _ := unstructured.NestedInt64(serving.Object, "spec", "template", "gangPolicy", "minRoleReplicas", "server")
-			if minimum != req.Topology.Roles[0].Instances {
+			if minimum != int64(1) {
 				t.Fatalf("gang minimum = %d", minimum)
 			}
 			roles, _, _ := unstructured.NestedSlice(serving.Object, "spec", "template", "roles")
@@ -86,7 +86,7 @@ func TestKthenaRejectsMissingVolcanoPodGroupAPI(t *testing.T) {
 	if err := mgr.prepareKthenaScheduling(t.Context(),
 		util.JWTMessage{UserID: 1,
 			AccountID:   model.DefaultAccountID,
-			AccountName: vcqueue.PublicQueueName}); err == nil {
+			AccountName: vcqueue.PublicQueueName}, false); err == nil {
 		t.Fatal("missing PodGroup API accepted")
 	}
 }
@@ -106,7 +106,7 @@ func TestKthenaRejectsClosedOrForeignUserQueue(t *testing.T) {
 				Status: scheduling.QueueStatus{State: test.state}}
 			c := schedulingTestClient(t, queue, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: parent}})
 			mgr := &Service{client: c, apiReader: c, namespace: testServingNamespace}
-			if err := mgr.prepareKthenaScheduling(t.Context(), token); err == nil {
+			if err := mgr.prepareKthenaScheduling(t.Context(), token, false); err == nil {
 				t.Fatal("invalid inference queue accepted")
 			}
 		})
@@ -117,7 +117,7 @@ func TestServingPreflightQueueChecksDoNotProvision(t *testing.T) {
 	token := util.JWTMessage{UserID: 7, AccountID: 9}
 	c := schedulingTestClient(t)
 	mgr := &Service{client: c, apiReader: c, namespace: "jobs"}
-	if err := mgr.checkKthenaScheduling(t.Context(), token, true); err != nil {
+	if err := mgr.prepareKthenaScheduling(t.Context(), token, true); err != nil {
 		t.Fatal(err)
 	}
 	queues := &scheduling.QueueList{}
@@ -133,10 +133,10 @@ func TestServingPreflightQueueChecksDoNotProvision(t *testing.T) {
 	}
 	mgr.client = schedulingTestClient(t, parent)
 	mgr.apiReader = mgr.client
-	if mgr.checkKthenaScheduling(t.Context(), token, true) == nil {
+	if mgr.prepareKthenaScheduling(t.Context(), token, true) == nil {
 		t.Fatal("preview accepted closed account queue")
 	}
-	if mgr.prepareKthenaScheduling(t.Context(), token) == nil {
+	if mgr.prepareKthenaScheduling(t.Context(), token, false) == nil {
 		t.Fatal("submission accepted closed account queue")
 	}
 }
@@ -152,7 +152,7 @@ func TestServingQueueValidationReadsPastInformerLag(t *testing.T) {
 		client:    schedulingTestClient(t),
 		apiReader: schedulingTestClient(t, queue, &scheduling.Queue{ObjectMeta: metav1.ObjectMeta{Name: parent}}),
 	}
-	if err := mgr.prepareKthenaScheduling(t.Context(), token); err != nil {
+	if err := mgr.prepareKthenaScheduling(t.Context(), token, false); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -47,3 +47,27 @@ func TestServingBillingHistoryMigrationPostgres(t *testing.T) {
 		t.Fatalf("existing price history changed: %v", err)
 	}
 }
+
+func TestServingBlockedSettlementMigrationPostgres(t *testing.T) {
+	db, _ := openClientInfoMigrationDB(t)
+	if err := db.Exec("CREATE TABLE serving_usages (pod_uid text PRIMARY KEY, billed_points_total bigint)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO serving_usages VALUES ('legacy-pod', 42)").Error; err != nil {
+		t.Fatal(err)
+	}
+	migration := servingSettlementBlockedMigration()
+	for range 2 {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var usage model.ServingUsage
+	if err := db.Select("pod_uid", "billed_points_total", "settlement_blocked_at").Take(&usage).Error; err != nil ||
+		usage.PodUID != "legacy-pod" || usage.BilledPointsTotal != 42 || usage.SettlementBlockedAt != nil {
+		t.Fatalf("existing usage changed: %+v: %v", usage, err)
+	}
+	if err := migration.Rollback(db); err != nil || db.Migrator().HasColumn("serving_usages", "settlement_blocked_at") {
+		t.Fatalf("rollback did not remove the marker: %v", err)
+	}
+}

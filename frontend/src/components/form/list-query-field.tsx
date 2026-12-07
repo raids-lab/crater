@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 export function ListQueryField({
   query,
   children,
+  errorMessage,
+  loadingMessage,
 }: {
   query: {
     isError: boolean
@@ -15,12 +17,14 @@ export function ListQueryField({
     refetch: () => Promise<unknown>
   }
   children: ReactNode
+  errorMessage?: ReactNode
+  loadingMessage?: ReactNode
 }) {
   const { t } = useTranslation()
   if (query.isError) {
     return (
       <div role="alert" className="flex items-center gap-2 text-sm">
-        {t('dataList.loadError')}
+        {errorMessage ?? t('dataList.loadError')}
         <Button
           type="button"
           size="sm"
@@ -33,6 +37,11 @@ export function ListQueryField({
       </div>
     )
   }
-  if (query.isPending) return <p role="status">{t('common.loading')}</p>
+  if (query.isPending)
+    return (
+      <p role="status" className="text-muted-foreground text-sm">
+        {loadingMessage ?? t('common.loading')}
+      </p>
+    )
   return children
 }

@@ -12,12 +12,11 @@ import (
 func TestKthenaSchedulingObjectIsJSONCompatible(t *testing.T) {
 	seconds := int64(30)
 	req := kthenatest.Request(t)
-	req.Topology.Roles[0].Entry.GPU = "2"
-	req.Topology.Roles[0].TensorParallel = 2
-	req.Topology.Roles[0].Entry.Selectors = []corev1.NodeSelectorRequirement{
+	req.GPU = "2"
+	req.Selectors = []corev1.NodeSelectorRequirement{
 		{Key: "accelerator", Operator: corev1.NodeSelectorOpIn, Values: []string{"a100"}},
 	}
-	req.Topology.Roles[0].Entry.Tolerations = []corev1.Toleration{
+	req.Tolerations = []corev1.Toleration{
 		{Key: "gpu", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &seconds},
 	}
 	// Kubernetes clients/cache copy unstructured objects; typed slices panic here.

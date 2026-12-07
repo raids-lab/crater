@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"reflect"
 
-	domain "github.com/raids-lab/crater/internal/serving"
-
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -21,17 +19,13 @@ import (
 
 const kthenaRequestHashAnnotation = "crater.raids.io/request-hash"
 
-func kthenaRequestHash(req *domain.DeploymentSpec) (string, error) {
+func kthenaRequestHash(req *kthena.CreateSpec) (string, error) {
 	// Only user-selected fields determine whether a retry is the same submission.
-	if err := req.Validate(); err != nil {
-		return "", err
-	}
-	profile := req.Topology.Roles[0].Entry
 	intent := struct {
 		Name, CPU, Memory, GPU, GPUModel string
 		ModelID                          uint
 	}{
-		req.Name, profile.CPU, profile.Memory, profile.GPU, profile.GPUModel, req.PlatformModelID,
+		req.Name, req.CPU, req.Memory, req.GPU, req.GPUModel, req.PlatformModelID,
 	}
 	raw, err := json.Marshal(intent)
 	if err != nil {
@@ -49,17 +43,15 @@ func (mgr *Service) reconcileKthenaNetworking(ctx context.Context, serving *unst
 	if err != nil {
 		return err
 	}
-	req := &domain.DeploymentSpec{
-		BackendType: deployment.Engine,
-		Port:        deployment.Port,
-		ServedModel: deployment.ServedModel,
-	}
-	return mgr.ensureKthenaNetworking(ctx, serving, req)
+	children := kthena.BuildNetworking(serving, deployment.Engine, deployment.ServedModel, deployment.Port)
+	return mgr.ensureKthenaNetworking(ctx, serving, children)
 }
 
-func (mgr *Service) ensureKthenaNetworking(ctx context.Context, serving *unstructured.Unstructured, req *domain.DeploymentSpec) error {
+func (mgr *Service) ensureKthenaNetworking(
+	ctx context.Context, serving *unstructured.Unstructured, children []*unstructured.Unstructured,
+) error {
 	reader := mgr.reader()
-	for _, desired := range kthena.BuildNetworking(serving, req) {
+	for _, desired := range children {
 		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 			current := &unstructured.Unstructured{}
 			current.SetGroupVersionKind(desired.GroupVersionKind())

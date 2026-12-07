@@ -1,18 +1,16 @@
-import { formatDuration } from 'date-fns'
-import { enUS, ja, ko, zhCN } from 'date-fns/locale'
 import { useTranslation } from 'react-i18next'
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 import ResourceBadges from '@/components/badge/resource-badges'
+import { PodDetailFields } from '@/components/codeblock/pod-container-dialog'
 
 import type { KthenaService } from '@/services/api/inference'
 
 import { formatBillingPoints } from '@/utils/billing'
+import { dateLocale, formatElapsedSeconds } from '@/utils/formatter'
 
-import { DeploymentStatistics } from './deployment-statistics'
-
-const durationLocales = { en: enUS, ja, ko, zh: zhCN }
+import { DeploymentMetrics } from './deployment-metrics'
 
 export function DeploymentHistory({
   service,
@@ -26,32 +24,25 @@ export function DeploymentHistory({
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' })
   const absoluteTime = (value?: string) => (value ? date.format(new Date(value)) : '—')
   const history = service.history
-  const duration = history?.podSeconds ?? 0
-  const podTime = formatDuration(
-    {
-      hours: Math.floor(duration / 3600),
-      minutes: Math.floor(duration / 60) % 60,
-      seconds: duration % 60,
-    },
-    { locale: durationLocales[language as keyof typeof durationLocales], zero: duration === 0 }
-  )
-  const rows = [
+  const rows: Array<readonly [string, React.ReactNode]> = [
     [t('kthena.history.configuredReplicas'), service.desiredReplicas],
     [
       t('kthena.detail.requestedResources'),
       <ResourceBadges resources={service.instanceResources ?? {}} />,
     ],
-    ...(history
-      ? [
-          [t('kthena.history.meteredPods'), history.meteredPods],
-          [t('kthena.history.podTime'), podTime],
-          [t('kthena.history.firstStart'), absoluteTime(history.firstPodStartedAt)],
-          [t('kthena.history.lastEnd'), absoluteTime(history.lastPodEndedAt)],
-          [t('kthena.history.points'), formatBillingPoints(history.billedPoints)],
-          [t('kthena.history.lastSettlement'), absoluteTime(history.lastSettledAt)],
-        ]
-      : []),
   ]
+  if (history)
+    rows.push(
+      [t('kthena.history.meteredPods'), history.meteredPods],
+      [
+        t('kthena.history.podTime'),
+        formatElapsedSeconds(history.podSeconds, dateLocale(language), history.podSeconds === 0),
+      ],
+      [t('kthena.history.firstStart'), absoluteTime(history.firstPodStartedAt)],
+      [t('kthena.history.lastEnd'), absoluteTime(history.lastPodEndedAt)],
+      [t('kthena.history.points'), formatBillingPoints(history.billedPoints)],
+      [t('kthena.history.lastSettlement'), absoluteTime(history.lastSettledAt)]
+    )
 
   return (
     <div className="space-y-6">
@@ -63,14 +54,12 @@ export function DeploymentHistory({
           )}
         </CardHeader>
         <CardContent className="space-y-4">
-          <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-            {rows.map(([label, value]) => (
-              <div key={String(label)} className="min-w-0 space-y-1">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="wrap-anywhere tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <PodDetailFields columns="grid-cols-2 gap-4 tabular-nums md:grid-cols-4" fields={rows} />
+          {history?.settlementBlocked && (
+            <p role="status" className="text-highlight-orange text-sm">
+              {t('kthena.history.settlementBlocked')}
+            </p>
+          )}
           {!history && (
             <p className="text-muted-foreground text-sm">
               {t(
@@ -80,7 +69,7 @@ export function DeploymentHistory({
           )}
         </CardContent>
       </Card>
-      <DeploymentStatistics id={service.id} runs={history?.podRuns} admin={admin} />
+      <DeploymentMetrics id={service.id} runs={history?.podRuns ?? []} admin={admin} />
     </div>
   )
 }

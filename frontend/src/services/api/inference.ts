@@ -46,6 +46,7 @@ export interface KthenaService extends DeploymentResources {
   access?: { modelName: string; routeId?: string; proxyBaseURL: string }
   diagnostics?: { reason: string; level: string; message: string }[]
   history?: {
+    settlementBlocked?: boolean
     billedPoints: number
     meteredPods: number
     podSeconds: number
@@ -99,6 +100,7 @@ export interface KthenaPod {
   entry: boolean
   ready: boolean
   phase: string
+  podReady?: boolean
   stage: string
   reason?: string
   message?: string

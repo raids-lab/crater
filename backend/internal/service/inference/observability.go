@@ -35,16 +35,13 @@ func (s *Service) Events(ctx context.Context, serving *unstructured.Unstructured
 		return nil, bizerr.Internal.K8sServiceError.Wrap(err, "list deployment Pods failed")
 	}
 	uids := []types.UID{serving.GetUID()}
-	if groups := s.observeServingGroups(ctx, true); groups != nil {
-		for i := range groups.Items {
-			group := &groups.Items[i]
-			if kthena.OwnsPodGroup(serving, group) {
-				uids = append(uids, group.UID)
-			}
+	for _, group := range s.observeServingGroups(ctx, true)[serving.GetUID()] {
+		if kthena.OwnsPodGroup(serving, group) {
+			uids = append(uids, group.UID)
 		}
 	}
-	for i := range pods {
-		uids = append(uids, pods[i].UID)
+	for _, pod := range pods {
+		uids = append(uids, pod.UID)
 	}
 	result := make([]KthenaEvent, 0)
 	for _, uid := range uids {

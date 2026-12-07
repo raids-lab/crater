@@ -43,6 +43,7 @@ export interface IWithPagination<T> {
 }
 
 export interface IPage<T> {
+  deploymentsUnavailable?: boolean
   items: T[]
   total: number
   page: number
@@ -56,5 +57,6 @@ export interface IFacetItem {
 }
 
 export interface IFacetResponse {
+  deploymentsUnavailable?: boolean
   facets: Record<string, IFacetItem[]>
 }

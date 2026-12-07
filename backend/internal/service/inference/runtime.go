@@ -5,50 +5,37 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/raids-lab/crater/internal/serving"
-
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/pkg/podinfo"
 )
 
-func projectServingPod(pod *corev1.Pod) KthenaPod {
-	result := KthenaPod{
-		KthenaRuntimePod: kthenaRuntimePodFromPod(pod), UID: string(pod.UID), Namespace: pod.Namespace,
-		NodeName: pod.Spec.NodeName, IP: pod.Status.PodIP, Phase: pod.Status.Phase,
-		Resources: kthena.PodRequests(&pod.Spec), CreatedAt: pod.CreationTimestamp.Time,
-		Containers: make([]KthenaContainer, 0, len(pod.Spec.Containers)+len(pod.Spec.InitContainers)),
+func (response *KthenaServiceResp) observePods(pods []*corev1.Pod, detail bool) {
+	if detail {
+		response.Pods = make([]KthenaPod, 0, len(pods))
 	}
-	result.Containers = appendContainerStates(result.Containers, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, true)
-	result.Containers = appendContainerStates(result.Containers, pod.Spec.Containers, pod.Status.ContainerStatuses, false)
-	return result
+	for _, pod := range pods {
+		runtime, podReady := kthenaRuntimePodFromPod(pod)
+		if node := pod.Spec.NodeName; node != "" && !slices.Contains(response.Nodes, node) {
+			response.Nodes = append(response.Nodes, node)
+		}
+		response.RuntimePods = append(response.RuntimePods, runtime)
+		if detail {
+			response.Pods = append(response.Pods, KthenaPod{
+				KthenaRuntimePod: runtime, UID: string(pod.UID), Namespace: pod.Namespace,
+				NodeName: pod.Spec.NodeName, IP: pod.Status.PodIP, Phase: pod.Status.Phase,
+				Resources: kthena.PodRequests(&pod.Spec), CreatedAt: pod.CreationTimestamp.Time,
+				Containers: podinfo.Containers(pod), PodReady: podReady,
+			})
+		}
+	}
 }
 
-func appendContainerStates(
-	result []KthenaContainer, containers []corev1.Container, statuses []corev1.ContainerStatus, init bool,
-) []KthenaContainer {
-	for i := range containers {
-		container := &containers[i]
-		item := KthenaContainer{
-			Name: container.Name, Image: container.Image, Resources: container.Resources.Requests,
-			IsInitContainer: init,
-		}
-		if index := slices.IndexFunc(statuses, func(status corev1.ContainerStatus) bool { return status.Name == container.Name }); index >= 0 {
-			status := &statuses[index]
-			item.State, item.Ready, item.RestartCount = *status.State.DeepCopy(), status.Ready, status.RestartCount
-			if item.State.Terminated != nil {
-				item.State.Terminated.ContainerID = ""
-			}
-		} else {
-			item.State.Waiting = &corev1.ContainerStateWaiting{}
-		}
-		result = append(result, item)
-	}
-	return result
-}
-
-func kthenaRuntimePodFromPod(pod *corev1.Pod) KthenaRuntimePod {
-	ready := isPodReady(pod)
+func kthenaRuntimePodFromPod(pod *corev1.Pod) (KthenaRuntimePod, bool) {
+	podReady := podinfo.Ready(pod)
+	phase := pod.Status.Phase
+	ready := podReady && pod.DeletionTimestamp.IsZero() && phase != corev1.PodSucceeded && phase != corev1.PodFailed
 	stage, reason, message := runtimePodStage(pod, ready)
 	return KthenaRuntimePod{
 		Group:    pod.Labels[kthena.GroupLabel],
@@ -60,19 +47,7 @@ func kthenaRuntimePodFromPod(pod *corev1.Pod) KthenaRuntimePod {
 		Stage:    stage,
 		Reason:   reason,
 		Message:  message,
-	}
-}
-
-func isPodReady(pod *corev1.Pod) bool {
-	if !pod.DeletionTimestamp.IsZero() || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-		return false
-	}
-	for _, condition := range pod.Status.Conditions {
-		if condition.Type == corev1.PodReady {
-			return condition.Status == corev1.ConditionTrue
-		}
-	}
-	return false
+	}, podReady
 }
 
 const (
@@ -181,7 +156,7 @@ func currentServingStartupPhase(phase string, pods []KthenaRuntimePod) string {
 type runtimeRolePods map[string][]*KthenaRuntimePod // instance name to Pods
 
 func servingRuntimeGroups(
-	roles []serving.RoleSpec, pods []KthenaRuntimePod, includeGroups bool,
+	roles []kthena.Role, pods []KthenaRuntimePod, includeGroups bool,
 ) (groups []KthenaRuntimeGroup, ready, active int64) {
 	groupPods := make(map[string]map[string]runtimeRolePods)
 	for i := range pods {
@@ -212,7 +187,7 @@ func servingRuntimeGroups(
 	return groups, ready, active
 }
 
-func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtimeRolePods, includeRoles bool) (KthenaRuntimeGroup, bool) {
+func runtimeGroup(name string, roles []kthena.Role, pods map[string]runtimeRolePods, includeRoles bool) (KthenaRuntimeGroup, bool) {
 	group := KthenaRuntimeGroup{Name: name, Ready: name != "" && len(roles) > 0}
 	var active bool
 	for i := range roles {

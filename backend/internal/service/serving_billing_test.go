@@ -200,27 +200,64 @@ func TestServingBillingActivationEpochAfterCollectorDowntime(t *testing.T) {
 	}
 }
 
-func TestServingBillingRetainsUnpaidIntervalForDeletedOwner(t *testing.T) {
-	svc, db := servingBillingFixture(t)
-	start := time.Now().UTC().Truncate(time.Second)
-	end := start.Add(time.Hour)
-	usage := &model.ServingUsage{PodUID: "unpaid-pod", DeploymentID: "deployment", UserID: 1, AccountID: 2,
-		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}), StartedAt: start, ObservedUntil: end, EndedAt: &end}
-	must(t, db.Delete(&model.User{}, usage.UserID).Error)
-	must(t, svc.ObserveServingUsage(t.Context(), usage))
-	var saved model.ServingUsage
-	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
-	if saved.EndedAt == nil || !saved.EndedAt.Equal(end) || saved.LastSettledAt != nil || saved.BilledPointsTotal != 0 {
-		t.Fatalf("unpaid final interval was lost: %+v", saved)
-	}
-	must(t, db.Unscoped().Model(&model.User{}).Where("id = ?", usage.UserID).Update("deleted_at", nil).Error)
-	must(t, db.Transaction(func(tx *gorm.DB) error {
-		_, err := settleRunningJobsAtTx(t.Context(), tx, 0, end)
-		return err
-	}))
-	must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
-	if saved.BilledPointsTotal != 60*BillingPointScale {
-		t.Fatalf("recovered charge = %d", saved.BilledPointsTotal)
+func TestServingBillingRetainsUnpaidIntervalForMissingPrincipal(t *testing.T) {
+	checkServingBillingMissingPrincipal(t, servingBillingFixture)
+}
+
+func checkServingBillingMissingPrincipal(t *testing.T, fixture func(*testing.T) (*BillingService, *gorm.DB)) {
+	t.Helper()
+	for name, principal := range map[string]func(*gorm.DB) *gorm.DB{
+		"deleted owner": func(db *gorm.DB) *gorm.DB {
+			return db.Model(&model.User{}).Where("id = ?", 1)
+		},
+		"removed member": func(db *gorm.DB) *gorm.DB {
+			return db.Model(&model.UserAccount{}).Where("user_id = ? AND account_id = ?", 1, 2)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, db := fixture(t)
+			start := time.Now().UTC().Truncate(time.Second)
+			end := start.Add(time.Hour)
+			usage := &model.ServingUsage{PodUID: "unpaid-pod", DeploymentID: "deployment", UserID: 1, AccountID: 2,
+				Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}),
+				StartedAt: start, ObservedUntil: end, EndedAt: &end}
+			must(t, principal(db).Update("deleted_at", start).Error)
+			must(t, svc.ObserveServingUsage(t.Context(), usage))
+			var saved model.ServingUsage
+			must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
+			if saved.EndedAt == nil || !saved.EndedAt.Equal(end) || saved.LastSettledAt != nil ||
+				saved.BilledPointsTotal != 0 || saved.SettlementBlockedAt == nil {
+				t.Fatalf("unpaid final interval was lost: %+v", saved)
+			}
+			must(t, svc.ObserveServingUsage(t.Context(), usage))
+			pending, err := unsettledServingUsages(db, usage.AccountID)
+			must(t, err)
+			if len(pending) != 0 {
+				t.Fatal("settlement attempted again while the principal was still unavailable")
+			}
+			history, err := svc.ServingBilling(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID)
+			must(t, err)
+			if !history.SettlementBlocked || history.PodSeconds != 3600 || len(history.PodRuns) != 1 {
+				t.Fatalf("usage or outstanding status missing from history: %+v", history)
+			}
+			must(t, principal(db.Unscoped()).Update("deleted_at", nil).Error)
+			for range 2 {
+				must(t, db.Transaction(func(tx *gorm.DB) error {
+					_, err := settleRunningJobsAtTx(t.Context(), tx, 0, end)
+					return err
+				}))
+			}
+			saved = model.ServingUsage{}
+			must(t, db.First(&saved, "pod_uid = ?", usage.PodUID).Error)
+			if saved.BilledPointsTotal != 60*BillingPointScale || saved.SettlementBlockedAt != nil {
+				t.Fatalf("recovered charge or checkpoint = %+v", saved)
+			}
+			var membership model.UserAccount
+			must(t, db.First(&membership, "user_id = ? AND account_id = ?", usage.UserID, usage.AccountID).Error)
+			if membership.PeriodFreeBalance != 40*BillingPointScale {
+				t.Fatalf("balance after recovery = %d", membership.PeriodFreeBalance)
+			}
+		})
 	}
 }
 

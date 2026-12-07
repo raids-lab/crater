@@ -186,58 +186,31 @@ export function ResourceFormFields<T extends FieldValues>({
   return (
     <>
       <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
-        <FormField
-          control={form.control}
-          name={cpuPath}
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                {t('resourceForm.cpuLabel')}
-                <FormLabelMust />
-              </FormLabel>
-              <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(cpuPath)} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name={memoryPath}
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                {t('resourceForm.memoryLabel')}
-                <FormLabelMust />
-              </FormLabel>
-              <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(memoryPath)} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name={gpuCountPath}
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                {t('resourceForm.gpuCountLabel')}
-                <FormLabelMust />
-              </FormLabel>
-              <FormControl>
-                <Input
-                  type="number"
-                  max={gpuLimit}
-                  {...registerNonNegativeIntegerInput(gpuCountPath)}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        {(
+          [
+            [cpuPath, 'resourceForm.cpuLabel'],
+            [memoryPath, 'resourceForm.memoryLabel'],
+            [gpuCountPath, 'resourceForm.gpuCountLabel', gpuLimit],
+          ] as const
+        ).map(([path, label, max]) => (
+          <FormField
+            key={path}
+            control={form.control}
+            name={path}
+            render={() => (
+              <FormItem>
+                <FormLabel>
+                  {t(label)}
+                  <FormLabelMust />
+                </FormLabel>
+                <FormControl>
+                  <Input type="number" max={max} {...registerNonNegativeIntegerInput(path)} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        ))}
       </div>
       <FormField
         control={form.control}

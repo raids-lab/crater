@@ -37,9 +37,10 @@ type QueueJob struct {
 }
 
 type QueueSnapshot struct {
-	ObservedAt       time.Time  `json:"observedAt"`
-	Jobs             []QueueJob `json:"jobs"`
-	ReasonsAvailable bool       `json:"reasonsAvailable"`
+	DeploymentsUnavailable bool       `json:"deploymentsUnavailable,omitempty"`
+	ObservedAt             time.Time  `json:"observedAt"`
+	Jobs                   []QueueJob `json:"jobs"`
+	ReasonsAvailable       bool       `json:"reasonsAvailable"`
 }
 
 // GetAccountQueue godoc
@@ -87,13 +88,11 @@ func (mgr *VolcanojobMgr) serveQueue(c *gin.Context, scope jobListScope) {
 	}
 	observedAt := time.Now()
 	reasonsAvailable := mgr.addQueueReasons(rows, observedAt)
+	snapshot := QueueSnapshot{ObservedAt: observedAt}
 	if c.Query("include_deployments") == "true" {
 		reasonsAvailable = reasonsAvailable && mgr.queueWarnings.Synced()
-		deployments, err := mgr.visibleDeployments(c, scope)
-		if err != nil {
-			resputil.HandleError(c, err)
-			return
-		}
+		deployments, available := mgr.visibleDeployments(c, scope)
+		snapshot.DeploymentsUnavailable = !available
 		token := util.GetToken(c)
 		for i := range deployments {
 			d := &deployments[i]
@@ -118,7 +117,8 @@ func (mgr *VolcanojobMgr) serveQueue(c *gin.Context, scope jobListScope) {
 			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.JobName, b.JobName))
 		})
 	}
-	resputil.Success(c, QueueSnapshot{Jobs: rows, ReasonsAvailable: reasonsAvailable, ObservedAt: observedAt})
+	snapshot.Jobs, snapshot.ReasonsAvailable = rows, reasonsAvailable
+	resputil.Success(c, snapshot)
 }
 
 func findQueueJobs(ctx context.Context, scope jobListScope) ([]QueueJob, error) {

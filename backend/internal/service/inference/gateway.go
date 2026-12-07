@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -111,9 +110,7 @@ func (s *Service) Chat(
 	if err != nil {
 		return bizerr.Internal.K8sServiceError.Wrap(err, "check inference route failed")
 	}
-	for i := range pods {
-		response.RuntimePods = append(response.RuntimePods, kthenaRuntimePodFromPod(&pods[i]))
-	}
+	response.observePods(pods, false)
 	response.Access = buildKthenaAccess(obj, routing)
 	applyServingObservation(response)
 	if response.Phase != kthenaPhaseReady {
@@ -124,11 +121,10 @@ func (s *Service) Chat(
 	}
 	cancel()
 	access := response.Access
-	modelID, _ := strconv.ParseUint(obj.GetAnnotations()[kthena.ModelIDAnnotation], 10, 64)
 	usage := &RequestUsage{
 		DeploymentID: id,
 		RouteID:      access.RouteID,
-		ModelID:      uint(modelID),
+		ModelID:      response.PlatformModelID,
 		UserID:       token.UserID,
 		AccountID:    token.AccountID,
 	}

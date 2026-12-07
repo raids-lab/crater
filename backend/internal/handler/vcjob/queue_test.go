@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/internal/kthena/kthenatest"
 	"github.com/raids-lab/crater/internal/resputil"
@@ -259,5 +263,61 @@ func TestQueueReportsWarningForCurrentServingPodGroup(t *testing.T) {
 	}
 	if jobs := result.Data.Jobs; len(jobs) != 1 || jobs[0].Reason != current.Reason || jobs[0].Deployment == nil {
 		t.Fatalf("mixed queue returned %s, want the current PodGroup warning", recorder.Body)
+	}
+}
+
+func TestMixedWorkloadViewsKeepTrainingOnServingFailure(t *testing.T) {
+	db := phaseTestDB(t)
+	for _, sql := range []string{
+		"ALTER TABLE jobs ADD COLUMN attributes jsonb",
+		"INSERT INTO users (id,name,nickname) VALUES (1,'owner','Owner')",
+		"INSERT INTO accounts (id,name,nickname) VALUES (2,'account','Account')",
+		`INSERT INTO jobs (id, status, user_id, account_id, job_type, name, job_name, creation_timestamp)
+			VALUES (1,'Pending',1,2,'custom','training-pending','training-pending',CURRENT_TIMESTAMP),
+			       (2,'Running',1,2,'custom','training-running','training-running',CURRENT_TIMESTAMP)`,
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := kthenatest.Root(t, kthenatest.Request(t))
+	reader := interceptor.NewClient(kthenatest.Client(root), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, isGroupList := list.(*scheduling.PodGroupList); isGroupList {
+				return bizerr.Internal.K8sServiceError.New("PodGroup observation unavailable")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+	warnings := extender.NewQueueWarnings(fake.NewSimpleClientset(), "jobs")
+	mgr := &VolcanojobMgr{deployments: inference.New(&inference.Options{Client: reader, Namespace: "jobs"}), queueWarnings: warnings}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: 2})
+	})
+	router.GET("/queue", mgr.GetAccountQueue)
+	router.GET("/jobs", mgr.GetAllJobsInDays)
+	router.GET("/facets", mgr.GetAllJobFacets)
+	router.GET("/counts", mgr.GetActiveJobCounts)
+	for endpoint, fragments := range map[string][]string{
+		"/queue":  {`"jobName":"training-pending"`},
+		"/jobs":   {`"total":2`, `"jobName":"training-running"`},
+		"/facets": {`"facets"`, `"value":"custom"`},
+		"/counts": {`"running":1`, `"waiting":1`, `"activeUsers":1`},
+	} {
+		if endpoint == "/facets" && db.Name() != phaseTestPostgresDialect {
+			continue
+		}
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			endpoint+"?include_deployments=true", http.NoBody))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s returned %d: %s", endpoint, recorder.Code, recorder.Body)
+		}
+		for _, expected := range append(fragments, `"deploymentsUnavailable":true`) {
+			if !strings.Contains(recorder.Body.String(), expected) {
+				t.Errorf("%s missing %s: %s", endpoint, expected, recorder.Body)
+			}
+		}
 	}
 }

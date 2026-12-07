@@ -8,12 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	domain "github.com/raids-lab/crater/internal/serving"
-
 	resourcehelper "k8s.io/component-helpers/resource"
 
+	"github.com/raids-lab/crater/pkg/utils"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -84,127 +85,140 @@ func ListDeployments(
 type Deployment struct {
 	Engine, ServedModel string
 	Replicas, Port      int64
-	Roles               []domain.RoleSpec
-	Pods                []RolePods
+	Roles               []Role
 }
 
-type RolePods struct {
-	Instances int64
-	Workers   int64
-	Entry     corev1.PodSpec
-	Worker    corev1.PodSpec
+// Role holds both the stored Pod templates and the settings displayed for the role.
+type Role struct {
+	Name             string         `json:"name"`
+	Image            string         `json:"image"`
+	Instances        int64          `json:"instances"`
+	NodesPerInstance int64          `json:"nodesPerInstance"`
+	TensorParallel   int64          `json:"tensorParallel"`
+	Entry            corev1.PodSpec `json:"-"`
+	Worker           corev1.PodSpec `json:"-"`
 }
 
 func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
-	roles, _, err := unstructured.NestedSlice(obj.Object, "spec", "template", "roles")
+	roles, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "template", "roles")
 	if err != nil {
 		return nil, err
 	}
-	if len(roles) == 0 {
-		return nil, fmt.Errorf("serving roles missing")
+	items, ok := roles.([]any)
+	if !ok || len(items) == 0 {
+		return nil, fmt.Errorf("serving roles missing or invalid")
 	}
-	a := obj.GetAnnotations()
+	annotations := obj.GetAnnotations()
 	d := &Deployment{
-		Engine:      a[EngineAnnotation],
-		ServedModel: a[ModelAnnotation],
+		Engine: annotations[EngineAnnotation], ServedModel: annotations[ModelAnnotation],
+		Replicas: Replicas(obj), Roles: make([]Role, 0, len(items)),
 	}
-	d.Replicas, _, _ = unstructured.NestedInt64(obj.Object, "spec", "replicas")
-	for _, raw := range roles {
-		r, ok := raw.(map[string]any)
+	for _, raw := range items {
+		role, ok := raw.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("invalid role")
 		}
-		name, _, _ := unstructured.NestedString(r, "name")
-		count, _, _ := unstructured.NestedInt64(r, "replicas")
-		workers, _, _ := unstructured.NestedInt64(r, "workerReplicas")
-		pod, profile, meta, port, err := readPodProfile(r, "entryTemplate")
+		name, _, _ := unstructured.NestedString(role, "name")
+		count, _, _ := unstructured.NestedInt64(role, "replicas")
+		workers, _, _ := unstructured.NestedInt64(role, "workerReplicas")
+		r := Role{Name: name, Instances: count, NodesPerInstance: workers + 1}
+		port, err := readRolePod(role, "entryTemplate", &r.Entry, &r.Image, &r.TensorParallel)
 		if err != nil {
 			return nil, err
 		}
-		role := domain.RoleSpec{Name: name, Instances: count, NodesPerInstance: workers + 1, Entry: profile}
-		if err := json.Unmarshal([]byte(meta), &role); err != nil {
-			return nil, fmt.Errorf("role %s runtime metadata: %w", name, err)
-		}
-		pods := RolePods{Instances: count, Workers: workers, Entry: pod}
 		if workers > 0 {
-			wp, _, _, _, err := readPodProfile(r, "workerTemplate")
-			if err != nil {
+			var image string
+			var tensorParallel int64
+			if _, err := readRolePod(role, "workerTemplate", &r.Worker, &image, &tensorParallel); err != nil {
 				return nil, err
 			}
-			pods.Worker = wp
 		}
 		if d.Port != 0 && d.Port != port {
-			return nil, fmt.Errorf("P/D role ports must match")
+			return nil, fmt.Errorf("serving role ports must match")
 		}
 		d.Port = port
-		d.Roles = append(d.Roles, role)
-		d.Pods = append(d.Pods, pods)
+		d.Roles = append(d.Roles, r)
 	}
 	return d, nil
 }
 
-func readPodProfile(role map[string]any, key string) (pod corev1.PodSpec, profile domain.PodProfile, meta string, port int64, err error) {
-	raw, _, err := unstructured.NestedMap(role, key, "spec")
+func readRolePod(role map[string]any, key string, pod *corev1.PodSpec, image *string, parallel *int64) (int64, error) {
+	raw, _, err := unstructured.NestedFieldNoCopy(role, key, "spec")
 	if err != nil {
-		return pod, profile, "", 0, err
+		return 0, err
 	}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &pod); err != nil {
-		return pod, profile, "", 0, err
+	spec, ok := raw.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("invalid %s Pod spec", key)
 	}
-	meta, _, _ = unstructured.NestedString(role, key, "metadata", "annotations", RoleConfigAnnotation)
-	var runtimeMeta struct {
-		GPUModel string `json:"gpuModel"`
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(spec, pod); err != nil {
+		return 0, err
 	}
-	if err := json.Unmarshal([]byte(meta), &runtimeMeta); err != nil {
-		return pod, profile, "", 0, err
+	meta, _, _ := unstructured.NestedString(role, key, "metadata", "annotations", RoleConfigAnnotation)
+	var config struct {
+		TensorParallel int64  `json:"tensorParallel"`
+		GPUModel       string `json:"gpuModel"`
 	}
-	profile.GPUModel = runtimeMeta.GPUModel
-	profile.GPU = "0"
-	found := false
+	if err := json.Unmarshal([]byte(meta), &config); err != nil {
+		return 0, fmt.Errorf("invalid %s runtime metadata: %w", key, err)
+	}
 	for i := range pod.Containers {
 		c := &pod.Containers[i]
-		if c.Name != EngineContainer {
-			continue
+		if c.Name == EngineContainer {
+			*image, *parallel = c.Image, config.TensorParallel
+			for _, port := range c.Ports {
+				if port.Name == "http" {
+					return int64(port.ContainerPort), nil
+				}
+			}
+			return 0, nil
 		}
-		found = true
-		port = readEngineProfile(c, &profile)
 	}
-	if !found {
-		return pod, profile, "", 0, fmt.Errorf("engine container missing")
-	}
-	return pod, profile, meta, port, nil
+	return 0, fmt.Errorf("engine container missing")
 }
 
 func (d *Deployment) TotalResources() corev1.ResourceList {
-	result := corev1.ResourceList{}
-	for i := range d.Pods {
-		p := &d.Pods[i]
-		addResources(result, PodRequests(&p.Entry), d.Replicas*p.Instances)
-		addResources(result, PodRequests(&p.Worker), d.Replicas*p.Instances*p.Workers)
-	}
-	return result
+	return utils.MultiplyResources(d.GroupResources(), d.Replicas)
 }
 
 // GroupResources returns the resources of one complete serving group.
 func (d *Deployment) GroupResources() corev1.ResourceList {
-	group := *d
-	group.Replicas = 1
-	return group.TotalResources()
-}
-
-// OwnsPodGroup requires an exact, namespace-local controller UID match.
-func OwnsPodGroup(serving *unstructured.Unstructured, group *scheduling.PodGroup) bool {
-	if serving.GetUID() == "" || group.Namespace != serving.GetNamespace() {
-		return false
-	}
-	for _, owner := range group.OwnerReferences {
-		if owner.Controller != nil && *owner.Controller && owner.Kind == ServingKind &&
-			owner.APIVersion == ServingGVK.GroupVersion().String() && owner.UID == serving.GetUID() &&
-			owner.Name == serving.GetName() {
-			return true
+	result := corev1.ResourceList{}
+	for i := range d.Roles {
+		r := &d.Roles[i]
+		result = utils.SumResources(result, utils.MultiplyResources(PodRequests(&r.Entry), r.Instances))
+		if r.NodesPerInstance > 1 {
+			result = utils.SumResources(result, utils.MultiplyResources(PodRequests(&r.Worker), r.Instances*(r.NodesPerInstance-1)))
 		}
 	}
-	return false
+	return result
+}
+
+func Replicas(obj *unstructured.Unstructured) int64 {
+	replicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
+	return replicas
+}
+
+// ServingPodGroups indexes exact controller UIDs for batch observations.
+func ServingPodGroups(groups []scheduling.PodGroup) map[types.UID][]*scheduling.PodGroup {
+	result := make(map[types.UID][]*scheduling.PodGroup)
+	for i := range groups {
+		group := &groups[i]
+		if owner := metav1.GetControllerOfNoCopy(group); isServingController(owner) && owner.UID != "" {
+			result[owner.UID] = append(result[owner.UID], group)
+		}
+	}
+	return result
+}
+
+func isServingController(owner *metav1.OwnerReference) bool {
+	return owner != nil && owner.Kind == ServingKind && owner.APIVersion == ServingGVK.GroupVersion().String()
+}
+
+func OwnsPodGroup(serving *unstructured.Unstructured, group *scheduling.PodGroup) bool {
+	owner := metav1.GetControllerOfNoCopy(group)
+	return isServingController(owner) && owner.UID != "" && owner.UID == serving.GetUID() &&
+		group.Namespace == serving.GetNamespace() && owner.Name == serving.GetName()
 }
 
 // IsDesiredPodGroup excludes groups being removed by a pause, scale-down or deletion.
@@ -212,7 +226,7 @@ func IsDesiredPodGroup(serving *unstructured.Unstructured, group *scheduling.Pod
 	if !OwnsPodGroup(serving, group) || !serving.GetDeletionTimestamp().IsZero() {
 		return false
 	}
-	replicas, _, _ := unstructured.NestedInt64(serving.Object, "spec", "replicas")
+	replicas := Replicas(serving)
 	ordinal, ok := strings.CutPrefix(group.Name, serving.GetName()+"-")
 	if !ok {
 		return false
@@ -239,16 +253,6 @@ func PodRequests(pod *corev1.PodSpec) corev1.ResourceList {
 	}
 	return resourcehelper.PodRequests(&corev1.Pod{Spec: *podCopy}, resourcehelper.PodResourcesOptions{})
 }
-func addResources(dst, src corev1.ResourceList, multiplier int64) {
-	for k, v := range src {
-		v = v.DeepCopy()
-		v.Mul(multiplier)
-		q := dst[k]
-		q.Add(v)
-		dst[k] = q
-	}
-}
-
 func Phase(obj *unstructured.Unstructured) string {
 	if obj.GetAnnotations()[PausedReplicasAnnotation] != "" {
 		return "Suspended"
@@ -259,7 +263,7 @@ func Phase(obj *unstructured.Unstructured) string {
 	if !IsNative(obj) {
 		return ""
 	}
-	desired, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
+	desired := Replicas(obj)
 	available, _, _ := unstructured.NestedInt64(obj.Object, "status", "availableReplicas")
 	observed, _, _ := unstructured.NestedInt64(obj.Object, "status", "observedGeneration")
 	if observed < obj.GetGeneration() {
@@ -283,27 +287,4 @@ func effectiveRequests(resources corev1.ResourceRequirements) corev1.ResourceLis
 		requests[k] = v.DeepCopy()
 	}
 	return requests
-}
-
-func readEngineProfile(c *corev1.Container, profile *domain.PodProfile) int64 {
-	var port int64
-	profile.Image = c.Image
-	for k, v := range effectiveRequests(c.Resources) {
-		switch k {
-		case corev1.ResourceCPU:
-			profile.CPU = v.String()
-		case corev1.ResourceMemory:
-			profile.Memory = v.String()
-		default:
-			if string(k) == profile.GPUModel {
-				profile.GPU = v.String()
-			}
-		}
-	}
-	for _, p := range c.Ports {
-		if p.Name == "http" {
-			port = int64(p.ContainerPort)
-		}
-	}
-	return port
 }

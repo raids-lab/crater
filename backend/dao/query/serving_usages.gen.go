@@ -39,6 +39,7 @@ func newServingUsage(db *gorm.DB, opts ...gen.DOOption) servingUsage {
 	_servingUsage.ObservedUntil = field.NewTime(tableName, "observed_until")
 	_servingUsage.EndedAt = field.NewTime(tableName, "ended_at")
 	_servingUsage.LastSettledAt = field.NewTime(tableName, "last_settled_at")
+	_servingUsage.SettlementBlockedAt = field.NewTime(tableName, "settlement_blocked_at")
 	_servingUsage.BilledPointsTotal = field.NewInt64(tableName, "billed_points_total")
 	_servingUsage.UpdatedAt = field.NewTime(tableName, "updated_at")
 
@@ -50,20 +51,21 @@ func newServingUsage(db *gorm.DB, opts ...gen.DOOption) servingUsage {
 type servingUsage struct {
 	servingUsageDo servingUsageDo
 
-	ALL               field.Asterisk
-	PodUID            field.String
-	DeploymentID      field.String
-	Namespace         field.String
-	ServiceName       field.String
-	UserID            field.Uint
-	AccountID         field.Uint
-	Resources         field.Field
-	StartedAt         field.Time
-	ObservedUntil     field.Time
-	EndedAt           field.Time
-	LastSettledAt     field.Time
-	BilledPointsTotal field.Int64
-	UpdatedAt         field.Time
+	ALL                 field.Asterisk
+	PodUID              field.String
+	DeploymentID        field.String
+	Namespace           field.String
+	ServiceName         field.String
+	UserID              field.Uint
+	AccountID           field.Uint
+	Resources           field.Field
+	StartedAt           field.Time
+	ObservedUntil       field.Time
+	EndedAt             field.Time
+	LastSettledAt       field.Time
+	SettlementBlockedAt field.Time
+	BilledPointsTotal   field.Int64
+	UpdatedAt           field.Time
 
 	fieldMap map[string]field.Expr
 }
@@ -91,6 +93,7 @@ func (s *servingUsage) updateTableName(table string) *servingUsage {
 	s.ObservedUntil = field.NewTime(table, "observed_until")
 	s.EndedAt = field.NewTime(table, "ended_at")
 	s.LastSettledAt = field.NewTime(table, "last_settled_at")
+	s.SettlementBlockedAt = field.NewTime(table, "settlement_blocked_at")
 	s.BilledPointsTotal = field.NewInt64(table, "billed_points_total")
 	s.UpdatedAt = field.NewTime(table, "updated_at")
 
@@ -121,7 +124,7 @@ func (s *servingUsage) GetFieldByName(fieldName string) (field.OrderExpr, bool) 
 }
 
 func (s *servingUsage) fillFieldMap() {
-	s.fieldMap = make(map[string]field.Expr, 13)
+	s.fieldMap = make(map[string]field.Expr, 14)
 	s.fieldMap["pod_uid"] = s.PodUID
 	s.fieldMap["deployment_id"] = s.DeploymentID
 	s.fieldMap["namespace"] = s.Namespace
@@ -133,6 +136,7 @@ func (s *servingUsage) fillFieldMap() {
 	s.fieldMap["observed_until"] = s.ObservedUntil
 	s.fieldMap["ended_at"] = s.EndedAt
 	s.fieldMap["last_settled_at"] = s.LastSettledAt
+	s.fieldMap["settlement_blocked_at"] = s.SettlementBlockedAt
 	s.fieldMap["billed_points_total"] = s.BilledPointsTotal
 	s.fieldMap["updated_at"] = s.UpdatedAt
 }

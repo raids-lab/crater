@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
 import { getKthenaDisplayState, getKthenaStatusLabel } from '@/components/badge/kthena-status-badge'
@@ -17,12 +18,14 @@ import { type KthenaPod, type KthenaService, kthenaPodPath } from '@/services/ap
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
 import { DeploymentHistory } from './deployment-history'
-import { DeploymentPodDetails, DeploymentPodStage } from './deployment-pod-details'
 
 function PodStatus({ pod }: { pod: KthenaPod }) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-1">
-      <DeploymentPodStage stage={pod.stage} />
+      <Badge variant="secondary">
+        {t(`kthena.runtime.stage.${pod.stage}`, { defaultValue: pod.stage })}
+      </Badge>
       {pod.reason && <p className="text-muted-foreground text-xs wrap-anywhere">{pod.reason}</p>}
     </div>
   )
@@ -134,13 +137,24 @@ export function DeploymentRuntime({
             source={{
               path: kthenaPodPath(service.id, current.name, admin),
               uid: current.uid,
-              containers: current.containers.map((container) => ({
-                ...container,
-                node: current.nodeName ?? '',
-              })),
+              containers: current.containers,
               queryScope: keys.detail(service.id),
             }}
-            podDetails={<DeploymentPodDetails pod={current} />}
+            pod={{
+              ...current,
+              ready: current.podReady ?? current.ready,
+              stage: current.stage === 'ready' ? undefined : current.stage,
+            }}
+            instanceFields={[
+              [
+                t('kthena.runtime.instance'),
+                [current.role, current.instance].filter(Boolean).join(' · ') || '—',
+              ],
+              [
+                t('kthena.runtime.readyContainers'),
+                `${current.containers.filter((c) => !c.isInitContainer && c.ready).length}/${current.containers.filter((c) => !c.isInitContainer).length}`,
+              ],
+            ]}
           />
         </>
       )}

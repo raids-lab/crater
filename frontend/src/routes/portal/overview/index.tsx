@@ -15,7 +15,6 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ColumnDef } from '@tanstack/react-table'
 import { type Locale, enUS, ja, ko, zhCN } from 'date-fns/locale'
 import { useAtomValue } from 'jotai'
 import { ClockIcon, FlaskConicalIcon, GpuIcon, UsersRoundIcon } from 'lucide-react'
@@ -24,21 +23,11 @@ import { useTranslation } from 'react-i18next'
 
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 
-import JobPhaseLabel from '@/components/badge/job-phase-badge'
-import JobTypeLabel from '@/components/badge/job-type-badge'
-import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
-import NodeBadges from '@/components/badge/node-badges'
-import ResourceBadges from '@/components/badge/resource-badges'
 import DocsButton from '@/components/button/docs-button'
-import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { BillingSummaryCards } from '@/components/custom/billing-summary-cards'
-import { TimeDistance } from '@/components/custom/time-distance'
-import {
-  DeploymentNameLink,
-  DeploymentResourceSummary,
-} from '@/components/inference/deployment-summary'
+import { DeploymentsUnavailableNotice } from '@/components/job/deployments-unavailable-notice'
+import { getWorkloadHeader, jobColumns } from '@/components/job/job-columns'
 import ListedNewJobButton from '@/components/job/new-job-button'
-import { getHeader } from '@/components/job/overview/admin-jobs'
 import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
 import {
   AcceleratorPanel,
@@ -50,14 +39,11 @@ import {
 import { QueueBoard } from '@/components/job/queue/board'
 import { JobPageTabs } from '@/components/job/queue/navigation'
 import { getJobOverviewPhases, getRemoteJobToolbarConfig } from '@/components/job/statuses'
-import { JobNameCell } from '@/components/label/job-name-label'
-import UserLabel from '@/components/label/user-label'
 import PageTitle from '@/components/layout/page-title'
 import { SectionCards } from '@/components/metrics/section-cards'
 import { useAccountNameLookup } from '@/components/node/getaccountnickname'
 import { getNodeColumns, nodesToolbarConfig } from '@/components/node/node-list'
 import { DataTable } from '@/components/query-table'
-import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import {
   type RemoteTableParams,
@@ -70,15 +56,12 @@ import { Role } from '@/services/api/auth'
 import { apiContextBillingSummary } from '@/services/api/context'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
-  IJobInfo,
   JobDisplayPhase,
   JobPhase,
-  JobType,
   apiJobActiveCounts,
   apiJobAllFacets,
   apiJobAllList,
   encodeJobFilterPhase,
-  getDisplayJobPhase,
 } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
 import { queryResources } from '@/services/query/resource'
@@ -103,7 +86,6 @@ export const Route = createFileRoute('/portal/overview/')({
   component: Overview,
 })
 
-type JobTableRow = IJobInfo
 const waitingPhases = [
   encodeJobFilterPhase(JobPhase.Init),
   JobPhase.Pending,
@@ -181,160 +163,18 @@ function Overview() {
     }
   }, [i18n.language])
 
-  const jobColumns = useMemo<ColumnDef<JobTableRow>[]>(
-    () => [
-      {
-        accessorKey: 'jobType',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('jobType')} />
-        ),
-        cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
-      },
-      {
-        accessorKey: 'name',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('jobName')} />
-        ),
-        cell: ({ row }) =>
-          row.original.deployment ? (
-            <DeploymentNameLink
-              id={row.original.deployment.id}
-              name={row.original.name}
-              linkable={row.original.deployment.canManage}
-              admin={account?.rolePlatform === Role.Admin}
-            />
-          ) : (
-            <JobNameCell
-              jobInfo={row.original}
-              linkable={
-                !!username &&
-                row.original.userInfo?.username === username &&
-                !!account &&
-                (account.rolePlatform === Role.Admin || row.original.accountName === account.queue)
-              }
-            />
-          ),
-      },
-      {
-        accessorKey: 'queue',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('queue')} />
-        ),
-        cell: ({ row }) => <div>{row.getValue('queue')}</div>,
-      },
-      {
-        accessorKey: 'owner',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('owner')} />
-        ),
-        cell: ({ row }) => <UserLabel info={row.original.userInfo} />,
-      },
-      {
-        accessorKey: 'nodes',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('nodes')} />
-        ),
-        cell: ({ row }) => {
-          const nodes = row.getValue<string[]>('nodes')
-          return <NodeBadges nodes={nodes} />
-        },
-      },
-      {
-        accessorKey: 'resources',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('resources')} />
-        ),
-        cell: ({ row }) => {
-          const resources = row.getValue<Record<string, string> | undefined>('resources')
-          return row.original.deployment ? (
-            <DeploymentResourceSummary requested={resources} {...row.original.deployment} />
-          ) : (
-            <ResourceBadges resources={resources} />
-          )
-        },
-        sortingFn: (rowA, rowB) => {
-          const resourcesA = rowA.original.resources
-          const resourcesB = rowB.original.resources
-          if (resourcesA && resourcesB) {
-            // compare the number of GPUs, key with nvidia.com/ prefix
-            const gpuA = Object.keys(resourcesA).filter((key) =>
-              key.startsWith('nvidia.com')
-            ).length
-            const gpuB = Object.keys(resourcesB).filter((key) =>
-              key.startsWith('nvidia.com')
-            ).length
-            return gpuA - gpuB
-          }
-          return 0
-        },
-      },
-      ...(billingVisible
-        ? [
-            {
-              accessorKey: 'billedPointsTotal',
-              header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) =>
-                row.original.deployment ? (
-                  '—'
-                ) : (
-                  <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />
-                ),
-            } as ColumnDef<JobTableRow>,
-          ]
-        : []),
-      {
-        accessorFn: (row) => getDisplayJobPhase(row.status),
-        id: 'status',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('status')} />
-        ),
-        cell: ({ row }) => {
-          if (row.original.deployment)
-            return <KthenaStatusBadge service={row.original.deployment} />
-          return (
-            <JobPhaseLabel
-              jobPhase={row.getValue<JobPhase>('status')}
-              podGroupPhase={row.original.podGroupPhase}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          return (value as string[]).includes(row.getValue(id))
-        },
-      },
-      {
-        accessorKey: 'createdAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('createdAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('createdAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'startedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('startedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('startedAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'completedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('completedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('completedAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
-    ],
+  const columns = useMemo(
+    () =>
+      jobColumns({
+        layout: 'cluster',
+        billingVisible,
+        adminLinks: account?.rolePlatform === Role.Admin,
+        canOpenJob: (job) =>
+          !!username &&
+          job.userInfo?.username === username &&
+          !!account &&
+          (account.rolePlatform === Role.Admin || job.accountName === account.queue),
+      }),
     [account, billingVisible, username]
   )
 
@@ -367,7 +207,7 @@ function Overview() {
     const config = getRemoteJobToolbarConfig(jobFacetsQuery.data)
     return {
       ...config,
-      getHeader,
+      getHeader: getWorkloadHeader,
       filterOptions: config.filterOptions.map((filter) =>
         filter.key === 'status' ? { ...filter, defaultValues: activePhases } : filter
       ),
@@ -458,6 +298,7 @@ function Overview() {
         ]}
       />
       <TabsContent value="overview" className="grid min-w-0 gap-4">
+        <DeploymentsUnavailableNotice unavailable={activeJobCounts?.deploymentsUnavailable} />
         <SectionCards
           items={[
             ...(volcano
@@ -537,6 +378,11 @@ function Overview() {
         </div>
       </TabsContent>
       <TabsContent value="jobs">
+        <DeploymentsUnavailableNotice
+          unavailable={
+            jobQuery.data?.deploymentsUnavailable || jobFacetsQuery.data?.deploymentsUnavailable
+          }
+        />
         <RemoteDataTable
           info={{
             title: '作业信息',
@@ -552,7 +398,7 @@ function Overview() {
           }}
           query={jobQuery}
           state={tableState}
-          columns={jobColumns}
+          columns={columns}
           getRowId={(row) => row.deployment?.id ?? row.jobName}
           toolbarConfig={toolbarConfig}
         >

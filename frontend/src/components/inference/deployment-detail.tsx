@@ -27,22 +27,13 @@ import { TimeDistance } from '@/components/custom/time-distance'
 import { DeploymentConfiguration } from '@/components/inference/deployment-configuration'
 import { DeploymentEvents } from '@/components/inference/deployment-events'
 import { DeploymentInvocation } from '@/components/inference/deployment-invocation'
-import { DeploymentMonitoring } from '@/components/inference/deployment-monitoring'
+import { DeploymentMetrics } from '@/components/inference/deployment-metrics'
 import { DeploymentRuntime } from '@/components/inference/deployment-runtime'
 import UserLabel from '@/components/label/user-label'
 import DetailPage from '@/components/layout/detail-page'
 import PageTitle from '@/components/layout/page-title'
 import Loading from '@/components/placeholder/loading-spinner'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui-custom/alert-dialog'
+import { AlertDialog, ConfirmationContent } from '@/components/ui-custom/alert-dialog'
 
 import {
   apiDeleteKthenaService,
@@ -131,19 +122,17 @@ export function DeploymentDetail({
     },
     onSuccess: async (_, requested) => {
       setAction(null)
-      if (requested !== 'delete') {
-        if (requested === 'stop') toast.success(t('kthena.stop.requested'))
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.detail(id) }),
-          queryClient.invalidateQueries({ queryKey: keys.list(), exact: true }),
-        ])
-        return
+      if (requested === 'delete') {
+        toast.success(t('kthena.singleNode.deleteRequested'))
+        await back()
       }
-      toast.success(t('kthena.singleNode.deleteRequested'))
-      await back()
+      if (requested === 'stop') toast.success(t('kthena.stop.requested'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.list(), exact: true }),
-        queryClient.invalidateQueries({ queryKey: ['system-config', 'kthena-inference'] }),
+        queryClient.invalidateQueries({
+          queryKey:
+            requested === 'delete' ? ['system-config', 'kthena-inference'] : keys.detail(id),
+        }),
       ])
     },
     onError: showErrorToast,
@@ -169,12 +158,6 @@ export function DeploymentDetail({
   const service = query.data
   const stopping = service.phase === 'Stopping'
   const stopped = service.phase === 'Suspended'
-  const availableTabs = [
-    'configuration',
-    'events',
-    ...(admin ? [] : ['invoke']),
-    ...(stopped ? [] : ['monitor']),
-  ]
   const deleting = service.phase === 'Deleting'
   const confirmation = action ? actionCopy[action] : undefined
   const modelLabel = [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
@@ -184,7 +167,7 @@ export function DeploymentDetail({
   return (
     <>
       <DetailPage
-        currentTab={tab && availableTabs.includes(tab) ? tab : 'deployment'}
+        currentTab={tab}
         setCurrentTab={setTab}
         scrollPage
         tabsClassName="max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&_p]:block [&_[role=tab]]:flex-none"
@@ -308,7 +291,7 @@ export function DeploymentDetail({
             icon: ChartNoAxesCombinedIcon,
             label: t('kthena.detail.monitorTab'),
             hidden: stopped,
-            children: <DeploymentMonitoring id={id} pods={service.pods ?? []} admin={admin} />,
+            children: <DeploymentMetrics id={id} pods={service.pods ?? []} admin={admin} />,
           },
           {
             key: 'invoke',
@@ -325,28 +308,19 @@ export function DeploymentDetail({
           if (!open && !deploymentAction.isPending) setAction(null)
         }}
       >
-        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirmation && t(confirmation.title)}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">
-              {confirmation && t(confirmation.description, { name: service.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deploymentAction.isPending}>
-              {t('kthena.actions.cancel')}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deploymentAction.isPending}
-              onClick={(event) => {
-                event.preventDefault()
-                if (action) deploymentAction.mutate(action)
-              }}
-            >
-              {confirmation && t(confirmation.confirm)}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        <ConfirmationContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          title={confirmation && t(confirmation.title)}
+          description={confirmation && t(confirmation.description, { name: service.name })}
+          cancel={t('kthena.actions.cancel')}
+          confirm={confirmation && t(confirmation.confirm)}
+          pending={deploymentAction.isPending}
+          destructive={action === 'delete'}
+          onConfirm={(event) => {
+            event.preventDefault()
+            if (action) deploymentAction.mutate(action)
+          }}
+        />
       </AlertDialog>
     </>
   )

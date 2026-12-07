@@ -2867,7 +2867,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "List all Kthena inference services managed by Crater.",
+                "description": "List owned deployments in the active account, or all deployments on the administrator route.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2877,7 +2877,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "List all inference services",
+                "summary": "List inference deployments",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2901,7 +2901,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Get any Kthena inference service managed by Crater.",
+                "description": "Get a Kthena inference service owned by the current user and account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2911,7 +2911,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Get inference service as admin",
+                "summary": "Get inference service",
                 "parameters": [
                     {
                         "type": "string",
@@ -2948,7 +2948,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Delete any Kthena inference service managed by Crater.",
+                "description": "Delete a Kthena inference service owned by the current user and account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2958,7 +2958,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Delete inference service as admin",
+                "summary": "Delete inference service",
                 "parameters": [
                     {
                         "type": "string",
@@ -3003,7 +3003,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "List events for a model deployment as admin",
+                "summary": "List events for a model deployment",
                 "parameters": [
                     {
                         "type": "string",
@@ -3042,7 +3042,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Read logs for a deployment Pod container as admin",
+                "summary": "Read logs for a deployment Pod container",
                 "parameters": [
                     {
                         "type": "string",
@@ -3120,7 +3120,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Follow logs for a deployment Pod container as admin",
+                "summary": "Follow logs for a deployment Pod container",
                 "parameters": [
                     {
                         "type": "string",
@@ -3192,7 +3192,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Read resource monitoring for a deployment Pod as admin",
+                "summary": "Read resource monitoring for a deployment Pod",
                 "parameters": [
                     {
                         "type": "string",
@@ -3324,10 +3324,14 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Stop inference and release its instances while keeping the deployment record.",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "kthena"
                 ],
-                "summary": "Stop any inference deployment",
+                "summary": "Stop inference service",
                 "parameters": [
                     {
                         "type": "string",
@@ -3342,6 +3346,24 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Deployment changed or cannot be stopped",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     }
                 }
@@ -10333,7 +10355,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "List Kthena inference services owned by the current user and account.",
+                "description": "List owned deployments in the active account, or all deployments on the administrator route.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10343,7 +10365,7 @@ const docTemplate = `{
                 "tags": [
                     "kthena"
                 ],
-                "summary": "List my inference services",
+                "summary": "List inference deployments",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -10383,7 +10405,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.SingleNodeServingRequest"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.SingleNodeInput"
                         }
                     }
                 ],
@@ -16566,6 +16588,26 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_kthena.Role": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nodesPerInstance": {
+                    "type": "integer"
+                },
+                "tensorParallel": {
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_payload.CreateTensorboardReq": {
             "type": "object",
             "required": [
@@ -17099,6 +17141,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.FacetResponse": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "facets": {
                     "type": "object",
                     "additionalProperties": {
@@ -17113,6 +17158,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-github_com_raids-lab_crater_dao_model_CronJobRecord": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17133,6 +17181,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ApprovalOrderResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17153,6 +17204,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17173,6 +17227,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17193,6 +17250,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17213,6 +17273,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ListAllResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17233,6 +17296,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserProjectGetResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17253,6 +17319,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17273,6 +17342,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_ImageInfo": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17293,6 +17365,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_KanikoInfo": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17313,6 +17388,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_operations_OperationLogResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -17333,6 +17411,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_vcjob_JobResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -19551,6 +19632,9 @@ const docTemplate = `{
                 },
                 "podSeconds": {
                     "type": "integer"
+                },
+                "settlementBlocked": {
+                    "type": "boolean"
                 }
             }
         },
@@ -19625,34 +19709,8 @@ const docTemplate = `{
                 "roles": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRoleConfiguration"
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_kthena.Role"
                     }
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_service_inference.KthenaContainer": {
-            "type": "object",
-            "properties": {
-                "image": {
-                    "type": "string"
-                },
-                "isInitContainer": {
-                    "type": "boolean"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "ready": {
-                    "type": "boolean"
-                },
-                "resources": {
-                    "$ref": "#/definitions/v1.ResourceList"
-                },
-                "restartCount": {
-                    "type": "integer"
-                },
-                "state": {
-                    "$ref": "#/definitions/v1.ContainerState"
                 }
             }
         },
@@ -19713,7 +19771,7 @@ const docTemplate = `{
                 "containers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaContainer"
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_podinfo.Container"
                     }
                 },
                 "createdAt": {
@@ -19745,6 +19803,9 @@ const docTemplate = `{
                 },
                 "phase": {
                     "$ref": "#/definitions/v1.PodPhase"
+                },
+                "podReady": {
+                    "type": "boolean"
                 },
                 "ready": {
                     "type": "boolean"
@@ -19812,26 +19873,6 @@ const docTemplate = `{
                 },
                 "to": {
                     "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_service_inference.KthenaRoleConfiguration": {
-            "type": "object",
-            "properties": {
-                "image": {
-                    "type": "string"
-                },
-                "instances": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "nodesPerInstance": {
-                    "type": "integer"
-                },
-                "tensorParallel": {
-                    "type": "integer"
                 }
             }
         },
@@ -20010,6 +20051,37 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.SingleNodeInput": {
+            "type": "object",
+            "required": [
+                "gpuModel",
+                "name",
+                "platformModelId"
+            ],
+            "properties": {
+                "cpu": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gpuCount": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gpuModel": {
+                    "type": "string"
+                },
+                "memoryGiB": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "name": {
+                    "type": "string"
+                },
+                "platformModelId": {
+                    "type": "integer"
                 }
             }
         },
@@ -20611,6 +20683,35 @@ const docTemplate = `{
                 },
                 "updated": {
                     "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_pkg_podinfo.Container": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "isInitContainer": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "resources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "restartCount": {
+                    "type": "integer"
+                },
+                "state": {
+                    "$ref": "#/definitions/v1.ContainerState"
                 }
             }
         },
@@ -22097,37 +22198,6 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
-                }
-            }
-        },
-        "internal_handler.SingleNodeServingRequest": {
-            "type": "object",
-            "required": [
-                "gpuModel",
-                "name",
-                "platformModelId"
-            ],
-            "properties": {
-                "cpu": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "gpuCount": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "gpuModel": {
-                    "type": "string"
-                },
-                "memoryGiB": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "name": {
-                    "type": "string"
-                },
-                "platformModelId": {
-                    "type": "integer"
                 }
             }
         },
@@ -23890,6 +23960,9 @@ const docTemplate = `{
                 "activeUsers": {
                     "type": "integer"
                 },
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "running": {
                     "type": "integer"
                 },
@@ -24375,6 +24448,9 @@ const docTemplate = `{
         "internal_handler_vcjob.QueueSnapshot": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "jobs": {
                     "type": "array",
                     "items": {

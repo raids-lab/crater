@@ -3,13 +3,7 @@ package kthena
 import (
 	"crypto/sha256"
 	"fmt"
-	"path"
 	"strconv"
-	"strings"
-
-	corev1 "k8s.io/api/core/v1"
-
-	domain "github.com/raids-lab/crater/internal/serving"
 
 	"github.com/google/uuid"
 
@@ -17,11 +11,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
-
-	"github.com/raids-lab/crater/internal/bizerr"
 )
 
-const EnginePort int64 = 8000
+const EnginePort = 8000
 
 // Placement contains the platform-owned scheduling and ownership inputs.
 type Placement struct {
@@ -40,75 +32,63 @@ func DisplayName(obj *unstructured.Unstructured) string {
 	}
 	return obj.GetName()
 }
-func BuildModelServing(req *domain.DeploymentSpec, token *Placement, namespace string) (*unstructured.Unstructured, error) {
-	if err := req.Validate(); err != nil {
+func BuildModelServing(req *CreateSpec, placement *Placement, namespace string) (*unstructured.Unstructured, error) {
+	labels := map[string]string{
+		ManagedByLabel: ManagedByValue, LayoutLabel: NativeLayout, PodDeploymentLabel: uuid.NewString(),
+		UserIDLabel:    strconv.FormatUint(uint64(placement.UserID), 10),
+		AccountIDLabel: strconv.FormatUint(uint64(placement.AccountID), 10),
+	}
+	template, err := buildServingPod(req, placement, labels)
+	if err != nil {
 		return nil, err
 	}
-	obj := inferenceMetadata(req, token, namespace)
+	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(ServingGVK)
-	labels := obj.GetLabels()
-	labels[LayoutLabel] = NativeLayout
-	labels[PodDeploymentLabel] = uuid.NewString()
+	obj.SetName(NativeName(req.Name, placement.UserID, placement.AccountID))
+	obj.SetNamespace(namespace)
 	obj.SetLabels(labels)
-	annotations := obj.GetAnnotations()
-	annotations[scheduling.QueueNameAnnotationKey] = token.Queue
-	annotations[ModelURIAnnotation] = req.ModelURI
-	annotations[CacheURIAnnotation] = req.CacheURI
-	annotations[EngineAnnotation] = EngineVLLM
-	annotations[LayoutAnnotation] = LayoutCombined
-	annotations[ModelAnnotation] = req.ServedModel
+	annotations := map[string]string{
+		UsernameAnnotation: placement.Username, AccountAnnotation: placement.AccountName,
+		DisplayNameAnnotation: req.Name, ModelAnnotation: req.ServedModel, EngineAnnotation: EngineVLLM,
+		scheduling.QueueNameAnnotationKey: placement.Queue,
+		SourceAnnotation:                  "platform", LayoutAnnotation: LayoutCombined,
+		ModelURIAnnotation: "pvc:///" + req.ModelPVC + "/" + req.ModelSubPath,
+		CacheURIAnnotation: "pvc://" + req.ModelPVC,
+	}
+	if req.PlatformModelID > 0 {
+		annotations[ModelIDAnnotation] = strconv.FormatUint(uint64(req.PlatformModelID), 10)
+	}
 	if req.MaxRuntimeMinutes > 0 {
 		annotations[MaxRuntimeAnnotation] = strconv.FormatInt(req.MaxRuntimeMinutes, 10)
 	}
 	obj.SetAnnotations(annotations)
-
-	roles := make([]any, 0, len(req.Topology.Roles))
-	minimum := map[string]any{}
-	for i := range req.Topology.Roles {
-		role := &req.Topology.Roles[i]
-		entry, err := buildServingPod(req, role, token, labels)
-		if err != nil {
-			return nil, err
-		}
-		minimum[role.Name] = role.Instances
-		roles = append(
-			roles,
-			map[string]any{
-				"name":           role.Name,
-				"replicas":       role.Instances,
-				"workerReplicas": role.NodesPerInstance - 1,
-				"entryTemplate":  entry,
-			},
-		)
-	}
 	obj.Object["spec"] = map[string]any{
-		"schedulerName":  SchedulerName,
-		"replicas":       req.Topology.Replicas,
-		"recoveryPolicy": "ServingGroupRecreate",
-		"template":       map[string]any{"gangPolicy": map[string]any{"minRoleReplicas": minimum}, "roles": roles},
+		"schedulerName": SchedulerName, "replicas": int64(1), "recoveryPolicy": "ServingGroupRecreate",
+		"template": map[string]any{
+			"gangPolicy": map[string]any{"minRoleReplicas": map[string]any{"server": int64(1)}},
+			"roles": []any{map[string]any{
+				"name": "server", "replicas": int64(1), "workerReplicas": int64(0), "entryTemplate": template,
+			}},
+		},
 	}
 	return obj, nil
 }
 
-func kthenaConfiguredPort(req *domain.DeploymentSpec) int64 {
-	if req.Port > 0 {
-		return req.Port
-	}
-	return EnginePort
-}
-
 // Networking resources are owned by the created ModelServing, never by a name
 // alone. Garbage collection removes both after the root is deleted.
-func BuildNetworking(serving *unstructured.Unstructured, req *domain.DeploymentSpec) []*unstructured.Unstructured {
+func BuildNetworking(serving *unstructured.Unstructured, engine, model string, port int64) []*unstructured.Unstructured {
+	if port <= 0 {
+		port = EnginePort
+	}
 	server := kthenaOwnedObject(serving, ServerGVK)
 	server.Object["spec"] = map[string]any{
-		"model": req.ServedModel, "inferenceEngine": req.BackendType,
+		"model": model, "inferenceEngine": engine,
 		"workloadSelector": map[string]any{"matchLabels": map[string]any{
 			PodDeploymentLabel: serving.GetLabels()[PodDeploymentLabel],
 			EntryLabel:         "true",
 			ServingNameLabel:   serving.GetName(),
 		}},
-		"workloadPort": map[string]any{"port": kthenaConfiguredPort(req), "protocol": "http"},
+		"workloadPort": map[string]any{"port": port, "protocol": "http"},
 	}
 	const defaultRouteWeight int64 = 100
 	route := kthenaOwnedObject(serving, RouteGVK)
@@ -142,77 +122,4 @@ func kthenaOwnedObject(serving *unstructured.Unstructured, gvk schema.GroupVersi
 		UID: serving.GetUID(), Controller: &controller,
 	}})
 	return obj
-}
-
-const ModelMountPath = "/model-cache"
-
-func buildKthenaModelStorage(req *domain.DeploymentSpec) (volume, mount map[string]any, err error) {
-	if req.ModelPVC == "" || req.ModelSubPath == "" || path.Clean(req.ModelSubPath) != req.ModelSubPath ||
-		path.IsAbs(req.ModelSubPath) || strings.HasPrefix(req.ModelSubPath, "..") || req.ModelSubPath == "." {
-		return nil, nil, bizerr.BadRequest.ParameterError.New("authorized model storage is required")
-	}
-	return map[string]any{
-			"name":                  "model-cache",
-			"persistentVolumeClaim": map[string]any{"claimName": req.ModelPVC, "readOnly": true},
-		}, map[string]any{
-			"name": "model-cache", "mountPath": ModelMountPath, "subPath": req.ModelSubPath, "readOnly": true,
-		}, nil
-}
-
-const (
-	kthenaTolerationEffectKey = "effect"
-	kthenaSelectorKey         = "key"
-	kthenaSelectorOperatorKey = "operator"
-)
-
-func inferenceMetadata(req *domain.DeploymentSpec, token *Placement, namespace string) *unstructured.Unstructured {
-	labels := map[string]string{
-		ManagedByLabel: ManagedByValue,
-		UserIDLabel:    strconv.FormatUint(uint64(token.UserID), 10),
-		AccountIDLabel: strconv.FormatUint(uint64(token.AccountID), 10),
-	}
-	annotations := map[string]string{
-		UsernameAnnotation: token.Username,
-		AccountAnnotation:  token.AccountName,
-		SourceAnnotation:   req.ModelSource, DisplayNameAnnotation: req.Name,
-	}
-	if req.PlatformModelID > 0 {
-		annotations[ModelIDAnnotation] = strconv.FormatUint(uint64(req.PlatformModelID), 10)
-	}
-
-	obj := &unstructured.Unstructured{}
-	obj.SetName(NativeName(req.Name, token.UserID, token.AccountID))
-	obj.SetNamespace(namespace)
-	obj.SetLabels(labels)
-	obj.SetAnnotations(annotations)
-	return obj
-}
-
-func buildServingAffinity(selectors []corev1.NodeSelectorRequirement) map[string]any {
-	if len(selectors) == 0 {
-		return nil
-	}
-	expressions := make([]any, 0, len(selectors))
-	for _, selector := range selectors {
-		values := make([]any, 0, len(selector.Values))
-		for _, value := range selector.Values {
-			values = append(values, value)
-		}
-		expressions = append(expressions, map[string]any{
-			kthenaSelectorKey:         selector.Key,
-			kthenaSelectorOperatorKey: string(selector.Operator),
-			"values":                  values,
-		})
-	}
-	return map[string]any{
-		"nodeAffinity": map[string]any{
-			"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
-				"nodeSelectorTerms": []any{
-					map[string]any{
-						"matchExpressions": expressions,
-					},
-				},
-			},
-		},
-	}
 }

@@ -13,29 +13,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useQuery } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { useAtomValue } from 'jotai'
-import { EthernetPort, GaugeIcon, LogsIcon, SquareTerminalIcon, TerminalIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { EthernetPort, GaugeIcon, LogsIcon, TerminalIcon } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
 
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
-import NodeBadges from '@/components/badge/node-badges'
 import { podPhases } from '@/components/badge/pod-phase-badge'
 import TooltipButton from '@/components/button/tooltip-button'
 import DetailPageLog from '@/components/codeblock/detail-page-log'
-import LogDialog from '@/components/codeblock/log-dialog'
 import { NamespacedName } from '@/components/codeblock/pod-container-dialog'
 import TerminalDialog from '@/components/codeblock/terminal-dialog'
-import TooltipCopy from '@/components/label/tooltop-copy'
 import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 import Nothing from '@/components/placeholder/nothing'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
-import { PodDetail, apiJobGetPods } from '@/services/api/vcjob'
+import type { PodDetail } from '@/services/api/vcjob'
 
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
@@ -43,31 +41,19 @@ import PodIngressDialog from './ingress'
 import { podDetailColumns } from './pod-detail-columns'
 
 interface PodTableProps {
-  jobName: string
+  query: UseQueryResult<PodDetail[]>
   userName: string
   jobType?: string
 }
 
-const getHeader = (key: string): string => {
-  switch (key) {
-    case 'name':
-      return 'Pod 名称'
-    case 'namespace':
-      return '命名空间'
-    case 'nodename':
-      return '节点'
-    case 'ip':
-      return '内网 IP'
-    case 'port':
-      return '端口'
-    case 'resource':
-      return '申请资源'
-    case 'phase':
-      return '状态'
-    default:
-      return key
-  }
+const headers: Record<string, string> = {
+  name: 'Pod 名称',
+  nodename: '节点',
+  ip: '内网 IP',
+  resource: '申请资源',
+  phase: '状态',
 }
+const getHeader = (key: string) => headers[key] ?? key
 
 const toolbarConfig: DataTableToolbarConfig = {
   filterInput: {
@@ -88,83 +74,82 @@ const getPodMonitorUrl = (baseURL: string, pod: PodDetail) => {
   return `${baseURL}?orgId=1&refresh=5s&var-node_name=${pod.nodename}&var-pod_name=${pod.name}&var-gpu=All&from=now-15m&to=now`
 }
 
-const PodInfo = ({
-  pod,
-  setShowTerminal,
-  setShowIngress,
-}: {
-  pod: PodDetail
-  setShowTerminal: (namespacedName: NamespacedName) => void
-  setShowIngress: (namespacedName: NamespacedName) => void
-}) => {
-  return (
-    <DetailPageLog
-      namespacedName={{
-        name: pod.name,
-        namespace: pod.namespace,
-      }}
-      appendInfos={[
-        {
-          title: '内网 IP',
-          content: <TooltipCopy name={pod.ip} className="font-mono" />,
-        },
-        {
-          title: '节点',
-          content: <NodeBadges nodes={[pod.nodename]} />,
-        },
-      ]}
-      children={
-        <div className="grid h-8 grid-cols-2 gap-2">
-          <TooltipButton
-            variant="outline"
-            className="cursor-pointer"
-            disabled={pod.phase !== 'Running'}
-            onClick={() => {
-              setShowTerminal({
-                namespace: pod.namespace,
-                name: pod.name,
-              })
-            }}
-            tooltipContent="网页终端"
-          >
-            <SquareTerminalIcon className="text-primary size-4" />
-            网页终端
-          </TooltipButton>
-          <TooltipButton
-            variant="outline"
-            className="cursor-pointer"
-            disabled={pod.phase !== 'Running'}
-            onClick={() => {
-              setShowIngress({
-                namespace: pod.namespace,
-                name: pod.name,
-              })
-            }}
-            tooltipContent="外部访问"
-          >
-            <EthernetPort className="text-primary size-4" />
-            外部访问
-          </TooltipButton>
-        </div>
-      }
-    />
-  )
-}
+const PodInfo = ({ pod, actions }: { pod: PodDetail; actions: React.ReactNode }) => (
+  <DetailPageLog
+    namespacedName={pod}
+    pod={{
+      ...pod,
+      nodeName: pod.nodename,
+      resources: pod.resource,
+      stage: pod.terminating ? 'terminating' : undefined,
+    }}
+  >
+    <div className="grid grid-cols-2 gap-2">{actions}</div>
+  </DetailPageLog>
+)
 
-export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
-  const [showLog, setShowLog] = useState<NamespacedName>()
+export const PodTable = ({ query, userName, jobType }: PodTableProps) => {
+  const [showLog, setShowLog] = useState<string>()
   const [showTerminal, setShowTerminal] = useState<NamespacedName>()
   const [showIngress, setShowIngress] = useState<NamespacedName>()
-  const [showMonitor, setShowMonitor] = useState(false)
   const grafanaJob = useAtomValue(configGrafanaJobAtom)
-  const [grafanaUrl, setGrafanaUrl] = useState<string>('')
+  const [grafanaUrl, setGrafanaUrl] = useState('')
+  const openMonitor = useCallback(
+    (pod: PodDetail) => setGrafanaUrl(getPodMonitorUrl(grafanaJob.pod, pod)),
+    [grafanaJob.pod]
+  )
 
-  const query = useQuery({
-    queryKey: ['job', 'detail', jobName, 'pods'],
-    queryFn: () => apiJobGetPods(jobName),
-    select: (res) => res.data.sort((a, b) => a.name.localeCompare(b.name)),
-    enabled: !!jobName,
-  })
+  const actions = useCallback(
+    (pod: PodDetail, inline = false) => {
+      const access = [
+        {
+          name: '网页终端',
+          icon: TerminalIcon,
+          color: 'text-primary',
+          run: () => setShowTerminal(pod),
+        },
+        {
+          name: '外部访问',
+          icon: EthernetPort,
+          color: 'text-highlight-purple',
+          run: () => setShowIngress(pod),
+        },
+      ]
+      const items = inline
+        ? access
+        : [
+            ...access,
+            {
+              name: '资源监控',
+              icon: GaugeIcon,
+              color: 'text-highlight-green',
+              run: () => openMonitor(pod),
+            },
+            {
+              name: '容器日志',
+              icon: LogsIcon,
+              color: 'text-highlight-orange',
+              run: () => setShowLog(pod.name),
+            },
+          ]
+      return items.map(({ name, icon: Icon, color, run }) => (
+        <TooltipButton
+          key={name}
+          variant="outline"
+          size={inline ? 'sm' : 'icon'}
+          className={inline ? 'min-w-0' : 'h-8 w-8'}
+          disabled={name !== '容器日志' && pod.phase !== 'Running'}
+          onClick={run}
+          aria-label={name}
+          tooltipContent={name}
+        >
+          <Icon className={`size-4 ${color}`} />
+          {inline && name}
+        </TooltipButton>
+      ))
+    },
+    [openMonitor]
+  )
 
   const columns: ColumnDef<PodDetail>[] = useMemo(
     () => [
@@ -179,10 +164,7 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
               tooltipContent={`查看 Pod 监控`}
               className="text-foreground hover:text-primary cursor-pointer font-mono hover:no-underline"
               variant="link"
-              onClick={() => {
-                setGrafanaUrl(getPodMonitorUrl(grafanaJob.pod, pod))
-                setShowMonitor(true)
-              }}
+              onClick={() => openMonitor(pod)}
             >
               {pod.name}
             </TooltipButton>
@@ -195,76 +177,10 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
       {
         id: 'actions',
         header: '',
-        cell: ({ row }) => {
-          const pod = row.original
-          return (
-            <div className="flex items-center space-x-1.5">
-              <TooltipButton
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={pod.phase !== 'Running'}
-                onClick={() => {
-                  setShowTerminal({
-                    namespace: pod.namespace,
-                    name: pod.name,
-                  })
-                }}
-                tooltipContent="网页终端"
-              >
-                <TerminalIcon className="text-primary size-4" />
-              </TooltipButton>
-
-              <TooltipButton
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={pod.phase !== 'Running'}
-                onClick={() => {
-                  setShowIngress({
-                    namespace: pod.namespace,
-                    name: pod.name,
-                  })
-                }}
-                tooltipContent="外部访问"
-              >
-                <EthernetPort className="text-highlight-purple size-4" />
-              </TooltipButton>
-
-              <TooltipButton
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={pod.phase !== 'Running'}
-                onClick={() => {
-                  setGrafanaUrl(getPodMonitorUrl(grafanaJob.pod, pod))
-                  setShowMonitor(true)
-                }}
-                tooltipContent="资源监控"
-              >
-                <GaugeIcon className="text-highlight-green size-4" />
-              </TooltipButton>
-
-              <TooltipButton
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => {
-                  setShowLog({
-                    namespace: pod.namespace,
-                    name: pod.name,
-                  })
-                }}
-                tooltipContent="容器日志"
-              >
-                <LogsIcon className="text-highlight-orange size-4" />
-              </TooltipButton>
-            </div>
-          )
-        },
+        cell: ({ row }) => <div className="flex items-center gap-1.5">{actions(row.original)}</div>,
       },
     ],
-    [grafanaJob.pod]
+    [openMonitor, actions]
   )
 
   if (query.isLoading) {
@@ -275,14 +191,11 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
     return <Nothing title="暂无作业信息，可查看作业事件" />
   }
 
+  const logPod = query.data.find((pod) => pod.name === showLog)
   return (
     <>
       {query.data.length === 1 ? (
-        <PodInfo
-          pod={query.data[0]}
-          setShowTerminal={setShowTerminal}
-          setShowIngress={setShowIngress}
-        />
+        <PodInfo pod={query.data[0]} actions={actions(query.data[0], true)} />
       ) : (
         <DataTable
           storageKey="job_pods"
@@ -291,7 +204,19 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
           columns={columns}
         />
       )}
-      <LogDialog namespacedName={showLog} setNamespacedName={setShowLog} />
+      <Dialog
+        open={!!logPod}
+        onOpenChange={(open) => {
+          if (!open) setShowLog(undefined)
+        }}
+      >
+        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-auto sm:max-w-[calc(100vw-6rem)]">
+          <DialogHeader>
+            <DialogTitle className="font-mono wrap-anywhere">{logPod?.name}</DialogTitle>
+          </DialogHeader>
+          {logPod && <PodInfo key={logPod.name} pod={logPod} actions={actions(logPod, true)} />}
+        </DialogContent>
+      </Dialog>
       <TerminalDialog namespacedName={showTerminal} setNamespacedName={setShowTerminal} />
       <PodIngressDialog
         namespacedName={showIngress}
@@ -299,7 +224,12 @@ export const PodTable = ({ jobName, userName, jobType }: PodTableProps) => {
         userName={userName}
         jobType={jobType}
       />
-      <Sheet open={showMonitor} onOpenChange={setShowMonitor}>
+      <Sheet
+        open={!!grafanaUrl}
+        onOpenChange={(open) => {
+          if (!open) setGrafanaUrl('')
+        }}
+      >
         <SheetContent className="sm:max-w-4xl">
           <SheetHeader>
             <SheetTitle>资源监控</SheetTitle>

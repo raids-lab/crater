@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -16,32 +17,32 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 )
 
-func (s *Service) observeServingGroups(ctx context.Context, hasDeployments bool) *scheduling.PodGroupList {
-	groups := &scheduling.PodGroupList{}
+func (s *Service) observeServingGroups(ctx context.Context, hasDeployments bool) map[types.UID][]*scheduling.PodGroup {
+	var groups scheduling.PodGroupList
 	if hasDeployments {
-		if err := s.reader().List(ctx, groups, client.InNamespace(s.namespace)); err != nil && !kthena.APIAbsent(err) {
+		if err := s.reader().List(ctx, &groups, client.InNamespace(s.namespace)); err != nil && !kthena.APIAbsent(err) {
 			klog.ErrorS(err, "read deployment scheduling groups")
 			return nil
 		}
 	}
-	return groups
+	return kthena.ServingPodGroups(groups.Items)
 }
 
 // observeResourcesAndDiagnostics uses the same admitted and allocated resource
 // accounting as the scheduler and quota service.
 func (s *Service) observeResourcesAndDiagnostics(
-	response *KthenaServiceResp, obj *unstructured.Unstructured, pods []*corev1.Pod, groups *scheduling.PodGroupList,
+	response *KthenaServiceResp, obj *unstructured.Unstructured, pods []*corev1.Pod, groups []*scheduling.PodGroup, available bool,
 ) {
 	var admitted corev1.ResourceList
-	if groups != nil {
-		admitted = service.ServingAdmittedResources(obj, response.InstanceResources, groups.Items)
+	if available {
+		admitted = service.ServingAdmittedResources(obj, response.InstanceResources, groups)
 		response.Admitted = len(admitted) != 0
 	}
 	response.QuotaResources, response.AllocatedResources = service.ServingResources(admitted, pods)
-	if groups == nil {
+	if !available {
 		response.QuotaResources = nil
 	} else if !response.Admitted && len(response.AllocatedResources) == 0 {
-		s.addSchedulingDiagnostics(response, obj, groups.Items)
+		s.addSchedulingDiagnostics(response, obj, groups)
 	}
 
 	for _, pod := range response.RuntimePods {
@@ -54,11 +55,10 @@ func (s *Service) observeResourcesAndDiagnostics(
 }
 
 func (s *Service) addSchedulingDiagnostics(
-	response *KthenaServiceResp, obj *unstructured.Unstructured, groups []scheduling.PodGroup,
+	response *KthenaServiceResp, obj *unstructured.Unstructured, groups []*scheduling.PodGroup,
 ) {
 	now := time.Now()
-	for i := range groups {
-		group := &groups[i]
+	for _, group := range groups {
 		if !kthena.IsDesiredPodGroup(obj, group) {
 			continue
 		}

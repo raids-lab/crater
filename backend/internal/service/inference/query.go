@@ -2,9 +2,7 @@ package inference
 
 import (
 	"context"
-	"fmt"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -23,6 +21,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/utils"
 )
 
 func (s *Service) listObjects(ctx context.Context, labels client.MatchingLabels) ([]unstructured.Unstructured, error) {
@@ -31,14 +30,6 @@ func (s *Service) listObjects(ctx context.Context, labels client.MatchingLabels)
 		return nil, nil
 	}
 	return items, err
-}
-
-func (mgr *Service) listKthenaServices(ctx context.Context, labels client.MatchingLabels) ([]KthenaServiceResp, error) {
-	items, err := mgr.listObjects(ctx, labels)
-	if err != nil {
-		return nil, err
-	}
-	return mgr.summarizeDeployments(ctx, items, labels)
 }
 
 func (mgr *Service) summarizeDeployments(
@@ -58,7 +49,7 @@ func (mgr *Service) summarizeDeployments(
 	services := make([]KthenaServiceResp, 0, len(items))
 	for i := range items {
 		obj := &items[i]
-		resp := mgr.observeDeployment(obj, runtimePods[obj.GetName()], routing[obj.GetName()], groups, false)
+		resp := mgr.observeDeployment(obj, runtimePods[obj.GetName()], routing[obj.GetName()], groups[obj.GetUID()], groups != nil, false)
 		services = append(services, *resp)
 	}
 	return services, nil
@@ -73,11 +64,8 @@ func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) 
 	if err != nil {
 		return nil, err
 	}
-	references := make([]*corev1.Pod, len(pods))
-	for i := range pods {
-		references[i] = &pods[i]
-	}
-	response := mgr.observeDeployment(obj, references, resources, mgr.observeServingGroups(ctx, true), true)
+	groups := mgr.observeServingGroups(ctx, true)
+	response := mgr.observeDeployment(obj, pods, resources, groups[obj.GetUID()], groups != nil, true)
 	if response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0) {
 		mgr.addServingHistory(ctx, obj, response)
 	}
@@ -85,39 +73,15 @@ func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) 
 }
 
 func (mgr *Service) observeDeployment(
-	obj *unstructured.Unstructured, pods []*corev1.Pod, routes []kthena.RoutingResource,
-	groups *scheduling.PodGroupList, detail bool,
+	obj *unstructured.Unstructured, pods []*corev1.Pod, routes kthena.Routing,
+	groups []*scheduling.PodGroup, groupsAvailable, detail bool,
 ) *KthenaServiceResp {
 	response, err := inferenceServiceSummary(obj)
-	if err != nil {
-		response = invalidInferenceSummary(obj)
-	}
-	for _, pod := range pods {
-		if node := pod.Spec.NodeName; node != "" && !slices.Contains(response.Nodes, node) {
-			response.Nodes = append(response.Nodes, node)
-		}
-	}
+	response.observePods(pods, detail)
 	if detail {
-		response.Pods = make([]KthenaPod, 0, len(pods))
-		for _, pod := range pods {
-			p := projectServingPod(pod)
-			response.Pods = append(response.Pods, p)
-			response.RuntimePods = append(response.RuntimePods, p.KthenaRuntimePod)
-		}
-		response.Configuration = &KthenaConfiguration{Engine: response.Engine}
-		for i := range response.Roles {
-			role := &response.Roles[i]
-			response.Configuration.Roles = append(response.Configuration.Roles, KthenaRoleConfiguration{
-				Name: role.Name, Image: role.Entry.Image, Instances: role.Instances,
-				NodesPerInstance: role.NodesPerInstance, TensorParallel: role.TensorParallel,
-			})
-		}
-	} else {
-		for _, pod := range pods {
-			response.RuntimePods = append(response.RuntimePods, kthenaRuntimePodFromPod(pod))
-		}
+		response.Configuration = &KthenaConfiguration{Engine: response.Engine, Roles: response.Roles}
 	}
-	mgr.observeResourcesAndDiagnostics(response, obj, pods, groups)
+	mgr.observeResourcesAndDiagnostics(response, obj, pods, groups, groupsAvailable)
 	if err == nil {
 		response.Access = buildKthenaAccess(obj, routes)
 		applyServingObservation(response)
@@ -151,103 +115,54 @@ func servingUsagePrincipal(obj *unstructured.Unstructured) (userID, accountID ui
 	return uint(user), uint(account), userErr == nil && accountErr == nil && user > 0 && account > 0
 }
 
-func invalidInferenceSummary(obj *unstructured.Unstructured) *KthenaServiceResp {
-	owner, userInfo := kthenaServiceOwner(obj)
-	userID, accountID, _ := servingUsagePrincipal(obj)
-	return &KthenaServiceResp{
-		UserID: userID, AccountID: accountID, Account: obj.GetAnnotations()[kthena.AccountAnnotation],
-		Name: kthena.DisplayName(obj), ID: obj.GetLabels()[kthena.PodDeploymentLabel],
-		Namespace: obj.GetNamespace(), Owner: owner, UserInfo: userInfo, Phase: "Invalid",
-		CreationTimestamp: obj.GetCreationTimestamp().Time, TotalResources: corev1.ResourceList{},
-		Diagnostics: []KthenaDiagnostic{{
-			Level: "error", Reason: "InvalidSpecification", Message: "Deployment configuration is invalid; inspect its resources",
-		}},
-	}
-}
-
 func inferenceServiceSummary(obj *unstructured.Unstructured) (*KthenaServiceResp, error) {
+	annotations, labels := obj.GetAnnotations(), obj.GetLabels()
+	userID, accountID, _ := servingUsagePrincipal(obj)
+	owner := strings.TrimSpace(annotations[kthena.UsernameAnnotation])
+	response := &KthenaServiceResp{
+		UserID: userID, AccountID: accountID, Account: annotations[kthena.AccountAnnotation],
+		ID: labels[kthena.PodDeploymentLabel], Name: kthena.DisplayName(obj), Namespace: obj.GetNamespace(),
+		Owner: owner, UserInfo: model.UserInfo{Username: owner}, CreationTimestamp: obj.GetCreationTimestamp().Time,
+	}
 	deployment, err := kthena.ReadDeployment(obj)
 	if err != nil {
-		return nil, err
+		response.Phase, response.TotalResources = "Invalid", corev1.ResourceList{}
+		response.addDiagnostic("error", "InvalidSpecification", "Deployment configuration is invalid; inspect its resources")
+		return response, err
 	}
-	phase := kthena.Phase(obj)
+	response.Phase = kthena.Phase(obj)
 	if !obj.GetDeletionTimestamp().IsZero() {
-		phase = "Deleting"
-	} else if phase == kthenaPhaseSuspended {
+		response.Phase = "Deleting"
+	} else if response.Phase == kthenaPhaseSuspended {
 		observed, _, _ := unstructured.NestedInt64(obj.Object, "status", "observedGeneration")
 		if observed < obj.GetGeneration() {
-			phase = kthenaPhaseStopping
+			response.Phase = kthenaPhaseStopping
 		}
 	}
-	runningReplicas := deployment.Replicas
-	deployment.Replicas = desiredServingReplicas(obj)
-	owner, userInfo := kthenaServiceOwner(obj)
-
-	annotations := obj.GetAnnotations()
 	modelID, _ := strconv.ParseUint(annotations[kthena.ModelIDAnnotation], 10, 64)
-	maximum, _ := strconv.ParseInt(annotations[kthena.MaxRuntimeAnnotation], 10, 64)
-	userID, accountID, _ := servingUsagePrincipal(obj)
-	return &KthenaServiceResp{
-		UserID: userID, AccountID: accountID, Account: annotations[kthena.AccountAnnotation],
-		ID: obj.GetLabels()[kthena.PodDeploymentLabel], PlatformModelID: uint(modelID), Name: kthena.DisplayName(obj),
-		Namespace:         obj.GetNamespace(),
-		Owner:             owner,
-		UserInfo:          userInfo,
-		ServedModel:       deployment.ServedModel,
-		Replicas:          runningReplicas,
-		DesiredReplicas:   deployment.Replicas,
-		Roles:             deployment.Roles,
-		Engine:            deployment.Engine,
-		TotalResources:    deployment.TotalResources(),
-		InstanceResources: deployment.GroupResources(),
-		Queue:             obj.GetAnnotations()["scheduling.volcano.sh/queue-name"],
-		Phase:             phase,
-		Shared:            obj.GetLabels()[kthena.SharedCallLabel] == kthena.SharedCallValue,
-		Shareable:         obj.GetLabels()[kthena.AccountIDLabel] == publicAccountLabel,
-		MaxRuntimeMinutes: maximum,
-		RuntimeStartedAt:  annotations[kthena.RuntimeStartedAnnotation],
-		RuntimeDeadline:   annotations[kthena.RuntimeDeadlineAnnotation],
-		StopRequestedAt:   annotations[kthena.StoppedAtAnnotation],
-		StopActor:         annotations[kthena.StopActorAnnotation],
-		StopReason:        StopReason(annotations[kthena.StopReasonAnnotation]),
-		CreationTimestamp: obj.GetCreationTimestamp().Time,
-	}, nil
+	response.PlatformModelID = uint(modelID)
+	response.MaxRuntimeMinutes, _ = strconv.ParseInt(annotations[kthena.MaxRuntimeAnnotation], 10, 64)
+	response.RuntimeStartedAt = annotations[kthena.RuntimeStartedAnnotation]
+	response.RuntimeDeadline = annotations[kthena.RuntimeDeadlineAnnotation]
+	response.StopRequestedAt = annotations[kthena.StoppedAtAnnotation]
+	response.StopActor = annotations[kthena.StopActorAnnotation]
+	response.StopReason = StopReason(annotations[kthena.StopReasonAnnotation])
+	response.Queue = annotations[scheduling.QueueNameAnnotationKey]
+	response.Shared = labels[kthena.SharedCallLabel] == kthena.SharedCallValue
+	response.Shareable = labels[kthena.AccountIDLabel] == publicAccountLabel
+	response.Engine, response.ServedModel, response.Roles = deployment.Engine, deployment.ServedModel, deployment.Roles
+	response.Replicas, response.DesiredReplicas = deployment.Replicas, desiredServingReplicas(obj)
+	response.InstanceResources = deployment.GroupResources()
+	response.TotalResources = utils.MultiplyResources(response.InstanceResources, response.DesiredReplicas)
+	return response, nil
 }
 
-// kthenaServiceOwner reads the creator identity persisted on the ModelServing
-// at creation time. Keeping this data on the Kubernetes object lets a list
-// response expose UserInfo without an additional database lookup for each
-// deployment.
-func kthenaServiceOwner(obj *unstructured.Unstructured) (string, model.UserInfo) {
-	if obj == nil {
-		return "", model.UserInfo{}
+func buildKthenaAccess(obj *unstructured.Unstructured, routing kthena.Routing) KthenaAccess {
+	return KthenaAccess{
+		RouteID: kthena.RouterModel(obj), ModelName: kthena.DisplayName(obj),
+		ProxyBaseURL: "/v1/kthena/inference-services/" + obj.GetLabels()[kthena.PodDeploymentLabel] + "/" + kthenaProxyPrefix + "/v1",
+		RouteName:    routing.Route, ServerName: routing.Server,
 	}
-	username := strings.TrimSpace(obj.GetAnnotations()[kthena.UsernameAnnotation])
-	return username, model.UserInfo{Username: username}
-}
-
-func buildKthenaAccess(
-	serving *unstructured.Unstructured,
-	resources []kthena.RoutingResource,
-) KthenaAccess {
-	access := KthenaAccess{
-		RouteID:   kthena.RouterModel(serving),
-		ModelName: kthena.DisplayName(serving),
-		ProxyBaseURL: fmt.Sprintf(
-			"/v1/kthena/inference-services/%s/%s/v1",
-			serving.GetLabels()[kthena.PodDeploymentLabel],
-			kthenaProxyPrefix,
-		),
-	}
-	for _, resource := range resources {
-		switch resource.Kind {
-		case kthenaKindModelRoute:
-			access.RouteName = resource.Name
-		case kthenaKindModelServer:
-			access.ServerName = resource.Name
-		}
-	}
-	return access
 }
 
 func desiredServingReplicas(obj *unstructured.Unstructured) int64 {
@@ -257,8 +172,7 @@ func desiredServingReplicas(obj *unstructured.Unstructured) int64 {
 			return n
 		}
 	}
-	n, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
-	return n
+	return kthena.Replicas(obj)
 }
 
 func (s *Service) List(ctx context.Context, token *util.JWTMessage) ([]KthenaServiceResp, error) {
@@ -277,7 +191,11 @@ func (s *Service) ListForScope(ctx context.Context, userID, accountID *uint) ([]
 	if accountID != nil {
 		labels[kthena.AccountIDLabel] = strconv.FormatUint(uint64(*accountID), 10)
 	}
-	return s.listKthenaServices(ctx, labels)
+	items, err := s.listObjects(ctx, labels)
+	if err != nil {
+		return nil, err
+	}
+	return s.summarizeDeployments(ctx, items, labels)
 }
 
 // Lookup authorizes the immutable deployment identity in the caller's account.

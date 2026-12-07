@@ -14,6 +14,7 @@ import AcceleratorBadge from '@/components/badge/accelerator-badge'
 import { getJobPhaseLabel, jobPhases } from '@/components/badge/job-phase-badge'
 import NivoPie from '@/components/chart/nivo-pie'
 import PieCard from '@/components/chart/pie-card'
+import { DeploymentsUnavailableNotice } from '@/components/job/deployments-unavailable-notice'
 import { JobNameCell } from '@/components/label/job-name-label'
 import { SegmentedBar, hatchStyle } from '@/components/metrics/segmented-bar'
 import { StatList } from '@/components/metrics/stat-list'
@@ -458,6 +459,7 @@ export function AccountQueuePanel({ onOpen }: { onOpen: () => void }) {
     >
       {query.data ? (
         <div className="space-y-4">
+          <DeploymentsUnavailableNotice unavailable={query.data.deploymentsUnavailable} />
           <dl className="grid grid-cols-3 divide-x border-y py-3">
             {[
               { label: t('queueBoard.pending'), value: rows.length - admitted },

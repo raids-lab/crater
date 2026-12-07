@@ -124,9 +124,10 @@ func scanJobPhaseFacet(ctx context.Context, scope jobListScope, request *jobList
 }
 
 type ActiveJobCounts struct {
-	Running     int64 `json:"running"`
-	Waiting     int64 `json:"waiting"`
-	ActiveUsers int64 `json:"activeUsers"`
+	DeploymentsUnavailable bool  `json:"deploymentsUnavailable,omitempty"`
+	Running                int64 `json:"running"`
+	Waiting                int64 `json:"waiting"`
+	ActiveUsers            int64 `json:"activeUsers"`
 }
 
 func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {

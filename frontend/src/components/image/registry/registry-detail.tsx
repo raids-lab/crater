@@ -275,12 +275,7 @@ function RegistryInfo({
                 namespace: kanikoInfo?.podNameSpace ?? '',
                 name: kanikoInfo?.podName ?? '',
               }}
-              appendInfos={[
-                {
-                  title: '节点',
-                  content: <NodeBadges nodes={[kanikoInfo?.nodeName]} />,
-                },
-              ]}
+              instanceFields={[['节点', <NodeBadges nodes={[kanikoInfo?.nodeName]} />]]}
             />
           ),
           hidden: kanikoInfo.canViewBuildLogs !== true || !kanikoInfo.podName,

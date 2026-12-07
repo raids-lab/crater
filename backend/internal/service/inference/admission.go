@@ -8,37 +8,33 @@ import (
 
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/utils"
 	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
-func (mgr *Service) validateServingQuota(
-	ctx context.Context,
-	serving *unstructured.Unstructured,
-	token util.JWTMessage,
-) error {
-	deployment, err := kthena.ReadDeployment(serving)
+func (s *Service) prepareSubmission(ctx context.Context, token util.JWTMessage) error {
+	if err := service.CheckWorkloadSubmission(ctx, s.db, s.admissionBans, s.billing, s.quota, token.UserID, token.AccountID); err != nil {
+		return err
+	}
+	return s.prepareKthenaScheduling(ctx, token, false)
+}
+
+func (s *Service) validateServingQuota(ctx context.Context, obj *unstructured.Unstructured, token util.JWTMessage) error {
+	if s.quota == nil {
+		return nil
+	}
+	deployment, err := kthena.ReadDeployment(obj)
 	if err != nil {
 		return err
 	}
-	requested := deployment.TotalResources()
-	resources := make(map[string]string, len(requested))
-	for key, value := range requested {
-		resources[string(key)] = value.String()
+	request, err := s.quota.CheckRequestedResourceLimit(ctx, token.UserID, token.AccountID,
+		vcqueue.ResolveJobQueueName(token), utils.ToStringMap(deployment.TotalResources()))
+	if err == nil && request.Exceeded {
+		return bizerr.BadRequest.ParameterError.New("deployment total resources exceed the user queue quota")
 	}
-	queue := vcqueue.ResolveJobQueueName(token)
-	if mgr.quota != nil {
-		request, err := mgr.quota.CheckRequestedResourceLimit(ctx, token.UserID, token.AccountID, queue, resources)
-		if err != nil {
-			return err
-		}
-		if request.Exceeded {
-			return bizerr.BadRequest.ParameterError.New("deployment total resources exceed the user queue quota")
-		}
-	}
-	// Volcano admits each serving group's PodGroup through the shared extender.
-	// Resource contention must leave those groups Pending instead of hiding the deployment at zero replicas.
-	return nil
+	return err
 }
 
 func queuedServingReplicaCount(serving *unstructured.Unstructured) int64 {

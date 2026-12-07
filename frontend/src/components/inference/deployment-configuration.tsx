@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
+import { PodDetailFields } from '@/components/codeblock/pod-container-dialog'
 import { NothingCore } from '@/components/placeholder/nothing'
 
 import type { KthenaService } from '@/services/api/inference'
@@ -21,7 +22,7 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
   if (!configuration) {
     return <NothingCore className="min-h-48" title={t('kthena.detail.configUnavailable')} />
   }
-  const fields = [
+  const fields: React.ComponentProps<typeof PodDetailFields>['fields'] = [
     [
       t('kthena.table.model'),
       [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
@@ -36,15 +37,15 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
         ? t('kthena.detail.runtimeMinutes', { count: service.maxRuntimeMinutes })
         : t('kthena.detail.manualStop'),
     ],
-    ...(service.runtimeDeadline
-      ? [[t('kthena.detail.deadline'), timestamp(service.runtimeDeadline)]]
-      : []),
-    ...(service.stopReason
-      ? [[t('kthena.detail.stopReason'), t('kthena.stopReason.' + service.stopReason)]]
-      : []),
-    ...(service.stopRequestedAt
-      ? [[t('kthena.detail.stopRequestedAt'), timestamp(service.stopRequestedAt)]]
-      : []),
+    !!service.runtimeDeadline && [t('kthena.detail.deadline'), timestamp(service.runtimeDeadline)],
+    !!service.stopReason && [
+      t('kthena.detail.stopReason'),
+      t('kthena.stopReason.' + service.stopReason),
+    ],
+    !!service.stopRequestedAt && [
+      t('kthena.detail.stopRequestedAt'),
+      timestamp(service.stopRequestedAt),
+    ],
   ]
   return (
     <div className="max-w-4xl space-y-4 pb-4">
@@ -53,14 +54,7 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
           <CardTitle>{t('kthena.detail.configTab')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid gap-4 sm:grid-cols-2">
-            {fields.map(([label, value]) => (
-              <div key={String(label)} className="min-w-0 space-y-1 text-sm">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="wrap-anywhere">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <PodDetailFields columns="gap-4 sm:grid-cols-2" fields={fields} />
           <div className="mt-4">
             <DeploymentResourceSummary
               requested={service.totalResources}
@@ -77,23 +71,19 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
               {t('kthena.detail.role', { name: role.name })}
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-4 text-sm sm:grid-cols-3">
-            <div className="min-w-0 space-y-1 sm:col-span-3">
-              <p className="text-muted-foreground">{t('podLogs.image')}</p>
-              <p className="font-mono wrap-anywhere">{role.image}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">{t('kthena.detail.instances')}</p>
-              <p>{role.instances}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">{t('kthena.detail.nodesPerInstance')}</p>
-              <p>{role.nodesPerInstance}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">{t('kthena.detail.tensorParallel')}</p>
-              <p>{role.tensorParallel}</p>
-            </div>
+          <CardContent className="space-y-3">
+            <PodDetailFields
+              columns="gap-4"
+              fields={[[t('podLogs.image'), <span className="font-mono">{role.image}</span>]]}
+            />
+            <PodDetailFields
+              columns="gap-4 sm:grid-cols-3"
+              fields={[
+                [t('kthena.detail.instances'), role.instances],
+                [t('kthena.detail.nodesPerInstance'), role.nodesPerInstance],
+                [t('kthena.detail.tensorParallel'), role.tensorParallel],
+              ]}
+            />
           </CardContent>
         </Card>
       ))}
