@@ -1,5 +1,6 @@
 import {
   CheckIcon,
+  CopyIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -40,6 +41,7 @@ type ConversationSidebarProps = {
   onSelect: (conversation: AgentConversation) => void
   onRename: (conversationID: string, title: string) => void
   onDelete: (conversationID: string) => void
+  onCopyID: (conversationID: string) => void
 }
 
 export function ConversationSidebar({
@@ -50,6 +52,7 @@ export function ConversationSidebar({
   onSelect,
   onRename,
   onDelete,
+  onCopyID,
 }: ConversationSidebarProps) {
   const { t } = useTranslation()
   const [editingID, setEditingID] = useState<string>()
@@ -197,6 +200,10 @@ export function ConversationSidebar({
                     <DropdownMenuItem onSelect={() => beginRename(conversation)}>
                       <PencilIcon />
                       {t('common.rename')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onCopyID(conversation.id)}>
+                      <CopyIcon />
+                      {t('craterAgent.copyConversationID')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       variant="destructive"

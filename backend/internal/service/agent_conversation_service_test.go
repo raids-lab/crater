@@ -403,6 +403,43 @@ func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 	}))
 }
 
+func TestAgentLateCanceledCompletionPreservesPublicReply(t *testing.T) {
+	t.Parallel()
+	svc := NewAgentConversationService(newAgentConversationTestDB(t))
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	run, err := svc.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, nil, AgentRunModeAppend,
+		agentTestUserMessagePointer("question", "停止回答"))
+	mustAgentTestNoError(t, err)
+	canceled, err := svc.CancelActiveRun(ctx, 12, AgentIdentityUser, conversationID, "question")
+	mustAgentTestNoError(t, err)
+	if !canceled {
+		t.Fatal("expected to cancel the active run")
+	}
+	partial := testAgentAssistantPointer("partial", "已显示的部分回复")
+	partial.Parts = json.RawMessage(`[{"type":"reasoning","text":"private trace"},{"type":"text","text":"已显示的部分回复"}]`)
+	completion := AgentRunCompletion{Status: AgentRunStatusCanceled, Message: partial}
+	for range 2 {
+		mustAgentTestNoError(t, svc.CompleteRun(ctx, 12, AgentIdentityUser, run.RunID, completion))
+	}
+	owner, err := svc.GetMessages(ctx, 12, AgentIdentityUser, conversationID)
+	mustAgentTestNoError(t, err)
+	admin, err := svc.GetMessagesForAdmin(ctx, conversationID)
+	mustAgentTestNoError(t, err)
+	for _, history := range [][]AgentUIMessage{owner, admin} {
+		mustAgentTestLength(t, len(history), 2)
+		mustAgentTestEqual(t, history[1].ID, "partial")
+		mustAgentTestEqual(t, history[1].Run.Status, AgentRunStatusCanceled)
+		mustAgentTestEqual(t, string(history[1].Parts), `[{"type":"text","text":"已显示的部分回复"}]`)
+	}
+	parent := "partial"
+	next, err := svc.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, &parent, AgentRunModeAppend,
+		agentTestUserMessagePointer("next", "换个问题"))
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(next.Messages), 1)
+	mustAgentTestEqual(t, next.Messages[0].ID, "next")
+}
+
 func TestAgentHistoryRestoresFailedReplyAndKeepsRetrySeparate(t *testing.T) {
 	t.Parallel()
 	service := NewAgentConversationService(newAgentConversationTestDB(t))

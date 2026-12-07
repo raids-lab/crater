@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { DefaultChatTransport, type ReasoningUIPart, type UIMessage } from 'ai'
+import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { HTTPError } from 'ky'
 import {
@@ -25,7 +25,6 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Components } from 'react-markdown'
 import { toast } from 'sonner'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -50,8 +49,13 @@ import type {
   AgentPageContext,
   AgentResourceContext,
 } from '@/components/agent/agent-context'
+import {
+  AgentAssistantContent,
+  AgentMarkdown,
+  agentAssistantBlocks,
+  agentMessageText as messageText,
+} from '@/components/agent/agent-message-content'
 import { AgentProgressCard } from '@/components/agent/agent-progress-card'
-import { AgentReasoning } from '@/components/agent/agent-reasoning'
 import {
   type AgentResponseOutcome,
   type AgentResponseProgress,
@@ -60,9 +64,11 @@ import {
   getWaitingPlatformModelMessage,
 } from '@/components/agent/agent-response-progress'
 import {
+  AgentRecordedToolCard,
   AgentToolCard,
-  AgentToolGroup,
   type AgentToolPart,
+  confirmedAgentJobName,
+  isAgentConfirmationTool,
 } from '@/components/agent/agent-tool-card'
 import { AgentWelcome } from '@/components/agent/agent-welcome'
 import { ConversationSidebar } from '@/components/agent/conversation-sidebar'
@@ -73,7 +79,6 @@ import {
   isAgentNavigationUnfinished,
   needsAgentFormOptions,
 } from '@/components/agent/form-capabilities'
-import { MarkdownRenderer } from '@/components/form/markdown-renderer'
 import { UserAvatar } from '@/components/user/user-avatar'
 
 import {
@@ -113,27 +118,6 @@ const minimumPanelWidth = 560
 const maximumPanelWidth = 1100
 const bottomStickThreshold = 96
 const activeConversationCache = new Map<string, string>()
-const agentMarkdownComponents: Components = {
-  table: ({ children, className, ...props }) => (
-    <div className="border-border w-full max-w-full min-w-0 overflow-x-auto rounded-lg border">
-      <table {...props} className={cn('w-full border-collapse text-sm', className)}>
-        {children}
-      </table>
-    </div>
-  ),
-}
-
-function AgentMarkdown({ children }: { children: string }) {
-  return (
-    <MarkdownRenderer
-      components={agentMarkdownComponents}
-      className="[&_h2]:text-foreground max-w-full min-w-0 space-y-3 leading-relaxed wrap-anywhere [&_h1]:mt-4 [&_h1]:text-xl [&_h2]:mt-4 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-sm [&_li]:my-1 [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:max-w-full [&_pre]:p-3 [&_pre]:text-xs [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:space-y-1 [&_ul]:pl-5"
-    >
-      {children}
-    </MarkdownRenderer>
-  )
-}
-
 type PendingConversationTitle = {
   conversationID: string
   firstMessage: string
@@ -190,13 +174,6 @@ function initialPanelWidth() {
   const storedWidth = Number(localStorage.getItem(panelWidthStorageKey))
   if (!Number.isFinite(storedWidth) || storedWidth <= 0) return defaultPanelWidth
   return Math.min(maximumPanelWidth, Math.max(minimumPanelWidth, storedWidth))
-}
-
-function messageText(message: UIMessage) {
-  return message.parts
-    .filter((part) => part.type === 'text')
-    .map((part) => part.text)
-    .join('')
 }
 
 function AgentAvatar() {
@@ -291,7 +268,7 @@ function ResizeHandle({ panelWidth, setPanelWidth }: ResizeHandleProps) {
 
 type ChatMessageProps = {
   identity: AgentIdentity
-  message: UIMessage
+  message: AgentChatMessage
   user?: { name: string; avatar?: string }
   busy: boolean
   progress?: AgentResponseProgress
@@ -314,50 +291,12 @@ type ChatMessageProps = {
   onContinue: (messageID: string, part: AgentToolPart) => Promise<void>
 }
 
-const confirmationToolTypes = new Set([
-  'tool-navigate_to_page',
-  'tool-navigate_to_job_detail',
-  'tool-propose_form_patch',
-])
-
-function isConfirmationToolPart(part: AgentToolPart) {
-  return confirmationToolTypes.has(part.type)
-}
-
 function isPendingConfirmationToolPart(part: AgentToolPart) {
-  return isConfirmationToolPart(part) && part.state === 'input-available'
+  return isAgentConfirmationTool(part.type) && part.state === 'input-available'
 }
-
-type AssistantBlock =
-  | { type: 'text'; text: string }
-  | { type: 'reasoning'; part: ReasoningUIPart }
-  | { type: 'tools'; parts: AgentToolPart[] }
-  | { type: 'confirmation'; part: AgentToolPart }
 
 const assistantReplyClass =
   'border-border/75 flex min-w-0 items-start gap-2.5 rounded-2xl border px-3 py-2.5'
-
-function assistantBlocks(parts: UIMessage['parts']): AssistantBlock[] {
-  const blocks: AssistantBlock[] = []
-  for (const part of parts) {
-    const previous = blocks.at(-1)
-    if (part.type === 'text' && part.text) {
-      if (previous?.type === 'text') previous.text += part.text
-      else blocks.push({ type: 'text', text: part.text })
-    } else if (
-      part.type === 'reasoning' &&
-      part.providerMetadata?.crater?.reasoningDisplay === true
-    ) {
-      blocks.push({ type: 'reasoning', part })
-    } else if (part.type.startsWith('tool-')) {
-      const tool = part as AgentToolPart
-      if (isConfirmationToolPart(tool)) blocks.push({ type: 'confirmation', part: tool })
-      else if (previous?.type === 'tools') previous.parts.push(tool)
-      else blocks.push({ type: 'tools', parts: [tool] })
-    }
-  }
-  return blocks
-}
 
 function confirmationLeadText(parts: readonly AgentToolPart[]) {
   for (const part of parts) {
@@ -397,27 +336,31 @@ function ChatMessage({
   const toolParts = message.parts.filter((part): part is typeof part & AgentToolPart =>
     part.type.startsWith('tool-')
   )
-  const confirmationToolParts = toolParts.filter(isConfirmationToolPart)
+  const confirmationToolParts = toolParts.filter((part) => isAgentConfirmationTool(part.type))
   const fromUser = message.role === 'user'
-  const blocks = fromUser ? [] : assistantBlocks(message.parts)
+  const blocks = fromUser ? [] : agentAssistantBlocks(message.parts)
+  const interrupted = message.run?.status === 'canceled'
   const confirmationText = !fromUser && !text ? confirmationLeadText(confirmationToolParts) : ''
   const displayText = text || confirmationText
   if (!displayText && blocks.length === 0 && !progress) return null
-  const renderToolCard = (part: AgentToolPart, navigationBlocked = false) => (
-    <AgentToolCard
-      key={part.toolCallId}
-      identity={identity}
-      part={part}
-      runtime={runtime}
-      busy={busy}
-      navigationBlocked={navigationBlocked}
-      onNavigate={(path) => onNavigate(message.id, part, path)}
-      onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
-      onApply={(patches) => onApply(message.id, part, patches)}
-      onReject={() => onReject(message.id, part)}
-      onContinue={() => onContinue(message.id, part)}
-    />
-  )
+  const renderToolCard = (part: AgentToolPart) =>
+    interrupted ? (
+      <AgentRecordedToolCard key={part.toolCallId} part={part} interrupted />
+    ) : (
+      <AgentToolCard
+        key={part.toolCallId}
+        identity={identity}
+        part={part}
+        runtime={runtime}
+        busy={busy}
+        navigationBlocked={isAgentNavigationBlocked(confirmationToolParts, part.toolCallId)}
+        onNavigate={(path) => onNavigate(message.id, part, path)}
+        onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
+        onApply={(patches) => onApply(message.id, part, patches)}
+        onReject={() => onReject(message.id, part)}
+        onContinue={() => onContinue(message.id, part)}
+      />
+    )
 
   if (editing) {
     return (
@@ -477,33 +420,12 @@ function ChatMessage({
           )}
           {fromUser && <p className="wrap-anywhere whitespace-pre-wrap">{displayText}</p>}
           {confirmationText && <AgentMarkdown>{confirmationText}</AgentMarkdown>}
-          {blocks.map((block, index) => {
-            switch (block.type) {
-              case 'text':
-                return <AgentMarkdown key={index}>{block.text}</AgentMarkdown>
-              case 'reasoning':
-                return (
-                  <AgentReasoning
-                    key={index}
-                    part={block.part}
-                    thinking={progress?.phase === 'thinking' && block.part.state === 'streaming'}
-                  />
-                )
-              case 'confirmation':
-                return renderToolCard(
-                  block.part,
-                  isAgentNavigationBlocked(confirmationToolParts, block.part.toolCallId)
-                )
-              case 'tools':
-                return block.parts.length === 1 ? (
-                  renderToolCard(block.parts[0])
-                ) : (
-                  <AgentToolGroup key={index} parts={block.parts}>
-                    {block.parts.map((part) => renderToolCard(part))}
-                  </AgentToolGroup>
-                )
-            }
-          })}
+          <AgentAssistantContent
+            blocks={blocks}
+            thinking={progress?.phase === 'thinking'}
+            interrupted={interrupted}
+            renderTool={renderToolCard}
+          />
         </div>
         <div
           className={cn(
@@ -728,7 +650,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                 ? undefined
                 : {
                     userMessageID: request.userMessageID,
-                    assistantResponseExpected: !isAbort && !isError && assistantResponseExpected,
+                    assistantResponseExpected: !isError && assistantResponseExpected,
                     initialDelay: isAbort || isError ? 100 : undefined,
                   }
             )
@@ -855,12 +777,39 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const busy = generating || synchronizing || requestLocked || historyLoading || toolExecuting
   const latestMessage = messages.at(-1)
   const recoveringRun = latestMessage?.role === 'user' && latestMessage.run?.status === 'running'
-  const awaitingConfirmation = messages.some((message) =>
-    message.parts.some(
-      (part) =>
-        part.type.startsWith('tool-') &&
-        (isPendingConfirmationToolPart(part as AgentToolPart) || isAgentNavigationUnfinished(part))
+  const completedParts =
+    latestMessage?.role === 'assistant' && latestMessage.run?.status === 'completed'
+      ? latestMessage.parts
+      : []
+  const followUpJob = completedParts
+    .filter(
+      (part): part is typeof part & AgentToolPart => part.type === 'tool-navigate_to_job_detail'
     )
+    .map(confirmedAgentJobName)
+    .filter((jobName) => jobName !== undefined)
+    .at(-1)
+  const appliedCurrentForm =
+    formRuntime &&
+    formRuntime.account === queue &&
+    completedParts.some(
+      (part) =>
+        part.type === 'tool-propose_form_patch' &&
+        'state' in part &&
+        part.state === 'output-available' &&
+        isRecord(part.input) &&
+        part.input.instanceId === formRuntime.instanceId &&
+        isRecord(part.output) &&
+        part.output.status === 'accepted'
+    )
+  const awaitingConfirmation = messages.some(
+    (message) =>
+      message.run?.status !== 'canceled' &&
+      message.parts.some(
+        (part) =>
+          part.type.startsWith('tool-') &&
+          (isPendingConfirmationToolPart(part as AgentToolPart) ||
+            isAgentNavigationUnfinished(part))
+      )
   )
 
   useEffect(() => {
@@ -1373,7 +1322,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   pollFormActionRef.current = () => {
     if (!open || busy || interactionLockedRef.current || toolExecutingRef.current) return
     const last = messages.at(-1)
-    if (last?.role !== 'assistant') return
+    if (last?.role !== 'assistant' || last.run?.status === 'canceled') return
     const navigation = last.parts.find(
       (part) =>
         isAgentNavigationUnfinished(part) && 'state' in part && part.state === 'output-available'
@@ -1523,6 +1472,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
               onSelect={selectConversation}
               onRename={renameConversation}
               onDelete={deleteConversation}
+              onCopyID={copyMessage}
             />
           </div>
           <section className="flex min-w-0 flex-1 flex-col">
@@ -1649,6 +1599,51 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     </Fragment>
                   )
                 })}
+                {!busy &&
+                  !awaitingConfirmation &&
+                  !input.trim() &&
+                  (followUpJob || appliedCurrentForm) && (
+                    <div className="flex flex-wrap gap-2">
+                      {followUpJob && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              sendPrompt(
+                                t('craterAgent.followUp.jobStatusPrompt', { jobName: followUpJob })
+                              )
+                            }
+                          >
+                            {t('craterAgent.followUp.jobStatus')}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              sendPrompt(
+                                t('craterAgent.followUp.jobLogsPrompt', { jobName: followUpJob })
+                              )
+                            }
+                          >
+                            {t('craterAgent.followUp.jobLogs')}
+                          </Button>
+                        </>
+                      )}
+                      {appliedCurrentForm && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setOpen(false)}
+                        >
+                          {t('craterAgent.followUp.reviewForm')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 {responseProgress &&
                   !responseProgress.messageID &&
                   !getSavedAgentProgress(latestMessage) && (

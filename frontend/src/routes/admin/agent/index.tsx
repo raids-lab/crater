@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import type { UIMessage } from 'ai'
 import { format } from 'date-fns'
 import { ArrowLeftIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -35,7 +34,14 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-import { MarkdownRenderer } from '@/components/form/markdown-renderer'
+import {
+  AgentAssistantContent,
+  agentAssistantBlocks,
+  agentMessageText,
+} from '@/components/agent/agent-message-content'
+import { AgentProgressCard } from '@/components/agent/agent-progress-card'
+import { getSavedAgentProgress } from '@/components/agent/agent-response-progress'
+import { AgentRecordedToolCard } from '@/components/agent/agent-tool-card'
 import PageTitle from '@/components/layout/page-title'
 
 import {
@@ -53,22 +59,17 @@ export const Route = createFileRoute('/admin/agent/')({
   component: AgentOperationsPage,
 })
 
-function getMessageText(message: UIMessage) {
-  return message.parts
-    .filter((part) => part.type === 'text')
-    .map((part) => part.text)
-    .join('')
-}
-
 function identityLabel(identity: AgentIdentity, t: ReturnType<typeof useTranslation>['t']) {
   return identity === 'admin' ? t('agentAudit.identityAdmin') : t('agentAudit.identityUser')
 }
 
 function ConversationMessages({ conversation }: { conversation: AdminAgentConversation }) {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['admin', 'agent', 'conversations', conversation.id, 'messages'],
     queryFn: () => apiAdminGetAgentConversationMessages(conversation.id).then((res) => res.data),
+    refetchInterval: (query) =>
+      query.state.data?.some((message) => message.run?.status === 'running') ? 2_000 : false,
   })
 
   if (isLoading) {
@@ -80,56 +81,84 @@ function ConversationMessages({ conversation }: { conversation: AdminAgentConver
   }
 
   return (
-    <ScrollArea className="h-[min(62vh,680px)] pr-4">
-      <div className="space-y-4">
-        {(data ?? []).map((message) => {
-          const text = getMessageText(message)
-          const fromUser = message.role === 'user'
-          return (
-            <div
-              key={message.id}
-              className={cn('flex', fromUser ? 'justify-end' : 'justify-start')}
-            >
+    <div className="min-w-0 space-y-3">
+      <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
+        <p className="wrap-anywhere">
+          {t('agentAudit.conversationID')} <code>{conversation.id}</code>
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          {t('common.refresh')}
+        </Button>
+      </div>
+      {isError && (
+        <p role="alert" className="text-destructive text-sm">
+          {t('agentAudit.loadMessagesFailed')}
+        </p>
+      )}
+      <ScrollArea className="h-[min(58vh,640px)] pr-4">
+        <div className="space-y-4">
+          {(data ?? []).map((message) => {
+            const fromUser = message.role === 'user'
+            const blocks = fromUser ? [] : agentAssistantBlocks(message.parts)
+            const progress = getSavedAgentProgress(message)
+            const interrupted = message.run?.status === 'canceled'
+            return (
               <div
-                className={cn(
-                  'max-w-[85%] min-w-0 rounded-xl px-4 py-3 text-sm leading-6 wrap-anywhere',
-                  fromUser ? 'bg-primary text-primary-foreground' : 'bg-muted'
-                )}
+                key={message.id}
+                className={cn('flex min-w-0 flex-col', fromUser ? 'items-end' : 'items-start')}
               >
-                {text ? (
-                  fromUser ? (
-                    <p className="whitespace-pre-wrap">{text}</p>
+                <div
+                  className={cn(
+                    'max-w-[90%] min-w-0 space-y-2 rounded-xl px-4 py-3 text-sm leading-6 wrap-anywhere',
+                    fromUser ? 'bg-primary text-primary-foreground' : 'bg-muted'
+                  )}
+                >
+                  {fromUser ? (
+                    <p className="whitespace-pre-wrap">{agentMessageText(message)}</p>
                   ) : (
-                    <MarkdownRenderer>{text}</MarkdownRenderer>
-                  )
-                ) : (
-                  <p className="text-muted-foreground">{t('agentAudit.structuredMessage')}</p>
-                )}
-                {message.parts.some((part) => part.type.startsWith('tool-')) && (
-                  <details className="mt-3 min-w-0">
-                    <summary className="cursor-pointer text-sm">
-                      {t('agentAudit.structuredMessage')}
-                    </summary>
-                    <pre className="mt-2 max-h-80 max-w-full overflow-auto rounded-md border p-3 text-xs">
-                      {JSON.stringify(
-                        message.parts.filter((part) => part.type.startsWith('tool-')),
-                        null,
-                        2
+                    <AgentAssistantContent
+                      blocks={blocks}
+                      interrupted={interrupted}
+                      renderTool={(part) => (
+                        <AgentRecordedToolCard
+                          key={part.toolCallId}
+                          part={part}
+                          interrupted={interrupted}
+                        />
                       )}
-                    </pre>
-                  </details>
+                    />
+                  )}
+                  {!fromUser && blocks.length === 0 && !progress && (
+                    <p className="text-muted-foreground">{t('agentAudit.structuredMessage')}</p>
+                  )}
+                  {!fromUser && message.run?.status === 'completed' && (
+                    <p className="text-muted-foreground text-xs">
+                      {t('craterAgent.progress.phase.complete')}
+                    </p>
+                  )}
+                </div>
+                {progress && (
+                  <div className="max-w-[90%] min-w-0 px-2">
+                    <AgentProgressCard progress={progress} />
+                  </div>
                 )}
               </div>
-            </div>
-          )
-        })}
-        {!data?.length && (
-          <p className="text-muted-foreground py-8 text-center text-sm">
-            {t('agentAudit.noMessages')}
-          </p>
-        )}
-      </div>
-    </ScrollArea>
+            )
+          })}
+          {!isError && !data?.length && (
+            <p className="text-muted-foreground py-8 text-center text-sm">
+              {t('agentAudit.noMessages')}
+            </p>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
   )
 }
 

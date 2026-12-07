@@ -96,6 +96,9 @@ func saveAgentToolOutputTransaction(
 		}
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent message")
 	}
+	if record.RunStatus == AgentRunStatusCanceled {
+		return bizerr.Conflict.ResourceStatusError.New("Agent action belongs to an interrupted run")
+	}
 	message := &record.AgentMessage
 	var updatedParts []byte
 	var err error

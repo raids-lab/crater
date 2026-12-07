@@ -213,4 +213,4 @@ export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery) => {
 }
 
 export const apiAdminGetAgentConversationMessages = (conversationID: string) =>
-  apiV1Get<IResponse<UIMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)
+  apiV1Get<IResponse<AgentChatMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -611,6 +612,9 @@ func (s *AgentConversationService) CompleteRun(
 			return err
 		}
 		if isTerminalRunStatus(run.Status) {
+			if run.Status == AgentRunStatusCanceled && completion.Status == AgentRunStatusCanceled && completion.Message != nil {
+				return saveLateCanceledAssistantMessage(ctx, tx, &run, completion.Message)
+			}
 			return nil
 		}
 
@@ -1071,6 +1075,22 @@ func nextMessageSequence(ctx context.Context, tx *gorm.DB, conversationID string
 	return result.Maximum + 1, nil
 }
 
+// Cancel marks the run terminal before Runtime delivers the partial reply. Save
+// that reply once, while its user message is still the latest active turn.
+func saveLateCanceledAssistantMessage(ctx context.Context, tx *gorm.DB, run *model.AgentRun, message *AgentUIMessage) error {
+	var latest model.AgentMessage
+	result := tx.WithContext(ctx).Select("id", "role").
+		Where("conversation_id = ? AND superseded_at IS NULL", run.ConversationID).
+		Order("sequence DESC").Limit(1).Find(&latest)
+	if result.Error != nil {
+		return bizerr.Internal.DatabaseError.Wrap(result.Error, "failed to load Agent message for interrupted run")
+	}
+	if latest.ID != run.TriggerMessageID || latest.Role != agentRoleUser {
+		return nil
+	}
+	return saveAssistantMessage(ctx, tx, run, message, AgentRunStatusCanceled)
+}
+
 func saveAssistantMessage(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -1193,8 +1213,9 @@ func validateAgentMessageParts(parts []agentMessagePart, expectedRole string) er
 }
 
 func hasAgentMessageParts(parts json.RawMessage) bool {
-	var values []json.RawMessage
-	return json.Unmarshal(parts, &values) == nil && len(values) > 0
+	var values []agentMessagePart
+	return json.Unmarshal(parts, &values) == nil &&
+		slices.ContainsFunc(values, func(part agentMessagePart) bool { return part.Type != "step-start" })
 }
 
 func validateConversationID(conversationID string) error {
