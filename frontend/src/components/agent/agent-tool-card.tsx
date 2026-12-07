@@ -24,12 +24,12 @@ import {
   needsAgentFormOptions,
 } from '@/components/agent/form-capabilities'
 
-import type { AgentIdentity } from '@/services/api/agent'
+import type { AgentIdentity, AgentToolStatus } from '@/services/api/agent'
 
 import { cn } from '@/lib/utils'
 
-import { toolDisplayName } from './agent-tool-label'
-import { type ToolStatus, resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
+import { toolDisplayName, toolStatusLabel } from './agent-tool-label'
+import { resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
 import { formatAgentFormPatchPreview } from './form-patch-values'
 
 export interface AgentToolPart {
@@ -77,15 +77,17 @@ interface AgentToolCardProps {
   onContinue?: () => Promise<void>
 }
 
-const toolStatusTone: Record<ToolStatus, string> = {
+const toolStatusTone: Record<AgentToolStatus, string> = {
   waiting: 'text-primary',
-  reused: 'text-muted-foreground',
+  awaitingConfirmation: 'text-primary',
   skipped: 'text-muted-foreground',
   success: 'text-emerald-700 dark:text-emerald-300',
   partial: 'text-amber-700 dark:text-amber-300',
   error: 'text-destructive',
-  cancelled: 'text-muted-foreground',
+  canceled: 'text-muted-foreground',
+  superseded: 'text-muted-foreground',
   unavailable: 'text-muted-foreground',
+  unknown: 'text-muted-foreground',
 }
 
 export function AgentToolCard({
@@ -113,7 +115,7 @@ export function AgentToolCard({
     ) : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = toolDisplayName(toolName, t)
-  const status = resolveToolStatus(part.state, output, actionError)
+  const status = resolveToolStatus(part.state, part.output, actionError)
   const awaitingConfirmation =
     part.state === 'input-available' && !working && isAgentConfirmationTool(part.type)
   const errorText = actionError || part.errorText || stringValue(output.error)
@@ -299,11 +301,11 @@ export function AgentToolCard({
   )
 }
 
-function recordedToolStatus(part: AgentToolPart, interrupted: boolean) {
+function recordedToolStatus(part: AgentToolPart, interrupted: boolean): AgentToolStatus {
   if (interrupted && part.state !== 'output-available' && part.state !== 'output-error') {
-    return 'cancelled'
+    return 'canceled'
   }
-  return resolveToolStatus(part.state, isRecord(part.output) ? part.output : {})
+  return resolveToolStatus(part.state, part.output)
 }
 
 export function AgentRecordedToolCard({
@@ -362,7 +364,7 @@ function ConfirmationToolCard({
   children,
 }: {
   title: string
-  status: ToolStatus
+  status: AgentToolStatus
   pending: boolean
   errorText?: string
   children: React.ReactNode
@@ -370,7 +372,7 @@ function ConfirmationToolCard({
   const { t } = useTranslation()
   const statusLabel = pending
     ? t('craterAgent.toolStatus.awaitingConfirmation')
-    : t(`craterAgent.toolStatus.${status}`)
+    : toolStatusLabel(status, t)
 
   return (
     <div className="bg-muted/25 max-w-full min-w-0 rounded-lg border p-3">
@@ -401,7 +403,7 @@ function ToolFrame({
 }: {
   toolName?: string
   title: string
-  status: ToolStatus
+  status: AgentToolStatus
   statusLabel?: string
   input?: unknown
   output?: unknown
@@ -410,7 +412,8 @@ function ToolFrame({
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const label = statusLabel ?? t(`craterAgent.toolStatus.${status}`)
+  const reused = isRecord(output) && output.executionStatus === 'reused'
+  const label = statusLabel ?? toolStatusLabel(status, t, reused)
 
   return (
     <Collapsible
@@ -456,7 +459,7 @@ function ToolFrame({
   )
 }
 
-function ToolStatusIcon({ status }: { status: ToolStatus }) {
+function ToolStatusIcon({ status }: { status: AgentToolStatus }) {
   const Icon =
     status === 'waiting'
       ? LoaderCircleIcon
@@ -464,7 +467,7 @@ function ToolStatusIcon({ status }: { status: ToolStatus }) {
         ? CheckCircle2Icon
         : status === 'partial'
           ? TriangleAlertIcon
-          : status === 'error' || status === 'cancelled'
+          : status === 'error' || status === 'canceled'
             ? CircleXIcon
             : CircleEllipsisIcon
   return (

@@ -201,5 +201,61 @@ export const apiAdminGetAgentConversations = (params: AgentAuditQuery, signal?: 
 export const apiAdminGetAgentSubjects = (params: AgentAuditQuery, signal?: AbortSignal) =>
   apiAdminGetAgentPage<AdminAgentSubject>('subjects', params, signal)
 
-export const apiAdminGetAgentConversationMessages = (conversationID: string) =>
-  apiV1Get<IResponse<AgentChatMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)
+export type AgentToolStatus =
+  | 'waiting'
+  | 'success'
+  | 'error'
+  | 'canceled'
+  | 'superseded'
+  | 'awaitingConfirmation'
+  | 'skipped'
+  | 'partial'
+  | 'unavailable'
+  | 'unknown'
+
+export interface AdminAgentAuditTool {
+  name: string
+  status: AgentToolStatus
+  reused?: boolean
+  assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
+}
+
+export interface AdminAgentAuditMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  runId?: string
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditRun {
+  id: string
+  triggerMessageId: string
+  formAssistance?: boolean
+  superseded?: boolean
+  accountId?: number
+  accountName?: string
+  accountNickname?: string
+  status: 'running' | 'unconfirmed' | 'completed' | 'failed' | 'canceled' | 'unknown'
+  startedAt?: number
+  finishedAt?: number
+  failureReason?:
+    | 'noAnswer'
+    | 'timeout'
+    | 'responseTooLarge'
+    | 'saveFailed'
+    | 'unavailable'
+    | 'unknown'
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditDetail {
+  messages: AdminAgentAuditMessage[]
+  runs: AdminAgentAuditRun[]
+  unattributedTools?: AdminAgentAuditTool[]
+}
+
+export const apiAdminGetAgentConversationAudit = (conversationID: string, signal?: AbortSignal) =>
+  apiV1Get<IResponse<AdminAgentAuditDetail>>(`admin/agent/conversations/${conversationID}/audit`, {
+    signal,
+  })

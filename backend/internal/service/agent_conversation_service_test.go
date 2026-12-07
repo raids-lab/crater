@@ -405,7 +405,7 @@ func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 
 func TestAgentLateCanceledCompletionPreservesPublicReply(t *testing.T) {
 	t.Parallel()
-	svc := NewAgentConversationService(newAgentConversationTestDB(t))
+	svc := NewAgentConversationService(newAgentAuditTestDB(t))
 	ctx := context.Background()
 	conversationID := uuid.NewString()
 	run, err := svc.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, nil, AgentRunModeAppend,
@@ -417,21 +417,34 @@ func TestAgentLateCanceledCompletionPreservesPublicReply(t *testing.T) {
 		t.Fatal("expected to cancel the active run")
 	}
 	partial := testAgentAssistantPointer("partial", "已显示的部分回复")
-	partial.Parts = json.RawMessage(`[{"type":"reasoning","text":"private trace"},{"type":"text","text":"已显示的部分回复"}]`)
+	partial.Parts = json.RawMessage(`[
+		{"type":"reasoning","text":"private trace"},
+		{"type":"text","text":"已显示的部分回复"},
+		{"type":"tool-list_jobs","toolCallId":"done","state":"output-available","output":{"items":[]}},
+		{"type":"tool-get_job_detail","toolCallId":"unfinished","state":"input-available"}
+	]`)
 	completion := AgentRunCompletion{Status: AgentRunStatusCanceled, Message: partial}
 	for range 2 {
 		mustAgentTestNoError(t, svc.CompleteRun(ctx, 12, AgentIdentityUser, run.RunID, completion))
 	}
 	owner, err := svc.GetMessages(ctx, 12, AgentIdentityUser, conversationID)
 	mustAgentTestNoError(t, err)
-	admin, err := svc.GetMessagesForAdmin(ctx, conversationID)
-	mustAgentTestNoError(t, err)
-	for _, history := range [][]AgentUIMessage{owner, admin} {
-		mustAgentTestLength(t, len(history), 2)
-		mustAgentTestEqual(t, history[1].ID, "partial")
-		mustAgentTestEqual(t, history[1].Run.Status, AgentRunStatusCanceled)
-		mustAgentTestEqual(t, string(history[1].Parts), `[{"type":"text","text":"已显示的部分回复"}]`)
+	mustAgentTestLength(t, len(owner), 2)
+	mustAgentTestEqual(t, owner[1].ID, "partial")
+	mustAgentTestEqual(t, owner[1].Run.Status, AgentRunStatusCanceled)
+	if strings.Contains(string(owner[1].Parts), "private trace") {
+		t.Fatal("private reasoning was saved in Portal history")
 	}
+	admin, err := svc.GetAuditForAdmin(ctx, conversationID)
+	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(admin.Messages), 2)
+	mustAgentTestEqual(t, admin.Messages[1].ID, "partial")
+	mustAgentTestEqual(t, admin.Messages[1].Text, "已显示的部分回复")
+	mustAgentTestLength(t, len(admin.Runs), 1)
+	mustAgentTestEqual(t, admin.Runs[0].Status, AgentRunStatusCanceled)
+	mustAgentTestLength(t, len(admin.Runs[0].Tools), 2)
+	assertAdminAuditTool(t, admin.Runs[0].Tools[0], AdminAgentAuditTool{Name: "list_jobs", Status: "success"})
+	assertAdminAuditTool(t, admin.Runs[0].Tools[1], AdminAgentAuditTool{Name: "get_job_detail", Status: "canceled"})
 	parent := "partial"
 	next, err := svc.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, &parent, AgentRunModeAppend,
 		agentTestUserMessagePointer("next", "换个问题"))
@@ -715,7 +728,7 @@ func agentTestStringPointer(value string) *string {
 	return &value
 }
 
-func mustAgentTestNoError(t *testing.T, err error) {
+func mustAgentTestNoError(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -41,6 +41,7 @@ const (
 	agentRoleUser           = "user"
 	agentRoleAssistant      = "assistant"
 	agentToolStateAvailable = "output-available"
+	agentToolStateError     = "output-error"
 )
 
 type AgentConversationService struct {
@@ -368,22 +369,19 @@ func (s *AgentConversationService) GetMessages(
 	return activeAgentHistory(ctx, s.db, conversationID)
 }
 
-func (s *AgentConversationService) GetMessagesForAdmin(
-	ctx context.Context,
-	conversationID string,
-) ([]AgentUIMessage, error) {
+func ensureAdminAgentConversation(db *gorm.DB, conversationID string) error {
 	if err := validateConversationID(conversationID); err != nil {
-		return nil, err
+		return err
 	}
 	var count int64
-	if err := s.db.WithContext(ctx).Model(&model.AgentConversation{}).
+	if err := db.Model(&model.AgentConversation{}).
 		Where("id = ?", conversationID).Count(&count).Error; err != nil {
-		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent conversation")
+		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent conversation")
 	}
 	if count == 0 {
-		return nil, agentConversationNotFound()
+		return agentConversationNotFound()
 	}
-	return activeAgentHistory(ctx, s.db, conversationID)
+	return nil
 }
 
 func (s *AgentConversationService) RenameConversation(

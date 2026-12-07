@@ -39,7 +39,7 @@ const statusSource = await readFile(
 const { outputText: statusOutput } = ts.transpileModule(statusSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { resolveToolStatus, resolveToolGroupStatus } = await import(
+const { resolveAvailableToolStatus, resolveToolStatus, resolveToolGroupStatus } = await import(
   `data:text/javascript;base64,${Buffer.from(statusOutput).toString('base64')}`
 )
 const valueSource = await readFile(
@@ -413,7 +413,7 @@ test('single and grouped tool cards surface partial evidence, including reuse', 
   const result = (output) => resolveToolStatus('output-available', output)
   assert.equal(result({ executionStatus: 'executed', dataAvailability: 'partial' }), 'partial')
   assert.equal(result({ executionStatus: 'reused', dataAvailability: 'partial' }), 'partial')
-  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'complete' }), 'reused')
+  assert.equal(result({ executionStatus: 'reused', dataAvailability: 'complete' }), 'success')
   assert.equal(
     result({ executionStatus: 'executed', dataAvailability: 'unavailable' }),
     'unavailable'
@@ -423,11 +423,26 @@ test('single and grouped tool cards surface partial evidence, including reuse', 
   assert.equal(result({ status: 'partial-error', succeeded: 0 }), 'error')
   assert.equal(result({ items: [] }), 'success')
   assert.equal(resolveToolGroupStatus(['success', 'partial']), 'partial')
-  assert.equal(resolveToolGroupStatus(['error', 'reused']), 'partial')
+  assert.equal(resolveToolGroupStatus(['error', 'success']), 'partial')
   assert.equal(resolveToolGroupStatus(['waiting', 'partial']), 'waiting')
   assert.equal(resolveToolGroupStatus(['success', 'unavailable']), 'partial')
   assert.equal(resolveToolGroupStatus(['skipped', 'unavailable']), 'unavailable')
   assert.equal(resolveToolGroupStatus(['error', 'skipped']), 'error')
+})
+
+test('Portal and administrator audit classify the same saved tool evidence', async () => {
+  const fixtures = JSON.parse(
+    await readFile(
+      new URL(
+        '../../backend/internal/service/testdata/agent_audit_tool_results.json',
+        import.meta.url
+      ),
+      'utf8'
+    )
+  )
+  for (const { name, output, status } of fixtures) {
+    assert.equal(resolveAvailableToolStatus(output), status, name)
+  }
 })
 
 test('interactive tools await confirmation and rejected actions are not query errors', () => {

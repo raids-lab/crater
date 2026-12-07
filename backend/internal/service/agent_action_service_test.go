@@ -14,6 +14,12 @@ import (
 func newAgentActionFixture(t *testing.T) (*AgentConversationService, string, AgentRunScope) {
 	t.Helper()
 	s := NewAgentConversationService(newAgentConversationTestDB(t))
+	id, scope := prepareAgentActionFixture(t, s)
+	return s, id, scope
+}
+
+func prepareAgentActionFixture(t *testing.T, s *AgentConversationService) (string, AgentRunScope) {
+	t.Helper()
 	id := uuid.NewString()
 	user := testAgentMessage("question", "user", "Use the GPU just queried and fill Jupyter, then open images")
 	scope := AgentRunScope{AccountID: 7, ToolCallID: "first", PageContext: &AgentPageContext{
@@ -30,7 +36,7 @@ func newAgentActionFixture(t *testing.T) (*AgentConversationService, string, Age
 		{"type":"tool-navigate_to_page","toolCallId":"second","state":"input-available","input":{"path":"/portal/env/images","assistForm":false}}
 	]`)}
 	mustAgentTestNoError(t, s.CompleteRun(context.Background(), 1, AgentIdentityUser, run.RunID, AgentRunCompletion{Status: AgentRunStatusCompleted, Message: answer}))
-	return s, id, scope
+	return id, scope
 }
 
 func saveAgentActionTest(t *testing.T, s *AgentConversationService, id, toolID string, scope AgentRunScope, output string) *AgentUIMessage {

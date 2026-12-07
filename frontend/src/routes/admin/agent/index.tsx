@@ -1,22 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { format } from 'date-fns'
-import { ArrowLeftIcon, BotIcon, EyeIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select,
   SelectContent,
@@ -25,212 +15,189 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import {
-  AgentAssistantContent,
-  agentAssistantBlocks,
-  agentMessageText,
-} from '@/components/agent/agent-message-content'
-import { AgentProgressCard } from '@/components/agent/agent-progress-card'
-import { getSavedAgentProgress } from '@/components/agent/agent-response-progress'
-import { AgentRecordedToolCard } from '@/components/agent/agent-tool-card'
+import { AdminAgentConversationAudit } from '@/components/agent/admin-agent-conversation-audit'
+import { TimeDistance } from '@/components/custom/time-distance'
+import UserLabel from '@/components/label/user-label'
+import PageTitle from '@/components/layout/page-title'
 import { RemoteDataTable } from '@/components/query-table/remote'
 
 import {
   type AdminAgentConversation,
   type AdminAgentSubject,
   type AgentIdentity,
-  apiAdminGetAgentConversationMessages,
   apiAdminGetAgentConversations,
   apiAdminGetAgentSubjects,
 } from '@/services/api/agent'
 
 import useRemoteTableState, { type RemoteTableState } from '@/hooks/use-remote-table-state'
 
-import { cn } from '@/lib/utils'
-
 export const Route = createFileRoute('/admin/agent/')({
   component: AgentOperationsPage,
 })
 
-function identityLabel(identity: AgentIdentity, t: ReturnType<typeof useTranslation>['t']) {
-  return identity === 'admin' ? t('agentAudit.identityAdmin') : t('agentAudit.identityUser')
+const auditPageSizes = [5, 10, 20, 50, 100]
+
+function IdentityBadge({ identity }: { identity: AgentIdentity }) {
+  const { t } = useTranslation()
+  return (
+    <Badge variant={identity === 'admin' ? 'default' : 'secondary'}>
+      {t(identity === 'admin' ? 'agentAudit.identityAdmin' : 'agentAudit.identityUser')}
+    </Badge>
+  )
 }
 
-function ConversationMessages({ conversation }: { conversation: AdminAgentConversation }) {
+function SubjectList({ onSelect }: { onSelect: (subject: AdminAgentSubject) => void }) {
   const { t } = useTranslation()
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['admin', 'agent', 'conversations', conversation.id, 'messages'],
-    queryFn: () => apiAdminGetAgentConversationMessages(conversation.id).then((res) => res.data),
-    refetchInterval: (query) =>
-      query.state.data?.some((message) => message.run?.status === 'running') ? 2_000 : false,
+  const state = useRemoteTableState('admin-agent-subjects', { pageSize: 10 })
+  const { page, page_size: pageSize, search, filters } = state.params
+  const scope = filters.identityScope?.[0]
+  const identityScope = scope === 'user' || scope === 'admin' ? scope : undefined
+  const query = useQuery({
+    queryKey: ['admin', 'agent', 'subjects', page, pageSize, search, identityScope],
+    queryFn: ({ signal }) =>
+      apiAdminGetAgentSubjects({ page, pageSize, search, identityScope }, signal),
+    placeholderData: keepPreviousData,
   })
-
-  if (isLoading) {
-    return (
-      <p className="text-muted-foreground py-8 text-center text-sm">
-        {t('agentAudit.loadingMessages')}
-      </p>
-    )
-  }
+  const columns: ColumnDef<AdminAgentSubject>[] = [
+    {
+      id: 'user',
+      accessorKey: 'username',
+      header: t('agentAudit.user'),
+      cell: ({ row }) => <UserLabel info={row.original} />,
+    },
+    {
+      id: 'identity',
+      accessorKey: 'identityScope',
+      header: t('agentAudit.identity'),
+      cell: ({ row }) => <IdentityBadge identity={row.original.identityScope} />,
+    },
+    {
+      accessorKey: 'conversationCount',
+      header: t('agentAudit.conversationCount'),
+    },
+    {
+      accessorKey: 'messageCount',
+      header: t('agentAudit.messageCount'),
+    },
+    {
+      accessorKey: 'updatedAt',
+      header: t('agentAudit.updatedAt'),
+      cell: ({ row }) => <TimeDistance date={new Date(row.original.updatedAt).toISOString()} />,
+    },
+    {
+      id: 'history',
+      header: t('agentAudit.actions'),
+      enableHiding: false,
+      cell: ({ row }) => (
+        <Button variant="ghost" size="sm" onClick={() => onSelect(row.original)}>
+          {t('agentAudit.viewHistory')}
+          <ChevronRightIcon />
+        </Button>
+      ),
+    },
+  ]
 
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
-        <p className="wrap-anywhere">
-          {t('agentAudit.conversationID')} <code>{conversation.id}</code>
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={isFetching}
-          onClick={() => void refetch()}
+    <div className="space-y-4">
+      <PageTitle title={t('agentAudit.title')} description={t('agentAudit.description')} />
+      <RemoteDataTable
+        query={query}
+        state={state}
+        columns={columns}
+        getRowId={(row) => row.userId + ':' + row.identityScope}
+        pageSizeOptions={auditPageSizes}
+        toolbarConfig={{
+          globalSearch: { enabled: true, placeholder: t('agentAudit.searchPlaceholder') },
+          filterOptions: [],
+          getHeader: (key) => t('agentAudit.' + key),
+        }}
+        withI18n
+      >
+        <Select
+          value={identityScope ?? 'all'}
+          onValueChange={(value) =>
+            state.setColumnFilters(value === 'all' ? [] : [{ id: 'identityScope', value }])
+          }
         >
-          {t('common.refresh')}
-        </Button>
-      </div>
-      {isError && (
-        <p role="alert" className="text-destructive text-sm">
-          {t('agentAudit.loadMessagesFailed')}
-        </p>
-      )}
-      <ScrollArea className="h-[min(58vh,640px)] pr-4">
-        <div className="space-y-4">
-          {(data ?? []).map((message) => {
-            const fromUser = message.role === 'user'
-            const blocks = fromUser ? [] : agentAssistantBlocks(message.parts)
-            const progress = getSavedAgentProgress(message)
-            const interrupted = message.run?.status === 'canceled'
-            return (
-              <div
-                key={message.id}
-                className={cn('flex min-w-0 flex-col', fromUser ? 'items-end' : 'items-start')}
-              >
-                <div
-                  className={cn(
-                    'max-w-[90%] min-w-0 space-y-2 rounded-xl px-4 py-3 text-sm leading-6 wrap-anywhere',
-                    fromUser ? 'bg-primary text-primary-foreground' : 'bg-muted'
-                  )}
-                >
-                  {fromUser ? (
-                    <p className="whitespace-pre-wrap">{agentMessageText(message)}</p>
-                  ) : (
-                    <AgentAssistantContent
-                      blocks={blocks}
-                      interrupted={interrupted}
-                      renderTool={(part) => (
-                        <AgentRecordedToolCard
-                          key={part.toolCallId}
-                          part={part}
-                          interrupted={interrupted}
-                        />
-                      )}
-                    />
-                  )}
-                  {!fromUser && blocks.length === 0 && !progress && (
-                    <p className="text-muted-foreground">{t('agentAudit.structuredMessage')}</p>
-                  )}
-                  {!fromUser && message.run?.status === 'completed' && (
-                    <p className="text-muted-foreground text-xs">
-                      {t('craterAgent.progress.phase.complete')}
-                    </p>
-                  )}
-                </div>
-                {progress && (
-                  <div className="max-w-[90%] min-w-0 px-2">
-                    <AgentProgressCard progress={progress} />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          {!isError && !data?.length && (
-            <p className="text-muted-foreground py-8 text-center text-sm">
-              {t('agentAudit.noMessages')}
-            </p>
-          )}
-        </div>
-      </ScrollArea>
+          <SelectTrigger
+            className="bg-background w-full sm:w-auto"
+            aria-label={t('agentAudit.identityFilter')}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('agentAudit.identityAll')}</SelectItem>
+            <SelectItem value="user">{t('agentAudit.identityUser')}</SelectItem>
+            <SelectItem value="admin">{t('agentAudit.identityAdmin')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </RemoteDataTable>
     </div>
   )
 }
 
-const auditPageSizes = [5, 10, 20, 50, 100]
-
 function SubjectConversationList({
   subject,
-  tableState,
+  state,
   onSelect,
 }: {
   subject: AdminAgentSubject
-  tableState: RemoteTableState
+  state: RemoteTableState
   onSelect: (conversation: AdminAgentConversation) => void
 }) {
   const { t } = useTranslation()
-  const { page, page_size: pageSize } = tableState.params
+  const { page, page_size: pageSize, search } = state.params
+  const { userId, identityScope } = subject
   const query = useQuery({
-    queryKey: [
-      'admin',
-      'agent',
-      'conversations',
-      subject.userId,
-      subject.identityScope,
-      page,
-      pageSize,
-    ],
+    queryKey: ['admin', 'agent', 'conversations', userId, identityScope, page, pageSize, search],
     queryFn: ({ signal }) =>
-      apiAdminGetAgentConversations(
-        { page, pageSize, userId: subject.userId, identityScope: subject.identityScope },
-        signal
-      ),
+      apiAdminGetAgentConversations({ page, pageSize, search, userId, identityScope }, signal),
     placeholderData: keepPreviousData,
   })
-
   const columns: ColumnDef<AdminAgentConversation>[] = [
     {
+      id: 'conversationTitle',
       accessorKey: 'title',
       header: t('agentAudit.conversationTitle'),
-      cell: ({ row: { original } }) => {
-        const title = original.title || t('craterAgent.newConversation')
+      enableHiding: false,
+      cell: ({ row }) => {
+        const title = row.original.title || t('craterAgent.newConversation')
         return (
-          <div className="max-w-96 truncate font-medium" title={title}>
-            {title}
-          </div>
+          <Button
+            variant="link"
+            className="h-auto max-w-[min(26rem,52vw)] justify-start px-0 py-1 text-left whitespace-normal"
+            onClick={() => onSelect(row.original)}
+          >
+            <span className="line-clamp-2 wrap-anywhere" title={title}>
+              {title}
+            </span>
+          </Button>
         )
       },
     },
-    { accessorKey: 'messageCount', header: t('agentAudit.messageCount') },
+    {
+      accessorKey: 'messageCount',
+      header: t('agentAudit.messageCount'),
+    },
     {
       accessorKey: 'updatedAt',
       header: t('agentAudit.updatedAt'),
-      cell: ({ row }) => format(row.original.updatedAt, 'yyyy-MM-dd HH:mm:ss'),
-    },
-    {
-      id: 'actions',
-      header: () => <div className="text-right">{t('agentAudit.actions')}</div>,
-      cell: ({ row }) => (
-        <div className="text-right">
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={t('agentAudit.viewConversation')}
-            onClick={() => onSelect(row.original)}
-          >
-            <EyeIcon />
-          </Button>
-        </div>
-      ),
+      cell: ({ row }) => <TimeDistance date={new Date(row.original.updatedAt).toISOString()} />,
     },
   ]
 
   return (
     <RemoteDataTable
       query={query}
-      state={tableState}
+      state={state}
       columns={columns}
-      getRowId={(conversation) => conversation.id}
+      getRowId={(row) => row.id}
       pageSizeOptions={auditPageSizes}
-      className="[&_[data-slot=table-container]]:max-h-[min(54vh,580px)]"
+      toolbarConfig={{
+        globalSearch: { enabled: true, placeholder: t('agentAudit.searchConversations') },
+        filterOptions: [],
+        getHeader: (key) => t('agentAudit.' + key),
+      }}
       withI18n
     />
   )
@@ -238,168 +205,53 @@ function SubjectConversationList({
 
 function AgentOperationsPage() {
   const { t } = useTranslation()
-  const subjectTable = useRemoteTableState('admin-agent-subjects', { pageSize: 10 })
+  const [subject, setSubject] = useState<AdminAgentSubject>()
+  const [conversation, setConversation] = useState<AdminAgentConversation>()
   const conversationTable = useRemoteTableState('admin-agent-conversations', { pageSize: 10 })
-  const [identity, setIdentity] = useState<'all' | AgentIdentity>('all')
-  const [selectedSubject, setSelectedSubject] = useState<AdminAgentSubject>()
-  const [selectedConversation, setSelectedConversation] = useState<AdminAgentConversation>()
-  const { page, page_size: pageSize, search } = subjectTable.params
 
-  const query = useQuery({
-    queryKey: ['admin', 'agent', 'subjects', page, pageSize, search, identity],
-    queryFn: ({ signal }) =>
-      apiAdminGetAgentSubjects(
-        { page, pageSize, search, identityScope: identity === 'all' ? undefined : identity },
-        signal
-      ),
-    placeholderData: keepPreviousData,
-  })
-
-  const openSubject = (subject: AdminAgentSubject) => {
-    conversationTable.setPagination((current) => ({ ...current, pageIndex: 0 }))
-    setSelectedSubject(subject)
+  if (!subject) {
+    return (
+      <SubjectList
+        onSelect={(selected) => {
+          conversationTable.setSearch('')
+          setSubject(selected)
+        }}
+      />
+    )
   }
 
-  const subjectColumns: ColumnDef<AdminAgentSubject>[] = [
-    {
-      accessorKey: 'username',
-      header: t('agentAudit.user'),
-      cell: ({ row: { original } }) => (
-        <Button
-          variant="link"
-          className="h-auto flex-col items-start p-0 text-left"
-          onClick={() => openSubject(original)}
-        >
-          <span className="font-medium">{original.nickname || original.username}</span>
-          <span className="text-muted-foreground text-xs font-normal">@{original.username}</span>
-        </Button>
-      ),
-    },
-    {
-      accessorKey: 'identityScope',
-      header: t('agentAudit.identity'),
-      cell: ({ row: { original } }) => (
-        <Badge variant={original.identityScope === 'admin' ? 'default' : 'secondary'}>
-          {identityLabel(original.identityScope, t)}
-        </Badge>
-      ),
-    },
-    { accessorKey: 'conversationCount', header: t('agentAudit.conversationCount') },
-    { accessorKey: 'messageCount', header: t('agentAudit.messageCount') },
-    {
-      accessorKey: 'updatedAt',
-      header: t('agentAudit.updatedAt'),
-      cell: ({ row }) => format(row.original.updatedAt, 'yyyy-MM-dd HH:mm:ss'),
-    },
-    {
-      id: 'actions',
-      header: () => <div className="text-right">{t('agentAudit.actions')}</div>,
-      cell: ({ row }) => (
-        <div className="text-right">
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={t('agentAudit.viewHistory')}
-            onClick={() => openSubject(row.original)}
-          >
-            <EyeIcon />
-          </Button>
-        </div>
-      ),
-    },
-  ]
-
   return (
-    <div className="space-y-4">
-      <RemoteDataTable
-        info={{ title: t('agentAudit.title'), description: t('agentAudit.description') }}
-        query={query}
-        state={subjectTable}
-        columns={subjectColumns}
-        getRowId={(subject) => subject.userId + '-' + subject.identityScope}
-        pageSizeOptions={auditPageSizes}
-        withI18n
-        briefChildren={
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Input
-              value={subjectTable.search}
-              className="max-w-md"
-              placeholder={t('agentAudit.searchPlaceholder')}
-              onChange={(event) => subjectTable.setSearch(event.target.value)}
-            />
-            <Select
-              value={identity}
-              onValueChange={(value) => {
-                setIdentity(value as typeof identity)
-                subjectTable.setPagination((current) => ({ ...current, pageIndex: 0 }))
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-40" aria-label={t('agentAudit.identityFilter')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('agentAudit.identityAll')}</SelectItem>
-                <SelectItem value="user">{t('agentAudit.identityUser')}</SelectItem>
-                <SelectItem value="admin">{t('agentAudit.identityAdmin')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        }
-      />
-
-      <Dialog
-        open={selectedSubject !== undefined}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSelectedConversation(undefined)
-            setSelectedSubject(undefined)
-          }
-        }}
+    <div className="min-w-0 space-y-4">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-2 px-2"
+        onClick={() => (conversation ? setConversation(undefined) : setSubject(undefined))}
       >
-        <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-5xl">
-          <DialogHeader>
-            {selectedConversation && (
-              <div>
-                <Button
-                  variant="ghost"
-                  className="-ml-2 h-8 px-2"
-                  onClick={() => setSelectedConversation(undefined)}
-                >
-                  <ArrowLeftIcon />
-                  {t('agentAudit.backToConversationList')}
-                </Button>
-              </div>
-            )}
-            <DialogTitle className="flex items-center gap-2 pr-8">
-              <BotIcon className="text-primary size-5 shrink-0" />
-              <span className="truncate">
-                {selectedConversation
-                  ? selectedConversation.title || t('craterAgent.newConversation')
-                  : selectedSubject?.nickname || selectedSubject?.username}
-              </span>
-            </DialogTitle>
-            <DialogDescription>
-              {selectedSubject &&
-                t('agentAudit.dialogDescription', {
-                  nickname: selectedSubject.nickname || selectedSubject.username,
-                  username: selectedSubject.username,
-                  identity: identityLabel(selectedSubject.identityScope, t),
-                })}
-            </DialogDescription>
-          </DialogHeader>
-          {selectedSubject && selectedConversation && (
-            <ConversationMessages conversation={selectedConversation} />
-          )}
-          {selectedSubject && !selectedConversation && (
-            <SubjectConversationList
-              key={`${selectedSubject.userId}-${selectedSubject.identityScope}`}
-              subject={selectedSubject}
-              tableState={conversationTable}
-              onSelect={setSelectedConversation}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+        <ArrowLeftIcon />
+        {t(conversation ? 'agentAudit.backToConversationList' : 'agentAudit.backToUsers')}
+      </Button>
+      <header className="min-w-0 space-y-2">
+        <h1 className="text-xl font-bold wrap-anywhere">
+          {conversation
+            ? conversation.title || t('craterAgent.newConversation')
+            : t('agentAudit.conversations')}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <UserLabel info={subject} />
+          <IdentityBadge identity={subject.identityScope} />
+        </div>
+      </header>
+
+      {conversation ? (
+        <AdminAgentConversationAudit key={conversation.id} conversationId={conversation.id} />
+      ) : (
+        <SubjectConversationList
+          subject={subject}
+          state={conversationTable}
+          onSelect={setConversation}
+        />
+      )}
     </div>
   )
 }

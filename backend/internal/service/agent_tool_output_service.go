@@ -61,7 +61,7 @@ func validateAgentToolOutput(toolOutput *AgentToolOutput) error {
 		toolOutput.ToolCallID == "" || len(toolOutput.ToolCallID) > agentMaximumMessageIDLength {
 		return bizerr.BadRequest.ParameterError.New("Agent tool output identifier is invalid")
 	}
-	if toolOutput.State != agentToolStateAvailable && toolOutput.State != "output-error" {
+	if toolOutput.State != agentToolStateAvailable && toolOutput.State != agentToolStateError {
 		return bizerr.BadRequest.ParameterError.New("Agent tool output state is invalid")
 	}
 	if len(toolOutput.Output) > agentMaximumToolOutputBytes || len(toolOutput.ErrorText) > agentMaximumErrorLength ||
@@ -201,7 +201,7 @@ func isAgentConfirmationPart(raw json.RawMessage) bool {
 
 // A lost HTTP response may cause the browser to submit the same result again.
 func sameAgentToolOutput(part map[string]json.RawMessage, output *AgentToolOutput) bool {
-	if output.State == "output-error" {
+	if output.State == agentToolStateError {
 		var text string
 		return json.Unmarshal(part["errorText"], &text) == nil && text == output.ErrorText
 	}
