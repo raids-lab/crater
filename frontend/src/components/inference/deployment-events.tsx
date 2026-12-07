@@ -15,12 +15,13 @@ import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-export function DeploymentEvents({ id }: { id: string }) {
+export function DeploymentEvents({ id, admin = false }: { id: string; admin?: boolean }) {
   const { t } = useTranslation()
-  const keys = useInferenceKeys()
+  const keys = useInferenceKeys(admin)
   const events = useQuery({
-    queryKey: [...keys.detail(id), 'events'],
-    queryFn: async ({ signal }) => (await apiKthenaEvents(id, signal)).data,
+    queryKey: [...keys.detail(id), 'events'] as const,
+    queryFn: async ({ queryKey: [, admin], signal }) =>
+      (await apiKthenaEvents(id, signal, admin)).data,
     refetchInterval: REFETCH_INTERVAL,
   })
 

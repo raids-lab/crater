@@ -26,6 +26,7 @@ import (
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/service/inference"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
@@ -46,6 +47,7 @@ func init() {
 }
 
 type VolcanojobMgr struct {
+	deployments    *inference.Service
 	name           string
 	client         client.Client
 	config         *rest.Config
@@ -63,6 +65,7 @@ type VolcanojobMgr struct {
 func NewVolcanojobMgr(conf *handler.RegisterConfig) handler.Manager {
 	return &VolcanojobMgr{
 		name:           "vcjobs",
+		deployments:    conf.Deployments,
 		client:         conf.Client,
 		config:         conf.KubeConfig,
 		kubeClient:     conf.KubeClient,
@@ -194,7 +197,7 @@ func (mgr *VolcanojobMgr) preCheckCreateJob(
 	token util.JWTMessage,
 	requireInteractiveLimit bool,
 ) bool {
-	if err := service.CheckWorkloadSubmission(c.Request.Context(), mgr.userBanService, mgr.billingService,
+	if err := service.CheckWorkloadSubmission(c.Request.Context(), query.Q, mgr.userBanService, mgr.billingService,
 		mgr.queueQuotaSvc, token.UserID, token.AccountID); err != nil {
 		resputil.HandleError(c, err)
 		return false
@@ -526,6 +529,7 @@ type GetJobLogResp struct {
 
 type (
 	JobResp struct {
+		Deployment              *DeploymentRow   `json:"deployment,omitempty"`
 		Name                    string           `json:"name"`
 		JobName                 string           `json:"jobName"`
 		Owner                   string           `json:"owner"`
@@ -545,7 +549,7 @@ type (
 		Locked                  bool             `json:"locked"`
 		PermanentLocked         bool             `json:"permanentLocked"`
 		LockedTimestamp         metav1.Time      `json:"lockedTimestamp"`
-		BilledPointsTotal       float64          `json:"billedPointsTotal"`
+		BilledPointsTotal       *float64         `json:"billedPointsTotal,omitempty"`
 	}
 
 	JobBillingResp struct {
@@ -603,6 +607,7 @@ func (mgr *VolcanojobMgr) GetSelfJobs(c *gin.Context) {
 //	@Success		200		{object}	resputil.Response[resputil.Page[JobResp]]	"admin get Volcano Job List"
 //	@Failure		400		{object}	resputil.Response[any]	"admin Request parameter error"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Param			include_deployments query bool false "Include visible model deployments"
 //	@Router			/v1/vcjobs/all [get]
 //
 //nolint:lll // Swag requires full parameter enum annotations on one line.
@@ -616,13 +621,13 @@ func (mgr *VolcanojobMgr) listJobs(c *gin.Context, defaultDays int, scope jobLis
 		resputil.HandleError(c, err)
 		return
 	}
-	jobs, total, err := findJobs(c.Request.Context(), scope, &request, defaultDays)
+	rows, total, err := mgr.findWorkloads(c, scope, &request, defaultDays)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list jobs failed"))
 		return
 	}
 	resputil.Success(c, resputil.NewPage(
-		convertJobResp(jobs),
+		rows,
 		total,
 		request.Page,
 		request.PageSize,
@@ -666,6 +671,7 @@ func (mgr *VolcanojobMgr) GetSelfJobFacets(c *gin.Context) {
 //	@Param		phase	query	[]string	false	"UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue" Enums(Init,Pending,Inqueue,Starting,Running,Restarting,Completing,Completed,Aborting,Aborted,Terminating,Terminated,Failed,Deleted,Freed) collectionFormat(multi)
 //	@Param		node	query	string	false	"Node name"
 //	@Success	200	{object}	resputil.Response[resputil.FacetResponse]
+//	@Param		include_deployments query bool false "Include model deployments in list facets"
 //	@Router		/v1/vcjobs/all/facets [get]
 //
 //nolint:lll // Swag requires full parameter enum annotations on one line.
@@ -680,12 +686,19 @@ func (mgr *VolcanojobMgr) GetAllJobFacets(c *gin.Context) {
 //	@Produce	json
 //	@Security	Bearer
 //	@Success	200	{object}	resputil.Response[ActiveJobCounts]
+//	@Param		include_deployments query bool false "Include visible model deployments"
 //	@Router		/v1/vcjobs/all/active-counts [get]
 func (mgr *VolcanojobMgr) GetActiveJobCounts(c *gin.Context) {
 	counts, err := countActiveJobs(c)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "count active jobs failed"))
 		return
+	}
+	if c.Query("include_deployments") == "true" {
+		if err := mgr.addDeploymentCounts(c, &counts); err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
 	}
 	resputil.Success(c, counts)
 }
@@ -731,6 +744,14 @@ func (mgr *VolcanojobMgr) listJobFacets(
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "list job facets failed"))
 		return
+	}
+	if request.IncludeDeployments && request.Summary == "" {
+		deployments, err := mgr.visibleDeployments(c, scope)
+		if err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
+		addDeploymentFacets(facets, deployments, &request, defaultDays)
 	}
 	resputil.Success(c, resputil.FacetResponse{Facets: facets})
 }
@@ -915,7 +936,7 @@ func convertJobResp(jobs []*model.Job) []JobResp {
 			Locked:                  job.LockedTimestamp.After(utils.GetLocalTime()),
 			PermanentLocked:         utils.IsPermanentTime(job.LockedTimestamp),
 			LockedTimestamp:         metav1.NewTime(job.LockedTimestamp),
-			BilledPointsTotal:       service.ToDisplayPoints(job.BilledPointsTotal),
+			BilledPointsTotal:       ptr.To(service.ToDisplayPoints(job.BilledPointsTotal)),
 		}
 	}
 	return jobList

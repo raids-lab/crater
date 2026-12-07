@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -91,25 +90,40 @@ func (s *Service) Chat(
 	accept string,
 	writer http.ResponseWriter,
 ) error {
-	obj, err := s.Lookup(ctx, id, &token)
+	checkCtx, cancel := context.WithTimeout(ctx, requestReadTimeout)
+	defer cancel()
+	obj, err := s.lookupCallable(checkCtx, id, token)
 	if err != nil {
 		return err
 	}
-	replicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
-	if obj.GetDeletionTimestamp() != nil || replicas < 1 {
+	response, err := inferenceServiceSummary(obj)
+	if err != nil {
+		return bizerr.Conflict.ResourceStatusError.Wrap(err, "deployment configuration is invalid")
+	}
+	if response.Phase != kthenaPhaseReady {
 		return bizerr.Conflict.ResourceStatusError.New("deployment is not accepting inference requests")
 	}
-	routing, err := kthena.ReadRouting(ctx, s.client, obj)
+	pods, err := kthena.DeploymentPods(checkCtx, s.kubeClient, obj)
+	if err != nil {
+		return bizerr.Internal.K8sServiceError.Wrap(err, "check deployment Pods failed")
+	}
+	routing, err := kthena.ReadRouting(checkCtx, s.reader(), obj)
 	if err != nil {
 		return bizerr.Internal.K8sServiceError.Wrap(err, "check inference route failed")
 	}
-	access := buildKthenaAccess(obj, routing)
-	if access.RouteName == "" || access.ServerName == "" {
-		return bizerr.Conflict.ResourceStatusError.New("deployment route is not ready")
+	for i := range pods {
+		response.RuntimePods = append(response.RuntimePods, kthenaRuntimePodFromPod(&pods[i]))
 	}
-	if err := checkIsolation(ctx, s.kubeClient, s.namespace); err != nil {
+	response.Access = buildKthenaAccess(obj, routing)
+	applyServingObservation(response)
+	if response.Phase != kthenaPhaseReady {
+		return bizerr.Conflict.ResourceStatusError.New("deployment is not ready for inference")
+	}
+	if err := checkIsolation(checkCtx, s.kubeClient, s.namespace); err != nil {
 		return err
 	}
+	cancel()
+	access := response.Access
 	modelID, _ := strconv.ParseUint(obj.GetAnnotations()[kthena.ModelIDAnnotation], 10, 64)
 	usage := &RequestUsage{
 		DeploymentID: id,

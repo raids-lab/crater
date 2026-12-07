@@ -1831,6 +1831,7 @@ func main() {
 		jobClientInfoMigration(),
 		servingPriceChangeMigration(),
 		servingBillingChangeMigration(),
+		modelDeploymentGrantMigration(),
 		uploadRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {

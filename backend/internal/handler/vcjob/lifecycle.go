@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/raids-lab/crater/dao/query"
+
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
@@ -35,7 +37,7 @@ func (mgr *VolcanojobMgr) submitJob(
 	}
 	return service.WithWorkloadAdmission(ctx, token.UserID, token.AccountID, func() error {
 		if mgr.queueQuotaSvc != nil {
-			if err := service.CheckWorkloadSubmission(ctx, mgr.userBanService, mgr.billingService,
+			if err := service.CheckWorkloadSubmission(ctx, query.Q, mgr.userBanService, mgr.billingService,
 				mgr.queueQuotaSvc, token.UserID, token.AccountID); err != nil {
 				return err
 			}

@@ -223,6 +223,12 @@ func IsDesiredPodGroup(serving *unstructured.Unstructured, group *scheduling.Pod
 
 // PodRequests includes restartable init sidecars and Pod overhead, using the
 // same peak-init versus steady-state rule as Kubernetes scheduling.
+// PodConsumesResources includes allocated Pods until a terminal phase is observed.
+func PodConsumesResources(pod *corev1.Pod) bool {
+	return pod.Status.Phase != corev1.PodSucceeded && pod.Status.Phase != corev1.PodFailed &&
+		(pod.Spec.NodeName != "" || pod.Status.Phase == corev1.PodRunning)
+}
+
 func PodRequests(pod *corev1.PodSpec) corev1.ResourceList {
 	podCopy := pod.DeepCopy()
 	for i := range podCopy.Containers {

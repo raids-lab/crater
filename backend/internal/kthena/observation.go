@@ -143,12 +143,40 @@ func isUsableServingResource(obj, serving *unstructured.Unstructured) bool {
 	if !obj.GetDeletionTimestamp().IsZero() || !OwnedBy(obj, serving) {
 		return false
 	}
-	if obj.GetKind() != RouteGVK.Kind {
-		return true
+	if obj.GetKind() == ServerGVK.Kind {
+		match, _, err := unstructured.NestedStringMap(obj.Object, "spec", "workloadSelector", "matchLabels")
+		return err == nil && serving.GetLabels()[PodDeploymentLabel] != "" &&
+			match[PodDeploymentLabel] == serving.GetLabels()[PodDeploymentLabel] &&
+			match[ServingNameLabel] == serving.GetName() && match[EntryLabel] == EntryValue
 	}
-	name, _, _ := unstructured.NestedString(obj.Object, "spec", "modelName")
-	return serving.GetLabels()[PodDeploymentLabel] != "" && name == RouterModel(serving)
+	return routeTargetsDeployment(obj, serving)
 }
+
+func routeTargetsDeployment(obj, serving *unstructured.Unstructured) bool {
+	name, _, _ := unstructured.NestedString(obj.Object, "spec", "modelName")
+	rules, _, err := unstructured.NestedSlice(obj.Object, "spec", "rules")
+	if err != nil || len(rules) == 0 || serving.GetLabels()[PodDeploymentLabel] == "" || name != RouterModel(serving) {
+		return false
+	}
+	for _, raw := range rules {
+		rule, ok := raw.(map[string]any)
+		if !ok {
+			return false
+		}
+		targets, _, err := unstructured.NestedSlice(rule, "targetModels")
+		if err != nil || len(targets) == 0 {
+			return false
+		}
+		for _, item := range targets {
+			target, ok := item.(map[string]any)
+			if !ok || target["modelServerName"] != serving.GetName() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func OwnedBy(obj, serving *unstructured.Unstructured) bool {
 	if obj == nil || serving == nil || obj.GetNamespace() != serving.GetNamespace() {
 		return false

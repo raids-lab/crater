@@ -49,3 +49,33 @@ func (mgr *KthenaMgr) loadKthenaService(c *gin.Context, admin bool) (*unstructur
 	}
 	return obj, true
 }
+
+type KthenaSharingRequest struct {
+	Shared *bool `json:"shared" binding:"required"`
+}
+
+// AdminSetKthenaSharing godoc
+//
+//	@Summary	Set public account call access for a deployment
+//	@Tags		kthena
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Param		sharing	body	KthenaSharingRequest	true	"Public account call access"
+//	@Success	200	{object}	resputil.Response[string]
+//	@Router		/v1/admin/kthena/inference-services/{id}/sharing [put]
+func (mgr *KthenaMgr) AdminSetKthenaSharing(c *gin.Context) {
+	var request KthenaSharingRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "invalid sharing request"))
+		return
+	}
+	obj, ok := mgr.loadKthenaService(c, true)
+	if !ok {
+		return
+	}
+	if err := mgr.deployments.SetShared(c.Request.Context(), obj, *request.Shared); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, "deployment sharing updated")
+}

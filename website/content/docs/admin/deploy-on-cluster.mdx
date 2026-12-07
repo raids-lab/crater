@@ -350,6 +350,12 @@ helm install kthena oci://ghcr.io/volcano-sh/charts/kthena \
 
 安装或升级 Crater Chart 时设置 `backendConfig.kthena.networkIsolation=true`，并使用支持 Kubernetes NetworkPolicy 的 CNI。Backend、训练工作负载和 Kthena 分别部署到独立命名空间。Chart 将 Router 推理端口的来源限制为 Crater Backend，将引擎端口的来源限制为 Router Pod。Kubernetes 会合并多条入站策略，已有集群还需核对选中这些 Pod 的其他策略。Router Service 使用 ClusterIP 和 HTTP 80 端口。创建部署和调用模型都会检查这两条网络策略。升级 Backend 时一并升级 Chart 并执行数据库迁移，以更新 RBAC 和推理计费历史表。
 
+在平台设置中启用新建后，通过「用户管理」授予用户「允许模型部署」。权限字段由数据库迁移增加，已有用户初始为关闭。升级保留已有部署的 ID、Pod 运行记录、旧排队对象和计费历史。已存在的旧排队对象仍可继续准入或被停止，创建开关只控制新提交。
+
+最长运行时长以分钟配置，从首次观测到已分配资源的 Pod 开始计算，优先使用 Pod 的调度时间。填 0 时由用户或管理员手动停止。配置变更适用于其后创建的部署。服务使用已有控制循环发起到期停止，记录时间、原因和操作者。
+
+发布时确认迁移包含模型部署授权字段与推理占用、调价、计费启停历史表。账本先提交占用区间，再尝试结算。结算失败时记录错误，保留待结算区间供后续结算重试。数据库暂时无法记录占用时，控制器保留 Pod 的计量 finalizer，终态 Pod 释放实际计算资源。停止或删除部署由 Kthena 回收运行对象，模型文件继续受 Crater 的存储引用保护。
+
 确认 `ModelServing` 提供 `workload.serving.volcano.sh/v1alpha1` API，`ModelServer` 和 `ModelRoute` 提供 `networking.serving.volcano.sh/v1alpha1` API。检查控制器和 Router 就绪，并确认 `kthena-system/kthena-router` Service 有名为 `http` 的端口和就绪端点。默认安装可用以下命令检查。
 
 ```bash

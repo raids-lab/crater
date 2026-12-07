@@ -132,19 +132,19 @@ func TestKthenaInferenceEnabledDefaultsOffAndUpdates(t *testing.T) {
 	}
 	service := NewConfigService(query.Use(db))
 
-	if service.IsKthenaInferenceEnabled(t.Context()) {
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {
 		t.Fatal("Kthena inference feature should default to disabled")
 	}
-	if err := service.SetKthenaInferenceEnabled(t.Context(), true); err != nil {
+	if err := service.SetKthenaInferencePolicy(t.Context(), true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !service.IsKthenaInferenceEnabled(t.Context()) {
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || !policy.Enabled {
 		t.Fatal("Kthena inference feature should be enabled after update")
 	}
-	if err := service.SetKthenaInferenceEnabled(t.Context(), false); err != nil {
+	if err := service.SetKthenaInferencePolicy(t.Context(), false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if service.IsKthenaInferenceEnabled(t.Context()) {
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {
 		t.Fatal("Kthena inference feature should be disabled after update")
 	}
 }

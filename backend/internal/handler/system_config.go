@@ -116,12 +116,9 @@ type SetGpuAnalysisStatusReq struct {
 	Enable bool `json:"enable"`
 }
 
-type KthenaInferenceStatusResp struct {
-	Enabled bool `json:"enabled"`
-}
-
 type SetKthenaInferenceStatusReq struct {
-	Enabled *bool `json:"enabled" binding:"required"`
+	MaxRuntimeMinutes *int64 `json:"maxRuntimeMinutes,omitempty" binding:"omitempty,min=0"`
+	Enabled           *bool  `json:"enabled" binding:"required"`
 }
 
 type SchedulerExtenderConfigResp struct {
@@ -364,12 +361,15 @@ func (mgr *SystemConfigMgr) SetGpuAnalysisStatus(c *gin.Context) {
 // @Tags			SystemConfig
 // @Produce		json
 // @Security		Bearer
-// @Success		200	{object}	resputil.Response[KthenaInferenceStatusResp]	"开关状态"
+// @Success		200	{object}	resputil.Response[service.KthenaInferencePolicy]	"开关状态"
 // @Router			/v1/admin/system-config/kthena-inference [get]
 func (mgr *SystemConfigMgr) GetKthenaInferenceStatus(c *gin.Context) {
-	resputil.Success(c, KthenaInferenceStatusResp{
-		Enabled: mgr.service.IsKthenaInferenceEnabled(c.Request.Context()),
-	})
+	policy, err := mgr.service.GetKthenaInferencePolicy(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.ServiceError.Wrap(err, "read model deployment policy failed"))
+		return
+	}
+	resputil.Success(c, policy)
 }
 
 // SetKthenaInferenceStatus godoc
@@ -390,13 +390,17 @@ func (mgr *SystemConfigMgr) SetKthenaInferenceStatus(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	if req.MaxRuntimeMinutes != nil && *req.MaxRuntimeMinutes > service.MaxServingRuntimeMinutes {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("maximum runtime is out of range"))
+		return
+	}
 	if *req.Enabled {
 		if err := inference.CheckAPIs(ctx, mgr.client, mgr.kubeClient, config.GetConfig().Namespaces.Job); err != nil {
 			resputil.HandleError(c, err)
 			return
 		}
 	}
-	if err := mgr.service.SetKthenaInferenceEnabled(ctx, *req.Enabled); err != nil {
+	if err := mgr.service.SetKthenaInferencePolicy(ctx, *req.Enabled, req.MaxRuntimeMinutes); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "update Kthena inference feature config failed"))
 		return
 	}

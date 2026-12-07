@@ -132,7 +132,8 @@ const useUserSidebarGroups = (): NavGroupProps[] => {
         ...(kthenaInference.isPending ||
         kthenaInference.isError ||
         kthenaInference.data?.enabled ||
-        kthenaInference.data?.hasDeployments
+        kthenaInference.data?.hasDeployments ||
+        kthenaInference.data?.hasSharedDeployments
           ? [
               {
                 title: t('navigation.modelDeployments'),

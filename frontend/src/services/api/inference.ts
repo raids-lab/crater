@@ -1,8 +1,35 @@
-import { apiV1Delete, apiV1Get, apiV1Post } from '../client'
+import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '../client'
 import { IResponse } from '../types'
 import type { ContainerInfo } from './tool'
 
-export interface KthenaService {
+export interface DeploymentResources {
+  quotaResources?: Record<string, string> | null
+  allocatedResources?: Record<string, string>
+}
+
+export interface DeploymentRow extends DeploymentResources {
+  id: string
+  phase: string
+  canManage: boolean
+}
+
+export interface CallableDeployment {
+  id: string
+  name: string
+  servedModel: string
+  phase: string
+  endpoint: string
+}
+
+export interface KthenaService extends DeploymentResources {
+  shared: boolean
+  shareable: boolean
+  maxRuntimeMinutes: number
+  runtimeStartedAt?: string
+  runtimeDeadline?: string
+  stopRequestedAt?: string
+  stopActor?: string
+  stopReason?: 'owner' | 'administrator' | 'runtime_limit'
   id: string
   platformModelId: number
   name: string
@@ -16,7 +43,7 @@ export interface KthenaService {
   totalResources: Record<string, string>
   instanceResources?: Record<string, string>
   queue: string
-  access?: { modelName: string; routeId: string; proxyBaseURL: string }
+  access?: { modelName: string; routeId?: string; proxyBaseURL: string }
   diagnostics?: { reason: string; level: string; message: string }[]
   history?: {
     billedPoints: number
@@ -118,40 +145,58 @@ export interface SingleNodeServingRequest {
   gpuModel: string
 }
 
-const deployments = 'kthena/inference-services'
+const deployments = (admin = false) =>
+  admin ? 'admin/kthena/inference-services' : 'kthena/inference-services'
 
-export const kthenaPodPath = (id: string, name: string) =>
-  `${deployments}/${encodeURIComponent(id)}/pods/${encodeURIComponent(name)}`
+const deploymentPath = (id: string, admin = false) =>
+  `${deployments(admin)}/${encodeURIComponent(id)}`
 
-export const apiKthenaEvents = (id: string, signal?: AbortSignal) =>
-  apiV1Get<IResponse<KthenaEvent[]>>(`${deployments}/${encodeURIComponent(id)}/events`, { signal })
+export const kthenaPodPath = (id: string, name: string, admin = false) =>
+  `${deploymentPath(id, admin)}/pods/${encodeURIComponent(name)}`
+
+export const apiKthenaEvents = (id: string, signal?: AbortSignal, admin = false) =>
+  apiV1Get<IResponse<KthenaEvent[]>>(`${deploymentPath(id, admin)}/events`, { signal })
 
 export const apiKthenaPodMetrics = (
   id: string,
   pod: Pick<KthenaPod, 'name' | 'uid'>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  admin = false
 ) =>
-  apiV1Get<IResponse<KthenaPodMetrics | null>>(`${kthenaPodPath(id, pod.name)}/metrics`, {
+  apiV1Get<IResponse<KthenaPodMetrics | null>>(`${kthenaPodPath(id, pod.name, admin)}/metrics`, {
     searchParams: { uid: pod.uid },
     signal,
   })
 
-export const apiKthenaPodStatistics = (id: string, uid: string, signal?: AbortSignal) =>
-  apiV1Get<IResponse<KthenaPodStatistics | null>>(
-    `${deployments}/${encodeURIComponent(id)}/statistics`,
-    { searchParams: { uid }, signal, timeout: 120_000 }
-  )
+export const apiKthenaPodStatistics = (
+  id: string,
+  uid: string,
+  signal?: AbortSignal,
+  admin = false
+) =>
+  apiV1Get<IResponse<KthenaPodStatistics | null>>(`${deploymentPath(id, admin)}/statistics`, {
+    searchParams: { uid },
+    signal,
+    timeout: 120_000,
+  })
 
-export const apiListKthenaServices = () => apiV1Get<IResponse<KthenaService[]>>(deployments)
+export const apiListKthenaServices = (admin = false) =>
+  apiV1Get<IResponse<KthenaService[]>>(deployments(admin))
 
-export const apiGetKthenaService = (id: string) =>
-  apiV1Get<IResponse<KthenaService>>(deployments + '/' + encodeURIComponent(id))
+export const apiListSharedKthenaServices = () =>
+  apiV1Get<IResponse<CallableDeployment[]>>('kthena/shared-services')
+
+export const apiGetKthenaService = (id: string, admin = false) =>
+  apiV1Get<IResponse<KthenaService>>(deploymentPath(id, admin))
 
 export const apiCreateKthenaService = (request: SingleNodeServingRequest) =>
-  apiV1Post<IResponse<{ id: string; name: string }>>(deployments, request)
+  apiV1Post<IResponse<{ id: string; name: string }>>(deployments(), request)
 
-export const apiStopKthenaService = (id: string) =>
-  apiV1Post<IResponse<string>>(deployments + '/' + encodeURIComponent(id) + '/stop')
+export const apiStopKthenaService = (id: string, admin = false) =>
+  apiV1Post<IResponse<string>>(`${deploymentPath(id, admin)}/stop`)
 
-export const apiDeleteKthenaService = (id: string) =>
-  apiV1Delete<IResponse<string>>(deployments + '/' + encodeURIComponent(id))
+export const apiDeleteKthenaService = (id: string, admin = false) =>
+  apiV1Delete<IResponse<string>>(deploymentPath(id, admin))
+
+export const apiSetKthenaSharing = (id: string, shared: boolean) =>
+  apiV1Put<IResponse<string>>(`${deploymentPath(id, true)}/sharing`, { shared })

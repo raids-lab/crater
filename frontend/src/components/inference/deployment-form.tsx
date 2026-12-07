@@ -55,11 +55,17 @@ const resourceFields = {
   gpuModelPath: 'gpuModel',
 } as const
 
-export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: string[] }) {
+export function DeploymentForm({
+  supportedGPUModels,
+  maxRuntimeMinutes,
+}: {
+  supportedGPUModels: string[]
+  maxRuntimeMinutes: number
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { scope } = useInferenceKeys()
+  const { scope, list } = useInferenceKeys()
   const account = useAtomValue(atomUserContext)
   const { data: queues } = useQuery({
     queryKey: ['queues'],
@@ -87,11 +93,7 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
     .min(1, t('kthena.form.positiveInteger'))
   const schema = z
     .object({
-      name: z
-        .string()
-        .trim()
-        .max(63, nameHint)
-        .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, nameHint),
+      name: z.string().trim().min(1, t('kthena.form.nameRequired')),
       platformModelId: z.number().int().positive(t('kthena.singleNode.selectModel')),
       cpu: positiveInteger,
       memoryGiB: positiveInteger,
@@ -146,7 +148,12 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
       [t('resourceForm.gpuModelLabel'), gpu && `${gpu.label || gpu.name} × ${request.gpuCount}`],
       [t('resourceForm.cpuLabel'), request.cpu],
       [t('resourceForm.memoryLabel'), request.memoryGiB],
-      [t('kthena.table.queue'), account?.queue],
+      [
+        t('kthena.detail.runtimeLimit'),
+        maxRuntimeMinutes > 0
+          ? t('kthena.detail.runtimeMinutes', { count: maxRuntimeMinutes })
+          : t('kthena.detail.manualStop'),
+      ],
     ]
     return (
       <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2 text-sm">
@@ -164,7 +171,7 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
     onSuccess: async ({ data }) => {
       toast.success(t('kthena.form.success'))
       await navigate({ to: '/portal/inference-services/$id', params: { id: data.id } })
-      await queryClient.invalidateQueries({ queryKey: scope, exact: true })
+      await queryClient.invalidateQueries({ queryKey: list(), exact: true })
     },
     onError: (error) => {
       setConfirmation(null)
@@ -181,7 +188,9 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
         <form
           className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] lg:items-start"
           noValidate
-          onSubmit={form.handleSubmit(setConfirmation)}
+          onSubmit={form.handleSubmit((request) => {
+            if (!create.isPending) setConfirmation(request)
+          })}
         >
           <Card className="min-w-0 lg:col-start-1">
             <CardHeader>
@@ -279,6 +288,7 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
                 }))}
               />
               <p className="text-muted-foreground text-xs">{t('kthena.form.tensorParallelHint')}</p>
+              <p className="text-muted-foreground text-xs">{t('kthena.form.quotaHint')}</p>
               {gpus.isError && (
                 <div className="flex flex-wrap items-center gap-2">
                   <p role="alert" className="text-destructive text-sm">
@@ -307,6 +317,11 @@ export function DeploymentForm({ supportedGPUModels }: { supportedGPUModels: str
               <CardContent>{summary(values)}</CardContent>
             </Card>
             <ResourceFormPricePreview form={form} {...resourceFields} serving />
+            {create.isError && (
+              <p role="alert" className="text-destructive text-sm wrap-anywhere">
+                {create.error.message}
+              </p>
+            )}
             <Button
               type="submit"
               className="w-full"

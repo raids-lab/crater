@@ -2,6 +2,7 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/internal/service"
 )
 
 const servingBillingFinalizer = "crater.raids.io/serving-billing"
@@ -41,11 +43,6 @@ func (r *KthenaReconciler) reconcileBilling(ctx context.Context) error {
 }
 
 func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Pod) error {
-	protected := controllerutil.ContainsFinalizer(pod, servingBillingFinalizer) ||
-		slices.ContainsFunc(pod.Spec.SchedulingGates, func(g corev1.PodSchedulingGate) bool { return g.Name == kthena.BillingGate })
-	if !protected && (r.mgr.billing == nil || !r.mgr.billing.IsFeatureEnabled(ctx)) {
-		return nil
-	}
 	if pod.DeletionTimestamp == nil {
 		base := pod.DeepCopy()
 		controllerutil.AddFinalizer(pod, servingBillingFinalizer)
@@ -62,8 +59,16 @@ func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Po
 		return err
 	}
 	if usage != nil {
-		if err := r.mgr.billing.ObserveServingUsage(ctx, usage); err != nil {
-			return err
+		const observationTimeout = 5 * time.Second
+		observation, cancel := context.WithTimeout(ctx, observationTimeout)
+		err := r.mgr.billing.ObserveServingUsage(observation, usage)
+		cancel()
+		if err != nil {
+			var pending *service.ServingSettlementError
+			if !errors.As(err, &pending) {
+				return err
+			}
+			klog.ErrorS(err, "deployment usage recorded, settlement pending", "podUID", pod.UID)
 		}
 	}
 	if pod.DeletionTimestamp != nil && (usage == nil || usage.EndedAt != nil) &&
@@ -76,7 +81,7 @@ func (r *KthenaReconciler) observeBillingPod(ctx context.Context, pod *corev1.Po
 }
 
 func servingPodUsage(pod *corev1.Pod, now time.Time) (*model.ServingUsage, error) {
-	if pod.Spec.NodeName == "" || pod.Status.StartTime == nil {
+	if pod.Spec.NodeName == "" {
 		return nil, nil
 	}
 	userID, err := strconv.ParseUint(pod.Labels[kthena.UserIDLabel], 10, 64)
@@ -90,19 +95,19 @@ func servingPodUsage(pod *corev1.Pod, now time.Time) (*model.ServingUsage, error
 	if pod.UID == "" || pod.Labels[kthena.PodDeploymentLabel] == "" {
 		return nil, nil
 	}
-	resources := servingPodResources(pod)
+	resources := kthena.PodRequests(&pod.Spec)
 	usage := &model.ServingUsage{PodUID: string(pod.UID), DeploymentID: pod.Labels[kthena.PodDeploymentLabel],
 		Namespace: pod.Namespace, ServiceName: pod.Labels["modelserving.volcano.sh/name"], UserID: uint(userID), AccountID: uint(accountID),
-		Resources: datatypes.NewJSONType(resources), StartedAt: pod.Status.StartTime.Time, ObservedUntil: now}
+		Resources: datatypes.NewJSONType(resources), StartedAt: servingPodStart(pod, now), ObservedUntil: now}
 	usage.EndedAt = servingPodEnd(pod, now)
 	if usage.EndedAt != nil {
 		usage.ObservedUntil = *usage.EndedAt
+		if usage.StartedAt.After(usage.ObservedUntil) {
+			// A Pod may disappear before a kubelet reports its start time.
+			usage.StartedAt = usage.ObservedUntil
+		}
 	}
 	return usage, nil
-}
-
-func servingPodResources(pod *corev1.Pod) corev1.ResourceList {
-	return kthena.PodRequests(&pod.Spec)
 }
 
 func servingPodEnd(pod *corev1.Pod, now time.Time) *time.Time {

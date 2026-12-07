@@ -5,8 +5,6 @@ import (
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -24,11 +22,11 @@ func (s *QueueQuotaService) servingSubmissionCount(ctx context.Context, userID, 
 		return 0, nil
 	}
 	objects, err := kthena.ListDeployments(ctx, s.servingClient, s.servingNamespace, client.MatchingLabels{
-		"crater.raids.io/user-id":    strconv.FormatUint(uint64(userID), 10),
-		"crater.raids.io/account-id": strconv.FormatUint(uint64(accountID), 10),
-		kthena.ManagedByLabel:        kthena.ManagedByValue,
+		kthena.UserIDLabel:    strconv.FormatUint(uint64(userID), 10),
+		kthena.AccountIDLabel: strconv.FormatUint(uint64(accountID), 10),
+		kthena.ManagedByLabel: kthena.ManagedByValue,
 	})
-	if err != nil && !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+	if err != nil && !kthena.APIAbsent(err) {
 		return 0, err
 	}
 	var count int64
@@ -62,12 +60,12 @@ func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID 
 		return nil, nil
 	}
 	labels := client.MatchingLabels{
-		"crater.raids.io/user-id":    strconv.FormatUint(uint64(userID), 10),
-		"crater.raids.io/account-id": strconv.FormatUint(uint64(accountID), 10),
-		kthena.ManagedByLabel:        kthena.ManagedByValue,
+		kthena.UserIDLabel:    strconv.FormatUint(uint64(userID), 10),
+		kthena.AccountIDLabel: strconv.FormatUint(uint64(accountID), 10),
+		kthena.ManagedByLabel: kthena.ManagedByValue,
 	}
 	objects, err := kthena.ListDeployments(ctx, s.servingClient, s.servingNamespace, labels)
-	if err != nil && !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+	if err != nil && !kthena.APIAbsent(err) {
 		return nil, err
 	}
 	pods := &corev1.PodList{}
@@ -91,18 +89,10 @@ func BuildServingQuotaReservations(objects []unstructured.Unstructured, pods *co
 		if err != nil {
 			return nil, err
 		}
-		desired := corev1.ResourceList{}
-		if obj.GetDeletionTimestamp().IsZero() {
-			for i := range groups.Items {
-				group := &groups.Items[i]
-				if kthena.IsDesiredPodGroup(obj, group) && utils.IsPodGroupAdmitted(group.Status.Phase) {
-					desired = utils.SumResources(desired, d.GroupResources())
-				}
-			}
-		}
+		desired := ServingAdmittedResources(obj, d.GroupResources(), groups.Items)
 		key := servingReservationKey(obj.GetNamespace(), obj.GetLabels(), "serving/"+obj.GetName())
-		userID, _ := strconv.ParseUint(obj.GetLabels()["crater.raids.io/user-id"], 10, 64)
-		accountID, _ := strconv.ParseUint(obj.GetLabels()["crater.raids.io/account-id"], 10, 64)
+		userID, _ := strconv.ParseUint(obj.GetLabels()[kthena.UserIDLabel], 10, 64)
+		accountID, _ := strconv.ParseUint(obj.GetLabels()[kthena.AccountIDLabel], 10, 64)
 		reservations[key] = &servingReservation{
 			queue:  obj.GetAnnotations()[scheduling.QueueNameAnnotationKey],
 			userID: uint(userID), accountID: uint(accountID),
@@ -117,7 +107,7 @@ func servingReservationKey(namespace string, labels map[string]string, fallback 
 	if key == "" {
 		key = fallback
 	}
-	return namespace + "/" + labels["crater.raids.io/user-id"] + "/" + labels["crater.raids.io/account-id"] + "/" + key
+	return namespace + "/" + labels[kthena.UserIDLabel] + "/" + labels[kthena.AccountIDLabel] + "/" + key
 }
 
 func liveServingReservations(pods *corev1.PodList) (reservations map[string]*servingReservation, live map[string]*servingPodUsage) {
@@ -125,27 +115,16 @@ func liveServingReservations(pods *corev1.PodList) (reservations map[string]*ser
 	live = map[string]*servingPodUsage{}
 	for i := range pods.Items {
 		p := &pods.Items[i]
-		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-		if p.Spec.NodeName == "" && p.Status.Phase != corev1.PodRunning {
+		if !kthena.PodConsumesResources(p) {
 			continue
 		}
 		key := servingReservationKey(p.Namespace, p.Labels, "pod/"+p.Name)
 		if live[key] == nil {
 			live[key] = &servingPodUsage{active: corev1.ResourceList{}, terminating: corev1.ResourceList{}}
 		}
-		resources := live[key].active
-		if !p.DeletionTimestamp.IsZero() {
-			resources = live[key].terminating
-		}
-		for k, q := range kthena.PodRequests(&p.Spec) {
-			value := resources[k]
-			value.Add(q)
-			resources[k] = value
-		}
-		userID, _ := strconv.ParseUint(p.Labels["crater.raids.io/user-id"], 10, 64)
-		accountID, _ := strconv.ParseUint(p.Labels["crater.raids.io/account-id"], 10, 64)
+		live[key].add(p)
+		userID, _ := strconv.ParseUint(p.Labels[kthena.UserIDLabel], 10, 64)
+		accountID, _ := strconv.ParseUint(p.Labels[kthena.AccountIDLabel], 10, 64)
 		reservations[key] = &servingReservation{queue: p.Annotations[scheduling.QueueNameAnnotationKey],
 			userID: uint(userID), accountID: uint(accountID)}
 	}
@@ -158,28 +137,15 @@ func mergeServingReservations(
 ) []WorkloadReservation {
 	jobs := make([]WorkloadReservation, 0, len(reservations))
 	for key, reservation := range reservations {
-		resources := reservation.resources
-		if resources == nil {
-			resources = corev1.ResourceList{}
-		}
 		pods := live[key]
 		if pods == nil {
 			pods = &servingPodUsage{}
 		}
-		for k, q := range pods.active {
-			if value := resources[k]; q.Cmp(value) > 0 {
-				resources[k] = q
-			}
-		}
-		for k, q := range pods.terminating {
-			value := resources[k]
-			value.Add(q)
-			resources[k] = value
-		}
-		if !hasServingResources(resources) {
+		resources, allocation := pods.resources(reservation.resources)
+		if len(resources) == 0 {
 			continue
 		}
-		allocated := len(pods.active)+len(pods.terminating) > 0
+		allocated := len(allocation) > 0
 		jobs = append(jobs, WorkloadReservation{
 			ID: key, Kind: kthena.ServingKind, UserID: reservation.userID, AccountID: reservation.accountID,
 			Queue: reservation.queue, Occupied: true, Running: allocated, Inqueue: !allocated, Resources: resources,
@@ -188,11 +154,48 @@ func mergeServingReservations(
 	return jobs
 }
 
-func hasServingResources(resources corev1.ResourceList) bool {
-	for _, q := range resources {
-		if q.Sign() > 0 {
-			return true
+// ServingAdmittedResources returns requested capacity already admitted by Volcano.
+func ServingAdmittedResources(
+	obj *unstructured.Unstructured, groupRequests corev1.ResourceList, groups []scheduling.PodGroup,
+) corev1.ResourceList {
+	result := corev1.ResourceList{}
+	for i := range groups {
+		group := &groups[i]
+		if kthena.IsDesiredPodGroup(obj, group) && utils.IsPodGroupAdmitted(group.Status.Phase) {
+			result = utils.SumResources(result, groupRequests)
 		}
 	}
-	return false
+	return result
+}
+
+// ServingResources returns quota occupancy and actual node allocation for a deployment.
+func ServingResources(admitted corev1.ResourceList, pods []*corev1.Pod) (quota, allocated corev1.ResourceList) {
+	usage := servingPodUsage{active: corev1.ResourceList{}, terminating: corev1.ResourceList{}}
+	for _, pod := range pods {
+		if kthena.PodConsumesResources(pod) {
+			usage.add(pod)
+		}
+	}
+	return usage.resources(admitted)
+}
+
+func (p *servingPodUsage) add(pod *corev1.Pod) {
+	if pod.DeletionTimestamp.IsZero() {
+		p.active = utils.SumResources(p.active, kthena.PodRequests(&pod.Spec))
+	} else {
+		p.terminating = utils.SumResources(p.terminating, kthena.PodRequests(&pod.Spec))
+	}
+}
+
+func (p *servingPodUsage) resources(admitted corev1.ResourceList) (quota, allocated corev1.ResourceList) {
+	quota = corev1.ResourceList{}
+	for k, q := range admitted {
+		quota[k] = q
+	}
+	for k, q := range p.active {
+		if value := quota[k]; q.Cmp(value) > 0 {
+			quota[k] = q
+		}
+	}
+	return utils.SumResources(quota, p.terminating), utils.SumResources(p.active, p.terminating)
 }

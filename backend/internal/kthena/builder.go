@@ -57,6 +57,9 @@ func BuildModelServing(req *domain.DeploymentSpec, token *Placement, namespace s
 	annotations[EngineAnnotation] = EngineVLLM
 	annotations[LayoutAnnotation] = LayoutCombined
 	annotations[ModelAnnotation] = req.ServedModel
+	if req.MaxRuntimeMinutes > 0 {
+		annotations[MaxRuntimeAnnotation] = strconv.FormatInt(req.MaxRuntimeMinutes, 10)
+	}
 	obj.SetAnnotations(annotations)
 
 	roles := make([]any, 0, len(req.Topology.Roles))
@@ -149,11 +152,11 @@ func buildKthenaModelStorage(req *domain.DeploymentSpec) (volume, mount map[stri
 		return nil, nil, bizerr.BadRequest.ParameterError.New("authorized model storage is required")
 	}
 	return map[string]any{
-		"name":                  "model-cache",
-		"persistentVolumeClaim": map[string]any{"claimName": req.ModelPVC, "readOnly": true},
-	}, map[string]any{
-		"name": "model-cache", "mountPath": ModelMountPath, "subPath": req.ModelSubPath, "readOnly": true,
-	}, nil
+			"name":                  "model-cache",
+			"persistentVolumeClaim": map[string]any{"claimName": req.ModelPVC, "readOnly": true},
+		}, map[string]any{
+			"name": "model-cache", "mountPath": ModelMountPath, "subPath": req.ModelSubPath, "readOnly": true,
+		}, nil
 }
 
 const (

@@ -25,6 +25,7 @@ import { Route as AdminUsersRouteRouteImport } from './routes/admin/users/route'
 import { Route as AdminStorageRouteRouteImport } from './routes/admin/storage/route'
 import { Route as AdminStatisticsRouteRouteImport } from './routes/admin/statistics/route'
 import { Route as AdminJobsRouteRouteImport } from './routes/admin/jobs/route'
+import { Route as AdminInferenceServicesRouteRouteImport } from './routes/admin/inference-services/route'
 import { Route as AdminGpuAnalysisRouteRouteImport } from './routes/admin/gpu-analysis/route'
 import { Route as AdminDataRouteRouteImport } from './routes/admin/data/route'
 import { Route as AdminAccountsRouteRouteImport } from './routes/admin/accounts/route'
@@ -39,6 +40,7 @@ import { Route as AdminStatisticsIndexRouteImport } from './routes/admin/statist
 import { Route as AdminOperationLogsIndexRouteImport } from './routes/admin/operation-logs/index'
 import { Route as AdminMoreIndexRouteImport } from './routes/admin/more/index'
 import { Route as AdminJobsIndexRouteImport } from './routes/admin/jobs/index'
+import { Route as AdminInferenceServicesIndexRouteImport } from './routes/admin/inference-services/index'
 import { Route as AdminGpuAnalysisIndexRouteImport } from './routes/admin/gpu-analysis/index'
 import { Route as AdminDataIndexRouteImport } from './routes/admin/data/index'
 import { Route as AdminCronjobsIndexRouteImport } from './routes/admin/cronjobs/index'
@@ -63,6 +65,7 @@ import { Route as AdminMonitorNetworkRouteImport } from './routes/admin/monitor/
 import { Route as AdminMonitorIdleRouteImport } from './routes/admin/monitor/idle'
 import { Route as AdminMonitorGpuRouteImport } from './routes/admin/monitor/gpu'
 import { Route as AdminJobsNameRouteImport } from './routes/admin/jobs/$name'
+import { Route as AdminInferenceServicesIdRouteImport } from './routes/admin/inference-services/$id'
 import { Route as AdminFilesSplatRouteImport } from './routes/admin/files/$'
 import { Route as AdminDataIdleRouteImport } from './routes/admin/data/idle'
 import { Route as AdminDataIdRouteImport } from './routes/admin/data/$id'
@@ -199,6 +202,12 @@ const AdminJobsRouteRoute = AdminJobsRouteRouteImport.update({
   path: '/jobs',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminInferenceServicesRouteRoute =
+  AdminInferenceServicesRouteRouteImport.update({
+    id: '/inference-services',
+    path: '/inference-services',
+    getParentRoute: () => AdminRouteRoute,
+  } as any)
 const AdminGpuAnalysisRouteRoute = AdminGpuAnalysisRouteRouteImport.update({
   id: '/gpu-analysis',
   path: '/gpu-analysis',
@@ -270,6 +279,12 @@ const AdminJobsIndexRoute = AdminJobsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminJobsRouteRoute,
 } as any)
+const AdminInferenceServicesIndexRoute =
+  AdminInferenceServicesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AdminInferenceServicesRouteRoute,
+  } as any)
 const AdminGpuAnalysisIndexRoute = AdminGpuAnalysisIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -391,6 +406,12 @@ const AdminJobsNameRoute = AdminJobsNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => AdminJobsRouteRoute,
 } as any)
+const AdminInferenceServicesIdRoute =
+  AdminInferenceServicesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => AdminInferenceServicesRouteRoute,
+  } as any)
 const AdminFilesSplatRoute = AdminFilesSplatRouteImport.update({
   id: '/files/$',
   path: '/files/$',
@@ -683,6 +704,7 @@ export interface FileRoutesByFullPath {
   '/admin/accounts': typeof AdminAccountsRouteRouteWithChildren
   '/admin/data': typeof AdminDataRouteRouteWithChildren
   '/admin/gpu-analysis': typeof AdminGpuAnalysisRouteRouteWithChildren
+  '/admin/inference-services': typeof AdminInferenceServicesRouteRouteWithChildren
   '/admin/jobs': typeof AdminJobsRouteRouteWithChildren
   '/admin/statistics': typeof AdminStatisticsRouteRouteWithChildren
   '/admin/storage': typeof AdminStorageRouteRouteWithChildren
@@ -711,6 +733,7 @@ export interface FileRoutesByFullPath {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -735,6 +758,7 @@ export interface FileRoutesByFullPath {
   '/admin/cronjobs': typeof AdminCronjobsIndexRoute
   '/admin/data/': typeof AdminDataIndexRoute
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services/': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
@@ -798,6 +822,7 @@ export interface FileRoutesByTo {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -822,6 +847,7 @@ export interface FileRoutesByTo {
   '/admin/cronjobs': typeof AdminCronjobsIndexRoute
   '/admin/data': typeof AdminDataIndexRoute
   '/admin/gpu-analysis': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
@@ -881,6 +907,7 @@ export interface FileRoutesById {
   '/admin/accounts': typeof AdminAccountsRouteRouteWithChildren
   '/admin/data': typeof AdminDataRouteRouteWithChildren
   '/admin/gpu-analysis': typeof AdminGpuAnalysisRouteRouteWithChildren
+  '/admin/inference-services': typeof AdminInferenceServicesRouteRouteWithChildren
   '/admin/jobs': typeof AdminJobsRouteRouteWithChildren
   '/admin/statistics': typeof AdminStatisticsRouteRouteWithChildren
   '/admin/storage': typeof AdminStorageRouteRouteWithChildren
@@ -909,6 +936,7 @@ export interface FileRoutesById {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -933,6 +961,7 @@ export interface FileRoutesById {
   '/admin/cronjobs/': typeof AdminCronjobsIndexRoute
   '/admin/data/': typeof AdminDataIndexRoute
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services/': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more/': typeof AdminMoreIndexRoute
   '/admin/operation-logs/': typeof AdminOperationLogsIndexRoute
@@ -993,6 +1022,7 @@ export interface FileRouteTypes {
     | '/admin/accounts'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/statistics'
     | '/admin/storage'
@@ -1021,6 +1051,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -1045,6 +1076,7 @@ export interface FileRouteTypes {
     | '/admin/cronjobs'
     | '/admin/data/'
     | '/admin/gpu-analysis/'
+    | '/admin/inference-services/'
     | '/admin/jobs/'
     | '/admin/more'
     | '/admin/operation-logs'
@@ -1108,6 +1140,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -1132,6 +1165,7 @@ export interface FileRouteTypes {
     | '/admin/cronjobs'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/more'
     | '/admin/operation-logs'
@@ -1190,6 +1224,7 @@ export interface FileRouteTypes {
     | '/admin/accounts'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/statistics'
     | '/admin/storage'
@@ -1218,6 +1253,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -1242,6 +1278,7 @@ export interface FileRouteTypes {
     | '/admin/cronjobs/'
     | '/admin/data/'
     | '/admin/gpu-analysis/'
+    | '/admin/inference-services/'
     | '/admin/jobs/'
     | '/admin/more/'
     | '/admin/operation-logs/'
@@ -1417,6 +1454,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminJobsRouteRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/inference-services': {
+      id: '/admin/inference-services'
+      path: '/inference-services'
+      fullPath: '/admin/inference-services'
+      preLoaderRoute: typeof AdminInferenceServicesRouteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/gpu-analysis': {
       id: '/admin/gpu-analysis'
       path: '/gpu-analysis'
@@ -1514,6 +1558,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/jobs/'
       preLoaderRoute: typeof AdminJobsIndexRouteImport
       parentRoute: typeof AdminJobsRouteRoute
+    }
+    '/admin/inference-services/': {
+      id: '/admin/inference-services/'
+      path: '/'
+      fullPath: '/admin/inference-services/'
+      preLoaderRoute: typeof AdminInferenceServicesIndexRouteImport
+      parentRoute: typeof AdminInferenceServicesRouteRoute
     }
     '/admin/gpu-analysis/': {
       id: '/admin/gpu-analysis/'
@@ -1682,6 +1733,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/jobs/$name'
       preLoaderRoute: typeof AdminJobsNameRouteImport
       parentRoute: typeof AdminJobsRouteRoute
+    }
+    '/admin/inference-services/$id': {
+      id: '/admin/inference-services/$id'
+      path: '/$id'
+      fullPath: '/admin/inference-services/$id'
+      preLoaderRoute: typeof AdminInferenceServicesIdRouteImport
+      parentRoute: typeof AdminInferenceServicesRouteRoute
     }
     '/admin/files/$': {
       id: '/admin/files/$'
@@ -2106,6 +2164,22 @@ const AdminGpuAnalysisRouteRouteWithChildren =
     AdminGpuAnalysisRouteRouteChildren,
   )
 
+interface AdminInferenceServicesRouteRouteChildren {
+  AdminInferenceServicesIdRoute: typeof AdminInferenceServicesIdRoute
+  AdminInferenceServicesIndexRoute: typeof AdminInferenceServicesIndexRoute
+}
+
+const AdminInferenceServicesRouteRouteChildren: AdminInferenceServicesRouteRouteChildren =
+  {
+    AdminInferenceServicesIdRoute: AdminInferenceServicesIdRoute,
+    AdminInferenceServicesIndexRoute: AdminInferenceServicesIndexRoute,
+  }
+
+const AdminInferenceServicesRouteRouteWithChildren =
+  AdminInferenceServicesRouteRoute._addFileChildren(
+    AdminInferenceServicesRouteRouteChildren,
+  )
+
 interface AdminJobsRouteRouteChildren {
   AdminJobsNameRoute: typeof AdminJobsNameRoute
   AdminJobsIndexRoute: typeof AdminJobsIndexRoute
@@ -2218,6 +2292,7 @@ interface AdminRouteRouteChildren {
   AdminAccountsRouteRoute: typeof AdminAccountsRouteRouteWithChildren
   AdminDataRouteRoute: typeof AdminDataRouteRouteWithChildren
   AdminGpuAnalysisRouteRoute: typeof AdminGpuAnalysisRouteRouteWithChildren
+  AdminInferenceServicesRouteRoute: typeof AdminInferenceServicesRouteRouteWithChildren
   AdminJobsRouteRoute: typeof AdminJobsRouteRouteWithChildren
   AdminStatisticsRouteRoute: typeof AdminStatisticsRouteRouteWithChildren
   AdminStorageRouteRoute: typeof AdminStorageRouteRouteWithChildren
@@ -2243,6 +2318,8 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAccountsRouteRoute: AdminAccountsRouteRouteWithChildren,
   AdminDataRouteRoute: AdminDataRouteRouteWithChildren,
   AdminGpuAnalysisRouteRoute: AdminGpuAnalysisRouteRouteWithChildren,
+  AdminInferenceServicesRouteRoute:
+    AdminInferenceServicesRouteRouteWithChildren,
   AdminJobsRouteRoute: AdminJobsRouteRouteWithChildren,
   AdminStatisticsRouteRoute: AdminStatisticsRouteRouteWithChildren,
   AdminStorageRouteRoute: AdminStorageRouteRouteWithChildren,

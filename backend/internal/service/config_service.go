@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -435,33 +436,43 @@ func (s *ConfigService) IsGpuAnalysisEnabled(ctx context.Context) bool {
 	return enabled
 }
 
-// IsKthenaInferenceEnabled reports whether users can access Kthena model
-// deployment APIs. Missing, malformed, or unreadable configuration is treated
-// as disabled so that the feature remains opt-in.
-func (s *ConfigService) IsKthenaInferenceEnabled(ctx context.Context) bool {
-	configs, err := s.getConfigs(ctx, model.ConfigKeyEnableKthenaInference)
-	if err != nil {
-		klog.Errorf("[ConfigService] get Kthena inference feature config failed: %v", err)
-		return false
-	}
-
-	enabled, err := strconv.ParseBool(configs[model.ConfigKeyEnableKthenaInference])
-	if err != nil {
-		if value := configs[model.ConfigKeyEnableKthenaInference]; value != "" {
-			klog.Warningf("[ConfigService] invalid Kthena inference feature config: %q", value)
-		}
-		return false
-	}
-	return enabled
+// KthenaInferencePolicy applies to new model deployments.
+type KthenaInferencePolicy struct {
+	Enabled           bool  `json:"enabled"`
+	MaxRuntimeMinutes int64 `json:"maxRuntimeMinutes"`
 }
 
-// SetKthenaInferenceEnabled updates the opt-in switch for Kthena model
-// deployment. updateConfigs also creates the key for installations that were
-// initialized before this switch was introduced.
-func (s *ConfigService) SetKthenaInferenceEnabled(ctx context.Context, enabled bool) error {
-	return s.updateConfigs(ctx, map[string]string{
-		model.ConfigKeyEnableKthenaInference: strconv.FormatBool(enabled),
-	})
+const MaxServingRuntimeMinutes = math.MaxInt64 / int64(time.Minute)
+
+// GetKthenaInferencePolicy returns the creation switch and optional runtime cap.
+func (s *ConfigService) GetKthenaInferencePolicy(ctx context.Context) (KthenaInferencePolicy, error) {
+	values, err := s.getConfigs(ctx, model.ConfigKeyEnableKthenaInference, model.ConfigKeyServingMaxRuntimeMinutes)
+	if err != nil {
+		return KthenaInferencePolicy{}, err
+	}
+	var policy KthenaInferencePolicy
+	if value := values[model.ConfigKeyEnableKthenaInference]; value != "" {
+		policy.Enabled, err = strconv.ParseBool(value)
+		if err != nil {
+			return KthenaInferencePolicy{}, bizerr.Internal.ServiceError.Wrap(err, "invalid model deployment switch")
+		}
+	}
+	if value := values[model.ConfigKeyServingMaxRuntimeMinutes]; value != "" {
+		policy.MaxRuntimeMinutes, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || policy.MaxRuntimeMinutes < 0 || policy.MaxRuntimeMinutes > MaxServingRuntimeMinutes {
+			return KthenaInferencePolicy{}, bizerr.Internal.ServiceError.New("invalid maximum model deployment runtime")
+		}
+	}
+	return policy, nil
+}
+
+// SetKthenaInferencePolicy updates the creation policy atomically.
+func (s *ConfigService) SetKthenaInferencePolicy(ctx context.Context, enabled bool, maximum *int64) error {
+	updates := map[string]string{model.ConfigKeyEnableKthenaInference: strconv.FormatBool(enabled)}
+	if maximum != nil {
+		updates[model.ConfigKeyServingMaxRuntimeMinutes] = strconv.FormatInt(*maximum, 10)
+	}
+	return s.updateConfigs(ctx, updates)
 }
 
 // ResetLLMConfig 重置 LLM 配置并关闭 GPU 分析

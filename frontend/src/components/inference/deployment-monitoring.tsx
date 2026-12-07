@@ -20,18 +20,26 @@ import { type KthenaPod, apiKthenaPodMetrics } from '@/services/api/inference'
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
-export function DeploymentMonitoring({ id, pods }: { id: string; pods: KthenaPod[] }) {
+export function DeploymentMonitoring({
+  id,
+  pods,
+  admin = false,
+}: {
+  id: string
+  pods: KthenaPod[]
+  admin?: boolean
+}) {
   const { t, i18n } = useTranslation()
-  const keys = useInferenceKeys()
+  const keys = useInferenceKeys(admin)
   const [selectedUID, setSelectedUID] = useState('')
   const scheduled = pods.filter((pod) => pod.nodeName)
   const pod = scheduled.find((item) => item.uid === selectedUID) ?? scheduled[0]
   const podName = pod?.name ?? ''
   const podUID = pod?.uid ?? ''
   const query = useQuery({
-    queryKey: [...keys.detail(id), 'metrics', podName, podUID],
-    queryFn: async ({ signal }) =>
-      (await apiKthenaPodMetrics(id, { name: podName, uid: podUID }, signal)).data,
+    queryKey: [...keys.detail(id), 'metrics', podName, podUID] as const,
+    queryFn: async ({ queryKey: [, admin], signal }) =>
+      (await apiKthenaPodMetrics(id, { name: podName, uid: podUID }, signal, admin)).data,
     enabled: !!podUID,
     staleTime: 60_000,
   })

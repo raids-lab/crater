@@ -33,17 +33,33 @@ const (
 )
 
 type KthenaServiceResp struct {
-	ID                 string                         `json:"id"`
-	PlatformModelID    uint                           `json:"platformModelId"`
-	Name               string                         `json:"name"`
-	Namespace          string                         `json:"namespace"`
-	Owner              string                         `json:"owner"`
-	UserInfo           model.UserInfo                 `json:"userInfo"`
-	ServedModel        string                         `json:"servedModel"`
-	Queue              string                         `json:"queue"`
-	Phase              string                         `json:"phase"`
+	MaxRuntimeMinutes int64          `json:"maxRuntimeMinutes"`
+	RuntimeStartedAt  string         `json:"runtimeStartedAt,omitempty"`
+	RuntimeDeadline   string         `json:"runtimeDeadline,omitempty"`
+	StopRequestedAt   string         `json:"stopRequestedAt,omitempty"`
+	StopActor         string         `json:"stopActor,omitempty"`
+	StopReason        StopReason     `json:"stopReason,omitempty"`
+	Shareable         bool           `json:"shareable"`
+	Shared            bool           `json:"shared"`
+	ID                string         `json:"id"`
+	PlatformModelID   uint           `json:"platformModelId"`
+	Name              string         `json:"name"`
+	Namespace         string         `json:"namespace"`
+	Owner             string         `json:"owner"`
+	UserInfo          model.UserInfo `json:"userInfo"`
+	ServedModel       string         `json:"servedModel"`
+	Queue             string         `json:"queue"`
+	Phase             string         `json:"phase"`
+	UserID            uint           `json:"-"`
+	AccountID         uint           `json:"-"`
+	Account           string         `json:"-"`
+	Nodes             []string       `json:"-"`
+
 	DesiredReplicas    int64                          `json:"desiredReplicas"`
 	ReadyReplicas      *int64                         `json:"readyReplicas,omitempty"`
+	QuotaResources     corev1.ResourceList            `json:"quotaResources"`
+	AllocatedResources corev1.ResourceList            `json:"allocatedResources"`
+	Admitted           bool                           `json:"admitted"`
 	TotalResources     corev1.ResourceList            `json:"totalResources"`
 	InstanceResources  corev1.ResourceList            `json:"instanceResources,omitempty"`
 	Configuration      *KthenaConfiguration           `json:"configuration,omitempty"`

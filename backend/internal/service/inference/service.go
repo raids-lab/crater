@@ -55,3 +55,11 @@ func New(o *Options) *Service {
 		metrics:       o.Metrics,
 	}
 }
+
+// reader reads current deployment identity and authorization from the API server.
+func (s *Service) reader() client.Reader {
+	if s.apiReader != nil {
+		return s.apiReader
+	}
+	return s.client
+}

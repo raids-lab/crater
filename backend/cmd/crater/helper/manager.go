@@ -107,6 +107,7 @@ func (ms *ManagerSetup) SetupCustomCRDAddon(
 		return err
 	}
 
+	registerConfig.Deployments = handler.NewInferenceService(registerConfig)
 	if err := mgr.Add(handler.NewKthenaReconciler(registerConfig)); err != nil {
 		return err
 	}

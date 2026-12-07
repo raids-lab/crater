@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/raids-lab/crater/internal/service/inference"
 
@@ -25,12 +26,12 @@ func init() {
 type KthenaMgr struct{ deployments *inference.Service }
 
 func NewKthenaMgr(conf *RegisterConfig) Manager {
-	return &KthenaMgr{deployments: newInferenceService(conf)}
+	return &KthenaMgr{deployments: conf.Deployments}
 }
 func NewKthenaReconciler(conf *RegisterConfig) *inference.KthenaReconciler {
-	return inference.NewReconciler(newInferenceService(conf))
+	return inference.NewReconciler(conf.Deployments)
 }
-func newInferenceService(conf *RegisterConfig) *inference.Service {
+func NewInferenceService(conf *RegisterConfig) *inference.Service {
 	return inference.New(&inference.Options{
 		Client:        conf.Client,
 		APIReader:     conf.APIReader,
@@ -47,8 +48,9 @@ func (mgr *KthenaMgr) RegisterPublic(_ *gin.RouterGroup) {}
 
 func (mgr *KthenaMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("status", mgr.UserKthenaStatus)
+	g.GET("shared-services", mgr.UserListSharedKthenaServices)
 	services := g.Group("inference-services")
-	services.POST("", mgr.requireKthenaInferenceEnabled, mgr.UserCreateKthenaService)
+	services.POST("", mgr.UserCreateKthenaService)
 	services.GET("", mgr.UserListKthenaServices)
 	services.GET(":id", mgr.UserGetKthenaService)
 	services.GET(":id/events", mgr.UserKthenaEvents)
@@ -70,16 +72,9 @@ func (mgr *KthenaMgr) RegisterAdmin(g *gin.RouterGroup) {
 	services.GET(":id/pods/:pod/metrics", mgr.AdminKthenaPodMetrics)
 	services.GET(":id/pods/:pod/containers/:container/log", mgr.AdminKthenaPodLog)
 	services.GET(":id/pods/:pod/containers/:container/log/stream", mgr.AdminKthenaPodLogStream)
+	services.POST(":id/stop", mgr.AdminStopKthenaService)
+	services.PUT(":id/sharing", mgr.AdminSetKthenaSharing)
 	services.DELETE(":id", mgr.AdminDeleteKthenaService)
-}
-
-func (mgr *KthenaMgr) requireKthenaInferenceEnabled(c *gin.Context) {
-	if !mgr.deployments.Enabled(c.Request.Context()) {
-		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("Kthena inference feature is disabled"))
-		c.Abort()
-		return
-	}
-	c.Next()
 }
 
 // UserCreateKthenaService godoc
@@ -93,6 +88,7 @@ func (mgr *KthenaMgr) requireKthenaInferenceEnabled(c *gin.Context) {
 //	@Param			request	body		SingleNodeServingRequest	true	"Create inference service request"
 //	@Success		200		{object}	resputil.Response[inference.ServingCreation]
 //	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
+//	@Failure		403		{object}	resputil.Response[any]	"Deployment creation grant required"
 //	@Failure		409		{object}	resputil.Response[any]	"Creation disabled, prerequisites unavailable, or name already in use"
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/kthena/inference-services [post]
@@ -202,11 +198,28 @@ func (mgr *KthenaMgr) AdminGetKthenaService(c *gin.Context) {
 //	@Failure		500		{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/kthena/inference-services/{id}/stop [post]
 func (mgr *KthenaMgr) UserStopKthenaService(c *gin.Context) {
-	obj, ok := mgr.loadKthenaService(c, false)
+	mgr.stopKthenaService(c, false, inference.StopByOwner)
+}
+
+// AdminStopKthenaService godoc
+//
+//	@Summary	Stop any inference deployment
+//	@Tags		kthena
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Deployment UUID"
+//	@Success	200	{object}	resputil.Response[string]
+//	@Router		/v1/admin/kthena/inference-services/{id}/stop [post]
+func (mgr *KthenaMgr) AdminStopKthenaService(c *gin.Context) {
+	mgr.stopKthenaService(c, true, inference.StopByAdmin)
+}
+
+func (mgr *KthenaMgr) stopKthenaService(c *gin.Context, admin bool, reason inference.StopReason) {
+	obj, ok := mgr.loadKthenaService(c, admin)
 	if !ok {
 		return
 	}
-	if err := mgr.deployments.Stop(c.Request.Context(), obj); err != nil {
+	actor := strconv.FormatUint(uint64(util.GetToken(c).UserID), 10)
+	if err := mgr.deployments.Stop(c.Request.Context(), obj, actor, reason); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
@@ -439,4 +452,20 @@ func (mgr *KthenaMgr) UserKthenaStatistics(c *gin.Context) {
 //	@Router		/v1/admin/kthena/inference-services/{id}/statistics [get]
 func (mgr *KthenaMgr) AdminKthenaStatistics(c *gin.Context) {
 	mgr.kthenaStatistics(c, true)
+}
+
+// UserListSharedKthenaServices godoc
+//
+//	@Summary	List callable deployments in the public resource account
+//	@Tags		kthena
+//	@Security	Bearer
+//	@Success	200	{object}	resputil.Response[[]inference.CallableDeployment]
+//	@Router		/v1/kthena/shared-services [get]
+func (mgr *KthenaMgr) UserListSharedKthenaServices(c *gin.Context) {
+	items, err := mgr.deployments.ListShared(c.Request.Context(), util.GetToken(c))
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "list shared deployments failed"))
+		return
+	}
+	resputil.Success(c, items)
 }

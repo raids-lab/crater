@@ -25,10 +25,15 @@ import { toast } from 'sonner'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
+import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
 import NodeBadges from '@/components/badge/node-badges'
 import ResourceBadges from '@/components/badge/resource-badges'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import {
+  DeploymentNameLink,
+  DeploymentResourceSummary,
+} from '@/components/inference/deployment-summary'
 import { jobClientColumn } from '@/components/job/job-client-column'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
@@ -107,9 +112,13 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
     )?.[0] ?? 7
   )
 
+  const params = {
+    ...tableState.params,
+    filters: { ...tableState.params.filters, include_deployments: ['true'] },
+  }
   const vcjobQuery = useQuery({
-    queryKey: buildRemoteQueryKey('admin-jobs', tableState.params),
-    queryFn: async ({ signal }) => (await apiAdminGetJobList(tableState.params, signal)).data,
+    queryKey: buildRemoteQueryKey('admin-jobs', params),
+    queryFn: async ({ signal }) => (await apiAdminGetJobList(params, signal)).data,
     placeholderData: keepPreviousData,
   })
   const [selectedJobs, setSelectedJobs, checkLockTargets] = useRemoteRowAction(
@@ -121,8 +130,8 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
     }
   )
   const facetsQuery = useQuery({
-    queryKey: buildFacetQueryKey('admin-jobs', tableState.params),
-    queryFn: async ({ signal }) => (await apiAdminGetJobFacets(tableState.params, signal)).data,
+    queryKey: buildFacetQueryKey('admin-jobs', params),
+    queryFn: async ({ signal }) => (await apiAdminGetJobFacets(params, signal)).data,
   })
   const toolbarConfig = { ...getRemoteJobToolbarConfig(facetsQuery.data), getHeader }
 
@@ -190,7 +199,12 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={getHeader('jobName')} />
         ),
-        cell: ({ row }) => <JobNameCell jobInfo={row.original} />,
+        cell: ({ row }) =>
+          row.original.deployment ? (
+            <DeploymentNameLink id={row.original.deployment.id} name={row.original.name} admin />
+          ) : (
+            <JobNameCell jobInfo={row.original} />
+          ),
       },
       {
         accessorKey: 'owner',
@@ -225,7 +239,11 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         ),
         cell: ({ row }) => {
           const resources = row.getValue<Record<string, string> | undefined>('resources')
-          return <ResourceBadges resources={resources} />
+          return row.original.deployment ? (
+            <DeploymentResourceSummary requested={resources} {...row.original.deployment} />
+          ) : (
+            <ResourceBadges resources={resources} />
+          )
         },
       },
       ...(billingVisible
@@ -233,7 +251,12 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) =>
+                row.original.deployment ? (
+                  '—'
+                ) : (
+                  <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />
+                ),
             } as ColumnDef<JobTableRow>,
           ]
         : []),
@@ -244,6 +267,8 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
           <DataTableColumnHeader column={column} title={getHeader('status')} />
         ),
         cell: ({ row }) => {
+          if (row.original.deployment)
+            return <KthenaStatusBadge service={row.original.deployment} />
           return (
             <JobPhaseLabel
               jobPhase={row.getValue<JobPhase>('status')}
@@ -290,6 +315,7 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         enableHiding: false,
         cell: ({ row }) => {
           const jobInfo = row.original
+          if (jobInfo.deployment) return null
           return (
             <JobActionsMenu
               jobInfo={jobInfo}
@@ -317,7 +343,7 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         query={vcjobQuery}
         state={tableState}
         columns={vcjobColumns}
-        getRowId={(row) => row.jobName}
+        getRowId={(row) => row.deployment?.id ?? row.jobName}
         toolbarConfig={toolbarConfig}
         multipleHandlers={[
           {

@@ -1295,6 +1295,18 @@ definitions:
       msg:
         type: string
     type: object
+  ? github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_CallableDeployment
+  : properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.CallableDeployment'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent:
     properties:
       code:
@@ -1665,6 +1677,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_KthenaInferencePolicy:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.KthenaInferencePolicy'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult:
     properties:
       code:
@@ -1912,16 +1934,6 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.JobResourceSummaryResp'
-      msg:
-        type: string
-    type: object
-  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp:
-    properties:
-      code:
-        description: 依然保持 int (ErrorCode) 类型
-        type: integer
-      data:
-        $ref: '#/definitions/internal_handler.KthenaInferenceStatusResp'
       msg:
         type: string
     type: object
@@ -2517,6 +2529,13 @@ definitions:
       run:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun'
     type: object
+  github_com_raids-lab_crater_internal_service.KthenaInferencePolicy:
+    properties:
+      enabled:
+        type: boolean
+      maxRuntimeMinutes:
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_service.LLMConfigSource:
     enum:
     - personal
@@ -2579,6 +2598,19 @@ definitions:
     properties:
       containerSysAdminEnabled:
         type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service_inference.CallableDeployment:
+    properties:
+      endpoint:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      phase:
+        type: string
+      servedModel:
+        type: string
     type: object
   github_com_raids-lab_crater_internal_service_inference.KthenaAccess:
     properties:
@@ -2747,25 +2779,10 @@ definitions:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole'
         type: array
     type: object
-  github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeInstance:
-    properties:
-      name:
-        type: string
-      podNames:
-        items:
-          type: string
-        type: array
-      ready:
-        type: boolean
-    type: object
   github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole:
     properties:
       desiredInstances:
         type: integer
-      instances:
-        items:
-          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeInstance'
-        type: array
       name:
         type: string
       readyInstances:
@@ -2775,6 +2792,10 @@ definitions:
     properties:
       access:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaAccess'
+      admitted:
+        type: boolean
+      allocatedResources:
+        $ref: '#/definitions/v1.ResourceList'
       configuration:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration'
       createdAt:
@@ -2793,6 +2814,8 @@ definitions:
         type: string
       instanceResources:
         $ref: '#/definitions/v1.ResourceList'
+      maxRuntimeMinutes:
+        type: integer
       name:
         type: string
       namespace:
@@ -2809,13 +2832,29 @@ definitions:
         type: array
       queue:
         type: string
+      quotaResources:
+        $ref: '#/definitions/v1.ResourceList'
       readyReplicas:
         type: integer
+      runtimeDeadline:
+        type: string
       runtimeGroups:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeGroup'
         type: array
+      runtimeStartedAt:
+        type: string
       servedModel:
+        type: string
+      shareable:
+        type: boolean
+      shared:
+        type: boolean
+      stopActor:
+        type: string
+      stopReason:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.StopReason'
+      stopRequestedAt:
         type: string
       totalResources:
         $ref: '#/definitions/v1.ResourceList'
@@ -2831,15 +2870,31 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service_inference.ServingStatus:
     properties:
+      canCreate:
+        type: boolean
       enabled:
         type: boolean
       hasDeployments:
         type: boolean
+      hasSharedDeployments:
+        type: boolean
+      maxRuntimeMinutes:
+        type: integer
       supportedGpuModels:
         items:
           type: string
         type: array
     type: object
+  github_com_raids-lab_crater_internal_service_inference.StopReason:
+    enum:
+    - owner
+    - administrator
+    - runtime_limit
+    type: string
+    x-enum-varnames:
+    - StopByOwner
+    - StopByAdmin
+    - StopExpired
   github_com_raids-lab_crater_internal_service_vcjob.ForwardType:
     enum:
     - 0
@@ -3334,6 +3389,8 @@ definitions:
         type: string
       identity:
         type: string
+      modelDeploymentEnabled:
+        type: boolean
       nickname:
         type: string
       phone:
@@ -3784,10 +3841,12 @@ definitions:
       userInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
     type: object
-  internal_handler.KthenaInferenceStatusResp:
+  internal_handler.KthenaSharingRequest:
     properties:
-      enabled:
+      shared:
         type: boolean
+    required:
+    - shared
     type: object
   internal_handler.LLMConfigResp:
     properties:
@@ -4181,6 +4240,9 @@ definitions:
     properties:
       enabled:
         type: boolean
+      maxRuntimeMinutes:
+        minimum: 0
+        type: integer
     required:
     - enabled
     type: object
@@ -4683,6 +4745,8 @@ definitions:
         type: integer
       lastLoginAt:
         type: string
+      modelDeploymentEnabled:
+        type: boolean
       name:
         description: 用户名称
         type: string
@@ -5554,6 +5618,19 @@ definitions:
       mountPath:
         type: string
     type: object
+  internal_handler_vcjob.DeploymentRow:
+    properties:
+      allocatedResources:
+        $ref: '#/definitions/v1.ResourceList'
+      canManage:
+        type: boolean
+      id:
+        type: string
+      phase:
+        type: string
+      quotaResources:
+        $ref: '#/definitions/v1.ResourceList'
+    type: object
   internal_handler_vcjob.Forward:
     properties:
       name:
@@ -5637,6 +5714,8 @@ definitions:
         type: string
       createdAt:
         type: string
+      deployment:
+        $ref: '#/definitions/internal_handler_vcjob.DeploymentRow'
       jobName:
         type: string
       jobType:
@@ -5698,6 +5777,8 @@ definitions:
         type: integer
       createdAt:
         type: string
+      deployment:
+        $ref: '#/definitions/internal_handler_vcjob.DeploymentRow'
       jobName:
         type: string
       jobType:
@@ -8641,6 +8722,30 @@ paths:
       summary: Read resource monitoring for a deployment Pod as admin
       tags:
       - kthena
+  /v1/admin/kthena/inference-services/{id}/sharing:
+    put:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Public account call access
+        in: body
+        name: sharing
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.KthenaSharingRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Set public account call access for a deployment
+      tags:
+      - kthena
   /v1/admin/kthena/inference-services/{id}/statistics:
     get:
       parameters:
@@ -8668,6 +8773,24 @@ paths:
       security:
       - Bearer: []
       summary: Read historical resource statistics for a completed deployment Pod
+      tags:
+      - kthena
+  /v1/admin/kthena/inference-services/{id}/stop:
+    post:
+      parameters:
+      - description: Deployment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Stop any inference deployment
       tags:
       - kthena
   /v1/admin/model-download/models/downloads:
@@ -10094,7 +10217,7 @@ paths:
         "200":
           description: 开关状态
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_KthenaInferenceStatusResp'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_KthenaInferencePolicy'
       security:
       - Bearer: []
       summary: 获取模型部署功能开关状态
@@ -10481,15 +10604,15 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update user attributes and optionally grant or revoke SYS_ADMIN
-        for subsequently created job containers.
+      description: Update user attributes and optional grants for job containers and
+        model deployment creation.
       parameters:
       - description: username
         in: path
         name: name
         required: true
         type: string
-      - description: User attributes and optional container permission
+      - description: User attributes and optional permissions
         in: body
         name: attributes
         required: true
@@ -10816,6 +10939,11 @@ paths:
       - VolcanoJob
   /v1/admin/vcjobs/queue:
     get:
+      parameters:
+      - description: Include waiting model deployments
+        in: query
+        name: include_deployments
+        type: boolean
       responses:
         "200":
           description: OK
@@ -12372,7 +12500,8 @@ paths:
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "409":
-          description: Dataset registration conflicts with storage reclaim or a concurrent update
+          description: Dataset registration conflicts with storage reclaim or a concurrent
+            update
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
@@ -13164,6 +13293,10 @@ paths:
           description: Request parameter error
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Deployment creation grant required
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "409":
           description: Creation disabled, prerequisites unavailable, or name already
             in use
@@ -13502,6 +13635,18 @@ paths:
       security:
       - Bearer: []
       summary: Stop inference service
+      tags:
+      - kthena
+  /v1/kthena/shared-services:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_CallableDeployment'
+      security:
+      - Bearer: []
+      summary: List callable deployments in the public resource account
       tags:
       - kthena
   /v1/kthena/status:
@@ -15999,6 +16144,10 @@ paths:
         in: query
         name: node
         type: string
+      - description: Include visible model deployments
+        in: query
+        name: include_deployments
+        type: boolean
       produces:
       - application/json
       responses:
@@ -16021,6 +16170,11 @@ paths:
       - VolcanoJob
   /v1/vcjobs/all/active-counts:
     get:
+      parameters:
+      - description: Include visible model deployments
+        in: query
+        name: include_deployments
+        type: boolean
       produces:
       - application/json
       responses:
@@ -16100,6 +16254,10 @@ paths:
         in: query
         name: node
         type: string
+      - description: Include model deployments in list facets
+        in: query
+        name: include_deployments
+        type: boolean
       produces:
       - application/json
       responses:
@@ -16259,6 +16417,10 @@ paths:
       - description: Limit to the signed-in user
         in: query
         name: mine
+        type: boolean
+      - description: Include waiting model deployments
+        in: query
+        name: include_deployments
         type: boolean
       responses:
         "200":

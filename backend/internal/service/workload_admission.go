@@ -10,7 +10,7 @@ import (
 
 // CheckWorkloadSubmission applies identity, billing and workload-count policy
 // before either a Volcano job or a ModelServing is submitted.
-func CheckWorkloadSubmission(ctx context.Context,
+func CheckWorkloadSubmission(ctx context.Context, db *query.Query,
 	bans *UserBanService,
 	billing *BillingService,
 	quota *QueueQuotaService,
@@ -27,7 +27,7 @@ func CheckWorkloadSubmission(ctx context.Context,
 		}
 	}
 	var jobs []*model.Job
-	if err := query.GetDB().WithContext(ctx).Model(&model.Job{}).
+	if err := db.DB().WithContext(ctx).Model(&model.Job{}).
 		Where("user_id = ? AND account_id = ? AND status IN ?",
 			userID,
 			accountID,

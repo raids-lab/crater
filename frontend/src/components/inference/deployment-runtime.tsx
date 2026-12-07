@@ -30,15 +30,17 @@ function PodStatus({ pod }: { pod: KthenaPod }) {
 
 export function DeploymentRuntime({
   service,
+  admin = false,
   updatedAt,
   refresh,
 }: {
   service: KthenaService
+  admin?: boolean
   updatedAt: number
   refresh: () => void
 }) {
   const { t } = useTranslation()
-  const keys = useInferenceKeys()
+  const keys = useInferenceKeys(admin)
   const [selectedUID, setSelectedUID] = useState('')
   const pods = service.pods ?? []
   const current = pods.find((pod) => pod.uid === selectedUID) ?? pods[0]
@@ -87,7 +89,7 @@ export function DeploymentRuntime({
       ))}
       {!current ? (
         state === 'suspended' || state === 'failed' ? (
-          <DeploymentHistory service={service} />
+          <DeploymentHistory service={service} admin={admin} />
         ) : (
           <NothingCore
             className="min-h-48 text-center"
@@ -130,7 +132,7 @@ export function DeploymentRuntime({
             key={current.uid}
             namespacedName={current}
             source={{
-              path: kthenaPodPath(service.id, current.name),
+              path: kthenaPodPath(service.id, current.name, admin),
               uid: current.uid,
               containers: current.containers.map((container) => ({
                 ...container,

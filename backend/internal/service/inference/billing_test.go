@@ -44,6 +44,11 @@ func TestKthenaServingMeterExcludesPendingAndCapsDeletion(t *testing.T) {
 	if resources.Cpu().String() != "2" {
 		t.Fatal("init budget was not accounted")
 	}
+	pod.Status.StartTime = nil
+	usage, err = servingPodUsage(pod, start.Add(time.Hour))
+	if err != nil || !usage.StartedAt.Equal(end) || !usage.ObservedUntil.Equal(end) {
+		t.Fatalf("Pod deleted before start time observation: %+v, %v", usage, err)
+	}
 }
 
 func TestKthenaMeterProtectsPodBeforeScheduling(t *testing.T) {

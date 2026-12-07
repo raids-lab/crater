@@ -137,6 +137,13 @@ jobs:
           test -n "$CRATER_TEST_POSTGRES_DSN"
           go test -v -gcflags="all=-N -l" -count=1 ./internal/service -run '^TestPostgres(Admission|Training|Serving)'
 
+      - name: Test mixed job and deployment pagination on PostgreSQL 16
+        env:
+          CRATER_PHASE_TEST_DATABASE: postgres
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
+        run: go test -count=1 ./internal/handler/vcjob -run '^TestPostgresDeploymentAndJobPagination$'
+
       - name: Test cleanup policies on PostgreSQL 16
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable

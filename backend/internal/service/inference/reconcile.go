@@ -58,10 +58,7 @@ func (mgr *Service) reconcileKthenaNetworking(ctx context.Context, serving *unst
 }
 
 func (mgr *Service) ensureKthenaNetworking(ctx context.Context, serving *unstructured.Unstructured, req *domain.DeploymentSpec) error {
-	reader := mgr.apiReader
-	if reader == nil {
-		reader = mgr.client
-	}
+	reader := mgr.reader()
 	for _, desired := range kthena.BuildNetworking(serving, req) {
 		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 			current := &unstructured.Unstructured{}

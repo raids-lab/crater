@@ -26,6 +26,7 @@ export interface IGpuAnalysisStatus {
 }
 
 export interface IKthenaInferenceStatus {
+  maxRuntimeMinutes: number
   enabled: boolean
 }
 
@@ -157,13 +158,16 @@ export const apiAdminSetGpuAnalysisStatus = (enable: boolean) =>
 export const apiGetKthenaInferenceStatus = () =>
   apiRequest(
     () =>
-      apiClient
-        .get('v1/kthena/status')
-        .json<
-          IResponse<
-            IKthenaInferenceStatus & { hasDeployments: boolean; supportedGpuModels?: string[] }
-          >
-        >(),
+      apiClient.get('v1/kthena/status').json<
+        IResponse<
+          IKthenaInferenceStatus & {
+            hasDeployments: boolean
+            hasSharedDeployments: boolean
+            canCreate: boolean
+            supportedGpuModels?: string[]
+          }
+        >
+      >(),
     undefined,
     'caller'
   )
@@ -173,8 +177,10 @@ export const apiAdminGetKthenaInferenceStatus = () =>
   apiV1Get<IResponse<IKthenaInferenceStatus>>('admin/system-config/kthena-inference')
 
 /** 管理员设置模型部署开关状态 */
-export const apiAdminSetKthenaInferenceStatus = (enabled: boolean) =>
-  apiV1Put<IResponse<string>>('admin/system-config/kthena-inference', { enabled })
+export const apiAdminSetKthenaInferenceStatus = (policy: {
+  enabled: boolean
+  maxRuntimeMinutes?: number
+}) => apiV1Put<IResponse<string>>('admin/system-config/kthena-inference', policy)
 
 /** 获取调度插件配置 */
 export const apiAdminGetSchedulerExtenderConfig = () =>

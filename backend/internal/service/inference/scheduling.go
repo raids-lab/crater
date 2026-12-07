@@ -54,7 +54,7 @@ func (mgr *Service) checkServingQueues(ctx context.Context, token util.JWTMessag
 }
 
 func (mgr *Service) checkServingQueue(ctx context.Context, token util.JWTMessage, queueName string, allowMissing bool) error {
-	queue, err := vcqueue.GetQueue(ctx, mgr.apiReader, queueName)
+	queue, err := vcqueue.GetQueue(ctx, mgr.reader(), queueName)
 	if apierrors.IsNotFound(err) && allowMissing && token.AccountID != model.DefaultAccountID {
 		return nil
 	}
@@ -76,14 +76,14 @@ func (mgr *Service) ensureKthenaAccountQueues(ctx context.Context, token util.JW
 		return nil
 	}
 	parent := vcqueue.GetAccountLogicQueueName(token.AccountID)
-	if _, err := vcqueue.GetQueue(ctx, mgr.apiReader, parent); apierrors.IsNotFound(err) {
+	if _, err := vcqueue.GetQueue(ctx, mgr.reader(), parent); apierrors.IsNotFound(err) {
 		if err := vcqueue.EnsureAccountQueueExists(ctx, mgr.client, token, token.AccountID); err != nil {
 			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference account queue failed")
 		}
 	} else if err != nil {
 		return bizerr.Internal.K8sServiceError.Wrap(err, "read inference account queue failed")
 	}
-	if _, err := vcqueue.GetQueue(ctx, mgr.apiReader, queueName); apierrors.IsNotFound(err) {
+	if _, err := vcqueue.GetQueue(ctx, mgr.reader(), queueName); apierrors.IsNotFound(err) {
 		if err := vcqueue.EnsureUserQueueExists(ctx, mgr.client, token, token.AccountID, token.UserID); err != nil {
 			return bizerr.Internal.K8sServiceError.Wrap(err, "ensure inference user queue failed")
 		}

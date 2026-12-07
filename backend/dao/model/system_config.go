@@ -16,8 +16,9 @@ const (
 	ConfigKeyLLMModelName = "LLM_MODEL_NAME"
 
 	// 功能开关配置键
-	ConfigKeyEnableGpuAnalysis     = "ENABLE_GPU_ANALYSIS"     // 值: "true" or "false"
-	ConfigKeyEnableKthenaInference = "ENABLE_KTHENA_INFERENCE" // 值: "true" or "false"
+	ConfigKeyEnableGpuAnalysis        = "ENABLE_GPU_ANALYSIS" // 值: "true" or "false"
+	ConfigKeyServingMaxRuntimeMinutes = "SERVING_MAX_RUNTIME_MINUTES"
+	ConfigKeyEnableKthenaInference    = "ENABLE_KTHENA_INFERENCE" // 值: "true" or "false"
 	// ConfigKeyUserApprovalRequired 控制新用户是否需要管理员审核，值为 "true" 或 "false"，默认 "false"。
 	ConfigKeyUserApprovalRequired = "USER_APPROVAL_REQUIRED"
 
@@ -59,6 +60,7 @@ var DefaultConfigKeys = []string{
 	ConfigKeyLLMModelName,
 	ConfigKeyEnableGpuAnalysis,
 	ConfigKeyEnableKthenaInference,
+	ConfigKeyServingMaxRuntimeMinutes,
 	ConfigKeyUserApprovalRequired,
 	ConfigKeyEnableBillingFeature,
 	ConfigKeyEnableBillingActive,

@@ -264,7 +264,7 @@ func TestKthenaNativeMissingRouteCannotReportReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Phase != kthenaPhaseProgressing {
+	if response.Phase != kthenaPhasePending || len(response.Diagnostics) == 0 {
 		t.Fatalf("phase without routing = %s", response.Phase)
 	}
 }

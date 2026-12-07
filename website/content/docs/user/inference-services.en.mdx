@@ -3,9 +3,9 @@ title: Model Deployments
 description: Deploy vLLM on a single node and invoke your model.
 ---
 
-After installing or verifying Kthena, an administrator can turn on **Allow new model deployments** in Crater system settings. The switch is off by default. [Install or reuse Kthena](../admin/deploy-on-cluster.mdx#29-kthena)
+After installing or verifying Kthena, enable **Allow new model deployments** in Crater system settings. In **User Management**, grant **Allow model deployment** to each user who can create a deployment. New installations and upgrades start with the grant off. [Install or reuse Kthena](../admin/deploy-on-cluster.mdx#29-kthena)
 
-If billing is enabled, resource usage is metered as it is for jobs.
+Deployments use the creator's Volcano queue, resource quota, and billing account at creation. Training and serving share the same quota. Crater records occupancy by Pod UID and settles billable intervals using the existing resource prices.
 
 1. In the portal, open **Model Deployments** and select **New model deployment**.
 2. Choose a vLLM-compatible model from the library. Enter a name and select CPU, memory, and GPUs. The deployment uses the current account's Volcano queue and quota.
@@ -13,7 +13,15 @@ If billing is enabled, resource usage is metered as it is for jobs.
 4. Select **Stop deployment** to stop accepting new inference requests and keep the deployment record. Crater releases resources and settles metered usage after the instance exits.
 5. Select **Delete** to remove the deployment record and its routes. You can also delete a stopped deployment.
 
-Administrators can disable new deployments. Existing deployments remain available in the portal.
+Pausing creation or revoking the grant affects new submissions. Creators can still invoke, stop, and delete their deployments. Platform administrators can inspect, stop, and delete deployments from the admin view.
+
+The creator can invoke the deployment by default. For public-account deployments, the platform administrator can enable calls from public-account members in the deployment details. Members switch to the public account and use their own Crater token under **Model Deployments → Shared services**. The shared list provides the name, model, status, and endpoint when ready. Management, logs, and configuration follow the existing management permissions. Revocation takes effect on later calls. Calls leave resource billing with the original deployment owner and account.
+
+## Waiting, allocation, and runtime limit
+
+The cluster job overview and account queue include deployments, including requests that are still waiting for a PodGroup. Resources distinguish requests, quota occupancy, and actual allocation. Startup and model loading can consume resources before the service is ready. After a stop request, actual allocation updates as Pods release their resources. Job submission history continues to use the existing job records.
+
+An administrator can set a maximum runtime for new deployments. The clock starts at resource assignment and includes model loading. The deployment retains its configured limit and deadline if a Pod is replaced. **Configuration** shows the effective limit, deadline, and stop reason. A limit of zero requires a manual stop.
 
 Each deployment has a permanent ID. The details URL and invocation endpoint use that ID. Deleting and recreating the same display name produces a new endpoint. The model library ID continues to identify the model, and each call receives an `X-Request-ID` response header.
 

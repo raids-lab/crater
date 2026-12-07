@@ -33,6 +33,7 @@ func newUser(db *gorm.DB, opts ...gen.DOOption) user {
 	_user.UpdatedAt = field.NewTime(tableName, "updated_at")
 	_user.DeletedAt = field.NewField(tableName, "deleted_at")
 	_user.ContainerSysAdminEnabled = field.NewBool(tableName, "container_sys_admin_enabled")
+	_user.ModelDeploymentEnabled = field.NewBool(tableName, "model_deployment_enabled")
 	_user.Name = field.NewString(tableName, "name")
 	_user.Nickname = field.NewString(tableName, "nickname")
 	_user.Password = field.NewString(tableName, "password")
@@ -73,6 +74,7 @@ type user struct {
 	UpdatedAt                field.Time
 	DeletedAt                field.Field
 	ContainerSysAdminEnabled field.Bool   // Container SYS_ADMIN grant
+	ModelDeploymentEnabled   field.Bool   // Model deployment creation grant
 	Name                     field.String // 用户名
 	Nickname                 field.String // 昵称
 	Password                 field.String // 密码
@@ -111,6 +113,7 @@ func (u *user) updateTableName(table string) *user {
 	u.UpdatedAt = field.NewTime(table, "updated_at")
 	u.DeletedAt = field.NewField(table, "deleted_at")
 	u.ContainerSysAdminEnabled = field.NewBool(table, "container_sys_admin_enabled")
+	u.ModelDeploymentEnabled = field.NewBool(table, "model_deployment_enabled")
 	u.Name = field.NewString(table, "name")
 	u.Nickname = field.NewString(table, "nickname")
 	u.Password = field.NewString(table, "password")
@@ -149,12 +152,13 @@ func (u *user) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (u *user) fillFieldMap() {
-	u.fieldMap = make(map[string]field.Expr, 20)
+	u.fieldMap = make(map[string]field.Expr, 22)
 	u.fieldMap["id"] = u.ID
 	u.fieldMap["created_at"] = u.CreatedAt
 	u.fieldMap["updated_at"] = u.UpdatedAt
 	u.fieldMap["deleted_at"] = u.DeletedAt
 	u.fieldMap["container_sys_admin_enabled"] = u.ContainerSysAdminEnabled
+	u.fieldMap["model_deployment_enabled"] = u.ModelDeploymentEnabled
 	u.fieldMap["name"] = u.Name
 	u.fieldMap["nickname"] = u.Nickname
 	u.fieldMap["password"] = u.Password

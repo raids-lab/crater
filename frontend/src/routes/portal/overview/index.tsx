@@ -26,12 +26,17 @@ import { Tabs, TabsContent } from '@/components/ui/tabs'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
+import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
 import NodeBadges from '@/components/badge/node-badges'
 import ResourceBadges from '@/components/badge/resource-badges'
 import DocsButton from '@/components/button/docs-button'
 import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
 import { BillingSummaryCards } from '@/components/custom/billing-summary-cards'
 import { TimeDistance } from '@/components/custom/time-distance'
+import {
+  DeploymentNameLink,
+  DeploymentResourceSummary,
+} from '@/components/inference/deployment-summary'
 import ListedNewJobButton from '@/components/job/new-job-button'
 import { getHeader } from '@/components/job/overview/admin-jobs'
 import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
@@ -145,7 +150,11 @@ function Overview() {
     ? tableState.params
     : {
         ...tableState.params,
-        filters: { ...tableState.params.filters, include_running: ['true'] },
+        filters: {
+          ...tableState.params.filters,
+          include_running: ['true'],
+          include_deployments: ['true'],
+        },
       }
   const overviewSummaryParams: RemoteTableParams = {
     page: 1,
@@ -181,17 +190,25 @@ function Overview() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={getHeader('jobName')} />
         ),
-        cell: ({ row }) => (
-          <JobNameCell
-            jobInfo={row.original}
-            linkable={
-              !!username &&
-              row.original.userInfo?.username === username &&
-              !!account &&
-              (account.rolePlatform === Role.Admin || row.original.accountName === account.queue)
-            }
-          />
-        ),
+        cell: ({ row }) =>
+          row.original.deployment ? (
+            <DeploymentNameLink
+              id={row.original.deployment.id}
+              name={row.original.name}
+              linkable={row.original.deployment.canManage}
+              admin={account?.rolePlatform === Role.Admin}
+            />
+          ) : (
+            <JobNameCell
+              jobInfo={row.original}
+              linkable={
+                !!username &&
+                row.original.userInfo?.username === username &&
+                !!account &&
+                (account.rolePlatform === Role.Admin || row.original.accountName === account.queue)
+              }
+            />
+          ),
       },
       {
         accessorKey: 'queue',
@@ -226,7 +243,11 @@ function Overview() {
         ),
         cell: ({ row }) => {
           const resources = row.getValue<Record<string, string> | undefined>('resources')
-          return <ResourceBadges resources={resources} />
+          return row.original.deployment ? (
+            <DeploymentResourceSummary requested={resources} {...row.original.deployment} />
+          ) : (
+            <ResourceBadges resources={resources} />
+          )
         },
         sortingFn: (rowA, rowB) => {
           const resourcesA = rowA.original.resources
@@ -249,7 +270,12 @@ function Overview() {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) =>
+                row.original.deployment ? (
+                  '—'
+                ) : (
+                  <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />
+                ),
             } as ColumnDef<JobTableRow>,
           ]
         : []),
@@ -260,6 +286,8 @@ function Overview() {
           <DataTableColumnHeader column={column} title={getHeader('status')} />
         ),
         cell: ({ row }) => {
+          if (row.original.deployment)
+            return <KthenaStatusBadge service={row.original.deployment} />
           return (
             <JobPhaseLabel
               jobPhase={row.getValue<JobPhase>('status')}
@@ -430,10 +458,10 @@ function Overview() {
             ...(volcano
               ? [
                   {
-                    title: t('overviewDashboard.running'),
+                    title: t('overviewDashboard.allocatedWorkloads'),
                     value: activeJobCounts?.running ?? '—',
                     className: 'text-highlight-blue',
-                    description: t('overviewDashboard.runningHint'),
+                    description: t('overviewDashboard.workloadScope'),
                     icon: FlaskConicalIcon,
                   },
                   {
@@ -478,7 +506,7 @@ function Overview() {
               id="submission-statistics-title"
               className="text-muted-foreground text-sm font-medium"
             >
-              {t('overviewDashboard.submissionStatistics')}
+              {t('overviewDashboard.trainingSubmissions')}
             </h2>
             <JobDateRangeSelect days={overviewDays} onChange={setOverviewDays} size="sm" />
           </div>
@@ -520,7 +548,7 @@ function Overview() {
           query={jobQuery}
           state={tableState}
           columns={jobColumns}
-          getRowId={(row) => row.jobName}
+          getRowId={(row) => row.deployment?.id ?? row.jobName}
           toolbarConfig={toolbarConfig}
         >
           <JobDateRangeSelect

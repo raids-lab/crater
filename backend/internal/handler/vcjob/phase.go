@@ -79,24 +79,25 @@ func jobFilterPhaseExpr() field.Field {
 
 // These are sorting priorities only. Classification comes from the same CASE
 // used by filtering and facets, including the historical Prequeue alias.
-func jobFilterPhaseSortExpr(descending bool) field.Expr {
-	phases := []any{
-		filterPhaseInit, batch.Pending, scheduling.PodGroupInqueue, filterPhaseStarting,
-		batch.Running, batch.Restarting, batch.Completing, batch.Aborting, batch.Terminating,
-		batch.Completed, batch.Aborted, batch.Terminated, batch.Failed, model.Deleted, model.Freed,
-	}
+var jobPhaseSortOrder = []string{
+	filterPhaseInit, string(batch.Pending), string(scheduling.PodGroupInqueue), filterPhaseStarting,
+	string(batch.Running), string(batch.Restarting), string(batch.Completing), string(batch.Aborting), string(batch.Terminating),
+	string(batch.Completed), string(batch.Aborted), string(batch.Terminated), string(batch.Failed), string(model.Deleted), string(model.Freed),
+}
+
+func jobFilterPhaseRank(descending bool) field.Field {
 	args := []any{jobFilterPhaseExpr()}
-	for rank, phase := range phases {
+	for rank, phase := range jobPhaseSortOrder {
 		if descending {
 			rank = -rank
 		}
 		args = append(args, phase, rank)
 	}
-	args = append(args, len(phases)) // Unknown phases stay last in both directions.
+	args = append(args, len(jobPhaseSortOrder)) // Unknown phases stay last in both directions.
 	return field.NewUnsafeFieldRaw(
-		"CASE ?"+strings.Repeat(" WHEN ? THEN CAST(? AS INTEGER)", len(phases))+" ELSE CAST(? AS INTEGER) END",
+		"CASE ?"+strings.Repeat(" WHEN ? THEN CAST(? AS INTEGER)", len(jobPhaseSortOrder))+" ELSE CAST(? AS INTEGER) END",
 		args...,
-	).Asc()
+	)
 }
 
 func jobPhaseCountQuery(

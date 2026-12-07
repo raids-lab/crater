@@ -16,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -57,7 +58,9 @@ func (mgr *Service) createNativeKthenaServiceLocked(
 		return mgr.existingServingSubmission(ctx, existing, hash, token)
 	}
 	if mgr.configService != nil {
-		if err := service.CheckWorkloadSubmission(ctx, mgr.admissionBans, mgr.billing, mgr.quota, token.UserID, token.AccountID); err != nil {
+		if err := service.CheckWorkloadSubmission(
+			ctx, mgr.db, mgr.admissionBans, mgr.billing, mgr.quota, token.UserID, token.AccountID,
+		); err != nil {
 			return nil, err
 		}
 		if err := mgr.prepareKthenaScheduling(ctx, token); err != nil {
@@ -65,7 +68,7 @@ func (mgr *Service) createNativeKthenaServiceLocked(
 		}
 	}
 
-	req.BillingGate = mgr.billing != nil && mgr.billing.IsFeatureEnabled(ctx)
+	req.BillingGate = mgr.billing != nil
 	serving, err := kthena.BuildModelServing(req, placement(token), mgr.namespace)
 	if err != nil {
 		return nil, err
@@ -126,39 +129,71 @@ func (mgr *Service) existingServingSubmission(
 	return existing, nil
 }
 
-func (mgr *Service) Stop(ctx context.Context, serving *unstructured.Unstructured) error {
-	if !serving.GetDeletionTimestamp().IsZero() {
-		return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
-	}
-	annotations := serving.GetAnnotations()
-	if annotations[kthena.PausedReplicasAnnotation] != "" {
+type StopReason string
+
+const (
+	StopByOwner StopReason = "owner"
+	StopByAdmin StopReason = "administrator"
+	StopExpired StopReason = "runtime_limit"
+)
+
+// Stop changes the desired replica count and records the first stop request.
+func (mgr *Service) Stop(ctx context.Context, serving *unstructured.Unstructured, actor string, reason StopReason) error {
+	requestedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	return mgr.patchDeployment(ctx, serving, func(current *unstructured.Unstructured) (bool, error) {
+		annotations := current.GetAnnotations()
+		if annotations[kthena.PausedReplicasAnnotation] != "" {
+			return false, nil
+		}
+		desired := desiredServingReplicas(current)
+		if desired <= 0 {
+			return false, bizerr.Conflict.ResourceStatusError.New("deployment has no active or queued instances")
+		}
+		// Clear legacy admission intent in the same update to prevent a queued deployment restarting.
+		delete(annotations, kthena.QueuedReplicasAnnotation)
+		annotations[kthena.PausedReplicasAnnotation] = strconv.FormatInt(desired, 10)
+		annotations[kthena.StopActorAnnotation] = actor
+		annotations[kthena.StopReasonAnnotation] = string(reason)
+		annotations[kthena.StoppedAtAnnotation] = requestedAt
+		current.SetAnnotations(annotations)
+		return true, unstructured.SetNestedField(current.Object, int64(0), "spec", "replicas")
+	})
+}
+
+func (mgr *Service) patchDeployment(
+	ctx context.Context, serving *unstructured.Unstructured, change func(*unstructured.Unstructured) (bool, error),
+) error {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current, err := kthena.GetDeployment(ctx, mgr.reader(), client.ObjectKeyFromObject(serving))
+		if err != nil {
+			return err
+		}
+		if current.GetUID() != serving.GetUID() {
+			return bizerr.NotFound.K8sResourceNotFound.New("deployment has been replaced")
+		}
+		if !current.GetDeletionTimestamp().IsZero() {
+			return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
+		}
+		base := current.DeepCopy()
+		changed, err := change(current)
+		if err != nil || !changed {
+			return err
+		}
+		return mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+	})
+	if err == nil {
 		return nil
 	}
-	desired := desiredServingReplicas(serving)
-	if desired <= 0 {
-		return bizerr.Conflict.ResourceStatusError.New("deployment has no active or queued instances")
+	if _, ok := bizerr.FromError(err); ok {
+		return err
 	}
-	base := serving.DeepCopy()
-	if annotations == nil {
-		annotations = make(map[string]string)
-	}
-	// Clear admission intent and scale down in one update so an older admission cannot restore the deployment.
-	delete(annotations, kthena.QueuedReplicasAnnotation)
-	annotations[kthena.PausedReplicasAnnotation] = strconv.FormatInt(desired, 10)
-	serving.SetAnnotations(annotations)
-	if err := unstructured.SetNestedField(serving.Object, int64(0), "spec", "replicas"); err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "update deployment replicas failed")
-	}
-	err := mgr.client.Patch(ctx, serving, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 	switch {
-	case err == nil:
-		return nil
 	case apierrors.IsConflict(err):
-		return bizerr.Conflict.ResourceStatusError.Wrap(err, "deployment changed, refresh and try stopping it again")
+		return bizerr.Conflict.ResourceStatusError.Wrap(err, "deployment changed concurrently")
 	case apierrors.IsNotFound(err):
 		return bizerr.NotFound.K8sResourceNotFound.Wrap(err, "inference service not found")
 	default:
-		return bizerr.Internal.K8sServiceError.Wrap(err, "stop inference service failed")
+		return bizerr.Internal.K8sServiceError.Wrap(err, "update inference service failed")
 	}
 }
 

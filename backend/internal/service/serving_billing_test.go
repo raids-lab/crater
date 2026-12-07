@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -244,5 +245,34 @@ func TestServingPriceChangeDuringObservationGap(t *testing.T) {
 	want := 60*BillingPointScale + calcJobCostMicroPoints(usage.Resources.Data(), oldRate, change.EffectiveAt.Sub(start.Add(time.Hour))) + 120*BillingPointScale
 	if saved.BilledPointsTotal != want {
 		t.Fatalf("charge across price change = %d, want %d", saved.BilledPointsTotal, want)
+	}
+}
+
+func TestServingUsagePersistsWhenSettlementFails(t *testing.T) {
+	svc, db := servingBillingFixture(t)
+	start := time.Now().UTC().Add(-time.Hour)
+	end := start.Add(time.Hour)
+	usage := &model.ServingUsage{
+		PodUID: "settlement-retry", DeploymentID: "deployment", UserID: 1, AccountID: 2,
+		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}),
+		StartedAt: start, ObservedUntil: end, EndedAt: &end,
+	}
+	must(t, db.Migrator().DropTable(&model.ServingPriceChange{}))
+	var pending *ServingSettlementError
+	if err := svc.ObserveServingUsage(t.Context(), usage); !errors.As(err, &pending) {
+		t.Fatalf("expected only settlement to fail, got %v", err)
+	}
+	var recorded model.ServingUsage
+	must(t, db.First(&recorded, "pod_uid = ?", usage.PodUID).Error)
+	if recorded.EndedAt == nil || !recorded.EndedAt.Equal(end) || recorded.LastSettledAt != nil {
+		t.Fatalf("recorded interval = %+v", recorded)
+	}
+	must(t, db.AutoMigrate(&model.ServingPriceChange{}))
+	for range 2 {
+		must(t, svc.ObserveServingUsage(t.Context(), usage))
+	}
+	must(t, db.First(&recorded, "pod_uid = ?", usage.PodUID).Error)
+	if recorded.BilledPointsTotal != 60*BillingPointScale || recorded.LastSettledAt == nil || !recorded.LastSettledAt.Equal(end) {
+		t.Fatalf("retried settlement = %+v", recorded)
 	}
 }

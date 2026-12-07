@@ -7,18 +7,12 @@ import (
 
 	"github.com/raids-lab/crater/internal/serving"
 
-	"k8s.io/apimachinery/pkg/util/validation"
-
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 )
 
 func (mgr *Service) resolveServingModel(ctx context.Context, req *serving.DeploymentSpec, token util.JWTMessage) error {
-	req.Name = strings.TrimSpace(req.Name)
-	if errs := validation.IsDNS1123Label(req.Name); len(errs) > 0 {
-		return bizerr.BadRequest.ParameterError.New("name must be a valid Kubernetes name with lowercase letters, digits, or hyphens")
-	}
 	dataset, err := mgr.loadAccessibleModelDataset(ctx, req.PlatformModelID, token)
 	if err != nil {
 		return err

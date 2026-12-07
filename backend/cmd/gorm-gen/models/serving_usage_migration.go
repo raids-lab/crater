@@ -30,3 +30,18 @@ func servingBillingChangeMigration() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.ServingBillingChange{}) },
 	}
 }
+
+func modelDeploymentGrantMigration() *gormigrate.Migration {
+	type userDeploymentGrant struct {
+		ModelDeploymentEnabled bool `gorm:"not null;default:false"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612070001",
+		Migrate: func(tx *gorm.DB) error {
+			return addColumnIfMissing(tx, "users", &userDeploymentGrant{}, "ModelDeploymentEnabled")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropColumnIfPresent(tx, "users", &userDeploymentGrant{}, "ModelDeploymentEnabled")
+		},
+	}
+}

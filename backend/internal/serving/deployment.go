@@ -18,6 +18,7 @@ type DeploymentSpec struct {
 	ModelSource, ModelURI, CacheURI, ServedModel string
 	ModelSubPath, ModelPVC                       string
 	BackendType                                  string
+	MaxRuntimeMinutes                            int64
 	Port                                         int64
 	BillingGate                                  bool
 	Topology                                     ServingTopology

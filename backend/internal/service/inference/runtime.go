@@ -126,7 +126,7 @@ func blockedContainer(statuses []corev1.ContainerStatus) (reason, message string
 func applyServingObservation(response *KthenaServiceResp) {
 	groups, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods, response.Pods != nil)
 	response.RuntimeGroups = groups
-	if response.Phase == kthenaPhaseSuspended && len(response.RuntimePods) != 0 {
+	if response.Phase == kthenaPhaseSuspended && len(response.AllocatedResources) != 0 {
 		response.Phase = kthenaPhaseStopping
 	}
 	if response.Phase == kthenaPhaseStopping || response.Phase == kthenaPhaseSuspended {
@@ -143,7 +143,7 @@ func applyServingObservation(response *KthenaServiceResp) {
 			Message: "Routing resources are incomplete; retry deployment repair",
 		})
 		if response.Phase != "Prequeue" && response.Phase != "Deleting" {
-			response.Phase = kthenaPhaseProgressing
+			response.Phase = currentServingStartupPhase(kthenaPhasePending, response.RuntimePods)
 		}
 		return
 	}
@@ -157,7 +157,7 @@ func observedServingPhase(phase string, replicas, ready, active int64, pods []Kt
 			return kthenaPhaseDegraded
 		}
 	case kthenaPhasePending, kthenaPhaseProgressing:
-		return currentServingStartupPhase(phase, pods)
+		return currentServingStartupPhase(kthenaPhasePending, pods)
 	}
 	return phase
 }
@@ -166,7 +166,9 @@ func currentServingStartupPhase(phase string, pods []KthenaRuntimePod) string {
 	for i := range pods {
 		pod := &pods[i]
 		switch pod.Stage {
-		case runtimePodFailed, runtimePodBlocked:
+		case runtimePodFailed:
+			return "Failed"
+		case runtimePodBlocked:
 			return kthenaPhaseDegraded
 		case runtimePodScheduling, runtimePodTerminating:
 		default:
@@ -178,7 +180,9 @@ func currentServingStartupPhase(phase string, pods []KthenaRuntimePod) string {
 
 type runtimeRolePods map[string][]*KthenaRuntimePod // instance name to Pods
 
-func servingRuntimeGroups(roles []serving.RoleSpec, pods []KthenaRuntimePod, includeGroups bool) (groups []KthenaRuntimeGroup, ready, active int64) {
+func servingRuntimeGroups(
+	roles []serving.RoleSpec, pods []KthenaRuntimePod, includeGroups bool,
+) (groups []KthenaRuntimeGroup, ready, active int64) {
 	groupPods := make(map[string]map[string]runtimeRolePods)
 	for i := range pods {
 		pod := &pods[i]
@@ -247,7 +251,7 @@ func runtimeRole(name string, desired, nodes int64, pods runtimeRolePods) (role 
 	return role, active
 }
 
-func runtimeInstance(name string, nodes int64, pods []*KthenaRuntimePod) (bool, bool) {
+func runtimeInstance(name string, nodes int64, pods []*KthenaRuntimePod) (isReady, hasActivePods bool) {
 	var active, ready, entries int64
 	for _, pod := range pods {
 		if pod.Stage == runtimePodTerminating {

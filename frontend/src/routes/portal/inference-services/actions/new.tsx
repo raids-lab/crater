@@ -23,7 +23,7 @@ function CreateDeployment() {
   const { t } = useTranslation()
 
   if (status.isPending) return <Loading />
-  if (!status.data?.enabled) {
+  if (!status.data?.canCreate) {
     return (
       <div className="space-y-4">
         <PageTitle title={t('kthena.form.title')}>
@@ -37,7 +37,9 @@ function CreateDeployment() {
             {t(
               status.isError
                 ? 'kthena.form.statusUnavailable'
-                : 'kthena.singleNode.creationDisabled'
+                : status.data?.enabled
+                  ? 'kthena.form.creationNotGranted'
+                  : 'kthena.singleNode.creationDisabled'
             )}
             {status.isError && (
               <Button variant="outline" size="sm" onClick={() => void status.refetch()}>
@@ -53,6 +55,7 @@ function CreateDeployment() {
     <DeploymentForm
       key={scope.join(':')}
       supportedGPUModels={status.data.supportedGpuModels ?? []}
+      maxRuntimeMinutes={status.data.maxRuntimeMinutes}
     />
   )
 }

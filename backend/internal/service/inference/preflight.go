@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/kthena"
+	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -38,9 +40,12 @@ type ServingCreation struct {
 }
 
 type ServingStatus struct {
-	Enabled            bool     `json:"enabled"`
-	HasDeployments     bool     `json:"hasDeployments"`
-	SupportedGPUModels []string `json:"supportedGpuModels,omitempty"`
+	Enabled              bool     `json:"enabled"`
+	CanCreate            bool     `json:"canCreate"`
+	MaxRuntimeMinutes    int64    `json:"maxRuntimeMinutes"`
+	HasSharedDeployments bool     `json:"hasSharedDeployments"`
+	HasDeployments       bool     `json:"hasDeployments"`
+	SupportedGPUModels   []string `json:"supportedGpuModels,omitempty"`
 }
 
 func (mgr *Service) singleNodeServingSpec(
@@ -106,7 +111,7 @@ func servingOwnerLabels(token util.JWTMessage) client.MatchingLabels {
 	}
 }
 
-func CheckAPIs(ctx context.Context, resources client.Client, kubeClient kubernetes.Interface, namespace string) error {
+func CheckAPIs(ctx context.Context, resources client.Reader, kubeClient kubernetes.Interface, namespace string) error {
 	if _, err := servingRuntimeImage(); err != nil {
 		return err
 	}
@@ -135,25 +140,72 @@ func CheckAPIs(ctx context.Context, resources client.Client, kubeClient kubernet
 	return bizerr.Conflict.ResourceStatusError.New("Kthena Router must be an internal ClusterIP Service with HTTP port 80")
 }
 
-func (s *Service) Enabled(ctx context.Context) bool {
-	return s.configService != nil && s.configService.IsKthenaInferenceEnabled(ctx)
-}
-func (s *Service) Status(ctx context.Context, token util.JWTMessage) (ServingStatus, error) {
-	if s.Enabled(ctx) {
-		return ServingStatus{Enabled: true, SupportedGPUModels: serving.SupportedGPUModels()}, nil
+func (s *Service) creationPolicy(ctx context.Context, userID uint) (policy service.KthenaInferencePolicy, granted bool, err error) {
+	if s.configService == nil {
+		return policy, false, nil
 	}
-	items, err := kthena.ListDeployments(ctx, s.client, s.namespace, servingOwnerLabels(token))
-	if err != nil && !kthena.APIAbsent(err) {
+	policy, err = s.configService.GetKthenaInferencePolicy(ctx)
+	if err != nil {
+		return policy, false, bizerr.Internal.ServiceError.Wrap(err, "read model deployment policy failed")
+	}
+	if !policy.Enabled {
+		return policy, false, nil
+	}
+	u := s.db.User
+	user, err := u.WithContext(ctx).Select(u.ModelDeploymentEnabled).Where(u.ID.Eq(userID)).First()
+	if err != nil {
+		return policy, false, bizerr.Internal.DatabaseError.Wrap(err, "read model deployment permission failed")
+	}
+	return policy, user.ModelDeploymentEnabled, nil
+}
+
+func (s *Service) Status(ctx context.Context, token util.JWTMessage) (ServingStatus, error) {
+	policy, granted, err := s.creationPolicy(ctx, token.UserID)
+	if err != nil {
+		return ServingStatus{}, err
+	}
+	items, err := s.listObjects(ctx, servingOwnerLabels(token))
+	if err != nil {
 		return ServingStatus{}, bizerr.Internal.K8sServiceError.Wrap(err, "list existing deployments failed")
 	}
-	return ServingStatus{HasDeployments: len(items) > 0}, nil
+	var hasShared bool
+	if !policy.Enabled && len(items) == 0 && token.AccountID == model.DefaultAccountID {
+		shared, err := s.listObjects(ctx, client.MatchingLabels{
+			kthena.AccountIDLabel:  publicAccountLabel,
+			kthena.SharedCallLabel: kthena.SharedCallValue,
+		})
+		if err != nil {
+			return ServingStatus{}, bizerr.Internal.K8sServiceError.Wrap(err, "list shared deployments failed")
+		}
+		hasShared = len(shared) != 0
+	}
+	return ServingStatus{
+		Enabled: policy.Enabled, CanCreate: granted, HasDeployments: len(items) > 0, HasSharedDeployments: hasShared,
+		MaxRuntimeMinutes: policy.MaxRuntimeMinutes, SupportedGPUModels: serving.SupportedGPUModels(),
+	}, nil
 }
+
 func (s *Service) Create(ctx context.Context, input SingleNodeInput, token util.JWTMessage) (ServingCreation, error) {
+	policy, granted, err := s.creationPolicy(ctx, token.UserID)
+	if err != nil {
+		return ServingCreation{}, err
+	}
+	if !policy.Enabled {
+		return ServingCreation{}, bizerr.Conflict.ResourceStatusError.New("new model deployments are paused")
+	}
+	if !granted {
+		return ServingCreation{}, bizerr.Forbidden.PermissionDenied.New("model deployment creation permission is required")
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" {
+		return ServingCreation{}, bizerr.BadRequest.ParameterError.New("deployment display name is required")
+	}
 	req, err := s.singleNodeServingSpec(ctx, input, token)
 	if err != nil {
 		return ServingCreation{}, err
 	}
-	if err := CheckAPIs(ctx, s.client, s.kubeClient, s.namespace); err != nil {
+	req.MaxRuntimeMinutes = policy.MaxRuntimeMinutes
+	if err := CheckAPIs(ctx, s.reader(), s.kubeClient, s.namespace); err != nil {
 		return ServingCreation{}, err
 	}
 	obj, err := s.createNativeKthenaService(ctx, req, token)

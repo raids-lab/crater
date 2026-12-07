@@ -9,7 +9,11 @@ import type { KthenaService } from '@/services/api/inference'
 
 import { configAPIBaseAtom } from '@/utils/store/config'
 
-export function DeploymentInvocation({ service }: { service: KthenaService }) {
+export function DeploymentInvocation({
+  service,
+}: {
+  service: Pick<KthenaService, 'phase' | 'access'>
+}) {
   const { t } = useTranslation()
   const apiBase = useAtomValue(configAPIBaseAtom)
   const stopped = service.phase === 'Suspended'

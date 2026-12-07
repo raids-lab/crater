@@ -7,14 +7,24 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 )
 
-// ObserveServingUsage persists the observed resource-occupancy interval before
-// a Pod's billing finalizer can be released. No Kubernetes I/O runs in this transaction.
+// ServingSettlementError reports a settlement failure after usage has been committed.
+type ServingSettlementError struct{ Err error }
+
+func (e *ServingSettlementError) Error() string {
+	return "settle recorded serving usage: " + e.Err.Error()
+}
+func (e *ServingSettlementError) Unwrap() error { return e.Err }
+
+// ObserveServingUsage commits occupancy before settlement so finance errors
+// leave the full interval available for retry after the Pod is released.
 func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *model.ServingUsage) error {
-	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
+	db := s.q.DB().WithContext(ctx)
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		if err := lockServingBillingTimeline(tx, false); err != nil {
 			return err
 		}
@@ -38,9 +48,18 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 			current.EndedAt = observed.EndedAt
 			current.ObservedUntil = *observed.EndedAt
 		}
-		if err := tx.Model(&current).Updates(map[string]any{
+		return tx.Model(&current).Updates(map[string]any{
 			"observed_until": current.ObservedUntil, "ended_at": current.EndedAt,
-		}).Error; err != nil {
+		}).Error
+	}); err != nil {
+		return err
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockServingBillingTimeline(tx, false); err != nil {
+			return err
+		}
+		var current model.ServingUsage
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "pod_uid = ?", observed.PodUID).Error; err != nil {
 			return err
 		}
 		enabled, err := servingBillingEnabled(ctx, tx)
@@ -56,7 +75,10 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 		}
 		_, err = settleServingUsageTx(ctx, tx, &current, prices)
 		return err
-	})
+	}); err != nil {
+		return &ServingSettlementError{Err: err}
+	}
+	return nil
 }
 
 // Called by the same periodic, price-change and account-credit transactions as jobs.
@@ -110,6 +132,7 @@ func settleServingUsageTx(ctx context.Context, tx *gorm.DB, usage *model.Serving
 	}
 	if cost > 0 {
 		if _, _, _, err := deductSettlementCost(tx, usage.UserID, usage.AccountID, cost); errors.Is(err, gorm.ErrRecordNotFound) {
+			klog.Warningf("Serving usage %s has an unsettled interval because its billing principal is no longer available", usage.PodUID)
 			return 0, nil
 		} else if err != nil {
 			return 0, err

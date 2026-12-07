@@ -21,14 +21,23 @@ import { type KthenaPodRun, apiKthenaPodStatistics } from '@/services/api/infere
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
-export function DeploymentStatistics({ id, runs }: { id: string; runs?: KthenaPodRun[] }) {
+export function DeploymentStatistics({
+  id,
+  runs,
+  admin = false,
+}: {
+  id: string
+  runs?: KthenaPodRun[]
+  admin?: boolean
+}) {
   const { t, i18n } = useTranslation()
-  const keys = useInferenceKeys()
+  const keys = useInferenceKeys(admin)
   const [selected, setSelected] = useState('')
   const podUID = runs?.find((run) => run.uid === selected)?.uid ?? runs?.[0]?.uid ?? ''
   const dataQuery = useQuery({
-    queryKey: [...keys.detail(id), 'statistics', podUID],
-    queryFn: async ({ signal }) => (await apiKthenaPodStatistics(id, podUID, signal)).data,
+    queryKey: [...keys.detail(id), 'statistics', podUID] as const,
+    queryFn: async ({ queryKey: [, admin], signal }) =>
+      (await apiKthenaPodStatistics(id, podUID, signal, admin)).data,
     enabled: !!podUID,
     staleTime: 5 * 60_000,
     retry: false,

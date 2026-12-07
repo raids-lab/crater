@@ -2,13 +2,21 @@ import { useTranslation } from 'react-i18next'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
-import ResourceBadges from '@/components/badge/resource-badges'
 import { NothingCore } from '@/components/placeholder/nothing'
 
 import type { KthenaService } from '@/services/api/inference'
 
+import { DeploymentResourceSummary } from './deployment-summary'
+
 export function DeploymentConfiguration({ service }: { service: KthenaService }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const formatDate = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+  const timestamp = (date: string) => (
+    <time dateTime={date}>{formatDate.format(new Date(date))}</time>
+  )
   const configuration = service.configuration
   if (!configuration) {
     return <NothingCore className="min-h-48" title={t('kthena.detail.configUnavailable')} />
@@ -23,9 +31,20 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
     [t('kthena.detail.engine'), configuration.engine],
     [t('kthena.detail.replicas'), service.desiredReplicas],
     [
-      t('kthena.detail.instanceResources'),
-      <ResourceBadges resources={service.instanceResources} />,
+      t('kthena.detail.runtimeLimit'),
+      service.maxRuntimeMinutes > 0
+        ? t('kthena.detail.runtimeMinutes', { count: service.maxRuntimeMinutes })
+        : t('kthena.detail.manualStop'),
     ],
+    ...(service.runtimeDeadline
+      ? [[t('kthena.detail.deadline'), timestamp(service.runtimeDeadline)]]
+      : []),
+    ...(service.stopReason
+      ? [[t('kthena.detail.stopReason'), t('kthena.stopReason.' + service.stopReason)]]
+      : []),
+    ...(service.stopRequestedAt
+      ? [[t('kthena.detail.stopRequestedAt'), timestamp(service.stopRequestedAt)]]
+      : []),
   ]
   return (
     <div className="max-w-4xl space-y-4 pb-4">
@@ -42,6 +61,13 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
               </div>
             ))}
           </dl>
+          <div className="mt-4">
+            <DeploymentResourceSummary
+              requested={service.totalResources}
+              quotaResources={service.quotaResources}
+              allocatedResources={service.allocatedResources}
+            />
+          </div>
         </CardContent>
       </Card>
       {configuration.roles.map((role) => (

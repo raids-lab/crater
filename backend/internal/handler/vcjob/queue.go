@@ -1,7 +1,9 @@
 package vcjob
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,17 +23,18 @@ import (
 
 // QueueJob contains only the information visible on the queue board.
 type QueueJob struct {
-	Name      string                              `json:"name"`
-	JobName   string                              `json:"jobName"`
-	JobType   string                              `json:"jobType"`
-	AccountID uint                                `json:"accountId"`
-	Account   string                              `json:"account"`
-	UserInfo  model.UserInfo                      `json:"userInfo" gorm:"embedded"`
-	Resources datatypes.JSONType[v1.ResourceList] `json:"resources" swaggertype:"object,string"`
-	CreatedAt time.Time                           `json:"createdAt"`
-	Phase     string                              `json:"phase"`
-	Reason    string                              `json:"reason,omitempty"`
-	JobUID    string                              `json:"-" gorm:"column:job_uid"`
+	Deployment *DeploymentRow                      `json:"deployment,omitempty"`
+	Name       string                              `json:"name"`
+	JobName    string                              `json:"jobName"`
+	JobType    string                              `json:"jobType"`
+	AccountID  uint                                `json:"accountId"`
+	Account    string                              `json:"account"`
+	UserInfo   model.UserInfo                      `json:"userInfo" gorm:"embedded"`
+	Resources  datatypes.JSONType[v1.ResourceList] `json:"resources" swaggertype:"object,string"`
+	CreatedAt  time.Time                           `json:"createdAt"`
+	Phase      string                              `json:"phase"`
+	Reason     string                              `json:"reason,omitempty"`
+	JobUID     string                              `json:"-" gorm:"column:job_uid"`
 }
 
 type QueueSnapshot struct {
@@ -46,6 +49,7 @@ type QueueSnapshot struct {
 //	@Tags	VolcanoJob
 //	@Security	Bearer
 //	@Param	mine	query	bool	false	"Limit to the signed-in user"
+//	@Param	include_deployments	query	bool	false	"Include waiting model deployments"
 //	@Success	200	{object}	resputil.Response[QueueSnapshot]
 //	@Router	/v1/vcjobs/queue [get]
 func (mgr *VolcanojobMgr) GetAccountQueue(c *gin.Context) {
@@ -67,6 +71,7 @@ func (mgr *VolcanojobMgr) GetAccountQueue(c *gin.Context) {
 // GetAdminQueue godoc
 //
 //	@Summary	List current unscheduled jobs across accounts
+//	@Param	include_deployments	query	bool	false	"Include waiting model deployments"
 //	@Tags	VolcanoJob
 //	@Security	Bearer
 //	@Success	200	{object}	resputil.Response[QueueSnapshot]
@@ -83,6 +88,36 @@ func (mgr *VolcanojobMgr) serveQueue(c *gin.Context, scope jobListScope) {
 	}
 	observedAt := time.Now()
 	reasonsAvailable := mgr.addQueueReasons(rows, observedAt)
+	if c.Query("include_deployments") == "true" {
+		deployments, err := mgr.visibleDeployments(c, scope)
+		if err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
+		token := util.GetToken(c)
+		for i := range deployments {
+			d := &deployments[i]
+			_, phase, _ := deploymentStatus(d)
+			if d.ID == "" || (phase != string(batch.Pending) && phase != string(scheduling.PodGroupInqueue)) {
+				continue
+			}
+			var reason string
+			for _, diagnosis := range d.Diagnostics {
+				if diagnosis.Reason != "RoutingResourcesMissing" && diagnosis.Reason != "" {
+					reason = diagnosis.Reason
+					break
+				}
+			}
+			rows = append(rows, QueueJob{
+				Name: d.Name, JobName: d.ID, JobType: deploymentJobType, AccountID: d.AccountID,
+				Account: d.Account, UserInfo: d.UserInfo, Resources: datatypes.NewJSONType(d.TotalResources),
+				CreatedAt: d.CreationTimestamp, Phase: phase, Reason: reason, Deployment: visibleDeployment(d, token),
+			})
+		}
+		slices.SortStableFunc(rows, func(a, b QueueJob) int {
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.JobName, b.JobName))
+		})
+	}
 	resputil.Success(c, QueueSnapshot{Jobs: rows, ReasonsAvailable: reasonsAvailable, ObservedAt: observedAt})
 }
 

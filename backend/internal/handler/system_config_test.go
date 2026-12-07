@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -140,13 +141,16 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.SystemConfig{}, &model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.User{Name: "deployment-owner", Space: "/owner", Role: model.RoleUser, Status: model.StatusActive}).Error; err != nil {
 		t.Fatal(err)
 	}
 	configService := service.NewConfigService(query.Use(db))
 	mgr := &SystemConfigMgr{service: configService, client: kthenatest.Client(), kubeClient: fake.NewClientset()}
 	deploymentMgr := testInferenceHandler(
-		&inference.Options{ConfigService: configService, Client: mgr.client, APIReader: mgr.client, Namespace: "workspace"},
+		&inference.Options{ConfigService: configService, DB: query.Use(db), Client: mgr.client, APIReader: mgr.client, Namespace: "workspace"},
 	)
 	router := gin.New()
 	role := model.RoleUser
@@ -172,7 +176,15 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 
 	role = model.RoleUser
 	assertKthenaInferenceStatus(t, router, portalStatus, true)
+	assertKthenaInferenceCreationGate(t, router, http.StatusForbidden)
+	if err := db.Model(&model.User{}).Where("name = ?", "deployment-owner").Update("model_deployment_enabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
 	assertKthenaInferenceCreationGate(t, router, http.StatusBadRequest)
+	if err := db.Model(&model.User{}).Where("name = ?", "deployment-owner").Update("model_deployment_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	assertKthenaInferenceCreationGate(t, router, http.StatusForbidden)
 
 	role = model.RoleAdmin
 	mgr.kubeClient = fake.NewClientset()
@@ -235,7 +247,7 @@ func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string,
 	}
 
 	var response struct {
-		Data KthenaInferenceStatusResp `json:"data"`
+		Data service.KthenaInferencePolicy `json:"data"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
@@ -248,8 +260,9 @@ func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string,
 func assertKthenaInferenceCreationGate(t *testing.T, router http.Handler, wantStatus int) {
 	t.Helper()
 	recorder := httptest.NewRecorder()
-	// With creation enabled the request reaches payload validation.
-	request := httptest.NewRequest(http.MethodPost, "/v1/kthena/inference-services", http.NoBody)
+	body := `{"name":" ","platformModelId":1,"cpu":1,"memoryGiB":1,"gpuCount":1,"gpuModel":"nvidia.com/gpu"}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/kthena/inference-services", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(recorder, request)
 	if recorder.Code != wantStatus {
 		t.Fatalf("POST inference-services returned HTTP %d, want %d: %s", recorder.Code, wantStatus, recorder.Body.String())

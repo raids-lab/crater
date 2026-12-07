@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	"github.com/raids-lab/crater/internal/kthena/kthenatest"
 
 	corev1 "k8s.io/api/core/v1"
@@ -88,10 +90,13 @@ func TestServingObservationPreservesPausedAndQueuedStateWithoutRouting(t *testin
 		{phase: kthenaPhaseSuspended, want: kthenaPhaseSuspended},
 		{phase: kthenaPhaseSuspended, want: kthenaPhaseStopping, pods: []KthenaRuntimePod{{Stage: runtimePodTerminating}}},
 		{phase: "Prequeue", want: "Prequeue", warnRouting: true},
-		{phase: kthenaPhaseReady, want: kthenaPhaseProgressing, warnRouting: true},
+		{phase: kthenaPhaseReady, want: kthenaPhasePending, warnRouting: true},
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			response := &KthenaServiceResp{Phase: test.phase, RuntimePods: test.pods}
+			if len(test.pods) != 0 {
+				response.AllocatedResources = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}
+			}
 			applyServingObservation(response)
 			if response.Phase != test.want || (len(response.Diagnostics) > 0) != test.warnRouting {
 				t.Fatalf("phase = %q, diagnostics = %v", response.Phase, response.Diagnostics)

@@ -15,7 +15,9 @@ export type KthenaDisplayState =
   | 'degraded'
   | 'failed'
 
-export const getKthenaDisplayState = (service: KthenaService): KthenaDisplayState => {
+export const getKthenaDisplayState = (
+  service: Pick<KthenaService, 'phase'>
+): KthenaDisplayState => {
   const phase = service.phase || 'Pending'
   if (phase === 'Deleting') return 'deleting'
   if (phase === 'Suspended') return 'suspended'
@@ -87,6 +89,6 @@ export const getKthenaStatusLabel = (state: KthenaDisplayState): PhaseBadgeData 
   }
 }
 
-export default function KthenaStatusBadge({ service }: { service: KthenaService }) {
+export default function KthenaStatusBadge({ service }: { service: Pick<KthenaService, 'phase'> }) {
   return <PhaseBadge phase={getKthenaDisplayState(service)} getPhaseLabel={getKthenaStatusLabel} />
 }

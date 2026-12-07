@@ -14,7 +14,13 @@ import { DeploymentStatistics } from './deployment-statistics'
 
 const durationLocales = { en: enUS, ja, ko, zh: zhCN }
 
-export function DeploymentHistory({ service }: { service: KthenaService }) {
+export function DeploymentHistory({
+  service,
+  admin = false,
+}: {
+  service: KthenaService
+  admin?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const language = i18n.resolvedLanguage || 'zh'
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' })
@@ -74,7 +80,7 @@ export function DeploymentHistory({ service }: { service: KthenaService }) {
           )}
         </CardContent>
       </Card>
-      <DeploymentStatistics id={service.id} runs={history?.podRuns} />
+      <DeploymentStatistics id={service.id} runs={history?.podRuns} admin={admin} />
     </div>
   )
 }
