@@ -78,8 +78,8 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
       "go_version": "go1.25.4",
       "os": "linux",
       "arch": "amd64",
-      "api_version": 11,
-      "min_supported_backend_api_version": 11
+      "api_version": 12,
+      "min_supported_backend_api_version": 12
     }
   }
   ```
@@ -98,7 +98,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - **处理逻辑**：
   - 未提供 `--platform` 且没有当前激活身份时，不发起 HTTP 请求，返回 `usage_error` + `ERR_MISSING_REQUIRED_FLAG`，进程退出码为 `2`；提示用户通过 `--platform <URL>` 指定目标平台，并明确该操作无需登录。
   - 调用公开的 `GET /api/cli/compatibility` 一次，并比较 CLI / 后端各自的当前 API 版本与最低支持的对方版本。
-  - 作业审批并锁定接口从 API v8 开始提供，CPU model 从 API v9 开始提供，管理员作业 exec 从 API v10 开始提供，统一列表分页从 API v11 开始提供。当前 CLI 最低要求后端 API v11，连接 v10 及更早后端时会报告后端版本过旧；后端最低要求 CLI API v8，v7 及更早 CLI 连接当前后端时会报告 CLI 版本过旧。默认模式输出平台、状态、双方 API 版本，以及后端产品版本、7 位短提交 SHA、构建类型和 UTC 构建时间。
+  - 作业审批并锁定接口从 API v8 开始提供，CPU model 从 API v9 开始提供，管理员作业 exec 从 API v10 开始提供，统一列表分页从 API v11 开始提供。用户字段配置从 API v12 开始提供。当前 CLI 最低要求后端 API v12，连接 v11 及更早后端时会报告后端版本过旧；后端最低要求 CLI API v8，v7 及更早 CLI 连接当前后端时会报告 CLI 版本过旧。默认模式输出平台、状态、双方 API 版本，以及后端产品版本、7 位短提交 SHA、构建类型和 UTC 构建时间。
   - 后端构建信息仅用于诊断和展示，不参与 API 兼容性判断。兼容性接口仅返回 API 版本字段的早期实现仍可使用；缺失的后端构建字段显示为“未知”，不会因此把响应判定为非法。
   - 明确不兼容时返回 `api_error` + `ERR_API_VERSION_MISMATCH`，进程退出码为 `4`。人类可读错误按“具体情况 / 版本信息 / 使用建议”分段展示：具体指出哪个最低版本条件不满足，列出 CLI 产品版本、CLI / 后端 API 版本和双方最低支持版本，并说明用户仍可继续使用 CLI，但部分操作可能因 API 契约不一致而失败。
   - 握手响应明确报告版本 `0` 时，将它视为早于首个正式契约的旧版本并参与比较。例如后端明确报告 `apiVersion: 0` 时，当前 CLI 会输出“后端版本过旧”的完整诊断。字段缺失或为负数时视为非法响应。
@@ -114,15 +114,15 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
     "status": "compatible",
     "cli": {
       "product_version": "1.0.0",
-      "api_version": 11,
-      "min_supported_backend_api_version": 11
+      "api_version": 12,
+      "min_supported_backend_api_version": 12
     },
     "backend": {
       "product_version": "1.1.1",
       "short_commit_sha": "f42b0c2",
       "build_type": "release",
       "build_time": "2026-07-26T08:30:00Z",
-      "api_version": 11,
+      "api_version": 12,
       "min_supported_cli_api_version": 8
     }
   }
@@ -868,6 +868,8 @@ This section covers account context and additional resource commands. All comman
   - `--search` 大小写不敏感地匹配展示名或平台作业名；CLI 按平台作业名、展示名、计费点数稳定排序后本地分页。
   - `page-size` 默认 `15`、最大 `200`；JSON 使用 `data.billing`，非 `--all-pages` 时同时有 `data.pagination`。
 - `crater user get <username>`, `email-verified`.
+- `crater user fields`：使用当前登录身份请求 `GET /api/v1/system-config/user-fields`，无位置参数或专用选项，不需要管理员权限。默认输出字段配置 JSON 对象；`--json` 成功信封的 `data.fields` 为该对象。仅返回已启用字段及其可选 `labels`、`showToAll`、`editable`、`ldapManaged`，空对象表示全部可配置字段关闭；用户数据为空不表示字段关闭。该命令不读取用户列表，也不写入数据。
+  - 未登录或缺少当前身份时按公共认证约定返回 `usage_error`，不发出请求；请求失败遵循公共错误与退出码约定，保留 HTTP 状态及后端业务码、消息；旧后端返回 404 时报告 `ERR_NOT_FOUND_404`，不能伪造默认配置或成功结果。普通命令不自动执行兼容性握手。
 - `crater order ls [--status STATUS] [--type TYPE] [--search TEXT] [--page N] [--page-size N] [--all-pages]`, `get <id>`, `by-name <name>`。
 - `order ls` 和 `order get` 只查询当前用户创建的工单。`order by-name` 只返回与当前用户可访问的作业或数据集关联的工单。管理员跨用户按 ID 查询请使用 `crater admin order get <id>`。
 - `crater order get <id>` 默认显示工单名称、状态、申请原因和审核信息。作业工单还显示申请时长、实际批准时长、当前用户为该作业提交的工单历史，以及当前用户有权查询的作业所有者、队列和资源。有限的批准时长按整小时和剩余分钟显示。使用 `--json` 时，接口返回的工单字段位于 `data.order`。
@@ -875,6 +877,8 @@ This section covers account context and additional resource commands. All comman
 - 两个工单列表都将状态和类型筛选提交给后端，直接读取目标页。`--status` 忽略大小写，例如 `pending` 和 `Pending` 都匹配 `Pending`。使用 `--search` 或管理员 `--creator` 时，一次读取符合状态、类型的完整候选集，在本地按工单名称和创建者相关字段匹配后分页。
 - 工单列表默认按 `Pending`、`Approved`、`Rejected`、`Canceled` 分组，同状态按创建时间和 ID 倒序排列。
 - `crater admin user ls [--base] [--search TEXT] [--role Guest|User|Admin] [--status Pending|Active|Inactive] [--page N] [--page-size N] [--all-pages]`；搜索覆盖用户名与显示名，默认按 ID 倒序。`--base` 与 `--role` / `--status` 互斥。
+- `crater admin user ls` 普通表格按 `user fields` 配置展示已启用字段。字段名称依次回退到当前语言、基础语言、按归一化语言键字典序排列的其他非空名称、内置名称。只有配置接口返回 404 时回退原表格，其他失败照常报错。
+- `crater admin user ls --json` 和 `--base` 不额外请求字段配置；JSON 保留后端用户对象的新增字段及嵌套属性，不随表格列裁剪。需要解释部署自定义字段时单独运行 `crater user fields --json`。
 - 角色和状态在服务端筛选。省略搜索时直接读取目标页。带 `--search` 时一次读取符合角色和状态的完整候选集，按实际显示的用户名、昵称做大小写不敏感的子串匹配，再分页。`--base` 使用 `/baseinfo` 简要数组并在本地搜索。
 - 上述工单和用户列表的 `page-size` 默认 `15`、最大 `200`；JSON 当前页输出同时包含 `data.pagination`。
 - `crater admin billing status|jobs`, `crater admin order get <id>`, `crater admin user billing summary|accounts <username>`.

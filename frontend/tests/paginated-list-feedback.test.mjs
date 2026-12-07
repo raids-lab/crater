@@ -267,6 +267,8 @@ test('deleting an admin user invalidates the paged list and the selectors in bot
   for (const key of [...affected, unrelated]) client.setQueryData(key, [8])
   const mutations = []
   const { Route } = load('routes/admin/users/index.tsx', {
+    '@/hooks/use-user-fields': { useUserFields: () => ({ fields: {}, label: (key) => key }) },
+    '@/services/user-fields': { userFieldKeys: [], visibleUserFields: () => [] },
     '@tanstack/react-router': { createFileRoute: () => (config) => config },
     '@tanstack/react-query': {
       useQueryClient: () => client,
@@ -303,6 +305,8 @@ test('approval sends the registered user ID when the LDAP name contains URL deli
   let table
   let approval
   const { Route } = load('routes/admin/users/index.tsx', {
+    '@/hooks/use-user-fields': { useUserFields: () => ({ fields: {}, label: (key) => key }) },
+    '@/services/user-fields': { userFieldKeys: [], visibleUserFields: () => [] },
     react: { ...React, default: React, useLayoutEffect: (effect) => effect() },
     '@tanstack/react-router': { createFileRoute: () => (config) => config },
     '@tanstack/react-query': {

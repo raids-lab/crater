@@ -5,6 +5,8 @@ metadata:
   name: crater-backend-ingress
   namespace: {{ .Release.Namespace }}
   annotations:
+    # Manual cleanup can run for two minutes and then save its execution record.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "150"
     {{- if eq .Values.protocol "https" }}
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     {{- end }}

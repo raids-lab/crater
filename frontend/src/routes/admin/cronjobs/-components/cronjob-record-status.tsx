@@ -13,38 +13,39 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CheckCircle2Icon, HelpCircleIcon, XCircleIcon } from 'lucide-react'
+import {
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  Clock3Icon,
+  HelpCircleIcon,
+  XCircleIcon,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 interface CronJobRecordStatusProps {
   status: string
 }
 
+const appearances = {
+  success: { icon: CheckCircle2Icon, color: 'text-green-600' },
+  failed: { icon: XCircleIcon, color: 'text-red-600' },
+  partial_failure: { icon: CircleAlertIcon, color: 'text-amber-700 dark:text-amber-400' },
+  canceled: { icon: CircleAlertIcon, color: 'text-muted-foreground' },
+  running: { icon: Clock3Icon, color: 'text-blue-600 dark:text-blue-400' },
+  unknown: { icon: HelpCircleIcon, color: 'text-muted-foreground' },
+} as const
+
 export default function CronJobRecordStatus({ status }: CronJobRecordStatusProps) {
   const { t } = useTranslation()
-
-  if (status === 'success') {
-    return (
-      <div className="flex items-center gap-1 text-green-600">
-        <CheckCircle2Icon className="h-4 w-4" />
-        <span>{t('cronJob.record.table.success')}</span>
-      </div>
-    )
-  }
-
-  if (status === 'failed') {
-    return (
-      <div className="flex items-center gap-1 text-red-600">
-        <XCircleIcon className="h-4 w-4" />
-        <span>{t('cronJob.record.table.failed')}</span>
-      </div>
-    )
-  }
+  const key = Object.prototype.hasOwnProperty.call(appearances, status)
+    ? (status as keyof typeof appearances)
+    : 'unknown'
+  const { icon: Icon, color } = appearances[key]
 
   return (
-    <div className="flex items-center gap-1 text-gray-500">
-      <HelpCircleIcon className="h-4 w-4" />
-      <span>{t('cronJob.record.table.unknown')}</span>
+    <div className={`flex items-center gap-1 ${color}`}>
+      <Icon aria-hidden className="size-4" />
+      <span>{t(`cronJob.record.table.${key}`)}</span>
     </div>
   )
 }

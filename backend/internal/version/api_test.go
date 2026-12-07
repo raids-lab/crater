@@ -50,13 +50,19 @@ func TestAdminJobExecContractVersion(t *testing.T) {
 }
 
 func TestUnifiedListContractVersion(t *testing.T) {
-	if APIVersion != 11 || MinSupportedCLIAPIVersion != 8 {
-		t.Fatalf("paginated list contract = %d, minimum CLI = %d, want 11/8", APIVersion, MinSupportedCLIAPIVersion)
+	if APIVersion != 12 || MinSupportedCLIAPIVersion != 8 {
+		t.Fatalf("paginated list contract = %d, minimum CLI = %d, want 12/8", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
 
 func TestCPUModelContractRemainsAvailable(t *testing.T) {
 	if APIVersion < 9 || MinSupportedCLIAPIVersion < 8 {
 		t.Fatalf("CPU model contract = %d, minimum CLI = %d, want >=9/>=8", APIVersion, MinSupportedCLIAPIVersion)
+	}
+}
+
+func TestUserFieldsContractVersion(t *testing.T) {
+	if APIVersion < 12 || MinSupportedCLIAPIVersion != 8 {
+		t.Fatal("user fields contract requires v12 with legacy CLI reads")
 	}
 }

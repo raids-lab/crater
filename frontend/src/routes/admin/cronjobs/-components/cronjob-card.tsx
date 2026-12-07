@@ -13,9 +13,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useMutation } from '@tanstack/react-query'
-import { CalendarClockIcon, PlayIcon, SlidersHorizontalIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { HTTPError, TimeoutError } from 'ky'
+import {
+  CalendarClockIcon,
+  ChartNoAxesCombinedIcon,
+  Clock3Icon,
+  HourglassIcon,
+  InfoIcon,
+  PlayIcon,
+  Settings2Icon,
+  TimerIcon,
+  WorkflowIcon,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -32,7 +43,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -44,27 +55,31 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import CronJobStatusBadge from '@/components/badge/cronjob-status-badge'
 import LoadableButton from '@/components/button/loadable-button'
 
 import {
   CronJobConfigStatus,
-  apiAdminLongTimeRunningJobsCleanup,
-  apiAdminLowGPUUsageJobsCleanup,
-  apiAdminWaitingCustomJobCancel,
-  apiAdminWaitingJupyterJobCancel,
+  CronJobConfigStatusType,
+  apiAdminRunCleanupPolicy,
   apiJobScheduleChangeAdmin,
 } from '@/services/api/vcjob'
+import { getApiErrorData } from '@/services/client'
 
-import { cn } from '@/lib/utils'
+import { showErrorToast } from '@/utils/toast'
+
+import CleanupActionList from './cleanup-action-list'
+import CronJobRecordStatus from './cronjob-record-status'
 
 export interface CronJobCardProps {
   jobId: string
   jobName: string
-  jobType: string
-  status: CronJobConfigStatus
+  status: CronJobConfigStatusType
+  executing?: boolean
   scheduled?: boolean
   nextRun?: string
   timezone?: string
@@ -73,64 +88,71 @@ export interface CronJobCardProps {
   onUpdate: () => void
 }
 
-const HIDDEN_PARAMS = ['jobTypes']
-
-// robfig/cron lets a CRON_TZ= or TZ= prefix override the scheduler's time zone for a single spec
+// A CRON_TZ= or TZ= prefix overrides the scheduler's default time zone.
 const SPEC_TIMEZONE_PREFIX = /^(?:CRON_TZ|TZ)=(\S+)\s+/
+const LOW_GPU_JOB = 'clean-low-gpu-util-job'
 
-const getSpecTimezone = (spec: string) => spec.match(SPEC_TIMEZONE_PREFIX)?.[1]
-
-const DAY_PARAMS = ['batchDays', 'interactiveDays']
-const MINUTE_PARAMS = ['timeRange', 'waitTime', 'waitMinitues']
-
-interface CleanupResult {
-  data: {
-    deleted: unknown[]
-    reminded: unknown[]
-  }
+const paramUnits: Record<string, string> = {
+  batchDays: 'cronPolicy.unitDays',
+  interactiveDays: 'cronPolicy.unitDays',
+  util: '%',
+  timeRange: 'cronPolicy.unitMinutes',
+  waitTime: 'cronPolicy.unitMinutes',
+  waitMinitues: 'cronPolicy.unitMinutes',
 }
 
-const executeJobMap: Record<
-  string,
-  (params: Record<string, number | string | string[]>) => Promise<CleanupResult>
-> = {
-  'clean-long-time-job': async (params) => {
-    const res = await apiAdminLongTimeRunningJobsCleanup({
-      batchDays: params.batchDays as number,
-      interactiveDays: params.interactiveDays as number,
-    })
-    return res
-  },
-  'clean-low-gpu-util-job': async (params) => {
-    const res = await apiAdminLowGPUUsageJobsCleanup({
-      timeRange: params.timeRange as number,
-      util: params.util as number,
-      waitTime: params.waitTime as number,
-    })
-    return res
-  },
-  'clean-waiting-jupyter': async (params) => {
-    const res = await apiAdminWaitingJupyterJobCancel({
-      waitMinutes: params.waitMinitues as number,
-    })
-    return res
-  },
-  'clean-waiting-custom': async (params) => {
-    const res = await apiAdminWaitingCustomJobCancel({
-      waitMinutes: params.waitMinitues as number,
-    })
-    return res
-  },
-  'trigger-gpu-analysis-job': async () => {
-    throw new Error('GPU analysis job execution not implemented yet')
-  },
+const paramOrder = ['batchDays', 'interactiveDays', 'util', 'timeRange', 'waitTime', 'waitMinitues']
+
+const policyIcons = {
+  'clean-long-time-job': TimerIcon,
+  [LOW_GPU_JOB]: ChartNoAxesCombinedIcon,
+  'clean-waiting-jupyter': HourglassIcon,
+  'clean-waiting-custom': HourglassIcon,
+} as const
+
+type JobParams = CronJobCardProps['params']
+
+function visibleParams(params: JobParams) {
+  return Object.entries(params)
+    .filter(([key, value]) => key !== 'jobTypes' && !Array.isArray(value))
+    .sort(([left], [right]) => paramOrder.indexOf(left) - paramOrder.indexOf(right))
+}
+
+function FieldHelp({ label, children }: { label: string; children: string }) {
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={label}
+              className="text-muted-foreground hover:text-primary focus-visible:ring-ring inline-flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              <InfoIcon aria-hidden className="size-4" />
+            </button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent
+          side="right"
+          sideOffset={6}
+          className="max-w-72 text-left leading-relaxed text-wrap"
+        >
+          {children}
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent sideOffset={5} className="w-72 text-sm leading-relaxed">
+        {children}
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 export default function CronJobCard({
   jobId,
   jobName,
-  jobType,
   status,
+  executing,
   scheduled,
   nextRun,
   timezone,
@@ -138,30 +160,43 @@ export default function CronJobCard({
   params,
   onUpdate,
 }: CronJobCardProps) {
-  const { t } = useTranslation()
-  const [enabled, setEnabled] = useState(status !== CronJobConfigStatus.Suspended)
+  const { t, i18n } = useTranslation()
+  const isSuspended = status === CronJobConfigStatus.Suspended
+  const [enabled, setEnabled] = useState(!isSuspended)
   const [cronSpec, setCronSpec] = useState(spec)
   const [jobParams, setJobParams] = useState(params)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [resultOpen, setResultOpen] = useState(false)
+  const enabledSwitch = useRef<HTMLButtonElement>(null)
 
-  const isSuspended = status === CronJobConfigStatus.Suspended
+  const JobIcon = policyIcons[jobId as keyof typeof policyIcons] ?? WorkflowIcon
+  const canRun = Object.prototype.hasOwnProperty.call(policyIcons, jobId)
+  const isExecuting = executing ?? status === CronJobConfigStatus.Running
+  const queryClient = useQueryClient()
   const isMissingFromScheduler = !isSuspended && scheduled === false
-  const specTimezone = getSpecTimezone(cronSpec)
-  const effectiveTimezone = specTimezone ?? timezone
-  const visibleParams = Object.entries(jobParams).filter(
-    ([key, value]) => !HIDDEN_PARAMS.includes(key) && !Array.isArray(value)
-  )
+  const savedTimezone = spec.match(SPEC_TIMEZONE_PREFIX)?.[1] ?? timezone
+  const draftTimezone = cronSpec.trim().match(SPEC_TIMEZONE_PREFIX)?.[1] ?? timezone
+  const savedParams = visibleParams(params)
+  const draftParams = visibleParams(jobParams)
   const hasChanges =
-    enabled !== (status !== CronJobConfigStatus.Suspended) ||
-    cronSpec !== spec ||
+    enabled !== !isSuspended ||
+    cronSpec.trim() !== spec ||
     JSON.stringify(jobParams) !== JSON.stringify(params)
+  const hasInvalidParam = draftParams.some(([key, value]) => {
+    if (!paramUnits[key] || typeof params[key] !== 'number') return false
+    return (
+      !Number.isSafeInteger(value) ||
+      Number(value) < (key === 'util' ? 0 : 1) ||
+      (key === 'util' && Number(value) > 100)
+    )
+  })
 
   const updateMutation = useMutation({
     mutationFn: async () => {
       const res = await apiJobScheduleChangeAdmin({
         name: jobId,
         status: enabled ? CronJobConfigStatus.Idle : CronJobConfigStatus.Suspended,
-        spec: cronSpec,
+        spec: cronSpec.trim(),
         config: jobParams,
       })
       return res
@@ -177,42 +212,37 @@ export default function CronJobCard({
   })
 
   const executeMutation = useMutation({
-    mutationFn: async () => {
-      const executeFunc = executeJobMap[jobId]
-      if (!executeFunc) {
-        throw new Error('Job execution not implemented')
-      }
-      return await executeFunc(jobParams)
+    mutationFn: () => apiAdminRunCleanupPolicy(jobId),
+    onSuccess: () => {
+      setResultOpen(true)
     },
-    onSuccess: (data) => {
-      const deleted = data.data.deleted || []
-      const reminded = data.data.reminded || []
-      const total = deleted.length + reminded.length
-
-      toast.success(
-        t('cronPolicy.cleanupSummary', {
-          total,
-          deleted: deleted.length,
-          reminded: reminded.length,
-        })
-      )
+    onSettled: () => {
       onUpdate()
+      void queryClient.invalidateQueries({ queryKey: ['remote-list', 'admin-cronjob-records'] })
     },
     onError: (error: Error) => {
-      toast.error(t('cronPolicy.executeError') + error.message)
+      if (
+        error instanceof TimeoutError ||
+        (error instanceof HTTPError && error.response.status === 504)
+      ) {
+        toast.warning(t('cronPolicy.executeTimeout'))
+      } else if (getApiErrorData(error)) {
+        showErrorToast(error)
+      } else {
+        toast.error(t('cronPolicy.executeUnavailable'))
+      }
     },
   })
-
-  const handleParamChange = (key: string, value: number | string) => {
-    setJobParams((prev) => ({
-      ...prev,
-      [key]: value,
-    }))
-  }
+  const execution = executeMutation.data?.data
+  const deletedCount = execution?.deleted?.length ?? 0
+  const remindedCount = execution?.reminded?.length ?? 0
+  const noMatches =
+    execution?.status === 'success' &&
+    deletedCount + remindedCount + (execution.skipped?.length ?? 0) === 0
 
   const handleSettingsOpenChange = (open: boolean) => {
-    if (!open && !updateMutation.isPending) {
-      setEnabled(status !== CronJobConfigStatus.Suspended)
+    if (open) {
+      setEnabled(!isSuspended)
       setCronSpec(spec)
       setJobParams(params)
     }
@@ -220,14 +250,13 @@ export default function CronJobCard({
   }
 
   const getParamUnit = (key: string) => {
-    if (DAY_PARAMS.includes(key)) return t('cronPolicy.unitDays')
-    if (MINUTE_PARAMS.includes(key)) return t('cronPolicy.unitMinutes')
-    if (key === 'util') return '%'
-    return ''
+    const unit = paramUnits[key]
+    return unit === '%' ? unit : unit ? t(unit) : ''
   }
 
   const getScheduleSummary = (spec: string) => {
-    const value = spec.replace(SPEC_TIMEZONE_PREFIX, '')
+    const value = spec.trim().replace(SPEC_TIMEZONE_PREFIX, '').replace(/\s+/g, ' ')
+    if (value === '* * * * *') return t('cronPolicy.scheduleEveryMinutes', { count: 1 })
     const everyMinutes = value.match(/^\*\/(\d+) \* \* \* \*$/)
     if (everyMinutes) {
       return t('cronPolicy.scheduleEveryMinutes', { count: Number(everyMinutes[1]) })
@@ -247,31 +276,48 @@ export default function CronJobCard({
     return t('cronPolicy.scheduleCustom')
   }
 
-  const renderParamInput = (key: string, value: number | string | string[]) => {
-    if (HIDDEN_PARAMS.includes(key) || Array.isArray(value)) {
-      return null
-    }
-
-    const isNumber = typeof value === 'number'
+  const renderParamInput = ([key, value]: [string, JobParams[string]]) => {
+    const isNumber = typeof params[key] === 'number'
+    const unit = getParamUnit(key)
+    const helpKey = `cronPolicy.${key}Help`
+    const help = paramUnits[key] ? t(helpKey) : undefined
+    const inputId = `${jobId}-${key}`
     return (
-      <div key={key} className="flex min-w-0 flex-col gap-2">
-        <Label htmlFor={`${jobId}-${key}`} className="text-sm">
-          {t(`cronPolicy.${key}`)}
-        </Label>
-        <div className="relative">
+      <div
+        key={key}
+        className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_8rem] sm:gap-5"
+      >
+        <div className="flex items-center gap-1">
+          <Label htmlFor={inputId}>{t(`cronPolicy.${key}`)}</Label>
+          {help && (
+            <FieldHelp label={t('cronPolicy.fieldHelp', { field: t(`cronPolicy.${key}`) })}>
+              {help}
+            </FieldHelp>
+          )}
+        </div>
+        <div className="relative w-full max-w-48 sm:max-w-none">
           <Input
-            id={`${jobId}-${key}`}
+            id={inputId}
             type={isNumber ? 'number' : 'text'}
-            value={value as string | number}
-            onChange={(event) =>
-              handleParamChange(key, isNumber ? Number(event.target.value) : event.target.value)
-            }
-            className={cn('w-full font-mono', getParamUnit(key) && 'pr-14')}
-            step={isNumber && value < 1 ? '0.1' : '1'}
+            value={String(value)}
+            min={isNumber && unit ? (key === 'util' ? 0 : 1) : undefined}
+            max={key === 'util' ? 100 : undefined}
+            step={isNumber ? 1 : undefined}
+            onChange={(event) => {
+              const { value } = event.target
+              setJobParams((current) => ({
+                ...current,
+                [key]: isNumber && value !== '' ? Number(value) : value,
+              }))
+            }}
+            className={unit ? 'pr-14 tabular-nums' : undefined}
           />
-          {getParamUnit(key) && (
-            <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-              {getParamUnit(key)}
+          {unit && (
+            <span
+              aria-hidden
+              className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs"
+            >
+              {unit}
             </span>
           )}
         </div>
@@ -279,160 +325,241 @@ export default function CronJobCard({
     )
   }
 
+  const getGpuRule = (config: JobParams) =>
+    t('cronPolicy.gpuRule', {
+      threshold: config.util,
+      observe: config.timeRange,
+      cleanup: Number(config.timeRange) + Number(config.waitTime),
+    })
+
   return (
-    <Card
-      className={cn(
-        'hover:border-primary/30 gap-0 overflow-hidden py-0 shadow-none transition-colors',
-        isSuspended && 'bg-muted/20'
-      )}
-    >
-      <CardHeader className="gap-4 p-5">
-        <div className="flex min-w-0 items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <CardTitle className="truncate text-base leading-6">{t(jobName)}</CardTitle>
-            <p className="text-muted-foreground truncate font-mono text-xs">{jobId}</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {hasChanges && <Badge variant="secondary">{t('cronPolicy.unsaved')}</Badge>}
-            {isMissingFromScheduler && (
-              <Badge variant="destructive">{t('cronPolicy.notScheduled')}</Badge>
-            )}
-            <CronJobStatusBadge status={status} />
+    <Card className="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader className="flex items-start gap-3 p-4 sm:p-5">
+        <div className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-lg">
+          <JobIcon aria-hidden className="size-5" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <CardTitle className="text-base leading-snug">{t(jobName)}</CardTitle>
+          <div className="text-muted-foreground flex items-center gap-1.5 text-sm">
+            <Clock3Icon aria-hidden className="size-3.5 shrink-0" />
+            <span title={[spec, savedTimezone].filter(Boolean).join(' · ')}>
+              {getScheduleSummary(spec)}
+            </span>
           </div>
         </div>
-
-        <div className="bg-muted/45 flex min-w-0 items-center gap-3 rounded-lg px-3 py-2.5">
-          <CalendarClockIcon className="text-primary size-4 shrink-0" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{getScheduleSummary(cronSpec)}</p>
-            <p className="text-muted-foreground truncate font-mono text-xs">
-              {effectiveTimezone ? `${cronSpec} · ${effectiveTimezone}` : cronSpec}
-            </p>
-            {nextRun && !isSuspended && (
-              <p className="text-muted-foreground truncate text-xs">
-                {t('cronPolicy.nextRun', { time: new Date(nextRun).toLocaleString() })}
-              </p>
-            )}
-          </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <CronJobStatusBadge
+            status={isExecuting && !isSuspended ? CronJobConfigStatus.Running : status}
+          />
+          {isExecuting && isSuspended && (
+            <CronJobStatusBadge status={CronJobConfigStatus.Running} />
+          )}
+          {isMissingFromScheduler && (
+            <Badge variant="destructive">{t('cronPolicy.notScheduled')}</Badge>
+          )}
         </div>
-
-        {visibleParams.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {visibleParams.map(([key, value]) => (
-              <Badge
-                key={key}
-                variant="outline"
-                className="bg-background h-7 rounded-md font-normal"
-              >
-                <span className="text-muted-foreground">{t(`cronPolicy.${key}Short`)}</span>
-                <span className="ml-1 font-mono font-medium">
-                  {String(value)}
-                  {getParamUnit(key)}
-                </span>
-              </Badge>
-            ))}
-          </div>
-        )}
       </CardHeader>
 
-      <CardFooter className="justify-between gap-3 border-t px-5 py-3">
+      <CardContent className="flex flex-1 flex-col justify-between gap-3 px-4 pb-4 sm:px-5">
+        {savedParams.length > 0 && (
+          <dl className="flex flex-wrap gap-2">
+            {savedParams.map(([key, value]) => {
+              const unit = getParamUnit(key)
+              return (
+                <div
+                  key={key}
+                  className="bg-muted/25 inline-flex min-w-0 items-baseline gap-1.5 rounded-md border px-2 py-1 text-xs"
+                >
+                  <dt className="text-muted-foreground">{t(`cronPolicy.${key}Short`)}</dt>
+                  <dd className="font-medium tabular-nums">
+                    {String(value)}
+                    {unit === '%' ? unit : unit ? ` ${unit}` : ''}
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
+        )}
+        {nextRun && !isSuspended && (
+          <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
+            <CalendarClockIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+            {t('cronPolicy.nextRun', { time: new Date(nextRun).toLocaleString(i18n.language) })}
+          </p>
+        )}
+      </CardContent>
+
+      <CardFooter className="justify-between gap-2 border-t px-4 py-2.5 sm:px-5">
         <Dialog open={settingsOpen} onOpenChange={handleSettingsOpenChange}>
           <DialogTrigger asChild>
             <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2">
-              <SlidersHorizontalIcon />
+              <Settings2Icon />
               {t('cronPolicy.editSettings')}
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader>
+          <DialogContent
+            className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              enabledSwitch.current?.focus()
+            }}
+          >
+            <DialogHeader className="text-left">
               <DialogTitle>{t(jobName)}</DialogTitle>
               <DialogDescription>{t('cronPolicy.settingsDescription')}</DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-2">
-              <div className="bg-background flex items-center justify-between gap-4 rounded-lg border px-3 py-2.5">
-                <div>
-                  <Label htmlFor={`${jobId}-enabled`} className="text-sm font-medium">
-                    {t('cronPolicy.enable')}
-                  </Label>
+            <form
+              className="min-w-0 space-y-5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (hasChanges && !hasInvalidParam && !updateMutation.isPending)
+                  updateMutation.mutate()
+              }}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={`${jobId}-enabled`}>{t('cronPolicy.enable')}</Label>
+                    <FieldHelp label={t('cronPolicy.fieldHelp', { field: t('cronPolicy.enable') })}>
+                      {t('cronPolicy.enableDescription')}
+                    </FieldHelp>
+                  </div>
+                  <Switch
+                    ref={enabledSwitch}
+                    id={`${jobId}-enabled`}
+                    checked={enabled}
+                    onCheckedChange={setEnabled}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`${jobId}-schedule`}>{t('cronPolicy.schedule')}</Label>
+                  <Input
+                    id={`${jobId}-schedule`}
+                    value={cronSpec}
+                    onChange={(event) => setCronSpec(event.target.value)}
+                    className="bg-background font-mono"
+                    placeholder="*/5 * * * *"
+                    required
+                  />
                   <p className="text-muted-foreground text-xs">
-                    {t('cronPolicy.enableDescription')}
+                    {getScheduleSummary(cronSpec)}
+                    {draftTimezone && ` · ${draftTimezone}`}
                   </p>
                 </div>
-                <Switch id={`${jobId}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
               </div>
 
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={`${jobId}-schedule`} className="text-sm">
-                  {t('cronPolicy.schedule')}
-                </Label>
-                <Input
-                  id={`${jobId}-schedule`}
-                  value={cronSpec}
-                  onChange={(event) => setCronSpec(event.target.value)}
-                  className="font-mono"
-                  placeholder="*/5 * * * *"
-                />
-                <p className="text-muted-foreground text-xs">{getScheduleSummary(cronSpec)}</p>
-                {effectiveTimezone && (
-                  <p className="text-muted-foreground text-xs">
-                    {specTimezone
-                      ? t('cronPolicy.timezoneHintSpec', { timezone: specTimezone })
-                      : t('cronPolicy.timezoneHint', { timezone })}
-                  </p>
-                )}
-              </div>
-
-              {visibleParams.length > 0 && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {visibleParams.map(([key, value]) => renderParamInput(key, value))}
-                </div>
+              {draftParams.length > 0 && (
+                <fieldset className="min-w-0 space-y-1">
+                  <legend className="text-sm font-semibold">
+                    {t('cronPolicy.policyConditions')}
+                  </legend>
+                  <div className="divide-y">{draftParams.map(renderParamInput)}</div>
+                  {jobId === LOW_GPU_JOB && !hasInvalidParam && (
+                    <p className="text-muted-foreground pt-2 text-xs leading-relaxed">
+                      {t('cronPolicy.gpuWindows', {
+                        observe: jobParams.timeRange,
+                        cleanup: Number(jobParams.timeRange) + Number(jobParams.waitTime),
+                      })}
+                    </p>
+                  )}
+                </fieldset>
               )}
-            </div>
 
-            <DialogFooter>
-              <Button variant="outline" onClick={() => handleSettingsOpenChange(false)}>
-                {t('cronPolicy.cancel')}
-              </Button>
-              <LoadableButton
-                variant="default"
-                isLoading={updateMutation.isPending}
-                isLoadingText={t('cronPolicy.updating')}
-                onClick={() => updateMutation.mutate()}
-                disabled={!hasChanges}
-              >
-                {t('cronPolicy.saveChanges')}
-              </LoadableButton>
-            </DialogFooter>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSettingsOpenChange(false)}
+                >
+                  {t('cronPolicy.cancel')}
+                </Button>
+                <LoadableButton
+                  type="submit"
+                  isLoading={updateMutation.isPending}
+                  isLoadingText={t('cronPolicy.updating')}
+                  disabled={!hasChanges || hasInvalidParam || !cronSpec.trim()}
+                >
+                  {t('cronPolicy.saveChanges')}
+                </LoadableButton>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
 
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <LoadableButton
-              variant="default"
-              size="sm"
-              isLoading={executeMutation.isPending}
-              isLoadingText={t('cronPolicy.executing')}
-              disabled={jobType === 'patrol_function'}
-            >
-              <PlayIcon className="mr-1 size-3.5" />
-              {t('cronPolicy.executeNow')}
-            </LoadableButton>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('cronPolicy.confirmTitle')}</AlertDialogTitle>
-              <AlertDialogDescription>{t('cronPolicy.confirmMessage')}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('cronPolicy.cancel')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => executeMutation.mutate()}>
-                {t('cronPolicy.confirm')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {canRun && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <LoadableButton
+                size="sm"
+                variant="outline"
+                className="text-primary"
+                isLoading={executeMutation.isPending}
+                isLoadingText={t('cronPolicy.executing')}
+                disabled={isExecuting}
+              >
+                <PlayIcon />
+                {t('cronPolicy.executeNow')}
+              </LoadableButton>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {t('cronPolicy.confirmTitle', { job: t(jobName) })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t('cronPolicy.confirmMessage')}
+                  {isSuspended && ` ${t('cronPolicy.confirmPaused')}`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {jobId === LOW_GPU_JOB && (
+                <p className="bg-muted rounded-lg px-3 py-2.5 text-sm leading-relaxed">
+                  {getGpuRule(params)}
+                </p>
+              )}
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('cronPolicy.cancel')}</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={isExecuting || executeMutation.isPending}
+                  onClick={() => executeMutation.mutate()}
+                >
+                  {t('cronPolicy.executeNow')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+        <Dialog open={resultOpen} onOpenChange={setResultOpen}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogHeader className="text-left">
+              <DialogTitle>{t('cronPolicy.executionResult')}</DialogTitle>
+              <DialogDescription>
+                {noMatches
+                  ? t('cronPolicy.noMatches')
+                  : t('cronPolicy.cleanupSummary', {
+                      deleted: deletedCount,
+                      reminded: remindedCount,
+                    })}
+              </DialogDescription>
+            </DialogHeader>
+            {execution && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <CronJobRecordStatus status={execution.status} />
+                  <span className="text-muted-foreground">
+                    {t('cronPolicy.executionId', { id: execution.executionId })}
+                  </span>
+                </div>
+                {execution.message && <p className="text-sm">{execution.message}</p>}
+                <CleanupActionList actions={execution} />
+              </>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setResultOpen(false)}>
+                {t('common.close')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </CardFooter>
     </Card>
   )

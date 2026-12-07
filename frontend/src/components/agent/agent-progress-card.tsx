@@ -38,6 +38,7 @@ export function AgentProgressCard({ progress }: { progress: AgentResponseProgres
       <Icon className={cn('size-4 shrink-0', active && 'motion-safe:animate-spin')} />
       <span className="min-w-0 wrap-anywhere">
         {t(`craterAgent.progress.phase.${progress.phase}`)}
+        {progress.detail && <span className="mt-0.5 block">{progress.detail}</span>}
       </span>
     </div>
   )
