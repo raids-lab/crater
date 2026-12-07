@@ -397,13 +397,19 @@ test('single and grouped tool cards surface partial evidence, including reuse', 
   assert.equal(result({ executionStatus: 'executed', dataAvailability: 'partial' }), 'partial')
   assert.equal(result({ executionStatus: 'reused', dataAvailability: 'partial' }), 'partial')
   assert.equal(result({ executionStatus: 'reused', dataAvailability: 'complete' }), 'reused')
-  assert.equal(result({ executionStatus: 'executed', dataAvailability: 'unavailable' }), 'error')
+  assert.equal(
+    result({ executionStatus: 'executed', dataAvailability: 'unavailable' }),
+    'unavailable'
+  )
+  assert.equal(result({ executionStatus: 'failed', dataAvailability: 'unavailable' }), 'error')
   assert.equal(result({ status: 'partial-error', succeeded: 1 }), 'partial')
   assert.equal(result({ status: 'partial-error', succeeded: 0 }), 'error')
   assert.equal(result({ items: [] }), 'success')
   assert.equal(resolveToolGroupStatus(['success', 'partial']), 'partial')
   assert.equal(resolveToolGroupStatus(['error', 'reused']), 'partial')
   assert.equal(resolveToolGroupStatus(['waiting', 'partial']), 'waiting')
+  assert.equal(resolveToolGroupStatus(['success', 'unavailable']), 'partial')
+  assert.equal(resolveToolGroupStatus(['skipped', 'unavailable']), 'unavailable')
   assert.equal(resolveToolGroupStatus(['error', 'skipped']), 'error')
 })
 
@@ -487,12 +493,16 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
   test(`${language}: Agent controls and progress states are translated`, () => {
     const keys = [
       'craterAgent.welcome',
+      'craterAgent.close',
       'craterAgent.intro.examples',
       'craterAgent.intro.moreCapabilities',
+      'craterAgent.intro.summary',
+      'craterAgent.toolGroup',
       'craterAgent.approval.new',
       'craterAgent.approval.edit',
       'craterAgent.approval.confirmCancel',
       'craterAgent.toolStatus.partial',
+      'craterAgent.toolStatus.unavailable',
       'craterAgent.fieldGuide.perPod',
       'craterAgent.fieldGuide.environment',
       'craterAgent.fieldGuide.mounts',

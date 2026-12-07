@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -39,6 +40,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import type {
   AgentActionContext,
@@ -110,8 +112,8 @@ const bottomStickThreshold = 96
 const activeConversationCache = new Map<string, string>()
 const agentMarkdownComponents: Components = {
   table: ({ children, className, ...props }) => (
-    <div className="border-foreground/20 w-full max-w-full min-w-0 overflow-x-auto rounded-md border">
-      <table {...props} className={cn('w-full min-w-[42rem] border-collapse', className)}>
+    <div className="border-border w-full max-w-full min-w-0 overflow-x-auto rounded-lg border">
+      <table {...props} className={cn('w-full border-collapse text-sm', className)}>
         {children}
       </table>
     </div>
@@ -172,9 +174,8 @@ function clampPanelWidth(width: number) {
 function initialPanelWidth() {
   if (typeof window === 'undefined') return defaultPanelWidth
   const storedWidth = Number(localStorage.getItem(panelWidthStorageKey))
-  return clampPanelWidth(
-    Number.isFinite(storedWidth) && storedWidth > 0 ? storedWidth : defaultPanelWidth
-  )
+  if (!Number.isFinite(storedWidth) || storedWidth <= 0) return defaultPanelWidth
+  return Math.min(maximumPanelWidth, Math.max(minimumPanelWidth, storedWidth))
 }
 
 function messageText(message: UIMessage) {
@@ -186,9 +187,9 @@ function messageText(message: UIMessage) {
 
 function AgentAvatar() {
   return (
-    <Avatar className="mt-1 size-8 border">
+    <Avatar className="mt-1 size-7 shrink-0">
       <AvatarFallback className="bg-primary/10 text-primary">
-        <BotIcon className="size-4" />
+        <BotIcon className="size-3.5" />
       </AvatarFallback>
     </Avatar>
   )
@@ -214,7 +215,7 @@ function ResizeHandle({ panelWidth, setPanelWidth }: ResizeHandleProps) {
   )
 
   const startResize = (event: PointerEvent<HTMLDivElement>) => {
-    startRef.current = { pointerX: event.clientX, panelWidth }
+    startRef.current = { pointerX: event.clientX, panelWidth: clampPanelWidth(panelWidth) }
     event.currentTarget.setPointerCapture(event.pointerId)
     document.body.style.cursor = 'ew-resize'
     document.body.style.userSelect = 'none'
@@ -240,7 +241,7 @@ function ResizeHandle({ panelWidth, setPanelWidth }: ResizeHandleProps) {
   }
 
   const resizeWithKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
-    let nextWidth = panelWidth
+    let nextWidth = clampPanelWidth(panelWidth)
     if (event.key === 'ArrowLeft') nextWidth += 24
     else if (event.key === 'ArrowRight') nextWidth -= 24
     else if (event.key === 'Home') nextWidth = minimumPanelWidth
@@ -261,8 +262,8 @@ function ResizeHandle({ panelWidth, setPanelWidth }: ResizeHandleProps) {
       aria-orientation="vertical"
       aria-valuemin={minimumPanelWidth}
       aria-valuemax={maximumPanelWidth}
-      aria-valuenow={Math.round(panelWidth)}
-      className="group absolute inset-y-0 -left-1.5 z-50 w-3 cursor-ew-resize touch-none outline-none"
+      aria-valuenow={Math.round(clampPanelWidth(panelWidth))}
+      className="group absolute inset-y-0 -left-1.5 z-50 hidden w-3 cursor-ew-resize touch-none outline-none min-[576px]:block"
       onKeyDown={resizeWithKeyboard}
       onPointerCancel={finishResize}
       onPointerDown={startResize}
@@ -299,11 +300,6 @@ type ChatMessageProps = {
   onContinue: (messageID: string, part: AgentToolPart) => Promise<void>
 }
 
-type AgentToolPartGroup = {
-  type: string
-  parts: AgentToolPart[]
-}
-
 const confirmationToolTypes = new Set([
   'tool-navigate_to_page',
   'tool-navigate_to_job_detail',
@@ -316,19 +312,6 @@ function isConfirmationToolPart(part: AgentToolPart) {
 
 function isPendingConfirmationToolPart(part: AgentToolPart) {
   return isConfirmationToolPart(part) && part.state === 'input-available'
-}
-
-function groupAgentToolParts(parts: readonly AgentToolPart[]): AgentToolPartGroup[] {
-  const groups: AgentToolPartGroup[] = []
-  for (const part of parts) {
-    const previous = groups.at(-1)
-    if (previous && previous.type === part.type && !isConfirmationToolPart(part)) {
-      previous.parts.push(part)
-      continue
-    }
-    groups.push({ type: part.type, parts: [part] })
-  }
-  return groups
 }
 
 function confirmationLeadText(parts: readonly AgentToolPart[]) {
@@ -369,13 +352,26 @@ function ChatMessage({
   const toolParts = message.parts.filter((part): part is typeof part & AgentToolPart =>
     part.type.startsWith('tool-')
   )
-  const automaticToolPartGroups = groupAgentToolParts(
-    toolParts.filter((part) => !isConfirmationToolPart(part))
-  )
+  const automaticToolParts = toolParts.filter((part) => !isConfirmationToolPart(part))
   const confirmationToolParts = toolParts.filter(isConfirmationToolPart)
   const fromUser = message.role === 'user'
   const displayText = fromUser ? text : text || confirmationLeadText(confirmationToolParts)
   if (!displayText && toolParts.length === 0 && !progress) return null
+  const renderToolCard = (part: AgentToolPart, navigationBlocked = false) => (
+    <AgentToolCard
+      key={part.toolCallId}
+      identity={identity}
+      part={part}
+      runtime={runtime}
+      busy={busy}
+      navigationBlocked={navigationBlocked}
+      onNavigate={(path) => onNavigate(message.id, part, path)}
+      onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
+      onApply={(patches) => onApply(message.id, part, patches)}
+      onReject={() => onReject(message.id, part)}
+      onContinue={() => onContinue(message.id, part)}
+    />
+  )
 
   if (editing) {
     return (
@@ -421,96 +417,47 @@ function ChatMessage({
       )}
     >
       {fromUser ? <UserAvatar user={user} className="mt-1" /> : <AgentAvatar />}
-      <div className={cn('relative min-w-0', fromUser ? 'max-w-[calc(100%_-_7.25rem)]' : 'flex-1')}>
+      <div className={cn('min-w-0', fromUser ? 'max-w-[85%]' : 'flex-1')}>
         <div
           className={cn(
-            'max-w-full min-w-0 overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6',
-            fromUser ? 'bg-primary text-primary-foreground' : 'bg-muted'
+            'max-w-full min-w-0 text-sm leading-6',
+            fromUser
+              ? 'bg-primary/10 text-foreground rounded-2xl rounded-tr-md px-3.5 py-2'
+              : 'space-y-3 py-0.5'
           )}
         >
           {!fromUser && progress && <AgentProgressCard progress={progress} />}
-          {!fromUser && automaticToolPartGroups.length > 0 && (
-            <div className={cn('space-y-1.5', progress && 'mt-3')}>
-              {automaticToolPartGroups.map((group) => {
-                const firstPart = group.parts[0]
-                if (!firstPart) return null
-                if (group.parts.length === 1) {
-                  return (
-                    <AgentToolCard
-                      key={firstPart.toolCallId}
-                      identity={identity}
-                      part={firstPart}
-                      runtime={runtime}
-                      busy={busy}
-                      onNavigate={(path) => onNavigate(message.id, firstPart, path)}
-                      onNavigateJob={(jobName) => onNavigateJob(message.id, firstPart, jobName)}
-                      onApply={(patches) => onApply(message.id, firstPart, patches)}
-                      onReject={() => onReject(message.id, firstPart)}
-                    />
-                  )
-                }
-                return (
-                  <AgentToolGroup key={firstPart.toolCallId} parts={group.parts}>
-                    {group.parts.map((part, index) => (
-                      <AgentToolCard
-                        key={part.toolCallId}
-                        identity={identity}
-                        part={part}
-                        sequence={index + 1}
-                        runtime={runtime}
-                        busy={busy}
-                        onNavigate={(path) => onNavigate(message.id, part, path)}
-                        onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
-                        onApply={(patches) => onApply(message.id, part, patches)}
-                        onReject={() => onReject(message.id, part)}
-                      />
-                    ))}
-                  </AgentToolGroup>
-                )
-              })}
-            </div>
+          {!fromUser && automaticToolParts.length === 1 && renderToolCard(automaticToolParts[0])}
+          {!fromUser && automaticToolParts.length > 1 && (
+            <AgentToolGroup parts={automaticToolParts}>
+              {automaticToolParts.map((part) => renderToolCard(part))}
+            </AgentToolGroup>
           )}
           {fromUser ? (
             <p className="wrap-anywhere whitespace-pre-wrap">{displayText}</p>
           ) : displayText ? (
-            <div
-              className={cn(
-                'max-w-full min-w-0 wrap-anywhere [&_a]:break-all [&_pre]:max-w-full',
-                (progress || automaticToolPartGroups.length > 0) && 'mt-3'
-              )}
+            <MarkdownRenderer
+              components={agentMarkdownComponents}
+              className="[&_h2]:text-foreground max-w-full min-w-0 space-y-3 leading-relaxed wrap-anywhere [&_h1]:mt-4 [&_h1]:text-xl [&_h2]:mt-4 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-sm [&_li]:my-1 [&_ol]:space-y-1 [&_ol]:pl-5 [&_pre]:max-w-full [&_pre]:p-3 [&_pre]:text-xs [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:space-y-1 [&_ul]:pl-5"
             >
-              <MarkdownRenderer components={agentMarkdownComponents}>
-                {displayText}
-              </MarkdownRenderer>
-            </div>
+              {displayText}
+            </MarkdownRenderer>
           ) : null}
           {!fromUser && confirmationToolParts.length > 0 && (
-            <div className={cn('space-y-2', displayText && 'mt-3')}>
-              {confirmationToolParts.map((part) => (
-                <AgentToolCard
-                  key={part.toolCallId}
-                  identity={identity}
-                  part={part}
-                  runtime={runtime}
-                  busy={busy}
-                  navigationBlocked={isAgentNavigationBlocked(
-                    confirmationToolParts,
-                    part.toolCallId
-                  )}
-                  onNavigate={(path) => onNavigate(message.id, part, path)}
-                  onNavigateJob={(jobName) => onNavigateJob(message.id, part, jobName)}
-                  onApply={(patches) => onApply(message.id, part, patches)}
-                  onReject={() => onReject(message.id, part)}
-                  onContinue={() => onContinue(message.id, part)}
-                />
-              ))}
+            <div className="space-y-2">
+              {confirmationToolParts.map((part) =>
+                renderToolCard(
+                  part,
+                  isAgentNavigationBlocked(confirmationToolParts, part.toolCallId)
+                )
+              )}
             </div>
           )}
         </div>
         <div
           className={cn(
-            'bg-background text-foreground absolute top-1/2 z-10 flex -translate-y-1/2 rounded-lg border opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
-            fromUser ? 'right-full mr-1' : 'left-full ml-1'
+            'text-muted-foreground mt-0.5 flex gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100',
+            fromUser && 'justify-end'
           )}
         >
           {fromUser && (
@@ -518,7 +465,7 @@ function ChatMessage({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="size-7"
               disabled={busy}
               aria-label={t('craterAgent.editMessage')}
               onClick={() => onEdit(message.id, text)}
@@ -530,7 +477,7 @@ function ChatMessage({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8"
+            className="size-7"
             aria-label={t('craterAgent.copy')}
             disabled={!displayText}
             onClick={() => onCopy(displayText)}
@@ -577,7 +524,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const [editingMessageID, setEditingMessageID] = useState<string>()
   const [editingText, setEditingText] = useState('')
   const [panelWidth, setPanelWidth] = useState(initialPanelWidth)
-  const [historyOpen, setHistoryOpen] = useState(true)
+  const [historyOpen, setHistoryOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 640
+  )
   const [conversations, setConversations] = useState<AgentConversation[]>([])
   const [activeConversationID, setActiveConversationID] = useState<string>(createConversationID)
   const hasSelectedConversation = conversations.some(({ id }) => id === activeConversationID)
@@ -849,12 +798,6 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   }, [identity, userID, queue, activeConversationID, hasSelectedConversation, setConversationScope])
 
   useEffect(() => {
-    const resizePanel = () => setPanelWidth((width) => clampPanelWidth(width))
-    window.addEventListener('resize', resizePanel)
-    return () => window.removeEventListener('resize', resizePanel)
-  }, [])
-
-  useEffect(() => {
     if (!available || !open || userID === undefined) return
     let disposed = false
     const navigationSequence = navigationSequenceRef.current + 1
@@ -988,7 +931,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       return [
         {
           id: activeConversationID,
-          title: t('craterAgent.newConversation'),
+          title: '',
           createdAt: now,
           updatedAt: now,
           customTitle: false,
@@ -1395,6 +1338,10 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     }
     setOpen(nextOpen)
   }
+  const historyActionLabel = historyOpen
+    ? t('craterAgent.collapseHistory')
+    : t('craterAgent.expandHistory')
+  const sendActionLabel = generating ? t('craterAgent.stop') : t('craterAgent.send')
 
   return (
     <Sheet open={available && open} onOpenChange={handleOpenChange}>
@@ -1410,35 +1357,56 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         </SheetTrigger>
       )}
       <SheetContent
-        className="w-auto max-w-[calc(100vw-1rem)] gap-0 p-0 sm:max-w-none"
+        showCloseButton={false}
+        className="w-auto max-w-[calc(100vw-1rem)]! gap-0 p-0"
         style={{ width: panelWidth }}
       >
         <ResizeHandle panelWidth={panelWidth} setPanelWidth={setPanelWidth} />
-        <SheetHeader className="flex min-h-16 shrink-0 flex-row items-center justify-between gap-3 border-b px-5 py-2.5 pr-14 text-left">
-          <div className="min-w-0 space-y-1">
-            <SheetTitle className="flex items-center gap-2 text-lg">
-              <BotIcon className="text-primary size-5" />
-              Crater-Agent
-            </SheetTitle>
-            <SheetDescription>{t('craterAgent.description')}</SheetDescription>
+        <SheetHeader className="flex h-13 shrink-0 flex-row items-center justify-between gap-3 border-b px-4 py-0 text-left">
+          <SheetTitle className="flex min-w-0 items-center gap-2 text-base">
+            <BotIcon aria-hidden="true" className="text-primary size-4 shrink-0" />
+            Crater-Agent
+          </SheetTitle>
+          <SheetDescription className="sr-only">{t('craterAgent.description')}</SheetDescription>
+          <div className="text-muted-foreground flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label={historyActionLabel}
+                  aria-expanded={historyOpen}
+                  onClick={() => setHistoryOpen((current) => !current)}
+                >
+                  {historyOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{historyActionLabel}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <SheetClose asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={t('craterAgent.close')}
+                  >
+                    <XIcon />
+                  </Button>
+                </SheetClose>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t('craterAgent.close')}</TooltipContent>
+            </Tooltip>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0"
-            aria-label={
-              historyOpen ? t('craterAgent.collapseHistory') : t('craterAgent.expandHistory')
-            }
-            onClick={() => setHistoryOpen((current) => !current)}
-          >
-            {historyOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-          </Button>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
             className={cn(
-              'h-full shrink-0 overflow-hidden transition-[width] duration-200',
+              'h-full shrink-0 overflow-hidden motion-safe:transition-[width] motion-safe:duration-200',
               historyOpen ? 'w-28 min-[400px]:w-36 sm:w-44' : 'w-0'
             )}
             inert={!historyOpen}
@@ -1510,14 +1478,16 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
             <ScrollArea
               viewportRef={viewportRef}
               className={cn(
-                'min-h-0 px-4 [&>[data-slot=scroll-area-viewport]]:!overflow-x-hidden [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0',
-                showWelcome ? 'mt-auto py-1' : 'flex-1 py-4'
+                'min-h-0 flex-1 px-4 py-4 sm:px-5 [&>[data-slot=scroll-area-viewport]]:!overflow-x-hidden [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0',
+                showWelcome
+                  ? '[&>[data-slot=scroll-area-viewport]>div]:!flex [&>[data-slot=scroll-area-viewport]>div]:min-h-full [&>[data-slot=scroll-area-viewport]>div]:flex-col'
+                  : '[&>[data-slot=scroll-area-viewport]>div]:!block'
               )}
             >
               <div
                 className={cn(
-                  'w-full max-w-full min-w-0 space-y-3',
-                  !showWelcome && 'overflow-x-hidden pr-2'
+                  'mx-auto w-full max-w-3xl min-w-0 space-y-5',
+                  showWelcome ? 'my-auto' : 'pr-1'
                 )}
               >
                 {showWelcome && (
@@ -1578,28 +1548,16 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
               </div>
             </ScrollArea>
             <form
-              className={cn(
-                'shrink-0 p-4',
-                showWelcome ? 'mx-auto mb-auto w-full max-w-[34rem] pt-2 pb-6' : 'border-t'
-              )}
+              className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-3 sm:px-5"
               onSubmit={submit}
             >
-              <div
-                className={cn(
-                  'flex items-end gap-2',
-                  showWelcome &&
-                    'bg-background focus-within:border-ring rounded-xl border p-1.5 shadow-sm'
-                )}
-              >
+              <div className="bg-background border-input focus-within:border-ring focus-within:ring-ring/15 flex items-end gap-1.5 rounded-2xl border p-1.5 focus-within:ring-2">
                 <Textarea
                   ref={composerRef}
                   value={input}
                   rows={1}
-                  className={cn(
-                    'max-h-36 min-h-11 resize-none overflow-y-auto',
-                    showWelcome &&
-                      'border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent'
-                  )}
+                  className="max-h-36 min-h-9 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border-0 bg-transparent px-2.5 py-2 text-sm leading-5 shadow-none focus-visible:ring-0 dark:bg-transparent"
+                  aria-label={t('craterAgent.placeholder')}
                   placeholder={
                     awaitingConfirmation
                       ? t('craterAgent.confirmationRequiredPlaceholder')
@@ -1617,13 +1575,14 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                 <Button
                   type={generating ? 'button' : 'submit'}
                   size="icon"
-                  className="size-11 shrink-0"
+                  className="size-9 shrink-0 rounded-full shadow-none"
                   disabled={
                     generating
                       ? cancelled
                       : busy || awaitingConfirmation || input.trim().length === 0
                   }
-                  aria-label={generating ? t('craterAgent.stop') : t('craterAgent.send')}
+                  aria-label={sendActionLabel}
+                  title={sendActionLabel}
                   onClick={
                     generating
                       ? () => {
@@ -1643,13 +1602,13 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                   {generating ? (
                     <SquareIcon className="size-4 fill-current" />
                   ) : (
-                    <SendIcon className="size-4" />
+                    <SendIcon className="size-[17px]" strokeWidth={1.8} />
                   )}
                 </Button>
               </div>
               <p
                 className={cn(
-                  'mt-2 text-xs',
+                  'mt-2 text-center text-[11px] leading-normal',
                   awaitingConfirmation
                     ? 'text-blue-700 dark:text-blue-300'
                     : 'text-muted-foreground'

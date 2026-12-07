@@ -33,9 +33,15 @@ export function AgentProgressCard({ progress }: { progress: AgentResponseProgres
   return (
     <div
       role="status"
-      className="text-muted-foreground flex min-w-0 items-center gap-2 py-1 text-xs"
+      className={cn(
+        'text-muted-foreground flex min-w-0 items-start gap-2 py-1 text-xs',
+        progress.phase === 'failed' && 'text-destructive'
+      )}
     >
-      <Icon className={cn('size-4 shrink-0', active && 'motion-safe:animate-spin')} />
+      <Icon
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', active && 'motion-safe:animate-spin')}
+      />
       <span className="min-w-0 wrap-anywhere">
         {t(`craterAgent.progress.phase.${progress.phase}`)}
         {progress.detail && <span className="mt-0.5 block">{progress.detail}</span>}

@@ -241,7 +241,7 @@ func (mgr *AgentMgr) agentPlatformInfo(c *gin.Context, claims *service.AgentCont
 	version := GetVersionInfo()
 	access := mgr.resolveToolAccess(ctx, claims)
 	features := gin.H{
-		"agent": mgr.available, "resourceStatistics": access.AccountStatistics,
+		"agent": mgr.available, "accountStatisticsAccessible": access.AccountStatistics,
 		"billing": access.Billing, "tensorboard": access.Tensorboard,
 		"monitoringConfigured": access.Monitoring, "storageQuota": access.Storage, "fileMetadata": access.FileMetadata,
 	}
@@ -253,5 +253,6 @@ func (mgr *AgentMgr) agentPlatformInfo(c *gin.Context, claims *service.AgentCont
 	}
 	return gin.H{"appVersion": version.AppVersion, "buildType": version.BuildType,
 		"commitSHA": version.CommitSHA, "buildTime": version.BuildTime, "features": features,
-		"source": "running Crater backend and SystemConfig"}, nil
+		"capabilityScope": "current authenticated identity and active account",
+		"source":          "running Crater backend and SystemConfig"}, nil
 }

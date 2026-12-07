@@ -7,6 +7,7 @@ import {
   CircleXIcon,
   ExternalLinkIcon,
   LoaderCircleIcon,
+  type LucideIcon,
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react'
@@ -43,7 +44,6 @@ export interface AgentToolPart {
 interface AgentToolCardProps {
   identity: AgentIdentity
   part: AgentToolPart
-  sequence?: number
   runtime?: AgentFormRuntime
   busy: boolean
   navigationBlocked?: boolean
@@ -54,27 +54,20 @@ interface AgentToolCardProps {
   onContinue?: () => Promise<void>
 }
 
-const toolStatusStyles: Record<ToolStatus, string> = {
-  waiting:
-    'border-blue-200 bg-blue-50/80 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200',
-  reused:
-    'border-sky-200 bg-sky-50/80 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200',
-  skipped:
-    'border-muted-foreground/20 bg-muted/60 text-muted-foreground dark:border-muted-foreground/30',
-  success:
-    'border-green-200 bg-green-50/80 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200',
-  partial:
-    'border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
-  error:
-    'border-red-200 bg-red-50/80 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200',
-  cancelled:
-    'border-muted-foreground/20 bg-muted/60 text-muted-foreground dark:border-muted-foreground/30',
+const toolStatusTone: Record<ToolStatus, string> = {
+  waiting: 'text-primary',
+  reused: 'text-muted-foreground',
+  skipped: 'text-muted-foreground',
+  success: 'text-emerald-700 dark:text-emerald-300',
+  partial: 'text-amber-700 dark:text-amber-300',
+  error: 'text-destructive',
+  cancelled: 'text-muted-foreground',
+  unavailable: 'text-muted-foreground',
 }
 
 export function AgentToolCard({
   identity,
   part,
-  sequence,
   runtime,
   busy,
   navigationBlocked = false,
@@ -96,7 +89,7 @@ export function AgentToolCard({
       <ToolResult accepted={output.status === 'accepted'} />
     ) : null
   const toolName = part.type.replace(/^tool-/, '')
-  const title = `${toolDisplayName(toolName, t)}${sequence ? ` #${sequence}` : ''}`
+  const title = toolDisplayName(toolName, t)
   const status = resolveToolStatus(part.state, output, actionError)
   const awaitingConfirmation =
     part.state === 'input-available' &&
@@ -218,13 +211,13 @@ export function AgentToolCard({
             {stringValue(input.summary)}
           </p>
         )}
-        <div className="divide-y rounded-md border">
+        <div className="divide-y overflow-hidden rounded-md border">
           {patches.map((patch) => (
             <div key={patch.path} className="space-y-1 px-3 py-2 text-sm">
               <p className="font-medium wrap-anywhere">
                 {runtime?.fields.find((field) => field.path === patch.path)?.label ?? patch.path}
               </p>
-              <pre className="bg-muted max-h-48 overflow-auto rounded px-2 py-1.5 text-xs wrap-anywhere whitespace-pre-wrap">
+              <pre className="bg-muted/60 max-h-48 overflow-auto rounded-md px-2.5 py-1.5 text-xs wrap-anywhere whitespace-pre-wrap">
                 <code>{formatAgentFormPatchPreview(patch.value)}</code>
               </pre>
               <p className="text-muted-foreground text-xs wrap-anywhere">{patch.reason}</p>
@@ -259,6 +252,7 @@ export function AgentToolCard({
             disabled={busy || working || !awaitingConfirmation}
             confirmDisabled={!compatible}
             working={working}
+            confirmIcon={CheckIcon}
             confirmLabel={t('craterAgent.applyForm')}
             onConfirm={() =>
               void run(async () => {
@@ -277,7 +271,6 @@ export function AgentToolCard({
       toolName={toolName}
       title={title}
       status={status}
-      awaitingConfirmation={false}
       input={part.input}
       output={part.output}
       errorText={errorText}
@@ -293,18 +286,12 @@ export function AgentToolGroup({
   children: React.ReactNode
 }) {
   const { t } = useTranslation()
-  const toolName = parts[0]?.type.replace(/^tool-/, '') ?? ''
   const status = resolveToolGroupStatus(
     parts.map((part) => resolveToolStatus(part.state, isRecord(part.output) ? part.output : {}))
   )
 
   return (
-    <ToolFrame
-      toolName={toolName}
-      title={`${toolDisplayName(toolName, t)} × ${parts.length}`}
-      status={status}
-      awaitingConfirmation={false}
-    >
+    <ToolFrame title={t('craterAgent.toolGroup', { count: parts.length })} status={status}>
       <div className="space-y-1.5">{children}</div>
     </ToolFrame>
   )
@@ -329,17 +316,17 @@ function ConfirmationToolCard({
     : t(`craterAgent.toolStatus.${status}`)
 
   return (
-    <div className={cn('max-w-full min-w-0 rounded-lg border p-3', toolStatusStyles[status])}>
+    <div className="bg-muted/25 max-w-full min-w-0 rounded-lg border p-3">
       <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
         {pending ? (
-          <CircleEllipsisIcon className="size-4 shrink-0" />
+          <CircleEllipsisIcon className="text-primary size-4 shrink-0" />
         ) : (
           <ToolStatusIcon status={status} />
         )}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="shrink-0 opacity-80">{statusLabel}</span>
+        <span className={cn('shrink-0', toolStatusTone[status])}>{statusLabel}</span>
       </div>
-      <div className="text-foreground mt-3 space-y-3">{children}</div>
+      <div className="text-foreground mt-2.5 space-y-2.5">{children}</div>
       {errorText && <p className="text-destructive mt-2 text-xs wrap-anywhere">{errorText}</p>}
     </div>
   )
@@ -349,16 +336,14 @@ function ToolFrame({
   toolName,
   title,
   status,
-  awaitingConfirmation,
   input,
   output,
   errorText,
   children,
 }: {
-  toolName: string
+  toolName?: string
   title: string
   status: ToolStatus
-  awaitingConfirmation: boolean
   input?: unknown
   output?: unknown
   errorText?: string
@@ -366,42 +351,39 @@ function ToolFrame({
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const statusLabel = awaitingConfirmation
-    ? t('craterAgent.toolStatus.awaitingConfirmation')
-    : t(`craterAgent.toolStatus.${status}`)
+  const statusLabel = t(`craterAgent.toolStatus.${status}`)
 
   return (
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className={cn(
-        'max-w-full min-w-0 overflow-hidden rounded-lg border',
-        toolStatusStyles[status]
-      )}
+      className="bg-muted/25 max-w-full min-w-0 overflow-hidden rounded-lg border"
     >
       <CollapsibleTrigger asChild>
-        <button
+        <Button
           type="button"
-          className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-current/40"
-          aria-label={open ? t('craterAgent.toolCollapse') : t('craterAgent.toolExpand')}
+          variant="ghost"
+          className="h-auto min-h-8 w-full min-w-0 justify-start gap-2 rounded-none px-2.5 py-1.5 text-left text-xs font-medium focus-visible:ring-inset"
+          aria-label={`${title} · ${statusLabel}`}
+          title={open ? t('craterAgent.toolCollapse') : t('craterAgent.toolExpand')}
         >
           <ToolStatusIcon status={status} />
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          <span className="shrink-0 opacity-80">{statusLabel}</span>
+          <span className={cn('shrink-0', toolStatusTone[status])}>{statusLabel}</span>
           {open ? (
             <ChevronDownIcon className="size-3.5 shrink-0" />
           ) : (
             <ChevronRightIcon className="size-3.5 shrink-0" />
           )}
-        </button>
+        </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="bg-background text-foreground space-y-3 border-t p-3">
-          <ToolDetail label={t('craterAgent.toolCommand')} value={toolName} />
+        <div className="bg-background text-foreground space-y-2.5 border-t p-2.5">
+          {toolName && <ToolDetail label={t('craterAgent.toolCommand')} value={toolName} />}
           {input !== undefined && (
             <ToolDetail label={t('craterAgent.toolInput')} value={displayValue(input, true)} />
           )}
-          {status === 'waiting' && !awaitingConfirmation && (
+          {toolName && status === 'waiting' && (
             <p className="text-muted-foreground text-xs">{t('craterAgent.toolRunning')}</p>
           )}
           {output !== undefined && (
@@ -416,12 +398,26 @@ function ToolFrame({
 }
 
 function ToolStatusIcon({ status }: { status: ToolStatus }) {
-  if (status === 'waiting') return <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
-  if (status === 'reused' || status === 'skipped')
-    return <CircleEllipsisIcon className="size-4 shrink-0" />
-  if (status === 'success') return <CheckCircle2Icon className="size-4 shrink-0" />
-  if (status === 'partial') return <TriangleAlertIcon className="size-4 shrink-0" />
-  return <CircleXIcon className="size-4 shrink-0" />
+  const Icon =
+    status === 'waiting'
+      ? LoaderCircleIcon
+      : status === 'success'
+        ? CheckCircle2Icon
+        : status === 'partial'
+          ? TriangleAlertIcon
+          : status === 'error' || status === 'cancelled'
+            ? CircleXIcon
+            : CircleEllipsisIcon
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn(
+        'size-3.5 shrink-0',
+        toolStatusTone[status],
+        status === 'waiting' && 'motion-safe:animate-spin'
+      )}
+    />
+  )
 }
 
 function ToolDetail({
@@ -452,6 +448,7 @@ function ToolActions({
   disabled,
   confirmDisabled,
   working,
+  confirmIcon: ConfirmIcon = ExternalLinkIcon,
   confirmLabel,
   onConfirm,
   onReject,
@@ -459,6 +456,7 @@ function ToolActions({
   disabled: boolean
   confirmDisabled: boolean
   working: boolean
+  confirmIcon?: LucideIcon
   confirmLabel: string
   onConfirm: () => void
   onReject: () => void
@@ -471,7 +469,7 @@ function ToolActions({
         {t('craterAgent.reject')}
       </Button>
       <Button type="button" size="sm" disabled={disabled || confirmDisabled} onClick={onConfirm}>
-        {working ? <LoaderCircleIcon className="animate-spin" /> : <ExternalLinkIcon />}
+        {working ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <ConfirmIcon />}
         {confirmLabel}
       </Button>
     </div>

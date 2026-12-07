@@ -21,6 +21,7 @@ export type ToolStatus =
   | 'cancelled'
   | 'reused'
   | 'skipped'
+  | 'unavailable'
 
 export function resolveToolStatus(
   state: string,
@@ -33,13 +34,9 @@ export function resolveToolStatus(
   if (['waiting', 'running', 'proposed'].includes(String(output.assistanceStatus))) return 'waiting'
   if (state !== 'output-available') return 'waiting'
   if (output.executionStatus === 'skipped') return 'skipped'
-  if (
-    output.executionStatus === 'failed' ||
-    output.dataAvailability === 'unavailable' ||
-    ['error', 'unavailable'].includes(String(output.status))
-  ) {
-    return 'error'
-  }
+  if (output.executionStatus === 'failed' || output.status === 'error') return 'error'
+  if (output.dataAvailability === 'unavailable' || output.status === 'unavailable')
+    return 'unavailable'
   if (output.dataAvailability === 'partial' || output.status === 'partial') return 'partial'
   if (output.status === 'partial-error') {
     return typeof output.succeeded === 'number' && output.succeeded > 0 ? 'partial' : 'error'
@@ -53,11 +50,11 @@ export function resolveToolGroupStatus(statuses: readonly ToolStatus[]): ToolSta
   if (
     statuses.includes('partial') ||
     (statuses.some((status) => status === 'success' || status === 'reused') &&
-      statuses.some((status) => status === 'error' || status === 'skipped'))
+      statuses.some((status) => ['error', 'unavailable', 'skipped'].includes(status)))
   ) {
     return 'partial'
   }
-  for (const status of ['error', 'skipped', 'reused', 'cancelled'] as const) {
+  for (const status of ['error', 'unavailable', 'skipped', 'reused', 'cancelled'] as const) {
     if (statuses.includes(status)) return status
   }
   return 'success'

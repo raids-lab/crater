@@ -14,7 +14,20 @@
  * limitations under the License.
  */
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpLeftIcon } from 'lucide-react'
+import {
+  ActivityIcon,
+  BookOpenIcon,
+  BotIcon,
+  ChevronRightIcon,
+  CpuIcon,
+  DownloadIcon,
+  FolderIcon,
+  LayersIcon,
+  ListChecksIcon,
+  type LucideIcon,
+  MessageSquareTextIcon,
+  SlidersHorizontalIcon,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -26,6 +39,22 @@ import {
   type AgentIdentity,
   apiGetAgentCapabilities,
 } from '@/services/api/agent'
+
+const capabilityIcons: Record<string, LucideIcon> = {
+  jobs: ActivityIcon,
+  workloads: ActivityIcon,
+  cluster: CpuIcon,
+  accelerators: CpuIcon,
+  scheduling: ListChecksIcon,
+  downloads: DownloadIcon,
+  training: LayersIcon,
+  files: FolderIcon,
+  storage: FolderIcon,
+  forms: SlidersHorizontalIcon,
+  approvals: ListChecksIcon,
+  platform: BookOpenIcon,
+  guide: BookOpenIcon,
+}
 
 export function AgentWelcome({
   identity,
@@ -68,33 +97,55 @@ export function AgentWelcome({
     <Button
       type="button"
       variant="ghost"
-      className="bg-muted/55 hover:bg-accent h-full min-h-10 w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left leading-snug font-normal wrap-anywhere whitespace-normal"
+      className="h-auto min-h-8 max-w-full justify-start rounded-md px-2 py-1.5 text-left text-xs font-normal wrap-anywhere whitespace-normal"
       disabled={disabled}
       onClick={() => onSelectExample(capability.example)}
     >
-      <ArrowUpLeftIcon aria-hidden="true" className="text-muted-foreground shrink-0" />
       <span className="min-w-0">{capability.example}</span>
     </Button>
   )
 
   return (
-    <div className="@container mx-auto w-full max-w-lg space-y-4 pt-3 pb-1 text-center">
-      <h2 className="text-xl font-semibold tracking-tight @sm:text-2xl">
-        {t('craterAgent.welcome')}
-      </h2>
+    <div className="@container mx-auto w-full max-w-xl space-y-4 py-5 text-center">
+      <div className="space-y-2.5">
+        <div className="bg-primary/10 text-primary mx-auto flex size-11 items-center justify-center rounded-2xl">
+          <BotIcon aria-hidden="true" className="size-5" />
+        </div>
+        <h2 className="text-xl font-semibold tracking-tight @sm:text-2xl">
+          {t('craterAgent.welcome')}
+        </h2>
+        <p className="text-muted-foreground text-sm">{t('craterAgent.intro.summary')}</p>
+      </div>
       {capabilities.length > 0 && (
         <>
           <ul
             aria-label={t('craterAgent.intro.examples')}
-            className="grid grid-cols-1 gap-2 @md:grid-cols-2"
+            className="flex flex-wrap justify-center gap-2"
           >
-            {capabilities.slice(0, 4).map((capability) => (
-              <li key={capability.id}>{exampleButton(capability)}</li>
-            ))}
+            {capabilities.slice(0, 4).map((capability) => {
+              const Icon = capabilityIcons[capability.id] ?? MessageSquareTextIcon
+              return (
+                <li key={capability.id} className="max-w-full min-w-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="max-w-full gap-1.5 rounded-full text-xs font-medium shadow-none"
+                    disabled={disabled}
+                    title={capability.example}
+                    onClick={() => onSelectExample(capability.example)}
+                  >
+                    <Icon aria-hidden="true" className="text-primary size-3.5" />
+                    <span className="truncate">{capability.title}</span>
+                  </Button>
+                </li>
+              )
+            })}
           </ul>
-          <details className="text-sm">
-            <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mx-auto w-fit cursor-pointer rounded-sm px-1.5 py-1 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none">
+          <details className="group text-sm">
+            <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mx-auto flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm px-1.5 py-1 text-xs focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
               {t('craterAgent.intro.moreCapabilities')}
+              <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open:rotate-90" />
             </summary>
             <ul className="mt-4 space-y-3 text-left">
               {capabilities.map((capability) => (
