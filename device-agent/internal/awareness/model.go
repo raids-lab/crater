@@ -20,14 +20,15 @@ type Snapshot struct {
 }
 
 type Device struct {
-	ID         string   `json:"id"`
-	Vendor     string   `json:"vendor"`
-	Index      string   `json:"index"`
-	Model      string   `json:"model"`
-	PCIAddress string   `json:"pciAddress,omitempty"`
-	DevicePath string   `json:"devicePath,omitempty"`
-	Health     string   `json:"health"`
-	Evidence   []Metric `json:"healthEvidence"`
+	DevicePaths []string `json:"devicePaths,omitempty"`
+	ID          string   `json:"id"`
+	Vendor      string   `json:"vendor"`
+	Index       string   `json:"index"`
+	Model       string   `json:"model"`
+	PCIAddress  string   `json:"pciAddress,omitempty"`
+	DevicePath  string   `json:"devicePath,omitempty"`
+	Health      string   `json:"health"`
+	Evidence    []Metric `json:"healthEvidence"`
 }
 
 type Metric struct {

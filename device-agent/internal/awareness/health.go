@@ -14,16 +14,6 @@ import (
 	"github.com/prometheus/common/model"
 )
 
-var healthMetrics = map[string]bool{
-	"DCGM_FI_DEV_XID_ERRORS":        true,
-	"DCGM_FI_DEV_ECC_DBE_VOL_TOTAL": true,
-	"DCGM_FI_DEV_ECC_DBE_AGG_TOTAL": true,
-	"DCGM_FI_DEV_GPU_TEMP":          true,
-	"npu_chip_info_health_status":   true,
-	"npu_chip_info_temperature":     true,
-	"npu_chip_info_name":            true,
-}
-
 func ReadExporter(ctx context.Context, endpoint, vendor string) ([]Device, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
@@ -49,7 +39,7 @@ func ParseHealth(r io.Reader, vendor string) ([]Device, error) {
 	}
 	devices := map[string]*Device{}
 	for name, f := range families {
-		if !healthMetrics[name] && !strings.HasPrefix(name, "npu_chip_info_error_code") {
+		if !selectedMetric(name) {
 			continue
 		}
 		for _, m := range f.Metric {
@@ -57,23 +47,16 @@ func ParseHealth(r io.Reader, vendor string) ([]Device, error) {
 			for _, l := range m.Label {
 				labels[l.GetName()] = l.GetValue()
 			}
-			id, index, model, pci, path := labels["UUID"], labels["gpu"], labels["modelName"], labels["pci_bus_id"], ""
-			if vendor == "nvidia" && labels["device"] != "" {
-				path = "/dev/" + labels["device"]
-			}
-			if vendor == "ascend" {
-				id, index, model, pci = labels["vdie_id"], labels["id"], labels["model_name"], labels["pcie_bus_info"]
-				if index != "" {
-					path = "/dev/davinci" + index
-				}
-			}
-			if id == "" {
+			identity := exporterDevice(vendor, labels)
+			if identity.ID == "" {
 				continue
 			}
-			d := devices[id]
+			d := devices[identity.ID]
 			if d == nil {
-				d = &Device{ID: id, Vendor: vendor, Index: index, Model: model, PCIAddress: normalizePCI(pci), DevicePath: path, Health: "unknown", Evidence: []Metric{}}
-				devices[id] = d
+				d = &identity
+				devices[identity.ID] = d
+			} else if d.Model == "" && identity.Model != "" {
+				d.Model = identity.Model
 			}
 			value := 0.0
 			switch {
@@ -90,7 +73,7 @@ func ParseHealth(r io.Reader, vendor string) ([]Device, error) {
 				continue
 			} // DCGM sentinel values are not measurements.
 			evidence := Metric{Name: name, Value: value, Labels: map[string]string{}}
-			for _, k := range []string{"err_code", "err_msg"} {
+			for _, k := range []string{"err_code", "err_msg", "register_name", "unavailable_reason"} {
 				if v := labels[k]; v != "" {
 					evidence.Labels[k] = v
 				}
@@ -137,7 +120,7 @@ func healthState(metrics []Metric, now time.Time) string {
 				status = "reported_healthy"
 			}
 		}
-		if m.Name == "DCGM_FI_DEV_XID_ERRORS" {
+		if m.Name == "DCGM_FI_DEV_XID_ERRORS" || m.Name == "ix_xid_errors" {
 			if m.Value > 0 {
 				return "fault_reported"
 			}
@@ -145,7 +128,15 @@ func healthState(metrics []Metric, now time.Time) string {
 				status = "no_fault_reported"
 			}
 		}
-		if (strings.HasPrefix(m.Name, "npu_chip_info_error_code") || strings.HasPrefix(m.Name, "DCGM_FI_DEV_ECC_DBE_")) && m.Value > 0 {
+		if m.Name == "mx_gpu_state" {
+			if m.Value == 0 {
+				return "fault_reported"
+			}
+			if m.Value == 1 {
+				status = "no_fault_reported"
+			}
+		}
+		if (m.Name == "ix_ecc_dbe_vol_status" || m.Name == "DCGM_FI_DEV_MEM_EDC_UNCORRECTABLE_COUNTER_TOTAL" || strings.HasPrefix(m.Name, "npu_chip_info_error_code") || strings.HasPrefix(m.Name, "DCGM_FI_DEV_ECC_DBE_")) && m.Value > 0 {
 			return "fault_reported"
 		}
 	}

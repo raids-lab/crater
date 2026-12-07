@@ -117,7 +117,7 @@ func containerBindings(c dockerContainer) []Binding {
 		add(resource, ids, "HostConfig.DeviceRequests")
 	}
 	for _, m := range c.Mounts {
-		if m.Source == "/dev" || strings.HasPrefix(m.Source, "/dev/nvidia") || strings.HasPrefix(m.Source, "/dev/davinci") {
+		if acceleratorMount(m.Source) {
 			add("device-path", []string{m.Source}, "Docker Mounts")
 		}
 	}
@@ -146,4 +146,16 @@ func containerBindings(c dockerContainer) []Binding {
 		add(vendor, strings.Split(value, ","), name+" via runtime "+c.HostConfig.Runtime)
 	}
 	return out
+}
+
+func acceleratorMount(path string) bool {
+	if path == "/dev" {
+		return true
+	}
+	for _, prefix := range []string{"/dev/nvidia", "/dev/davinci", "/dev/iluvatar", "/dev/dri", "/dev/mtgpu", "/dev/mxcd", "/dev/nvhost"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }

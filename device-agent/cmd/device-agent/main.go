@@ -29,6 +29,7 @@ func main() {
 	interval := flag.Duration("interval", 30*time.Second, "snapshot interval")
 	podSocket := flag.String("pod-resources", "/host-pod-resources/kubelet.sock", "kubelet PodResources socket")
 	dockerSocket := flag.String("docker", "/host-run/docker.sock", "Docker Engine socket")
+	sysfs := flag.String("sysfs", "/host-sys", "host sysfs directory")
 	flag.Parse()
 	node := os.Getenv("NODE_NAME")
 	if node == "" {
@@ -81,7 +82,7 @@ func main() {
 			if err == nil {
 				status.Containers = &containers
 			}
-			if errors.Is(err, os.ErrNotExist) {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 				status.Status = "unavailable"
 			}
 			s.Sources["docker"] = status
@@ -90,14 +91,29 @@ func main() {
 		}()
 		go func() {
 			defer wg.Done()
-			url, err := cluster.ExporterURL(ctx, node, exporter)
 			var devices []awareness.Device
-			if err == nil {
-				devices, err = awareness.ReadExporter(ctx, url, exporter.Vendor)
+			var err, pathErr error
+			if exporter.Vendor == "nvidia-tegra" {
+				devices, err = awareness.ReadTegra(*sysfs)
+			} else {
+				var url string
+				url, err = cluster.ExporterURL(ctx, node, exporter)
+				if err == nil {
+					devices, err = awareness.ReadExporter(ctx, url, exporter.Vendor)
+				}
+			}
+			if exporter.Vendor == "mthreads" && err == nil {
+				pathErr = awareness.EnrichMThreads(*sysfs, devices)
 			}
 			resultMu.Lock()
 			defer resultMu.Unlock()
 			s.Sources["health"] = source(len(devices), err)
+			if exporter.Vendor == "mthreads" {
+				if err != nil {
+					pathErr = err
+				}
+				s.Sources["device-paths"] = source(len(devices), pathErr)
+			}
 			s.Devices = append(s.Devices, devices...)
 		}()
 		wg.Wait()

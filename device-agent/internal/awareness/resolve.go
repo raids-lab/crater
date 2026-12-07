@@ -2,6 +2,7 @@ package awareness
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -48,20 +49,14 @@ func Resolve(bindings []Binding, devices []Device) {
 
 func auxiliaryDevice(path string) bool {
 	switch path {
-	case "/dev/davinci_manager", "/dev/devmm_svm", "/dev/hisi_hdc", "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools":
+	case "/dev/davinci_manager", "/dev/devmm_svm", "/dev/hisi_hdc", "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools", "/dev/itrctl", "/dev/itrlink", "/dev/mxcd":
 		return true
 	}
 	return false
 }
 
 func resolveSelector(resource, selector string, devices []Device) []string {
-	vendor := ""
-	if strings.Contains(resource, "nvidia") {
-		vendor = "nvidia"
-	}
-	if strings.Contains(resource, "huawei.com/") || resource == "ascend" {
-		vendor = "ascend"
-	}
+	vendor := resourceVendor(resource)
 	if strings.HasPrefix(selector, "nvidia.com/gpu=") {
 		vendor = "nvidia"
 		selector = strings.TrimPrefix(selector, "nvidia.com/gpu=")
@@ -74,7 +69,7 @@ func resolveSelector(resource, selector string, devices []Device) []string {
 		if vendor != "" && d.Vendor != vendor {
 			continue
 		}
-		if selector == d.ID || selector == d.DevicePath || (vendor != "" && selector == d.Index) ||
+		if selector == d.ID || selector == d.DevicePath || slices.Contains(d.DevicePaths, selector) || (vendor != "" && selector == d.Index) ||
 			((vendor != "" || resource == "host-devices") && selector == "all") ||
 			(resource == "device-path" && selector == "/dev") {
 			matches = append(matches, d.ID)
