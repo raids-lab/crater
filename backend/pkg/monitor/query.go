@@ -281,11 +281,17 @@ func (p *PrometheusClient) GetPodOwner(podName string) string {
 }
 
 func (p *PrometheusClient) GetLeastUsedGPUJobList(podName, _time, util string) int {
-	query := fmt.Sprintf("max_over_time(DCGM_FI_DEV_GPU_UTIL{pod=%q}[%vm]) <= %v and DCGM_FI_DEV_GPU_UTIL{pod=%q} offset %vm", podName, _time, util, podName, _time)
+	selector := fmt.Sprintf("pod=%q", podName)
+	query := lowGPUUsagePredicate(selector, _time, util, "<=")
 	data, err := p.checkGPUUsed(query)
 	if err != nil {
 		klog.Errorf("GetLeastUsedGPUJobList error: %v", err)
 		return 0
 	}
 	return data
+}
+
+func lowGPUUsagePredicate(selector, minutes, threshold, comparison string) string {
+	metric := fmt.Sprintf("DCGM_FI_DEV_GPU_UTIL{%s}", selector)
+	return fmt.Sprintf("max_over_time(%s[%sm]) %s %s and %s offset %sm", metric, minutes, comparison, threshold, metric, minutes)
 }

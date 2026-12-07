@@ -36,7 +36,11 @@ const operationTypeGroups = [
   },
   {
     labelKey: 'operationLog.typeGroups.agent',
-    types: ['UpdateLLMConfig', 'ResetLLMConfig'],
+    types: ['UpdateLLMConfig', 'ResetLLMConfig', 'UpdateAgentExecutionPolicy'],
+  },
+  {
+    labelKey: 'operationLog.typeGroups.approvalOrders',
+    types: ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
   },
 ] as const
 

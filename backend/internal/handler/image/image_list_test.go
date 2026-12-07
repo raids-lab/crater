@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/raids-lab/crater/dao/query"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
@@ -75,7 +78,7 @@ func TestImageBuildIDIsResolvedByImagePackName(t *testing.T) {
 
 func TestImageVisibilityExpressionKeepsExpectedPrecedence(t *testing.T) {
 	db := setupKanikoListTestDB(t)
-	expression := imageVisibilityExpression(context.Background(), 23, 7, false)
+	_, expression := imageservice.VisibleQuery(context.Background(), query.Use(db), 23, 7, false, "")
 	statement := db.Session(&gorm.Session{DryRun: true}).Model(&model.Image{}).
 		Select("images.id, ? AS image_share_status", expression).Find(&[]visibleImageRow{}).Statement
 	want := []any{true, uint(model.DefaultAccountID), "Public", uint(7), "AccountShare", uint(23), "Private", uint(23), "UserShare"}

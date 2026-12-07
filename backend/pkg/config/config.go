@@ -88,9 +88,15 @@ func (c *TensorboardConfig) logSummary() {
 }
 
 type Config struct {
+	// UserFields controls user management presentation independently of authentication.
+	UserFields map[string]UserFieldConfig `json:"userFields"`
+
 	// EnableLeaderElection enables leader election for controller manager to ensure high availability.
 	// Optional: Defaults to false if not specified.
 	EnableLeaderElection bool `json:"enableLeaderElection"`
+
+	// DisableBackgroundWorkers serves the API alongside an existing deployment without another controller or cron scheduler.
+	DisableBackgroundWorkers bool `json:"disableBackgroundWorkers,omitempty"`
 
 	// Host defines the domain name or IP address that the server will bind to.
 	// Required: Must be specified for the server to start.
@@ -412,6 +418,8 @@ type Config struct {
 				DisplayName string `json:"displayName"`
 				// Email maps to user's email.
 				Email string `json:"email"`
+				// Identity maps to an optional profile identity or position, not an authorization role.
+				Identity string `json:"identity"`
 				// Teacher maps to user's teacher/advisor.
 				Teacher string `json:"teacher"`
 				// Group maps to user's group.
@@ -499,7 +507,7 @@ type Config struct {
 //
 //nolint:gocyclo // This is long but simple.
 func (c *Config) ValidateConfig() error {
-	var errors []string
+	errors := c.validateUserFields()
 
 	// Validate basic required fields
 	if c.Host == "" {

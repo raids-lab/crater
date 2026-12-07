@@ -7,12 +7,19 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/raids-lab/crater/dao/model"
 )
 
 func newAgentActionFixture(t *testing.T) (*AgentConversationService, string, AgentRunScope) {
 	t.Helper()
 	s := NewAgentConversationService(newAgentConversationTestDB(t))
+	id, scope := prepareAgentActionFixture(t, s)
+	return s, id, scope
+}
+
+func prepareAgentActionFixture(t *testing.T, s *AgentConversationService) (string, AgentRunScope) {
+	t.Helper()
 	id := uuid.NewString()
 	user := testAgentMessage("question", "user", "Use the GPU just queried and fill Jupyter, then open images")
 	scope := AgentRunScope{AccountID: 7, ToolCallID: "first", PageContext: &AgentPageContext{
@@ -29,7 +36,7 @@ func newAgentActionFixture(t *testing.T) (*AgentConversationService, string, Age
 		{"type":"tool-navigate_to_page","toolCallId":"second","state":"input-available","input":{"path":"/portal/env/images","assistForm":false}}
 	]`)}
 	mustAgentTestNoError(t, s.CompleteRun(context.Background(), 1, AgentIdentityUser, run.RunID, AgentRunCompletion{Status: AgentRunStatusCompleted, Message: answer}))
-	return s, id, scope
+	return id, scope
 }
 
 func saveAgentActionTest(t *testing.T, s *AgentConversationService, id, toolID string, scope AgentRunScope, output string) *AgentUIMessage {
@@ -106,6 +113,7 @@ func TestAgentActionValidatesAccountTargetAndSkip(t *testing.T) {
 	scope.PageContext.Form.CapabilityID = "job.webide"
 	_, err = s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 	mustAgentTestError(t, err)
+	scope.PageContext.Form.CapabilityID = "job.jupyter"
 	saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job","assistanceStatus":"skipped"}`)
 	saveAgentActionTest(t, s, id, "second", scope, `{"status":"accepted","path":"/portal/env/images"}`)
 }

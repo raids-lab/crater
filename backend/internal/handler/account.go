@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
-	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -185,8 +184,8 @@ func (mgr *AccountMgr) UserListAccounts(c *gin.Context) {
 
 	// Get all projects for the user
 	var projects []AccountResp
-	err := ua.WithContext(c).Where(ua.UserID.Eq(token.UserID)).Select(a.Name, a.Nickname, ua.Role, ua.AccessMode, a.ExpiredAt).
-		Join(a, a.ID.EqCol(ua.AccountID)).Order(a.ID.Desc()).Scan(&projects)
+	err := listUserAccountMemberships(c.Request.Context(), token.UserID).
+		Select(a.Name, a.Nickname, ua.Role, ua.AccessMode, a.ExpiredAt).Order(a.ID.Desc()).Scan(&projects)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to list accounts for user"))
 		return
@@ -368,8 +367,7 @@ func (mgr *AccountMgr) AdminListAccounts(c *gin.Context) {
 	a := query.Account
 	db := a.WithContext(c.Request.Context())
 	if request.Search != "" {
-		pattern := util.ContainsPattern(request.Search)
-		db = db.Where(field.Or(a.Name.Lower().Like(pattern), a.Nickname.Lower().Like(pattern)))
+		db = db.Where(nameOrNicknameSearch(&a.Name, &a.Nickname, request.Search))
 	}
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	if limit < 0 && c.Query("sort") == "" && request.Search == "" {
@@ -1310,6 +1308,7 @@ type ProjectGetReq struct {
 }
 
 type UserProjectGetResp struct {
+	Nickname   string                                  `json:"-"`
 	ID         uint                                    `json:"id"`
 	Name       string                                  `json:"name"`
 	Role       string                                  `json:"role"`
@@ -2026,12 +2025,16 @@ func (mgr *AccountMgr) getUsersInAccountPage(
 			total = count
 		}
 		return reader.Distinct().
-			Select(u.ID, u.Name, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
+			Select(u.ID, u.Name, u.Nickname, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
 			Order(pagination.SortFields(request.Sort, accountMembersSortFields, "users.id ASC")...).
 			Offset(offset).Limit(limit).Scan(&items)
 	})
 	if err != nil {
 		return nil, 0, bizerr.Internal.DatabaseError.Wrap(err, readError)
+	}
+	for i := range items {
+		attributes := items[i].Attributes.Data()
+		items[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, items[i].ID, items[i].Name, items[i].Nickname, &attributes))
 	}
 	return items, total, nil
 }
@@ -2119,7 +2122,7 @@ func (mgr *AccountMgr) buildAccountBillingMemberResp(
 		IssueAmountOverride:         issueAmountOverride,
 		UserID:                      user.ID,
 		Username:                    user.Name,
-		Nickname:                    user.Attributes.Data().Nickname,
+		Nickname:                    user.Nickname,
 		PeriodFreeBalance:           service.ToDisplayPoints(userAccount.PeriodFreeBalance),
 		ExtraBalance:                service.ToDisplayPoints(user.ExtraBalance),
 		TotalAvailable:              service.ToDisplayPoints(userAccount.PeriodFreeBalance + user.ExtraBalance),
@@ -2205,6 +2208,10 @@ func (mgr *AccountMgr) getUsersOutOfAccount(c *gin.Context, accountID uint) ([]U
 	exec := u.WithContext(c).Where(u.ID.NotIn(uids...)).Distinct()
 	if err := exec.Scan(&resp); err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to get users out of account")
+	}
+	for i := range resp {
+		attributes := resp[i].Attributes.Data()
+		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	return resp, nil
 }

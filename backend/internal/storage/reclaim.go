@@ -86,7 +86,7 @@ func removeReclaimDirectory(ctx context.Context, root *os.Root, item *model.Data
 			!safeReclaimTarget(canonical, reclaim.PublicPath("Datasets"))) {
 		return errRemoveTargetChanged
 	}
-	parent, err := openReclaimParent(root, path.Dir(canonical))
+	parent, err := openStorageRootNoSymlinks(root, path.Dir(canonical))
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func safeReclaimTarget(candidate, rawRoot string) bool {
 	return strings.Count(strings.TrimPrefix(candidate, root+"/"), "/") == 1
 }
 
-func openReclaimParent(root *os.Root, relative string) (*os.Root, error) {
+func openStorageRootNoSymlinks(root *os.Root, relative string) (*os.Root, error) {
 	current, err := root.OpenRoot(".")
 	if err != nil {
 		return nil, err

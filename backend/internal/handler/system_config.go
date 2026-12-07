@@ -48,12 +48,16 @@ func NewSystemConfigMgr(conf *RegisterConfig) Manager {
 func (mgr *SystemConfigMgr) GetName() string                   { return mgr.name }
 func (mgr *SystemConfigMgr) RegisterPublic(_ *gin.RouterGroup) {}
 func (mgr *SystemConfigMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.GET("/user-fields", mgr.GetUserFields)
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.GET("/model-download-limit", mgr.GetModelDownloadLimitConfig)
 }
 
 func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET("/user-fields", mgr.GetUserFields)
 	// 路由组: /v1/admin/system-config
+	g.GET("/agent-execution", mgr.GetAgentExecutionPolicy)
+	g.PUT("/agent-execution", mgr.UpdateAgentExecutionPolicy)
 	g.GET("/llm", mgr.GetLLMConfig)
 	g.PUT("/llm", mgr.UpdateLLMConfig)
 	// 新增：重置 LLM 配置
@@ -72,6 +76,10 @@ func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/user-approval", mgr.GetUserApprovalConfig)
 	g.PUT("/user-approval", mgr.UpdateUserApprovalConfig)
 
+	mgr.registerBillingAdminRoutes(g)
+}
+
+func (mgr *SystemConfigMgr) registerBillingAdminRoutes(g *gin.RouterGroup) {
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.PUT("/billing", mgr.SetBillingStatus)
 	g.POST("/billing/reconcile", mgr.TriggerBillingBaseLoop)

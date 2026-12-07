@@ -94,12 +94,7 @@ func (c *Client) ListApprovalOrderPage(admin bool, options *ListOptions, status,
 	if admin {
 		path = AdminApprovalPrefix
 	}
-	params := map[string]string{"status": status, "type": orderType}
-	if options == nil || options.AllPages {
-		// Read by immutable creation order while collecting. The command restores
-		// lifecycle order after the last page, as status can change between reads.
-		params["sort"] = "-createdAt"
-	}
+	params := map[string]string{"status": status, "type": orderType, "sort": "-createdAt"}
 	return fetchResourceList(c, path, params, options, func(order ApprovalOrder) uint { return order.ID }, "")
 }
 

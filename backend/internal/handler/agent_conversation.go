@@ -10,6 +10,7 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/utils"
 )
 
 type renameAgentConversationReq struct {
@@ -153,6 +154,9 @@ func (mgr *AgentMgr) UserSaveAgentToolOutput(c *gin.Context) {
 	result := &service.AgentToolOutput{
 		MessageID: req.MessageID, ToolCallID: req.ToolCallID, State: req.State,
 		Output: req.Output, ErrorText: req.ErrorText, AccountID: util.GetToken(c).AccountID, PageContext: req.PageContext,
+		ReserveJobName: func(prefix string) string {
+			return utils.GenerateJobName(prefix, util.GetToken(c).Username)
+		},
 	}
 	if err := mgr.conversations.SaveToolOutput(
 		c.Request.Context(),
@@ -311,22 +315,23 @@ func (mgr *AgentMgr) AdminListAgentConversations(c *gin.Context) {
 	resputil.Success(c, items)
 }
 
-// AdminGetAgentConversationMessages returns messages from any Agent conversation.
+// AdminGetAgentConversationAudit returns the conversation transcript and safe execution summaries.
 //
-//	@Summary		Get Agent conversation messages as an administrator
+//	@Summary		Get Agent conversation execution audit as an administrator
 //	@Tags			Agent Admin
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			id	path		string	true	"Conversation ID"
-//	@Success		200	{object}	resputil.Response[[]service.AgentUIMessage]
-//	@Router			/v1/admin/agent/conversations/{id}/messages [get]
-func (mgr *AgentMgr) AdminGetAgentConversationMessages(c *gin.Context) {
-	items, err := mgr.conversations.GetMessagesForAdmin(c.Request.Context(), c.Param("id"))
+//	@Success		200	{object}	resputil.Response[service.AdminAgentAuditDetail]
+//	@Failure		403	{object}	resputil.Response[any]
+//	@Router			/v1/admin/agent/conversations/{id}/audit [get]
+func (mgr *AgentMgr) AdminGetAgentConversationAudit(c *gin.Context) {
+	detail, err := mgr.conversations.GetAuditForAdmin(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	resputil.Success(c, items)
+	resputil.Success(c, detail)
 }
 
 func constantTimeTokenEqual(received, expected string) bool {

@@ -604,6 +604,9 @@ definitions:
       id:
         description: ID
         type: integer
+      identity:
+        description: 身份或职务（与权限角色无关）
+        type: string
       name:
         description: 账号
         type: string
@@ -880,6 +883,9 @@ definitions:
     enum:
     - waiting_for_schedule
     - pod_starting
+    - image_pull_failed
+    - pod_configuration_error
+    - container_restart_backoff
     - job_failed
     - runtime_expired
     - idle_expired
@@ -889,6 +895,9 @@ definitions:
     x-enum-varnames:
     - TensorboardStatusReasonWaitingForSchedule
     - TensorboardStatusReasonPodStarting
+    - TensorboardStatusReasonImagePull
+    - TensorboardStatusReasonPodConfiguration
+    - TensorboardStatusReasonContainerRestart
     - TensorboardStatusReasonJobFailed
     - TensorboardStatusReasonRuntimeExpired
     - TensorboardStatusReasonIdleExpired
@@ -1328,6 +1337,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.DatasetUserCandidate'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_GpuAnalysisWithJobInfo:
     properties:
       code:
@@ -1372,6 +1393,18 @@ definitions:
       data:
         items:
           $ref: '#/definitions/internal_handler.UserOfDatasetResp'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_agentCapabilityItem:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.agentCapabilityItem'
         type: array
       msg:
         type: string
@@ -1593,6 +1626,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Page-internal_handler_vcjob_JobResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail'
       msg:
         type: string
     type: object
@@ -2036,6 +2079,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.agentExecutionPolicyResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_generateAgentTitleResp:
     properties:
       code:
@@ -2166,6 +2219,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-map_string_int64:
     properties:
       code:
@@ -2194,6 +2257,119 @@ definitions:
       data:
         type: string
       msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditDetail:
+    properties:
+      messages:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage'
+        type: array
+      runs:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditRun'
+        type: array
+      unattributedTools:
+        description: UnattributedTools contains tools from earlier branches that have
+          no known run.
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage:
+    properties:
+      actionSummary:
+        type: string
+      id:
+        type: string
+      role:
+        type: string
+      runId:
+        type: string
+      text:
+        type: string
+      tools:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditRun:
+    properties:
+      accountId:
+        type: integer
+      accountName:
+        type: string
+      accountNickname:
+        type: string
+      failureReason:
+        type: string
+      finishedAt:
+        type: integer
+      formAssistance:
+        type: boolean
+      id:
+        type: string
+      startedAt:
+        type: integer
+      status:
+        type: string
+      superseded:
+        type: boolean
+      tools:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
+        type: array
+      triggerMessageId:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AdminAgentAuditTool:
+    properties:
+      assistanceStatus:
+        description: AssistanceStatus summarizes the current preparation before its
+          continuation exists.
+        enum:
+        - waiting
+        - options-error
+        - skipped
+        type: string
+      cloneSourceJobName:
+        type: string
+      confirmedAt:
+        type: integer
+      name:
+        type: string
+      preparedAt:
+        type: integer
+      reused:
+        type: boolean
+      status:
+        enum:
+        - waiting
+        - success
+        - error
+        - canceled
+        - superseded
+        - awaitingConfirmation
+        - skipped
+        - partial
+        - unavailable
+        - unknown
+        type: string
+      submissionErrorCode:
+        type: string
+      submissionStatus:
+        enum:
+        - prepared
+        - confirmed
+        - submitting
+        - submitted
+        - failed
+        - unknown
+        - canceled
+        type: string
+      submittedAt:
+        type: integer
+      submittedJobName:
         type: string
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentConversationPage:
@@ -2275,6 +2451,37 @@ definitions:
       updatedAt:
         type: integer
     type: object
+  github_com_raids-lab_crater_internal_service.AgentExecutionPolicy:
+    properties:
+      maxConcurrentToolCalls:
+        maximum: 8
+        minimum: 1
+        type: integer
+      maxRepeatedToolCalls:
+        maximum: 3
+        minimum: 1
+        type: integer
+      maxSteps:
+        maximum: 30
+        minimum: 2
+        type: integer
+      maxToolCalls:
+        maximum: 60
+        minimum: 1
+        type: integer
+      stepTimeoutSeconds:
+        maximum: 120
+        minimum: 5
+        type: integer
+      summaryReserveSeconds:
+        maximum: 90
+        minimum: 10
+        type: integer
+      totalTimeoutSeconds:
+        maximum: 240
+        minimum: 60
+        type: integer
+    type: object
   github_com_raids-lab_crater_internal_service.AgentFormContext:
     properties:
       capabilityId:
@@ -2285,6 +2492,12 @@ definitions:
             type: integer
           type: array
         type: object
+      defaultValuePaths:
+        items:
+          type: string
+        type: array
+      feedback:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFeedback'
       fields:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor'
@@ -2300,15 +2513,56 @@ definitions:
       title:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_service.AgentFormFeedback:
+    properties:
+      fieldErrors:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldError'
+        type: array
+      submission:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormSubmission'
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints:
+    properties:
+      format:
+        type: string
+      integer:
+        type: boolean
+      maximum:
+        type: number
+      minimum:
+        type: number
+      unit:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor:
     properties:
+      constraints:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints'
+      dependencies:
+        type: string
       description:
         type: string
+      examples:
+        items:
+          type: string
+        type: array
       label:
         type: string
       path:
         type: string
+      usageGuide:
+        type: string
       valueType:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormFieldError:
+    properties:
+      code:
+        type: string
+      path:
+        type: string
+      reason:
         type: string
     type: object
   github_com_raids-lab_crater_internal_service.AgentFormOption:
@@ -2324,12 +2578,27 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AgentFormOptionSet:
     properties:
+      hasMore:
+        type: boolean
       items:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOption'
         type: array
+      status:
+        type: string
       total:
         type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service.AgentFormSubmission:
+    properties:
+      backendCode:
+        type: integer
+      code:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
     type: object
   github_com_raids-lab_crater_internal_service.AgentIdentity:
     enum:
@@ -2376,6 +2645,8 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AgentToolOutput:
     properties:
+      claimed:
+        type: boolean
       errorText:
         type: string
       message:
@@ -2518,6 +2789,19 @@ definitions:
         type: string
       stage:
         type: string
+    type: object
+  github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    properties:
+      editable:
+        type: boolean
+      labels:
+        additionalProperties:
+          type: string
+        type: object
+      ldapManaged:
+        type: boolean
+      showToAll:
+        type: boolean
     type: object
   github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail:
     properties:
@@ -2916,40 +3200,19 @@ definitions:
     type: object
   internal_handler.AdminUpdateUserAttributesReq:
     properties:
-      avatar:
-        description: 头像
-        type: string
       containerSysAdminEnabled:
         type: boolean
       email:
-        description: 邮箱
-        type: string
-      expiredAt:
-        description: 过期时间
-        type: string
-      gid:
-        description: GID
         type: string
       group:
-        description: 课题组
         type: string
-      id:
-        description: ID
-        type: integer
-      name:
-        description: 账号
+      identity:
         type: string
       nickname:
-        description: 昵称，如果没有指定，则与账号相同
         type: string
       phone:
-        description: 电话
         type: string
       teacher:
-        description: 老师
-        type: string
-      uid:
-        description: UID and GID are used for Filesystem
         type: string
     type: object
   internal_handler.ApprovalOrderResp:
@@ -2962,6 +3225,8 @@ definitions:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
       creatorID:
         type: integer
+      editable:
+        type: boolean
       id:
         type: integer
       name:
@@ -3196,6 +3461,15 @@ definitions:
         type: string
       userInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserInfo'
+    type: object
+  internal_handler.DatasetUserCandidate:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      nickname:
+        type: string
     type: object
   internal_handler.DeleteProjectResp:
     properties:
@@ -3922,11 +4196,17 @@ definitions:
         type: string
       name:
         type: string
+      selectedUrl:
+        description: Set this field to change the registered path within the caller's
+          logical storage space.
+        type: string
       tags:
         items:
           type: string
         type: array
       url:
+        description: 'Deprecated: accepted and ignored. Use selectedUrl to change
+          the storage path.'
         type: string
       weburl:
         type: string
@@ -3934,7 +4214,6 @@ definitions:
     - datasetID
     - describe
     - name
-    - url
     type: object
   internal_handler.UpdateGPUVGPULinkReq:
     properties:
@@ -4090,6 +4369,11 @@ definitions:
       enabled:
         type: boolean
     type: object
+  internal_handler.UserAvatarUpdateReq:
+    properties:
+      avatar:
+        type: string
+    type: object
   internal_handler.UserBanRecordResp:
     properties:
       action:
@@ -4141,6 +4425,10 @@ definitions:
       createdAt:
         description: 创建时间
         type: string
+      email:
+        type: string
+      expiredAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
@@ -4150,11 +4438,17 @@ definitions:
       id:
         description: 用户ID
         type: integer
+      identity:
+        type: string
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
       nickname:
         description: 用户昵称
+        type: string
+      phone:
         type: string
       role:
         allOf:
@@ -4221,12 +4515,16 @@ definitions:
         type: string
       containerSysAdminEnabled:
         type: boolean
+      createdAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
       id:
         description: 用户ID
         type: integer
+      lastLoginAt:
+        type: string
       name:
         description: 用户名称
         type: string
@@ -4291,6 +4589,27 @@ definitions:
           $ref: '#/definitions/internal_handler.VisibleUserBanRecordResp'
         type: array
     type: object
+  internal_handler.agentCapabilityItem:
+    properties:
+      description:
+        type: string
+      example:
+        type: string
+      id:
+        type: string
+      title:
+        type: string
+    type: object
+  internal_handler.agentCapabilityReq:
+    properties:
+      locale:
+        maxLength: 16
+        type: string
+      pageContext:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext'
+      pageRoute:
+        type: string
+    type: object
   internal_handler.agentChatReq:
     properties:
       continuationToolCallId:
@@ -4305,6 +4624,13 @@ definitions:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext'
       parentMessageId:
         type: string
+    type: object
+  internal_handler.agentExecutionPolicyResponse:
+    properties:
+      defaults:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy'
+      policy:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy'
     type: object
   internal_handler.cancelAgentRunReq:
     properties:
@@ -5410,6 +5736,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/v1.MicroTime'
         description: Time of the last occurrence observed
+    type: object
+  map_string_github_com_raids-lab_crater_pkg_config.UserFieldPresentation:
+    additionalProperties:
+      $ref: '#/definitions/github_com_raids-lab_crater_pkg_config.UserFieldPresentation'
     type: object
   map_string_int64:
     additionalProperties:
@@ -6854,7 +7184,7 @@ paths:
       summary: List all Agent conversations
       tags:
       - Agent Admin
-  /v1/admin/agent/conversations/{id}/messages:
+  /v1/admin/agent/conversations/{id}/audit:
     get:
       parameters:
       - description: Conversation ID
@@ -6868,10 +7198,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_AgentUIMessage'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_AdminAgentAuditDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: Get Agent conversation messages as an administrator
+      summary: Get Agent conversation execution audit as an administrator
       tags:
       - Agent Admin
   /v1/admin/agent/subjects:
@@ -6914,7 +7248,7 @@ paths:
   /v1/admin/approvalorder:
     get:
       description: |-
-        按统一分页协议获取所有审批工单
+        按统一分页协议获取审批工单，包含申请人撤回的作业工单
         Supplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.
       parameters:
       - description: Page number
@@ -9274,6 +9608,46 @@ paths:
       summary: Refresh user storage usage and reconcile quota mirrors
       tags:
       - Storage
+  /v1/admin/system-config/agent-execution:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse'
+      security:
+      - Bearer: []
+      summary: Get the Agent execution policy
+      tags:
+      - SystemConfig
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Complete execution policy
+        in: body
+        name: policy
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Replace the Agent execution policy
+      tags:
+      - SystemConfig
   /v1/admin/system-config/gpu-analysis:
     get:
       description: 查询当前系统是否开启了自动 GPU 资源滥用检测
@@ -9572,6 +9946,20 @@ paths:
       security:
       - Bearer: []
       summary: 管理员更新新用户审核开关
+      tags:
+      - SystemConfig
+  /v1/admin/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
       tags:
       - SystemConfig
   /v1/admin/users:
@@ -10000,6 +10388,29 @@ paths:
       summary: List current unscheduled jobs across accounts
       tags:
       - VolcanoJob
+  /v1/agent/capabilities:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Locale and optional active page context
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.agentCapabilityReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_agentCapabilityItem'
+      security:
+      - Bearer: []
+      summary: List current Agent capabilities and examples
+      tags:
+      - Agent
   /v1/agent/chat:
     post:
       consumes:
@@ -10629,7 +11040,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 创建新的审批工单
+      description: 创建新的审批工单，作业工单关联本人在活动账户中的作业
       parameters:
       - description: 审批工单信息
         in: body
@@ -10648,6 +11059,10 @@ paths:
           description: 请求参数错误
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: 关联作业未找到
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
           description: 服务器错误
           schema:
@@ -10661,7 +11076,7 @@ paths:
     delete:
       consumes:
       - application/json
-      description: 删除指定的审批工单
+      description: 创建者撤回待审批工单，或撤回允许取消的大文件上传申请。
       parameters:
       - description: 工单ID
         in: path
@@ -10679,13 +11094,25 @@ paths:
           description: 请求参数错误
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: 工单无权撤回
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: 工单未找到或已撤回
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: 工单当前状态不可撤回
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
           description: 服务器错误
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 删除审批工单
+      summary: 撤回审批工单
       tags:
       - approvalorder
     get:
@@ -10729,8 +11156,13 @@ paths:
     put:
       consumes:
       - application/json
-      description: 更新现有的审批工单
+      description: 创建者更新待审批工单。更换关联作业时检查本人及活动账户范围。
       parameters:
+      - description: 工单ID
+        in: path
+        name: id
+        required: true
+        type: integer
       - description: 审批工单信息
         in: body
         name: body
@@ -10746,6 +11178,18 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
         "400":
           description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: 工单无权编辑
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: 工单或关联作业未找到
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: 工单当前状态不可编辑
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
@@ -10889,7 +11333,7 @@ paths:
         name: attributes
         required: true
         schema:
-          $ref: '#/definitions/github_com_raids-lab_crater_dao_model.UserAttribute'
+          $ref: '#/definitions/internal_handler.UserAvatarUpdateReq'
       produces:
       - application/json
       responses:
@@ -11225,7 +11669,7 @@ paths:
         "200":
           description: 成功返回值描述
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_DatasetUserCandidate'
         "400":
           description: Request parameter error
           schema:
@@ -11543,6 +11987,11 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
         "400":
           description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Dataset registration conflicts with storage reclaim or a concurrent
+            update
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
@@ -13917,6 +14366,20 @@ paths:
       security:
       - Bearer: []
       summary: 获取模型与数据集下载额度
+      tags:
+      - SystemConfig
+  /v1/system-config/user-fields:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_github_com_raids-lab_crater_pkg_config_UserFieldPresentation'
+      security:
+      - Bearer: []
+      summary: Get authentication-independent user field presentation
       tags:
       - SystemConfig
   /v1/tensorboard:

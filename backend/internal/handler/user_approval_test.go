@@ -75,7 +75,7 @@ func TestUserApprovalLDAPAndAttributeSync(t *testing.T) {
 	}
 	attr := user.Attributes.Data()
 	attr.Nickname = "Updated LDAP nickname"
-	if err := mgr.updateUserIfNeeded(t.Context(), &user, &attr); err != nil {
+	if err := mgr.updateUserIfNeeded(t.Context(), &user, &attr, AuthMethodLDAP); err != nil {
 		t.Fatal(err)
 	}
 	if loadApprovalUser(t, db, user.Name).Status != model.StatusPending {

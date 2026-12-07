@@ -75,13 +75,16 @@ func (mgr *VolcanojobMgr) CreatePytorchJob(c *gin.Context) {
 	}
 
 	// 如果希望接受邮件，则需要确保邮箱已验证
+	if !config.GetConfig().UserFieldEnabled("email") {
+		req.AlertEnabled = false
+	}
 	if req.AlertEnabled && !utils.CheckUserEmail(c, token.UserID) {
 		resputil.Error(c, "Email not verified", resputil.UserEmailNotVerified)
 		return
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("pyt", token.Username)
+	jobName := jobSubmissionName(c, token, "pyt")
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[4:] // Remove "pyt-" prefix
 

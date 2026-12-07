@@ -183,62 +183,44 @@ func (mgr *ModelDownloadMgr) requireDownloadCapability(c *gin.Context, category 
 	return RequireUserBanCapability(c, mgr.userBanService, capability)
 }
 
-func (mgr *ModelDownloadMgr) canViewDownloadLogs(
-	c *gin.Context, downloadID uint, token util.JWTMessage,
-) (bool, error) {
-	q := query.ModelDownload
-	download, err := q.WithContext(c).Where(q.ID.Eq(downloadID)).First()
-	if err != nil {
-		return false, bizerr.NotFound.DataBaseNotFound.Wrap(err, "download not found")
-	}
-	if download.CreatorID == token.UserID || token.RolePlatform == model.RoleAdmin {
-		return true, nil
-	}
-
-	qUserDownload := query.UserModelDownload
-	_, err = qUserDownload.WithContext(c).
-		Where(qUserDownload.UserID.Eq(token.UserID), qUserDownload.ModelDownloadID.Eq(downloadID)).
-		First()
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	return false, bizerr.Internal.DatabaseError.Wrap(err, "check download log permission failed")
+func downloadRequestsByUser(ctx context.Context, conn *query.Query, userID uint) query.IUserModelDownloadDo {
+	q := conn.UserModelDownload
+	return q.WithContext(ctx).Where(q.UserID.Eq(userID))
 }
 
-func (mgr *ModelDownloadMgr) applyDownloadUserContext(
-	c *gin.Context, conn *query.Query, downloads []*model.ModelDownload, responses []ModelDownloadResp, token util.JWTMessage,
+func downloadRelation(creatorID, userID uint, requested bool) string {
+	switch {
+	case creatorID == userID:
+		return ModelDownloadRelationCreator
+	case requested:
+		return ModelDownloadRelationSubmitted
+	default:
+		return ModelDownloadRelationNone
+	}
+}
+
+func canViewDownloadLogs(admin bool, relation string) bool {
+	return admin ||
+		relation == ModelDownloadRelationCreator || relation == ModelDownloadRelationSubmitted
+}
+
+func readDownloadLogRecord(ctx context.Context, id uint) (*model.ModelDownload, error) {
+	q := query.ModelDownload
+	return q.WithContext(ctx).Select(q.Status, q.UpdatedAt, q.Message, q.Logs, q.LogsSavedAt).Where(q.ID.Eq(id)).First()
+}
+
+func applyDownloadUserContext(
+	ctx context.Context, conn *query.Query, responses []ModelDownloadResp, token util.JWTMessage,
 ) error {
-	if len(downloads) != len(responses) {
-		return bizerr.Internal.DatabaseError.New("download responses do not match download records")
-	}
-	downloadsByID := make(map[uint]*model.ModelDownload, len(downloads))
-	for _, download := range downloads {
-		downloadsByID[download.ID] = download
-	}
-	ids := make([]uint, 0, len(downloads))
-	for i := range responses {
-		response := &responses[i]
-		download, ok := downloadsByID[response.ID]
-		if !ok {
-			return bizerr.Internal.DatabaseError.New("download response does not match download record")
-		}
-		if token.RolePlatform == model.RoleAdmin {
-			response.CanViewLogs = true
-		}
-		if download.CreatorID == token.UserID {
-			response.CanViewLogs = true
-		}
-		ids = append(ids, download.ID)
-	}
-	if len(ids) == 0 {
+	if len(responses) == 0 {
 		return nil
 	}
-
+	ids := make([]uint, len(responses))
+	for i := range responses {
+		ids[i] = responses[i].ID
+	}
 	q := conn.UserModelDownload
-	associations, err := q.WithContext(c.Request.Context()).
+	associations, err := q.WithContext(ctx).
 		Preload(q.User).
 		Where(q.ModelDownloadID.In(ids...)).
 		Order(q.CreatedAt.Asc()).
@@ -281,10 +263,10 @@ func applyDownloadRequesters(
 		if response.Requesters == nil {
 			response.Requesters = []model.UserInfo{}
 		}
-		if _, ok := requestedByCurrentUser[response.ID]; ok && response.Relation != ModelDownloadRelationCreator {
+		if _, requested := requestedByCurrentUser[response.ID]; requested && response.Relation != ModelDownloadRelationCreator {
 			response.Relation = ModelDownloadRelationSubmitted
-			response.CanViewLogs = true
 		}
+		response.CanViewLogs = response.CanViewLogs || canViewDownloadLogs(token.RolePlatform == model.RoleAdmin, response.Relation)
 	}
 }
 
@@ -767,7 +749,7 @@ func (mgr *ModelDownloadMgr) GetDownload(c *gin.Context) {
 
 	resp := convertDownloadToResp(download, token)
 	responses := []ModelDownloadResp{resp}
-	if err := mgr.applyDownloadUserContext(c, query.Q, []*model.ModelDownload{download}, responses, token); err != nil {
+	if err := applyDownloadUserContext(c.Request.Context(), query.Q, responses, token); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
@@ -2022,8 +2004,8 @@ fi
 // convertToPhysicalPath 将前端路径转换为物理存储路径
 func (mgr *ModelDownloadMgr) convertToPhysicalPath(frontendPath string) string {
 	// public -> sugon-gpu-incoming
-	if strings.HasPrefix(frontendPath, "public/") || frontendPath == "public" {
-		return strings.Replace(frontendPath, "public", config.GetConfig().Storage.Prefix.Public, 1)
+	if strings.HasPrefix(frontendPath, model.PublicPath+"/") || frontendPath == model.PublicPath {
+		return strings.Replace(frontendPath, model.PublicPath, config.GetConfig().Storage.Prefix.Public, 1)
 	}
 	// user -> sugon-gpu-home-lab (if needed in future)
 	if strings.HasPrefix(frontendPath, "user/") || frontendPath == "user" {
@@ -2102,10 +2084,7 @@ func convertDownloadToResp(d *model.ModelDownload, token util.JWTMessage) ModelD
 		nickname = username
 	}
 
-	relation := ModelDownloadRelationNone
-	if d.CreatorID == token.UserID {
-		relation = ModelDownloadRelationCreator
-	}
+	relation := downloadRelation(d.CreatorID, token.UserID, false)
 
 	return ModelDownloadResp{
 		ID:              d.ID,
@@ -2131,7 +2110,7 @@ func convertDownloadToResp(d *model.ModelDownload, token util.JWTMessage) ModelD
 		UserInfo:        model.UserInfo{Username: username, Nickname: nickname},
 		CanManage:       d.CreatorID == token.UserID || token.RolePlatform == model.RoleAdmin,
 		CanDelete:       canDeleteDownload(token),
-		CanViewLogs:     d.CreatorID == token.UserID || token.RolePlatform == model.RoleAdmin,
+		CanViewLogs:     canViewDownloadLogs(token.RolePlatform == model.RoleAdmin, relation),
 		SourceURL:       sourceURLForDownload(d),
 		DisplayName:     d.DisplayName,
 		License:         d.License,
@@ -2293,20 +2272,26 @@ func (mgr *ModelDownloadMgr) GetDownloadLogs(c *gin.Context) {
 	}
 
 	token := util.GetToken(c)
-	canViewLogs, err := mgr.canViewDownloadLogs(c, req.ID, token)
-	if err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
-	if !canViewLogs {
-		resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("you do not have permission to view this download log"))
-		return
-	}
-
 	q := query.ModelDownload
-	download, err := q.WithContext(c).
-		Where(q.ID.Eq(req.ID)).
-		First()
+	download, err := q.WithContext(c).Select(q.CreatorID).Where(q.ID.Eq(req.ID)).First()
+	if err != nil {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "download not found"))
+		return
+	}
+	if !canViewDownloadLogs(token.RolePlatform == model.RoleAdmin, downloadRelation(download.CreatorID, token.UserID, false)) {
+		requests := query.UserModelDownload
+		count, requestErr := downloadRequestsByUser(c, query.Q, token.UserID).
+			Where(requests.ModelDownloadID.Eq(req.ID)).Count()
+		if requestErr != nil {
+			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(requestErr, "check download log permission failed"))
+			return
+		}
+		if !canViewDownloadLogs(token.RolePlatform == model.RoleAdmin, downloadRelation(download.CreatorID, token.UserID, count > 0)) {
+			resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("you do not have permission to view this download log"))
+			return
+		}
+	}
+	download, err = readDownloadLogRecord(c, req.ID)
 	if err != nil {
 		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "download not found"))
 		return
@@ -2495,21 +2480,27 @@ func (mgr *ModelDownloadMgr) ListDownloads(c *gin.Context) {
 	resputil.Success(c, response)
 }
 
+func downloadListQuery(ctx context.Context, conn *query.Query, category string, statuses []string, search string) query.IModelDownloadDo {
+	q := conn.ModelDownload
+	db := q.WithContext(ctx)
+	if category != "" {
+		db = db.Where(q.Category.Eq(category))
+	}
+	if len(statuses) > 0 {
+		db = db.Where(q.Status.In(statuses...))
+	}
+	if search != "" {
+		db.ReplaceDB(db.UnderlyingDB().Where("LOWER(model_downloads.name) LIKE ? ESCAPE '\\'", util.ContainsPattern(search)))
+	}
+	return db
+}
+
 // readDownloadList reads records, creator preloads and requester associations on the supplied connection.
 func (mgr *ModelDownloadMgr) readDownloadList(
 	c *gin.Context, conn *query.Query, request modelDownloadPageQuery, statuses []string,
 ) ([]ModelDownloadResp, int64, error) {
 	q := conn.ModelDownload
-	db := q.WithContext(c.Request.Context()).Preload(q.Creator)
-	if request.Category != "" {
-		db = db.Where(q.Category.Eq(request.Category))
-	}
-	if len(statuses) > 0 {
-		db = db.Where(q.Status.In(statuses...))
-	}
-	if request.Search != "" {
-		db = db.Where(q.Name.Lower().Like(util.ContainsPattern(request.Search)))
-	}
+	db := downloadListQuery(c.Request.Context(), conn, request.Category, statuses, request.Search).Preload(q.Creator)
 	if c.Request.URL.Query().Has("page_size") && request.Sort == "-updatedAt" {
 		// An unset timestamp is serialized as Go's zero time. Sort both forms
 		// together before paging so the ID tie-breaker matches the CLI list.
@@ -2536,7 +2527,7 @@ func (mgr *ModelDownloadMgr) readDownloadList(
 	for i, download := range downloads {
 		items[i] = convertDownloadToResp(download, token)
 	}
-	if err := mgr.applyDownloadUserContext(c, conn, downloads, items, token); err != nil {
+	if err := applyDownloadUserContext(c.Request.Context(), conn, items, token); err != nil {
 		return nil, 0, err
 	}
 	return items, total, nil

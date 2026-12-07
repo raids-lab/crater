@@ -2,6 +2,28 @@
 import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 
 import { IResponse } from '../types'
+import type { UserFields } from '../user-fields'
+
+export interface AgentExecutionPolicy {
+  maxSteps: number
+  maxToolCalls: number
+  maxRepeatedToolCalls: number
+  maxConcurrentToolCalls: number
+  totalTimeoutSeconds: number
+  stepTimeoutSeconds: number
+  summaryReserveSeconds: number
+}
+
+interface AgentExecutionPolicyConfig {
+  policy: AgentExecutionPolicy
+  defaults: AgentExecutionPolicy
+}
+
+export const apiAdminGetAgentExecutionPolicy = () =>
+  apiV1Get<IResponse<AgentExecutionPolicyConfig>>('admin/system-config/agent-execution')
+
+export const apiAdminUpdateAgentExecutionPolicy = (policy: AgentExecutionPolicy) =>
+  apiV1Put<IResponse<AgentExecutionPolicyConfig>>('admin/system-config/agent-execution', policy)
 
 export interface ILLMConfig {
   baseUrl: string
@@ -195,3 +217,5 @@ export const apiAdminGrantAllUsersExtraBalance = (data: IGrantAllUsersExtraBalan
     'admin/system-config/billing/extra-balance-all',
     data
   )
+
+export const apiGetUserFields = () => apiV1Get<IResponse<UserFields>>('system-config/user-fields')
