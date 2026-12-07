@@ -198,8 +198,9 @@ export const apiAdminCancelShareWithUser = (CSU: cancelSharedUserResp) =>
 export const apiAdminCancelShareWithQueue = (CSQ: cancelSharedQueueResp) =>
   apiV1Post<IResponse<string>>('admin/dataset/cancelshare/queue', CSQ)
 
-export const apiDatasetUpdate = (dataset: DatasetReq & { datasetId: number }) =>
-  apiV1Post<IResponse<string>>('dataset/update', dataset)
+export const apiDatasetUpdate = (
+  dataset: Omit<DatasetReq, 'url'> & { datasetId: number; selectedUrl?: string }
+) => apiV1Post<IResponse<string>>('dataset/update', dataset)
 
 export interface ResourcePathPolicy {
   blockedPaths: string[]

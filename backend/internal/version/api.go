@@ -21,11 +21,10 @@ const (
 	// v10 adds administrator scope and acknowledgement to job exec.
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
 	// v12 adds user field configuration and configurable profile visibility.
-	APIVersion = 12
+	// v13 orders approval lists by descending creation time, then descending ID.
+	APIVersion = 13
 
 	// MinSupportedCLIAPIVersion is the oldest CLI API contract the backend supports.
-	// v7 and older CLIs use separate lock and review operations for job approval,
-	// so the job approval contract requires v8 and newer CLIs.
-	// Optional pagination preserves the complete reads used by v8 and newer CLIs.
-	MinSupportedCLIAPIVersion = 8
+	// CLIs through v12 reorder full approval lists by status but use the server's order for single pages.
+	MinSupportedCLIAPIVersion = 13
 )

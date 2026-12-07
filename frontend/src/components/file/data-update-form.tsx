@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -41,7 +42,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
-import { DataFormSchema, dataFormSchema } from '@/components/file/data-create-form'
+import { dataFormSchema as createDataFormSchema } from '@/components/file/data-create-form'
 import { FileSelectDialog } from '@/components/file/file-select-dialog'
 // 假设有更新接口
 import FormLabelMust from '@/components/form/form-label-must'
@@ -53,6 +54,8 @@ import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 import { showErrorToast } from '@/utils/toast'
 
 // 复用创建表单的Schema
+const dataFormSchema = createDataFormSchema.extend({ selectedUrl: z.string().optional() })
+type DataFormSchema = z.infer<typeof dataFormSchema>
 
 interface UpdateFormProps {
   type?: 'dataset' | 'model' | 'sharefile'
@@ -148,7 +151,7 @@ export function DatasetUpdateForm({
         datasetId,
         describe: values.describe,
         name: values.datasetName,
-        url: values.url,
+        selectedUrl: values.selectedUrl,
         type: type ?? 'dataset',
         tags: values.tags?.map((item) => item.value) ?? [],
         weburl: values.weburl,
@@ -273,7 +276,8 @@ export function DatasetUpdateForm({
                           value={field.value.split('/').pop()}
                           handleSubmit={(item) => {
                             field.onChange(item.id)
-                            form.setValue('url', item.id)
+                            // Only a picker confirmation sets this field; the next form reset clears it.
+                            form.setValue('selectedUrl', item.id)
                           }}
                           title={t('dataset.fileSelect.title')}
                         />

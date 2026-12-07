@@ -184,6 +184,31 @@ const { outputText: auditOutput } = ts.transpileModule(auditSource, {
 const { getLLMConfigAuditRows } = await import(
   `data:text/javascript;base64,${Buffer.from(auditOutput).toString('base64')}`
 )
+const toolStatusSource = await readFile(
+  new URL('../src/components/agent/agent-tool-status.ts', import.meta.url),
+  'utf8'
+)
+const { outputText: toolStatusOutput } = ts.transpileModule(toolStatusSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+})
+const { resolveAvailableToolStatus } = await import(
+  `data:text/javascript;base64,${Buffer.from(toolStatusOutput).toString('base64')}`
+)
+test('Portal and administrator audit classify the same saved tool evidence', async () => {
+  const fixtures = JSON.parse(
+    await readFile(
+      new URL(
+        '../../backend/internal/service/testdata/agent_audit_tool_results.json',
+        import.meta.url
+      ),
+      'utf8'
+    )
+  )
+  for (const { name, output, status } of fixtures) {
+    assert.equal(resolveAvailableToolStatus(output), status, name)
+  }
+})
+
 const examplesSource = await readFile(
   new URL('../src/components/agent/agent-welcome-examples.ts', import.meta.url),
   'utf8'

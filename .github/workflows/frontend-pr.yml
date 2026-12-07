@@ -20,6 +20,7 @@ on:
     paths:
       - "frontend/**"
       - "backend/internal/handler/vcjob/testdata/filter_phases.json"
+      - "backend/internal/service/testdata/agent_audit_tool_results.json"
       - "hack/set-build-version.sh"
       - ".github/workflows/frontend-pr.yml"
 

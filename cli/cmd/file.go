@@ -156,20 +156,11 @@ func printFileTable(files []api.FileInfo) {
 			modified = file.ModifyTime.Format("2006-01-02 15:04:05")
 		}
 		fmt.Printf("%s %s %s %s\n",
-			i18n.PadRight(displayFileName(file.Name), 36),
+			i18n.PadRight(output.EscapeTerminalControls(file.Name), 36),
 			i18n.PadRight(fileType, 12),
 			i18n.PadRight(size, 14),
 			i18n.PadRight(modified, 22))
 	}
-}
-
-func displayFileName(name string) string {
-	for _, character := range name {
-		if unicode.IsControl(character) {
-			return strconv.QuoteToGraphic(name)
-		}
-	}
-	return name
 }
 
 func fileRootCompleter(ctx completion.Context) ([]completion.Candidate, error) {
