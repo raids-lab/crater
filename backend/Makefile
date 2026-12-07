@@ -300,9 +300,11 @@ test-dataset-postgres: ## Execute dataset list and reclaim-protected update regr
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/handler -run '^TestUpdateDatasetWithReclaim$$' -count=1 -v
 
 .PHONY: test-job-phases
-test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
+test-job-phases: ## Verify phase filters, queue scopes and training submission without external services.
 	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=sqlite go test list.go phase.go phase_test.go -count=1
-	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./pkg/extender -run '^TestQueue' -count=1
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" CRATER_PHASE_TEST_DATABASE=sqlite \
+		go test -gcflags='all=-N -l' ./internal/handler/vcjob ./pkg/extender \
+		-run '^Test(Queue|VolcanoSubmissionAppliesCurrentUserGrant)' -count=1
 
 .PHONY: test-job-phases-postgres
 test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQL on isolated PostgreSQL 16.

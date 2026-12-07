@@ -143,7 +143,7 @@ func TestKthenaRuntimeDeadlineSurvivesPodReplacementAndRepeatedStop(t *testing.T
 	}
 	check := func(pod *corev1.Pod, now time.Time, wantStop bool) {
 		t.Helper()
-		stopped, err := reconciler.enforceRuntimeLimit(t.Context(), read(), []*corev1.Pod{pod}, now)
+		stopped, err := reconciler.reconcileRuntime(t.Context(), read(), []*corev1.Pod{pod}, now)
 		if err != nil || stopped != wantStop {
 			t.Fatalf("expiry action = %t, err=%v; want %t", stopped, err, wantStop)
 		}
@@ -166,5 +166,37 @@ func TestKthenaRuntimeDeadlineSurvivesPodReplacementAndRepeatedStop(t *testing.T
 	if replicas != 0 || ann[kthena.StopReasonAnnotation] != string(StopExpired) ||
 		ann[kthena.StopActorAnnotation] != "system" || ann[kthena.RuntimeStartedAnnotation] != start.Format(time.RFC3339Nano) {
 		t.Fatalf("stop record = %+v, replicas=%d", ann, replicas)
+	}
+}
+
+func TestKthenaUncappedDeploymentRecordsAllocationTime(t *testing.T) {
+	root := kthenatest.Root(t, kthenatest.Request(t))
+	started := metav1.NewTime(time.Now().UTC().Truncate(time.Second).Add(-time.Minute))
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: root.GetNamespace(), Name: "assigned-pod",
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(root, kthena.ServingGVK)},
+			Labels: map[string]string{
+				kthena.ServingNameLabel:   root.GetName(),
+				kthena.PodDeploymentLabel: root.GetLabels()[kthena.PodDeploymentLabel],
+			},
+		},
+		Spec: corev1.PodSpec{NodeName: "gpu-node"},
+		Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionTrue, LastTransitionTime: started,
+		}}},
+	}
+	kube := kthenatest.Client(root)
+	svc := New(&Options{Client: kube, APIReader: kube, Namespace: root.GetNamespace(), KubeClient: kubefake.NewClientset(pod)})
+	if err := NewReconciler(svc).reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	deployment, err := kthena.GetDeployment(t.Context(), kube, client.ObjectKeyFromObject(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ann := deployment.GetAnnotations()
+	if ann[kthena.RuntimeStartedAnnotation] != started.Format(time.RFC3339Nano) || ann[kthena.RuntimeDeadlineAnnotation] != "" {
+		t.Fatalf("start = %q, deadline = %q", ann[kthena.RuntimeStartedAnnotation], ann[kthena.RuntimeDeadlineAnnotation])
 	}
 }

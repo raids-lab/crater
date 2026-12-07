@@ -63,9 +63,9 @@ func (r *KthenaReconciler) reconcile(ctx context.Context) error {
 		if obj.GetDeletionTimestamp() != nil || obj.GetAnnotations()[kthena.PausedReplicasAnnotation] != "" {
 			continue
 		}
-		stopping, err := r.enforceRuntimeLimit(ctx, obj, pods[obj.GetName()], time.Now())
+		stopping, err := r.reconcileRuntime(ctx, obj, pods[obj.GetName()], time.Now())
 		if err != nil {
-			klog.ErrorS(err, "enforce model deployment runtime limit", "deployment", obj.GetName())
+			klog.ErrorS(err, "reconcile model deployment runtime", "deployment", obj.GetName())
 		}
 		if stopping {
 			continue
@@ -90,7 +90,7 @@ func (r *KthenaReconciler) pendingRuntimePods(
 	var awaitingStart []unstructured.Unstructured
 	for i := range objects {
 		annotations := objects[i].GetAnnotations()
-		if annotations[kthena.MaxRuntimeAnnotation] != "" && annotations[kthena.RuntimeDeadlineAnnotation] == "" &&
+		if annotations[kthena.RuntimeStartedAnnotation] == "" && desiredServingReplicas(&objects[i]) > 0 &&
 			annotations[kthena.PausedReplicasAnnotation] == "" && objects[i].GetDeletionTimestamp().IsZero() {
 			awaitingStart = append(awaitingStart, objects[i])
 		}
@@ -145,18 +145,18 @@ func (r *KthenaReconciler) admitLocked(ctx context.Context, obj *unstructured.Un
 	return r.mgr.client.Update(ctx, candidate)
 }
 
-// enforceRuntimeLimit keeps the first assigned Pod's start and the resulting
-// deadline on the deployment, so losing a Pod cannot restart its clock.
-func (r *KthenaReconciler) enforceRuntimeLimit(
+// reconcileRuntime records the first allocation and keeps any resulting
+// deadline on the deployment so replacing a Pod cannot restart its clock.
+func (r *KthenaReconciler) reconcileRuntime(
 	ctx context.Context, obj *unstructured.Unstructured, pods []*corev1.Pod, now time.Time,
 ) (bool, error) {
 	annotations := obj.GetAnnotations()
 	minutes, _ := strconv.ParseInt(annotations[kthena.MaxRuntimeAnnotation], 10, 64)
-	if minutes <= 0 || minutes > service.MaxServingRuntimeMinutes || annotations[kthena.PausedReplicasAnnotation] != "" {
+	if minutes < 0 || minutes > service.MaxServingRuntimeMinutes || annotations[kthena.PausedReplicasAnnotation] != "" {
 		return false, nil
 	}
 	deadline, _ := time.Parse(time.RFC3339Nano, annotations[kthena.RuntimeDeadlineAnnotation])
-	if deadline.IsZero() {
+	if annotations[kthena.RuntimeStartedAnnotation] == "" {
 		var started time.Time
 		for _, pod := range pods {
 			if pod.Spec.NodeName == "" {
@@ -170,30 +170,45 @@ func (r *KthenaReconciler) enforceRuntimeLimit(
 		if started.IsZero() {
 			return false, nil
 		}
-		deadline = started.Add(time.Duration(minutes) * time.Minute)
-		err := r.mgr.patchDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
-			latest := current.GetAnnotations()
-			if latest[kthena.PausedReplicasAnnotation] != "" {
-				return false, nil
-			}
-			if raw := latest[kthena.RuntimeDeadlineAnnotation]; raw != "" {
-				var err error
-				deadline, err = time.Parse(time.RFC3339Nano, raw)
-				return false, err
-			}
-			latest[kthena.RuntimeStartedAnnotation] = started.UTC().Format(time.RFC3339Nano)
-			latest[kthena.RuntimeDeadlineAnnotation] = deadline.UTC().Format(time.RFC3339Nano)
-			current.SetAnnotations(latest)
-			return true, nil
-		})
+		var err error
+		deadline, err = r.recordRuntimeStart(ctx, obj, started, time.Duration(minutes)*time.Minute)
 		if err != nil {
 			return false, err
 		}
 	}
-	if now.Before(deadline) {
+	if minutes == 0 || deadline.IsZero() || now.Before(deadline) {
 		return false, nil
 	}
 	return true, r.mgr.Stop(ctx, obj, "system", StopExpired)
+}
+
+func (r *KthenaReconciler) recordRuntimeStart(
+	ctx context.Context, obj *unstructured.Unstructured, started time.Time, limit time.Duration,
+) (time.Time, error) {
+	var deadline time.Time
+	err := r.mgr.patchDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
+		deadline = time.Time{}
+		annotations := current.GetAnnotations()
+		if annotations[kthena.PausedReplicasAnnotation] != "" {
+			return false, nil
+		}
+		if annotations[kthena.RuntimeStartedAnnotation] != "" {
+			if value := annotations[kthena.RuntimeDeadlineAnnotation]; value != "" {
+				var err error
+				deadline, err = time.Parse(time.RFC3339Nano, value)
+				return false, err
+			}
+			return false, nil
+		}
+		annotations[kthena.RuntimeStartedAnnotation] = started.UTC().Format(time.RFC3339Nano)
+		if limit > 0 {
+			deadline = started.Add(limit)
+			annotations[kthena.RuntimeDeadlineAnnotation] = deadline.UTC().Format(time.RFC3339Nano)
+		}
+		current.SetAnnotations(annotations)
+		return true, nil
+	})
+	return deadline, err
 }
 
 func servingPodStart(pod *corev1.Pod, observedAt time.Time) time.Time {
