@@ -295,3 +295,39 @@ func TestUserLastLoginMigration(t *testing.T) {
 		t.Fatal("rollback lost existing users")
 	}
 }
+
+func TestNoticeMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:notice_migration?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	migration := noticeMigration()
+	for range 2 {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !db.Migrator().HasTable(&model.Notice{}) {
+		t.Fatal("notice table was not created")
+	}
+	for _, field := range []string{"Title", "Content", "Active"} {
+		if !db.Migrator().HasColumn(&model.Notice{}, field) {
+			t.Fatalf("notice table is missing %s", field)
+		}
+	}
+
+	for range 2 {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasTable(&model.Notice{}) {
+		t.Fatal("notice table remains after rollback")
+	}
+}

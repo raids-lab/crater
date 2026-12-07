@@ -1829,6 +1829,7 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
+		noticeMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1864,6 +1865,7 @@ func main() {
 			&model.GpuAnalysis{},
 			&model.SystemConfig{},
 			&model.OperationLog{},
+			&model.Notice{},
 			&model.QueueQuotaLimit{},
 			&model.UserBanRecord{},
 			&model.UserSpaceSize{},
@@ -2200,6 +2202,18 @@ func uploadRecoveryMigration() *gormigrate.Migration {
 		return dropColumns(tx)
 	}
 	return m
+}
+
+func noticeMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612070001",
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, &model.Notice{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropTableIfPresent(tx, &model.Notice{})
+		},
+	}
 }
 
 func jobClientInfoMigration() *gormigrate.Migration {

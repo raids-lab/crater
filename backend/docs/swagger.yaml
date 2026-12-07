@@ -1355,6 +1355,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.NoticeResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp:
     properties:
       code:
@@ -1908,6 +1920,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.NodeMark'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.NoticeResp'
       msg:
         type: string
     type: object
@@ -3735,6 +3757,21 @@ definitions:
       value:
         type: string
     type: object
+  internal_handler.NoticeResp:
+    properties:
+      active:
+        type: boolean
+      content:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: integer
+      title:
+        type: string
+      updatedAt:
+        type: string
+    type: object
   internal_handler.PodBandwidthConfigResp:
     properties:
       capabilityAvailable:
@@ -4214,6 +4251,18 @@ definitions:
         type: string
     required:
     - banned
+    type: object
+  internal_handler.UpsertNoticeReq:
+    properties:
+      content:
+        maxLength: 20000
+        type: string
+      title:
+        maxLength: 200
+        type: string
+    required:
+    - content
+    - title
     type: object
   internal_handler.UserApprovalConfigResp:
     properties:
@@ -8194,6 +8243,93 @@ paths:
       summary: 获取节点Pod信息（管理员）
       tags:
       - Node
+  /v1/admin/notices:
+    get:
+      description: 返回全部通知，包含已撤下通知，按生效中优先排序
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取全部运维通知
+      tags:
+      - Notice
+    post:
+      consumes:
+      - application/json
+      description: 发布一条用户端可见的运维通知，并记录操作日志
+      parameters:
+      - description: 通知标题和正文
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 发布运维通知
+      tags:
+      - Notice
+  /v1/admin/notices/{id}:
+    delete:
+      description: 将通知标记为已撤下，用户端不再展示，并记录操作日志
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 撤下运维通知
+      tags:
+      - Notice
+    put:
+      consumes:
+      - application/json
+      description: 修改一条生效中的通知，并记录操作日志
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 通知标题和正文
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 修改运维通知
+      tags:
+      - Notice
   /v1/admin/operation-logs:
     delete:
       consumes:
@@ -13521,6 +13657,21 @@ paths:
       summary: 添加节点污点
       tags:
       - Node
+  /v1/notices:
+    get:
+      description: 返回当前所有生效中的通知，供用户端轮播展示
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 获取生效中的运维通知
+      tags:
+      - Notice
   /v1/operations/add/locktime:
     put:
       consumes:

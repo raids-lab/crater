@@ -12,6 +12,7 @@ import {
   FolderIcon,
   GpuIcon,
   LayoutDashboard,
+  MegaphoneIcon,
   ScrollText,
   ServerIcon,
   SettingsIcon,
@@ -206,6 +207,11 @@ const useAdminSidebarGroups = (): NavGroupProps[] => {
           title: t('navigation.approvalOrder'),
           url: '/admin/more/orders',
           icon: ClipboardCheckIcon,
+        },
+        {
+          title: t('navigation.notices'),
+          url: '/admin/notices',
+          icon: MegaphoneIcon,
         },
         {
           title: t('navigation.operationLogs', { defaultValue: '操作日志' }),

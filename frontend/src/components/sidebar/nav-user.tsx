@@ -21,11 +21,13 @@ import {
   ChevronsUpDown,
   Globe,
   LogOut,
+  MegaphoneIcon,
   MessageSquareMoreIcon,
   Moon,
   Sparkles,
   Sun,
 } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -50,6 +52,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 
+import { NoticeSettingsDialog } from '@/components/notice/notice-settings-dialog'
 import { UserAvatar } from '@/components/user/user-avatar'
 
 import { Role } from '@/services/api/auth'
@@ -75,6 +78,7 @@ export function NavUser() {
   const hideUsername = useAtomValue(globalHideUsername)
   const { t, i18n } = useTranslation()
   const { logout } = useAuth()
+  const [noticeSettingsOpen, setNoticeSettingsOpen] = useState(false)
 
   const displayName = hideUsername
     ? getUserPseudonym(user?.name || '')
@@ -157,6 +161,10 @@ export function NavUser() {
                 <MessageSquareMoreIcon />
                 {t('navUser.feedback')}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setNoticeSettingsOpen(true)}>
+                <MegaphoneIcon />
+                {t('notice.settings.menu')}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
                 {theme === 'light' ? <Moon /> : <Sun />}
                 {theme === 'light' ? t('navUser.darkMode') : t('navUser.lightMode')}
@@ -202,6 +210,7 @@ export function NavUser() {
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
+      <NoticeSettingsDialog open={noticeSettingsOpen} onOpenChange={setNoticeSettingsOpen} />
     </SidebarMenu>
   )
 }

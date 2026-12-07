@@ -16,6 +16,9 @@ const (
 	OpTypeApproveUser              = "ApproveUser"
 	OpTypeUpdateUserApprovalConfig = "UpdateUserApprovalConfig"
 	OpTypeAutoActivateUser         = "AutoActivateUser"
+	OpTypePublishNotice            = "PublishNotice"
+	OpTypeUpdateNotice             = "UpdateNotice"
+	OpTypeWithdrawNotice           = "WithdrawNotice"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

@@ -29,6 +29,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import AppLayout from '@/components/layout/app-layout'
+import { NoticeBoard } from '@/components/notice/notice-board'
 import NotFound from '@/components/placeholder/not-found'
 import { NavGroupProps } from '@/components/sidebar/types'
 
@@ -59,6 +60,7 @@ function RouteComponent() {
 
   return (
     <AppLayout groups={groups} rawPath={pathname}>
+      <NoticeBoard />
       <Outlet />
     </AppLayout>
   )

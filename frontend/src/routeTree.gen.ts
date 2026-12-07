@@ -35,6 +35,7 @@ import { Route as AdminUsersIndexRouteImport } from './routes/admin/users/index'
 import { Route as AdminStorageIndexRouteImport } from './routes/admin/storage/index'
 import { Route as AdminStatisticsIndexRouteImport } from './routes/admin/statistics/index'
 import { Route as AdminOperationLogsIndexRouteImport } from './routes/admin/operation-logs/index'
+import { Route as AdminNoticesIndexRouteImport } from './routes/admin/notices/index'
 import { Route as AdminMoreIndexRouteImport } from './routes/admin/more/index'
 import { Route as AdminJobsIndexRouteImport } from './routes/admin/jobs/index'
 import { Route as AdminGpuAnalysisIndexRouteImport } from './routes/admin/gpu-analysis/index'
@@ -242,6 +243,11 @@ const AdminStatisticsIndexRoute = AdminStatisticsIndexRouteImport.update({
 const AdminOperationLogsIndexRoute = AdminOperationLogsIndexRouteImport.update({
   id: '/operation-logs/',
   path: '/operation-logs/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminNoticesIndexRoute = AdminNoticesIndexRouteImport.update({
+  id: '/notices/',
+  path: '/notices/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminMoreIndexRoute = AdminMoreIndexRouteImport.update({
@@ -707,6 +713,7 @@ export interface FileRoutesByFullPath {
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
+  '/admin/notices': typeof AdminNoticesIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
@@ -791,6 +798,7 @@ export interface FileRoutesByTo {
   '/admin/gpu-analysis': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
+  '/admin/notices': typeof AdminNoticesIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics': typeof AdminStatisticsIndexRoute
   '/admin/storage': typeof AdminStorageIndexRoute
@@ -898,6 +906,7 @@ export interface FileRoutesById {
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more/': typeof AdminMoreIndexRoute
+  '/admin/notices/': typeof AdminNoticesIndexRoute
   '/admin/operation-logs/': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
@@ -1006,6 +1015,7 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis/'
     | '/admin/jobs/'
     | '/admin/more'
+    | '/admin/notices'
     | '/admin/operation-logs'
     | '/admin/statistics/'
     | '/admin/storage/'
@@ -1090,6 +1100,7 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis'
     | '/admin/jobs'
     | '/admin/more'
+    | '/admin/notices'
     | '/admin/operation-logs'
     | '/admin/statistics'
     | '/admin/storage'
@@ -1196,6 +1207,7 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis/'
     | '/admin/jobs/'
     | '/admin/more/'
+    | '/admin/notices/'
     | '/admin/operation-logs/'
     | '/admin/statistics/'
     | '/admin/storage/'
@@ -1435,6 +1447,13 @@ declare module '@tanstack/react-router' {
       path: '/operation-logs'
       fullPath: '/admin/operation-logs'
       preLoaderRoute: typeof AdminOperationLogsIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/notices/': {
+      id: '/admin/notices/'
+      path: '/notices'
+      fullPath: '/admin/notices'
+      preLoaderRoute: typeof AdminNoticesIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/more/': {
@@ -2157,6 +2176,7 @@ interface AdminRouteRouteChildren {
   AdminAgentIndexRoute: typeof AdminAgentIndexRoute
   AdminCronjobsIndexRoute: typeof AdminCronjobsIndexRoute
   AdminMoreIndexRoute: typeof AdminMoreIndexRoute
+  AdminNoticesIndexRoute: typeof AdminNoticesIndexRoute
   AdminOperationLogsIndexRoute: typeof AdminOperationLogsIndexRoute
   AdminEnvImagesIndexRoute: typeof AdminEnvImagesIndexRoute
 }
@@ -2182,6 +2202,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAgentIndexRoute: AdminAgentIndexRoute,
   AdminCronjobsIndexRoute: AdminCronjobsIndexRoute,
   AdminMoreIndexRoute: AdminMoreIndexRoute,
+  AdminNoticesIndexRoute: AdminNoticesIndexRoute,
   AdminOperationLogsIndexRoute: AdminOperationLogsIndexRoute,
   AdminEnvImagesIndexRoute: AdminEnvImagesIndexRoute,
 }

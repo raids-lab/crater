@@ -38,6 +38,10 @@ const operationTypeGroups = [
     labelKey: 'operationLog.typeGroups.agent',
     types: ['UpdateLLMConfig', 'ResetLLMConfig'],
   },
+  {
+    labelKey: 'operationLog.typeGroups.notices',
+    types: ['PublishNotice', 'UpdateNotice', 'WithdrawNotice'],
+  },
 ] as const
 
 interface OperationTypeFilterProps {

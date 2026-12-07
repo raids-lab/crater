@@ -24,6 +24,7 @@ const expectedGroups = [
     ['SetExclusive', 'CancelExclusive', 'SetUnschedulable', 'CancelUnschedulable', 'DrainNode'],
   ],
   ['operationLog.typeGroups.agent', ['UpdateLLMConfig', 'ResetLLMConfig']],
+  ['operationLog.typeGroups.notices', ['PublishNotice', 'UpdateNotice', 'WithdrawNotice']],
 ]
 
 const children = (node) => [node?.props?.children].flat(Infinity).filter(Boolean)
@@ -69,7 +70,7 @@ for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
     const { tree, t, labels, calls } = renderFilter(locale)
     const nodes = descendants(tree)
     const groups = nodes.filter((node) => node.type === 'DropdownMenuSub')
-    assert.equal(groups.length, 4)
+    assert.equal(groups.length, 5)
     for (const [index, [labelKey, types]] of expectedGroups.entries()) {
       assert.notEqual(t(labelKey), labelKey)
       const group = descendants(groups[index])
@@ -94,7 +95,7 @@ for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
       items.map((node) => node.props.value),
       ['all', ...expectedGroups.flatMap(([, types]) => types)]
     )
-    assert.equal(new Set(items.map((node) => node.props.value)).size, 14)
+    assert.equal(new Set(items.map((node) => node.props.value)).size, 17)
     assert.equal(text(items[0]), t('operationLog.filters.allTypes'))
     const radio = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
     assert.equal(radio.props.value, 'all')
