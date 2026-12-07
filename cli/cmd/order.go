@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/raids-lab/crater/cli/internal/api"
@@ -86,7 +85,6 @@ func listApprovalOrders(cmd *cobra.Command, admin bool) error {
 	}
 	if request == nil || request.AllPages {
 		orders := filterApprovalOrders(page.Items, options)
-		sortApprovalOrders(orders)
 		page = paginateList(orders, options.ListOptions)
 	}
 	return writeListPage("orders", page, options.AllPages, printOrderTable)
@@ -162,32 +160,6 @@ func filterApprovalOrders(
 		filtered = append(filtered, order)
 	}
 	return filtered
-}
-
-func sortApprovalOrders(orders []api.ApprovalOrder) {
-	statusRank := map[string]int{
-		"Pending": 0, "Approved": 1, "Rejected": 2, "Canceled": 3,
-	}
-	sort.SliceStable(orders, func(left, right int) bool {
-		leftStatus, ok := statusRank[orders[left].Status]
-		if !ok {
-			leftStatus = len(statusRank)
-		}
-		rightStatus, ok := statusRank[orders[right].Status]
-		if !ok {
-			rightStatus = len(statusRank)
-		}
-		if leftStatus != rightStatus {
-			return leftStatus < rightStatus
-		}
-		if orders[left].Status != orders[right].Status {
-			return orders[left].Status < orders[right].Status
-		}
-		if !orders[left].CreatedAt.Equal(orders[right].CreatedAt) {
-			return orders[left].CreatedAt.After(orders[right].CreatedAt)
-		}
-		return orders[left].ID > orders[right].ID
-	})
 }
 
 func runOrderGet(cmd *cobra.Command, args []string) error {

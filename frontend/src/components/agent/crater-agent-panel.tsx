@@ -24,7 +24,6 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Components } from 'react-markdown'
 import { toast } from 'sonner'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -106,15 +105,6 @@ const minimumPanelWidth = 560
 const maximumPanelWidth = 1100
 const bottomStickThreshold = 96
 const activeConversationCache = new Map<string, string>()
-const agentMarkdownComponents: Components = {
-  table: ({ children, className, ...props }) => (
-    <div className="border-foreground/20 w-full max-w-full min-w-0 overflow-x-auto rounded-md border">
-      <table {...props} className={cn('w-full min-w-[42rem] border-collapse', className)}>
-        {children}
-      </table>
-    </div>
-  ),
-}
 
 type PendingConversationTitle = {
   conversationID: string
@@ -477,9 +467,7 @@ function ChatMessage({
                 (progress || automaticToolPartGroups.length > 0) && 'mt-3'
               )}
             >
-              <MarkdownRenderer components={agentMarkdownComponents}>
-                {displayText}
-              </MarkdownRenderer>
+              <MarkdownRenderer>{displayText}</MarkdownRenderer>
             </div>
           ) : null}
           {!fromUser && confirmationToolParts.length > 0 && (

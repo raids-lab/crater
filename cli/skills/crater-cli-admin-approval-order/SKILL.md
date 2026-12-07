@@ -1,7 +1,7 @@
 ---
 name: crater-cli-admin-approval-order
 description: "Crater CLI 管理员审批工单域：通过 crater admin order ... 查看、批准、拒绝、清理审批工单。仅在用户明确要求管理员审核时使用。"
-version: 0.3.0
+version: 0.3.1
 metadata:
   requires:
     bins: ["crater"]
@@ -33,7 +33,7 @@ Use this skill only for administrator approval-order workflows.
 - Lock duration values must be non-negative. Permanent and finite durations are mutually exclusive.
 - The CLI does not send `reviewerID`; the backend derives the reviewer from the active token.
 - The server preserves the original request and records the applied lock separately.
-- Lists are filtered and then locally paginated. They are sorted with pending orders first and newest orders first within each status, default to 15 records (maximum 200), and expose `data.pagination`.
+- Lists show the newest orders first, with higher IDs first when creation times match. Pages default to 15 records (maximum 200) and expose `data.pagination`.
 - `--creator` is admin-only and matches creator username or display name. `--search` also matches the order name and creator information.
 - Pagination, status, and type validation are aggregated. If stderr JSON contains `context.issues`, fix all fields before retrying.
 
