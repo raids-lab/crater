@@ -170,7 +170,10 @@ jobs:
             rancher/k3s:v1.35.0-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server
           for attempt in {1..60}; do
             if docker exec inference-k3s cat /etc/rancher/k3s/k3s.yaml > "$KUBECONFIG" 2>/dev/null && \
-              kubectl get --raw=/readyz >/dev/null 2>&1; then break; fi
+              kubectl get --raw=/readyz >/dev/null 2>&1 && \
+              kubectl get nodes -o name 2>/dev/null | grep -q '^node/'; then
+              break
+            fi
             sleep 2
           done
           kubectl wait node --all --for=condition=Ready --timeout=90s
