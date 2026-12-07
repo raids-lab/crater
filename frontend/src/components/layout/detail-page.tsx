@@ -85,6 +85,7 @@ interface DetailPageProps extends DetailPageCoreProps {
   info: DetailInfoProps[]
   infoLayout?: 'inline' | 'stacked'
   tabsClassName?: string
+  scrollOnCompact?: boolean
   tabs: DetailTabProps[]
 }
 
@@ -93,6 +94,7 @@ export default function DetailPage({
   info,
   infoLayout = 'inline',
   tabsClassName,
+  scrollOnCompact,
   tabs: rawTabs,
   currentTab,
   setCurrentTab,
@@ -122,7 +124,12 @@ export default function DetailPage({
   }
 
   return (
-    <div className="flex h-full w-full flex-col gap-6 overflow-hidden">
+    <div
+      className={cn(
+        'flex h-full w-full flex-col gap-6 overflow-hidden',
+        scrollOnCompact && 'detail-page-compact'
+      )}
+    >
       <div
         className={cn('shrink-0 space-y-6', infoLayout === 'stacked' && '@container/detail-info')}
       >

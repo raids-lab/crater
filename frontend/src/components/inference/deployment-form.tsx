@@ -38,15 +38,13 @@ import { apiResourceList } from '@/services/api/resource'
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
+import { ResourceSchema, defaultResource, resourceSchema } from '@/utils/form'
 import { atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
-const resourceFields = {
-  cpuPath: 'cpu',
-  memoryPath: 'memoryGiB',
-  gpuCountPath: 'gpuCount',
-  gpuModelPath: 'gpuModel',
-} as const
+function servingResources({ cpu, memory, gpu }: ResourceSchema) {
+  return { cpu, memoryGiB: memory, gpuCount: gpu.count, gpuModel: gpu.model ?? '' }
+}
 
 export function DeploymentForm({
   supportedGPUModels,
@@ -88,10 +86,11 @@ export function DeploymentForm({
     .object({
       name: z.string().trim().min(1, t('kthena.form.nameRequired')),
       platformModelId: z.number().int().positive(t('kthena.singleNode.selectModel')),
-      cpu: positiveInteger,
-      memoryGiB: positiveInteger,
-      gpuCount: positiveInteger,
-      gpuModel: z.string(),
+      resource: resourceSchema.extend({
+        cpu: positiveInteger,
+        memory: positiveInteger,
+        gpu: z.object({ count: positiveInteger, model: z.string() }),
+      }),
     })
     .superRefine((value, ctx) => {
       if (
@@ -104,29 +103,38 @@ export function DeploymentForm({
           message: t('kthena.form.modelNoLongerAvailable'),
         })
       }
-      const gpu = gpus.data?.find((item) => item.name === value.gpuModel)
+      const gpu = gpus.data?.find((item) => item.name === value.resource.gpu.model)
       if (!gpu) {
-        ctx.addIssue({ code: 'custom', path: ['gpuModel'], message: t('kthena.form.chooseGpu') })
-      } else if (value.gpuCount > gpu.amountSingleMax) {
         ctx.addIssue({
           code: 'custom',
-          path: ['gpuCount'],
+          path: ['resource', 'gpu', 'model'],
+          message: t('kthena.form.chooseGpu'),
+        })
+      } else if (value.resource.gpu.count > gpu.amountSingleMax) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['resource', 'gpu', 'count'],
           message: t('kthena.form.gpuLimit', { max: gpu.amountSingleMax }),
         })
       }
     })
-  const form = useForm<SingleNodeServingRequest>({
+  const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
       name: '',
       platformModelId: 0,
-      cpu: 4,
-      memoryGiB: 16,
-      gpuCount: 1,
-      gpuModel: '',
+      resource: { ...defaultResource, cpu: 4, memory: 16, gpu: { count: 1, model: '' } },
     },
   })
-  const values = useWatch({ control: form.control })
+  const [platformModelId, resource] = useWatch({
+    control: form.control,
+    name: ['platformModelId', 'resource'],
+  })
+  const selectedGPU = gpus.data?.find((gpu) => gpu.name === resource.gpu.model)
+  const quoteResource =
+    gpus.isSuccess && selectedGPU && resource.gpu.count <= selectedGPU.amountSingleMax
+      ? resource
+      : undefined
   const modelOptions = (models.data ?? []).map((model) => ({
     value: String(model.id),
     label: [model.name, `#${model.id}`, model.source].filter(Boolean).join(' · '),
@@ -171,8 +179,8 @@ export function DeploymentForm({
         <form
           className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] lg:items-start"
           noValidate
-          onSubmit={form.handleSubmit((request) => {
-            if (!create.isPending) setConfirmation(request)
+          onSubmit={form.handleSubmit(({ resource, ...request }) => {
+            if (!create.isPending) setConfirmation({ ...request, ...servingResources(resource) })
           })}
         >
           <Card className="min-w-0 lg:col-start-1">
@@ -249,8 +257,9 @@ export function DeploymentForm({
             <CardContent className="space-y-4">
               <ResourceFormFields
                 form={form}
-                {...resourceFields}
-                inlinePricePreview={false}
+                name="resource"
+                extendedResources={false}
+                pricePreview={false}
                 minimum={1}
                 gpuOptions={(gpus.isError ? [] : (gpus.data ?? [])).map((gpu) => ({
                   value: gpu.name,
@@ -276,9 +285,14 @@ export function DeploymentForm({
               <CardHeader>
                 <CardTitle icon={ClipboardListIcon}>{t('kthena.singleNode.summary')}</CardTitle>
               </CardHeader>
-              <CardContent>{summary(values)}</CardContent>
+              <CardContent>
+                {summary({ platformModelId, ...servingResources(resource) })}
+              </CardContent>
             </Card>
-            <ResourceFormPricePreview form={form} {...resourceFields} serving />
+            <ResourceFormPricePreview
+              entries={[{ resource: quoteResource, replicas: 1 }]}
+              serving
+            />
             {create.isError && (
               <p role="alert" className="text-destructive text-sm wrap-anywhere">
                 {create.error.message}

@@ -46,9 +46,9 @@ export interface KthenaService extends DeploymentResources {
   queue: string
   access?: { modelName: string; routeId?: string; proxyBaseURL: string }
   diagnostics?: { reason: string; level: string; message: string }[]
-  billedPoints?: number
-  history?: {
-    settlementBlocked?: boolean
+  billing?: {
+    pending: boolean
+    settlementBlocked: boolean
     billedPoints: number
     meteredPods: number
     podSeconds: number
@@ -57,7 +57,6 @@ export interface KthenaService extends DeploymentResources {
     lastSettledAt?: string
     podRuns?: KthenaPodRun[]
   }
-  historyUnavailable?: boolean
   pods?: KthenaPod[]
   runtimeGroups?: KthenaRuntimeGroup[]
   configuration?: {

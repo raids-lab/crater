@@ -1833,6 +1833,7 @@ func main() {
 		servingBillingChangeMigration(),
 		modelDeploymentGrantMigration(),
 		servingSettlementBlockedMigration(),
+		settlementFractionMigration(),
 		uploadRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {

@@ -58,9 +58,7 @@ type KthenaServiceResp struct {
 	TotalResources     corev1.ResourceList            `json:"totalResources"`
 	InstanceResources  corev1.ResourceList            `json:"instanceResources,omitempty"`
 	Configuration      *KthenaConfiguration           `json:"configuration,omitempty"`
-	BilledPoints       *float64                       `json:"billedPoints,omitempty"`
-	History            *service.ServingBillingSummary `json:"history,omitempty"`
-	HistoryUnavailable bool                           `json:"historyUnavailable,omitempty"`
+	Billing            *service.ServingBillingSummary `json:"billing,omitempty"`
 	Pods               []KthenaPod                    `json:"pods,omitempty"`
 	RuntimeGroups      []KthenaRuntimeGroup           `json:"runtimeGroups,omitempty"`
 	Diagnostics        []KthenaDiagnostic             `json:"diagnostics,omitempty"`

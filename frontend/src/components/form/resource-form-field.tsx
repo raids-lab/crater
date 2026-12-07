@@ -19,7 +19,15 @@ import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { ChartNoAxesColumn, CircleHelpIcon, Plus, Trash2 } from 'lucide-react'
 import { ChangeEvent, KeyboardEvent, useEffect, useMemo } from 'react'
-import { FieldPath, FieldValues, PathValue, UseFormReturn } from 'react-hook-form'
+import {
+  FieldPath,
+  FieldPathByValue,
+  FieldValues,
+  PathValue,
+  UseFormReturn,
+  useFormContext,
+  useWatch,
+} from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -50,85 +58,102 @@ import {
   apiResourceVGPUList,
 } from '@/services/api/resource'
 
-import { convertToResourceList, resourceSchema } from '@/utils/form'
+import { ResourceSchema, TaskSchema, convertToResourceList, resourceSchema } from '@/utils/form'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
 
 import { Card, CardContent, CardHeader } from '../ui/card'
 
 const blockedNonNegativeIntegerInputKeys = new Set(['-', '+', 'e', 'E', '.'])
 
-interface ResourceFormFieldsProps<T extends FieldValues> {
-  form: UseFormReturn<T>
-  cpuPath: FieldPath<T>
-  memoryPath: FieldPath<T>
-  gpuCountPath: FieldPath<T>
-  gpuModelPath: FieldPath<T>
-  rdmaPath?: {
-    rdmaEnabled: FieldPath<T>
-    rdmaLabel: FieldPath<T>
-  }
-  vgpuPath?: {
-    vgpuEnabled: FieldPath<T>
-    vgpuModels: FieldPath<T>
-  }
+type ResourceFormEntry = { label?: string; resource: unknown; replicas: number }
+
+export function ResourceFormPricePreview({
+  entries,
+  serving = false,
+}: {
+  entries: ResourceFormEntry[]
+  serving?: boolean
+}) {
+  const tasks = entries.map(({ resource, ...entry }) => {
+    const { data } = resourceSchema.safeParse(resource)
+    const complete =
+      data &&
+      (!serving || (data.cpu > 0 && data.memory > 0 && data.gpu.count > 0)) &&
+      (data.gpu.count === 0 ||
+        (data.gpu.model &&
+          (!data.network.enabled || data.network.model) &&
+          (!data.vgpu.enabled || data.vgpu.models?.length)))
+    return { ...entry, resources: complete ? convertToResourceList(data) : undefined }
+  })
+  return <BillingPricePreview tasks={tasks} serving={serving} />
 }
 
-export function ResourceFormPricePreview<T extends FieldValues>({
-  form,
-  cpuPath,
-  memoryPath,
-  gpuCountPath,
-  gpuModelPath,
-  rdmaPath,
-  vgpuPath,
-  serving = false,
-}: ResourceFormFieldsProps<T> & { serving?: boolean }) {
-  const count = form.watch(gpuCountPath)
-  const cpu = form.watch(cpuPath)
-  const memory = form.watch(memoryPath)
-  const model = form.watch(gpuModelPath)
-  const rdmaEnabled = rdmaPath ? form.watch(rdmaPath.rdmaEnabled) : false
-  const rdmaModel = rdmaPath ? form.watch(rdmaPath.rdmaLabel) : undefined
-  const vgpuEnabled = vgpuPath ? form.watch(vgpuPath.vgpuEnabled) : false
-  const vgpuModels = vgpuPath ? form.watch(vgpuPath.vgpuModels) : undefined
-
-  const parsed = resourceSchema.safeParse({
-    cpu,
-    memory,
-    gpu: { count, model },
-    network: { enabled: rdmaEnabled, model: rdmaModel },
-    vgpu: { enabled: vgpuEnabled, models: vgpuModels },
-  })
-  const input = parsed.data
-  const complete =
-    input &&
-    (!serving || (input.cpu > 0 && input.memory > 0 && input.gpu.count > 0)) &&
-    (input.gpu.count === 0 ||
-      (input.gpu.model &&
-        (!input.network.enabled || input.network.model) &&
-        (!input.vgpu.enabled || input.vgpu.models?.length)))
-
+export function DistributedResourcePricePreview({
+  psLabel,
+}: {
+  psLabel: 'billing.preview.master' | 'billing.preview.ps'
+}) {
+  const { t } = useTranslation()
+  const { control } = useFormContext<{ ps: TaskSchema; worker: TaskSchema }>()
+  const [ps, worker] = useWatch({ control, name: ['ps', 'worker'] })
   return (
-    <BillingPricePreview
-      resources={complete ? convertToResourceList(input) : undefined}
-      serving={serving}
+    <ResourceFormPricePreview
+      entries={[
+        { label: t(psLabel), resource: ps.resource, replicas: ps.replicas },
+        {
+          label: t('billing.preview.worker'),
+          resource: worker.resource,
+          replicas: worker.replicas,
+        },
+      ]}
     />
   )
 }
 
+function InlineResourcePrice<T extends FieldValues>({
+  form,
+  path,
+}: {
+  form: UseFormReturn<T>
+  path: FieldPath<T>
+}) {
+  const resource = useWatch({ control: form.control, name: path })
+  return <ResourceFormPricePreview entries={[{ resource, replicas: 1 }]} />
+}
+
 export function ResourceFormFields<T extends FieldValues>({
-  inlinePricePreview = true,
+  form,
+  name,
+  pricePreview = true,
+  extendedResources = true,
   gpuOptions,
   minimum = 0,
-  ...props
-}: ResourceFormFieldsProps<T> & {
-  inlinePricePreview?: boolean
+}: {
+  form: UseFormReturn<T>
+  name: FieldPathByValue<T, ResourceSchema>
+  pricePreview?: boolean
+  extendedResources?: boolean
   gpuOptions?: ComboboxItem<Resource>[]
   minimum?: number
 }) {
-  const { form, cpuPath, memoryPath, gpuCountPath, gpuModelPath, rdmaPath, vgpuPath } = props
   const { t } = useTranslation()
-  const gpuCount = form.watch(gpuCountPath)
+  const path = (field: string) => `${name}.${field}` as FieldPath<T>
+  const cpuPath = path('cpu')
+  const memoryPath = path('memory')
+  const gpuCountPath = path('gpu.count')
+  const gpuModelPath = path('gpu.model')
+  const rdmaPath = {
+    rdmaEnabled: path('network.enabled'),
+    rdmaLabel: path('network.model'),
+  }
+  const vgpuPath = {
+    vgpuEnabled: path('vgpu.enabled'),
+    vgpuModels: path('vgpu.models'),
+  }
+  const [gpuCount, gpuModel] = useWatch({
+    control: form.control,
+    name: [gpuCountPath, gpuModelPath],
+  })
   const grafanaOverview = useAtomValue(configGrafanaOverviewAtom)
   const registerNonNegativeIntegerInput = (path: FieldPath<T>) => {
     const registration = form.register(path, { valueAsNumber: true })
@@ -174,8 +199,7 @@ export function ResourceFormFields<T extends FieldValues>({
     },
   })
   const resourceOptions = gpuOptions ?? resources ?? []
-  const gpuLimit = gpuOptions?.find((item) => item.value === form.watch(gpuModelPath))?.detail
-    ?.amountSingleMax
+  const gpuLimit = gpuOptions?.find((item) => item.value === gpuModel)?.detail?.amountSingleMax
 
   return (
     <>
@@ -233,11 +257,9 @@ export function ResourceFormFields<T extends FieldValues>({
                 disabled={gpuOptions?.length === 0}
                 handleSelect={(value) => {
                   field.onChange(value)
-                  if (rdmaPath) {
+                  if (extendedResources) {
                     form.resetField(rdmaPath.rdmaEnabled)
                     form.resetField(rdmaPath.rdmaLabel)
-                  }
-                  if (vgpuPath) {
                     form.resetField(vgpuPath.vgpuEnabled)
                     form.resetField(vgpuPath.vgpuModels)
                   }
@@ -249,7 +271,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </FormItem>
         )}
       />
-      {rdmaPath && (
+      {extendedResources && (
         <RDMAFormFields
           form={form}
           resources={resourceOptions}
@@ -258,7 +280,7 @@ export function ResourceFormFields<T extends FieldValues>({
           rdmaPath={rdmaPath}
         />
       )}
-      {vgpuPath && (
+      {extendedResources && (
         <VGPUFormFields
           form={form}
           resources={resourceOptions}
@@ -284,7 +306,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </SheetContent>
         </Sheet>
       </div>
-      {inlinePricePreview && <ResourceFormPricePreview {...props} />}
+      {pricePreview && <InlineResourcePrice form={form} path={name} />}
     </>
   )
 }

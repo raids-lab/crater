@@ -23,12 +23,6 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
     return <NothingCore className="min-h-48" title={t('kthena.detail.configUnavailable')} />
   }
   const fields: React.ComponentProps<typeof PodDetailFields>['fields'] = [
-    [
-      t('kthena.table.model'),
-      [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
-        .filter(Boolean)
-        .join(' · '),
-    ],
     [t('kthena.detail.engine'), configuration.engine],
     [t('kthena.detail.replicas'), service.desiredReplicas],
     [
@@ -57,7 +51,7 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
           <PodDetailFields columns="gap-4 sm:grid-cols-2" fields={fields} />
           <div className="mt-4">
             <DeploymentResourceSummary
-              requested={service.totalResources}
+              requested={service.instanceResources ?? service.totalResources}
               quotaResources={service.quotaResources}
               allocatedResources={service.allocatedResources}
             />
@@ -73,12 +67,9 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
           </CardHeader>
           <CardContent className="space-y-3">
             <PodDetailFields
-              columns="gap-4"
-              fields={[[t('podLogs.image'), <span className="font-mono">{role.image}</span>]]}
-            />
-            <PodDetailFields
-              columns="gap-4 sm:grid-cols-3"
+              columns="gap-4 sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]"
               fields={[
+                [t('podLogs.image'), <span className="font-mono">{role.image}</span>],
                 [t('kthena.detail.instances'), role.instances],
                 [t('kthena.detail.nodesPerInstance'), role.nodesPerInstance],
                 [t('kthena.detail.tensorParallel'), role.tensorParallel],

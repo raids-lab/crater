@@ -402,21 +402,7 @@ function RouteComponent() {
                     </FormItem>
                   )}
                 />
-                <ResourceFormFields
-                  form={form}
-                  cpuPath="task.resource.cpu"
-                  memoryPath="task.resource.memory"
-                  gpuCountPath="task.resource.gpu.count"
-                  gpuModelPath="task.resource.gpu.model"
-                  rdmaPath={{
-                    rdmaEnabled: 'task.resource.network.enabled',
-                    rdmaLabel: 'task.resource.network.model',
-                  }}
-                  vgpuPath={{
-                    vgpuEnabled: 'task.resource.vgpu.enabled',
-                    vgpuModels: 'task.resource.vgpu.models',
-                  }}
-                />
+                <ResourceFormFields form={form} name="task.resource" />
                 <ImageFormField form={form} name="task.image" />
                 <FormField
                   control={form.control}

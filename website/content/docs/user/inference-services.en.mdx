@@ -5,7 +5,7 @@ description: Deploy vLLM on a single node and invoke your model.
 
 After installing or verifying Kthena, enable **Allow new model deployments** in Crater system settings. In **User Management**, grant **Allow model deployment** to each user who can create a deployment. New installations and upgrades start with the grant off. [Install or reuse Kthena](../admin/deploy-on-cluster.mdx#29-kthena)
 
-Deployments use the creator's Volcano queue, resource quota, and billing account at creation. Training and serving share the quota and billing formula. Set rates per CPU core, GiB of memory, GPU card, or native unit of another resource. The form uses the submitted resource configuration to estimate hourly charges for one Pod. When billing is active, Crater records occupancy by Pod UID and settles billable intervals. The form identifies resources with missing prices and uses zero for rates explicitly set to zero.
+Deployments use the creator's Volcano queue, resource quota, and billing account at creation. Training and serving share the quota and billing formula. Set rates per CPU core, GiB of memory, GPU card, or native unit of another resource. The form estimates hourly charges from the submitted resources. A deployment estimate covers one Pod. A distributed training estimate multiplies each role’s per-replica request by its replica count before calculating the job total. When billing is active, Crater records occupancy by Pod UID and settles billable intervals. It identifies missing prices and shows zero for a rate explicitly set to zero. It also shows when billing is disabled or paused, when prices cannot be loaded, and when a free period applies.
 
 1. In the portal, open **Model Deployments** and select **New model deployment**.
 2. Choose a vLLM-compatible model from the library. Enter a name and select CPU, memory, and GPUs. The deployment uses the current account's Volcano queue and quota.
@@ -21,7 +21,7 @@ The creator can invoke the deployment by default. For public-account deployments
 
 The cluster job overview and account queue include deployments, including requests that are still waiting for a PodGroup. Resources distinguish requests, quota occupancy, and actual allocation. Startup and model loading can consume resources before the service is ready. After a stop request, actual allocation updates as Pods release their resources. Job submission history continues to use the existing job records.
 
-An administrator can set a maximum runtime for new deployments. The clock starts at resource assignment and includes model loading. The deployment retains its configured limit and deadline if a Pod is replaced. The detail header shows the start time, runtime limit, deadline, and points deducted. **Configuration** also shows the stop reason. A limit of zero requires a manual stop. The points field shows a dash until settlement data is available.
+An administrator can set a maximum runtime for new deployments. The clock starts at resource assignment and includes model loading. The deployment retains its configured limit and deadline if a Pod is replaced. The detail header shows the start time, settled points, and the latest settlement. **Configuration** shows the limit, deadline, and stop reason. A limit of zero requires a manual stop. The billing summary marks pending usage, blocked settlement, and unavailable billing information separately.
 
 Each deployment has a permanent ID. The details URL and invocation endpoint use that ID. Deleting and recreating the same display name produces a new endpoint. The model library ID continues to identify the model, and each call receives an `X-Request-ID` response header.
 
@@ -31,6 +31,6 @@ Each deployment has a permanent ID. The details URL and invocation endpoint use 
 - **Configuration** shows the model, inference engine, replicas, per-instance requests, and role settings. **Deployment events** lists the scheduling, container startup, and probe events retained by Kubernetes. Pod logs cannot be retrieved once Kubernetes removes the Pod.
 - **Resource monitoring** shows the available CPU, memory, GPU utilization, and GPU memory averages for the current Pod over at most 15 minutes. The sampling window starts no earlier than the Pod creation time. The page shows metrics with recorded samples.
 
-After a deployment stops, **Overview** keeps the configuration summary. When usage records exist, it also shows recorded Pods, total occupancy time, start and end times, and deducted points.
+After Crater releases a deployment’s resources, **Overview** shows recorded Pods, total occupancy time, and start and end times. The billing summary continues to show the settlement state while outstanding usage is processed. **Configuration** keeps the original deployment settings.
 
 When matching Prometheus samples exist, **Overview** shows the average and peak CPU usage, memory usage, GPU utilization, and GPU memory usage for the Pod’s recorded lifetime. Select a runtime window to inspect a replacement Pod. The page reports missing data when samples are beyond the retention period or when no matching Pod record exists.

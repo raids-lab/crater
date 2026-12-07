@@ -71,3 +71,43 @@ func TestServingBlockedSettlementMigrationPostgres(t *testing.T) {
 		t.Fatalf("rollback did not remove the marker: %v", err)
 	}
 }
+
+func TestSettlementFractionMigrationPostgres(t *testing.T) {
+	db, _ := openClientInfoMigrationDB(t)
+	for _, sql := range []string{
+		"CREATE TABLE jobs (job_name text PRIMARY KEY, last_settled_at timestamptz, billed_points_total bigint)",
+		"CREATE TABLE serving_usages (pod_uid text PRIMARY KEY, last_settled_at timestamptz, billed_points_total bigint)",
+		"INSERT INTO jobs VALUES ('v145-job', '2026-06-01 01:30:00+00', 7250000)",
+		"INSERT INTO serving_usages VALUES ('existing-pod', '2026-06-01 01:30:00+00', 8050000)",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	migration := settlementFractionMigration()
+	for range 2 {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for table, want := range map[string]int64{"jobs": 7_250_000, "serving_usages": 8_050_000} {
+		var row struct {
+			LastSettledAt     time.Time
+			BilledPointsTotal int64
+			BillingFraction   string
+		}
+		if err := db.Table(table).Take(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		if row.BilledPointsTotal != want || row.BillingFraction != "" ||
+			!row.LastSettledAt.Equal(time.Date(2026, 6, 1, 1, 30, 0, 0, time.UTC)) {
+			t.Errorf("existing %s checkpoint changed: %+v", table, row)
+		}
+	}
+	if err := migration.Rollback(db); err != nil {
+		t.Fatal(err)
+	}
+	if db.Migrator().HasColumn("jobs", "billing_fraction") || db.Migrator().HasColumn("serving_usages", "billing_fraction") {
+		t.Fatal("rollback left a fraction column behind")
+	}
+}

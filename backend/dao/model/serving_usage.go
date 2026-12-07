@@ -22,7 +22,8 @@ type ServingUsage struct {
 	EndedAt             *time.Time
 	LastSettledAt       *time.Time
 	SettlementBlockedAt *time.Time
-	BilledPointsTotal   int64 `gorm:"not null;default:0"`
+	BilledPointsTotal   int64  `gorm:"not null;default:0"`
+	BillingFraction     string `gorm:"type:text;not null;default:''"`
 	UpdatedAt           time.Time
 }
 

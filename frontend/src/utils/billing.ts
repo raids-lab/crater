@@ -3,12 +3,15 @@ import { V1ResourceList, convertKResourceToResource } from './resource'
 interface BillingPriceSource {
   label: string
   unitPrice?: number
+  type?: string
 }
 
 interface BillingPriceItem {
   name: string
   label: string
   unitPrice: number
+  amount: number
+  unit: ReturnType<typeof billingResourceUnit>
 }
 
 type BillingEstimate =
@@ -28,6 +31,12 @@ export const formatBillingUnitPrice = (value: number, locale?: string) =>
     maximumFractionDigits: 6,
   }).format(value)
 
+export function billingResourceUnit(name: string, type?: string) {
+  if (name === 'cpu') return 'billing.unit.core'
+  if (name === 'memory') return 'billing.unit.gib'
+  return type === 'gpu' ? 'billing.unit.card' : 'billing.unit.native'
+}
+
 export function estimateBillingPrice(
   resources: V1ResourceList,
   prices: Record<string, BillingPriceSource>
@@ -46,7 +55,13 @@ export function estimateBillingPrice(
       missing.push(source?.label || name)
       continue
     }
-    items.push({ name, label: source.label || name, unitPrice: price })
+    items.push({
+      name,
+      label: source.label || name,
+      unitPrice: price,
+      amount,
+      unit: billingResourceUnit(name, source.type),
+    })
     pointsPerHour += amount * price
   }
 

@@ -60,3 +60,26 @@ func servingSettlementBlockedMigration() *gormigrate.Migration {
 		},
 	}
 }
+
+// Existing cursors and charges keep their original values. Only newly metered
+// intervals contribute a fractional remainder after the upgrade.
+func settlementFractionMigration() *gormigrate.Migration {
+	type checkpoint struct {
+		BillingFraction string `gorm:"type:text;not null;default:''"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612070003",
+		Migrate: func(tx *gorm.DB) error {
+			if err := addColumnIfMissing(tx, "jobs", &checkpoint{}, "BillingFraction"); err != nil {
+				return err
+			}
+			return addColumnIfMissing(tx, "serving_usages", &checkpoint{}, "BillingFraction")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropColumnIfPresent(tx, "serving_usages", &checkpoint{}, "BillingFraction"); err != nil {
+				return err
+			}
+			return dropColumnIfPresent(tx, "jobs", &checkpoint{}, "BillingFraction")
+		},
+	}
+}

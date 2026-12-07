@@ -297,13 +297,7 @@ function RouteComponent() {
                   )}
                 />
 
-                <ResourceFormFields
-                  form={form}
-                  cpuPath="task.resource.cpu"
-                  memoryPath="task.resource.memory"
-                  gpuCountPath="task.resource.gpu.count"
-                  gpuModelPath="task.resource.gpu.model"
-                />
+                <ResourceFormFields form={form} name="task.resource" extendedResources={false} />
 
                 <ImageFormField form={form} name="task.image" />
                 <FormField

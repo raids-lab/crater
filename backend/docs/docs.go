@@ -19624,6 +19624,9 @@ const docTemplate = `{
                 "meteredPods": {
                     "type": "integer"
                 },
+                "pending": {
+                    "type": "boolean"
+                },
                 "podRuns": {
                     "type": "array",
                     "items": {
@@ -19922,8 +19925,8 @@ const docTemplate = `{
                 "allocatedResources": {
                     "$ref": "#/definitions/v1.ResourceList"
                 },
-                "billedPoints": {
-                    "type": "number"
+                "billing": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary"
                 },
                 "configuration": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration"
@@ -19939,12 +19942,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic"
                     }
-                },
-                "history": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary"
-                },
-                "historyUnavailable": {
-                    "type": "boolean"
                 },
                 "id": {
                     "type": "string"
@@ -22053,6 +22050,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
                 },
                 "unitPrice": {
                     "type": "number",

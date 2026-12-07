@@ -41,6 +41,7 @@ func newServingUsage(db *gorm.DB, opts ...gen.DOOption) servingUsage {
 	_servingUsage.LastSettledAt = field.NewTime(tableName, "last_settled_at")
 	_servingUsage.SettlementBlockedAt = field.NewTime(tableName, "settlement_blocked_at")
 	_servingUsage.BilledPointsTotal = field.NewInt64(tableName, "billed_points_total")
+	_servingUsage.BillingFraction = field.NewString(tableName, "billing_fraction")
 	_servingUsage.UpdatedAt = field.NewTime(tableName, "updated_at")
 
 	_servingUsage.fillFieldMap()
@@ -65,6 +66,7 @@ type servingUsage struct {
 	LastSettledAt       field.Time
 	SettlementBlockedAt field.Time
 	BilledPointsTotal   field.Int64
+	BillingFraction     field.String
 	UpdatedAt           field.Time
 
 	fieldMap map[string]field.Expr
@@ -95,6 +97,7 @@ func (s *servingUsage) updateTableName(table string) *servingUsage {
 	s.LastSettledAt = field.NewTime(table, "last_settled_at")
 	s.SettlementBlockedAt = field.NewTime(table, "settlement_blocked_at")
 	s.BilledPointsTotal = field.NewInt64(table, "billed_points_total")
+	s.BillingFraction = field.NewString(table, "billing_fraction")
 	s.UpdatedAt = field.NewTime(table, "updated_at")
 
 	s.fillFieldMap()
@@ -124,7 +127,7 @@ func (s *servingUsage) GetFieldByName(fieldName string) (field.OrderExpr, bool) 
 }
 
 func (s *servingUsage) fillFieldMap() {
-	s.fieldMap = make(map[string]field.Expr, 14)
+	s.fieldMap = make(map[string]field.Expr, 15)
 	s.fieldMap["pod_uid"] = s.PodUID
 	s.fieldMap["deployment_id"] = s.DeploymentID
 	s.fieldMap["namespace"] = s.Namespace
@@ -138,6 +141,7 @@ func (s *servingUsage) fillFieldMap() {
 	s.fieldMap["last_settled_at"] = s.LastSettledAt
 	s.fieldMap["settlement_blocked_at"] = s.SettlementBlockedAt
 	s.fieldMap["billed_points_total"] = s.BilledPointsTotal
+	s.fieldMap["billing_fraction"] = s.BillingFraction
 	s.fieldMap["updated_at"] = s.UpdatedAt
 }
 

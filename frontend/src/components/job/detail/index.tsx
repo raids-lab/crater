@@ -241,6 +241,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   return (
     <DetailPage
       {...props}
+      scrollOnCompact
       header={
         <PageTitle
           title={data.name}

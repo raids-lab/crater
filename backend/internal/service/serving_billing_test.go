@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -96,51 +95,16 @@ func TestServingBillingReplayAndFinalSettlement(t *testing.T) {
 	if account.PeriodFreeBalance != 10*BillingPointScale {
 		t.Fatalf("balance = %d", account.PeriodFreeBalance)
 	}
-	summary, err := svc.ServingBilling(t.Context(), "deployment", 1, 2)
+	summary, err := svc.ServingBilling(t.Context(), "deployment", 1, 2, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if summary.BilledPoints != 90 || summary.MeteredPods != 1 {
 		t.Fatalf("summary = %+v", summary)
 	}
-	foreign, err := svc.ServingBilling(t.Context(), "deployment", 1, 3)
+	foreign, err := svc.ServingBilling(t.Context(), "deployment", 1, 3, true)
 	if err != nil || foreign.BilledPoints != 0 {
 		t.Fatalf("foreign billing %+v %v", foreign, err)
-	}
-}
-
-func TestServingBilledPointsExistenceAndScope(t *testing.T) {
-	svc, db := servingBillingFixture(t)
-	start := time.Unix(100, 0)
-	for _, row := range []model.ServingUsage{
-		{PodUID: "a", DeploymentID: "paid", UserID: 1, AccountID: 2, LastSettledAt: &start, BilledPointsTotal: 8_050_000},
-		{PodUID: "b", DeploymentID: "paid", UserID: 1, AccountID: 2, LastSettledAt: &start, BilledPointsTotal: 125_000},
-		{PodUID: "foreign", DeploymentID: "paid", UserID: 1, AccountID: 3, LastSettledAt: &start, BilledPointsTotal: 100_000_000},
-		{PodUID: "blocked", DeploymentID: "blocked", UserID: 1, AccountID: 2, SettlementBlockedAt: &start},
-		{PodUID: "free", DeploymentID: "free", UserID: 1, AccountID: 2, LastSettledAt: &start},
-	} {
-		row.Resources = datatypes.NewJSONType(corev1.ResourceList{})
-		must(t, db.Create(&row).Error)
-	}
-	for _, tc := range []struct {
-		deployment string
-		user       uint
-		want       float64
-		available  bool
-	}{
-		{deployment: "paid", user: 1, want: 8.18, available: true},
-		{deployment: "paid", user: 9},
-		{deployment: "free", user: 1, available: true},
-		{deployment: "blocked", user: 1},
-		{deployment: "missing", user: 1},
-	} {
-		t.Run(fmt.Sprintf("%s/user%d", tc.deployment, tc.user), func(t *testing.T) {
-			points, err := svc.ServingBilledPoints(t.Context(), tc.deployment, tc.user, 2)
-			must(t, err)
-			if (points != nil) != tc.available || (points != nil && *points != tc.want) {
-				t.Fatalf("billed points = %v, want %g (available: %t)", points, tc.want, tc.available)
-			}
-		})
 	}
 }
 
@@ -154,7 +118,7 @@ func TestServingCompletedPodUsageScope(t *testing.T) {
 		Resources: datatypes.NewJSONType(corev1.ResourceList{}),
 	}
 	must(t, db.Create(&pod).Error)
-	summary, err := svc.ServingBilling(t.Context(), pod.DeploymentID, pod.UserID, pod.AccountID)
+	summary, err := svc.ServingBilling(t.Context(), pod.DeploymentID, pod.UserID, pod.AccountID, true)
 	must(t, err)
 	if len(summary.PodRuns) != 1 || summary.PodSeconds != 45*60 {
 		t.Fatalf("unexpected Pod usage summary: %+v", summary)
@@ -214,28 +178,6 @@ func TestServingBillingDisabledPeriodDoesNotBecomeDebt(t *testing.T) {
 	}
 }
 
-func TestServingBillingActivationEpochAfterCollectorDowntime(t *testing.T) {
-	svc, db := servingBillingFixture(t)
-	start := time.Now().UTC().Truncate(time.Second)
-	activated := start.Add(time.Hour)
-	if err := db.Create(&model.SystemConfig{Key: model.ConfigKeyServingBillingEpoch, Value: activated.Format(time.RFC3339Nano)}).Error; err != nil {
-		t.Fatal(err)
-	}
-	end := start.Add(2 * time.Hour)
-	usage := &model.ServingUsage{PodUID: "epoch-pod", DeploymentID: "deployment", UserID: 1, AccountID: 2,
-		Resources: datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}), StartedAt: start, ObservedUntil: end, EndedAt: &end}
-	if err := svc.ObserveServingUsage(t.Context(), usage); err != nil {
-		t.Fatal(err)
-	}
-	var saved model.ServingUsage
-	if err := db.First(&saved, "pod_uid = ?", usage.PodUID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if saved.BilledPointsTotal != 60*BillingPointScale {
-		t.Fatalf("pre-activation interval charged: %d", saved.BilledPointsTotal)
-	}
-}
-
 func TestServingBillingRetainsUnpaidIntervalForMissingPrincipal(t *testing.T) {
 	checkServingBillingMissingPrincipal(t, servingBillingFixture)
 }
@@ -271,7 +213,7 @@ func checkServingBillingMissingPrincipal(t *testing.T, fixture func(*testing.T) 
 			if len(pending) != 0 {
 				t.Fatal("settlement attempted again while the principal was still unavailable")
 			}
-			history, err := svc.ServingBilling(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID)
+			history, err := svc.ServingBilling(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID, true)
 			must(t, err)
 			if !history.SettlementBlocked || history.PodSeconds != 3600 || len(history.PodRuns) != 1 {
 				t.Fatalf("usage or outstanding status missing from history: %+v", history)

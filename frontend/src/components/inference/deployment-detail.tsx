@@ -14,8 +14,6 @@ import {
   ServerIcon,
   SquareIcon,
   TerminalIcon,
-  TimerIcon,
-  TimerOffIcon,
   Trash2Icon,
   UserRoundIcon,
 } from 'lucide-react'
@@ -51,7 +49,7 @@ import { JobType } from '@/services/api/vcjob'
 
 import { useInferenceKeys } from '@/hooks/inference/use-inference-keys'
 
-import { formatBillingPoints } from '@/utils/billing'
+import { formatBillingUnitPrice } from '@/utils/billing'
 import { atomBreadcrumb } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
@@ -168,12 +166,7 @@ export function DeploymentDetail({
   const stopped = service.phase === 'Suspended'
   const deleting = service.phase === 'Deleting'
   const canStop = !stopping && !stopped && !deleting
-  const deadline = service.runtimeDeadline
-    ? new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(new Date(service.runtimeDeadline))
-    : undefined
+  const billing = service.billing
   const confirmation = action ? actionCopy[action] : undefined
   const modelLabel = [service.servedModel, service.platformModelId && `#${service.platformModelId}`]
     .filter(Boolean)
@@ -182,6 +175,7 @@ export function DeploymentDetail({
   return (
     <>
       <DetailPage
+        scrollOnCompact
         currentTab={tab}
         setCurrentTab={setTab}
         tabsClassName="max-w-full overflow-x-auto [scrollbar-width:none] [&_[role=tab]]:flex-none"
@@ -194,7 +188,7 @@ export function DeploymentDetail({
           >
             {canStop && (
               <Button
-                className="bg-highlight-orange hover:bg-highlight-orange/90"
+                className="bg-highlight-orange hover:bg-highlight-orange/90 cursor-pointer"
                 onClick={() => setAction('stop')}
                 disabled={deploymentAction.isPending}
               >
@@ -236,11 +230,33 @@ export function DeploymentDetail({
           {
             icon: CoinsIcon,
             title: t('kthena.detail.billedPoints'),
-            value: (
-              <span className="font-mono text-sm">
-                {service.billedPoints == null ? '—' : formatBillingPoints(service.billedPoints)}
+            value: billing ? (
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="font-mono">
+                  {formatBillingUnitPrice(billing.billedPoints, i18n.resolvedLanguage)}
+                </span>
+                {billing.lastSettledAt && (
+                  <span className="text-muted-foreground text-xs whitespace-normal">
+                    {t('kthena.history.lastSettlement')}{' '}
+                    <TimeDistance date={billing.lastSettledAt} />
+                  </span>
+                )}
+                {(billing.settlementBlocked || billing.pending) && (
+                  <span className="text-highlight-orange text-xs whitespace-normal">
+                    {t(
+                      billing.settlementBlocked
+                        ? 'kthena.history.blocked'
+                        : 'kthena.history.pending'
+                    )}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="text-muted-foreground text-xs whitespace-normal">
+                {t('kthena.history.billingUnavailable')}
               </span>
             ),
+            className: '[&>span:first-of-type]:shrink-0',
           },
           {
             icon: CalendarIcon,
@@ -257,35 +273,10 @@ export function DeploymentDetail({
             ),
           },
           {
-            icon: TimerIcon,
-            title: t('kthena.detail.runtimeLimit'),
-            value:
-              service.maxRuntimeMinutes > 0 ? (
-                <span
-                  title={t('kthena.detail.runtimeMinutes', { count: service.maxRuntimeMinutes })}
-                >
-                  {t('kthena.detail.durationMinutes', { count: service.maxRuntimeMinutes })}
-                </span>
-              ) : (
-                '—'
-              ),
-          },
-          {
-            icon: TimerOffIcon,
-            title: t('kthena.detail.runtimeDeadline'),
-            value: deadline ? (
-              <time dateTime={service.runtimeDeadline} title={deadline}>
-                {deadline}
-              </time>
-            ) : (
-              '—'
-            ),
-          },
-          {
             icon: BoxIcon,
             title: t('kthena.table.model'),
             value: <span title={modelLabel}>{modelLabel || '—'}</span>,
-            className: 'sm:col-span-2 [&>span:first-of-type]:shrink-0',
+            className: '[&>span:first-of-type]:shrink-0',
           },
           {
             icon: ServerIcon,

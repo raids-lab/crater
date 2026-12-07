@@ -35,7 +35,7 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 		return nil
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := lockServingBillingTimeline(tx, false); err != nil {
+		if err := lockBillingTimeline(tx, false); err != nil {
 			return err
 		}
 		var current model.ServingUsage
@@ -46,22 +46,17 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 			(current.LastSettledAt != nil && !current.LastSettledAt.Before(current.ObservedUntil)) {
 			return nil
 		}
-		enabled, err := servingBillingEnabled(ctx, tx)
+		if current.EndedAt == nil {
+			enabled, err := billingEnabledTx(ctx, tx)
+			if err != nil || enabled {
+				return err
+			}
+		}
+		timeline, err := loadBillingTimeline(ctx, tx, settlementStart(current.StartedAt, current.LastSettledAt))
 		if err != nil {
 			return err
 		}
-		if current.EndedAt == nil && enabled {
-			return nil
-		}
-		prices, err := loadUnitPriceMapTx(ctx, tx)
-		if err != nil {
-			return err
-		}
-		epoch, err := servingBillingEpoch(tx)
-		if err != nil {
-			return err
-		}
-		_, err = settleServingUsageTx(ctx, tx, &current, prices, epoch)
+		_, err = settleServingUsageTx(tx, &current, timeline)
 		return err
 	}); err != nil {
 		return &ServingSettlementError{Err: err}
@@ -70,7 +65,7 @@ func (s *BillingService) ObserveServingUsage(ctx context.Context, observed *mode
 }
 
 func recordServingObservation(tx *gorm.DB, checkpoint *model.ServingUsage) error {
-	if err := lockServingBillingTimeline(tx, false); err != nil {
+	if err := lockBillingTimeline(tx, false); err != nil {
 		return err
 	}
 	if checkpoint.EndedAt != nil {
@@ -109,52 +104,13 @@ func unsettledServingUsages(tx *gorm.DB, accountID uint) ([]model.ServingUsage, 
 	return usages, err
 }
 
-func settleServingUsagesTx(ctx context.Context, tx *gorm.DB, usages []model.ServingUsage, prices map[string]int64) (int, error) {
-	if len(usages) == 0 {
-		return 0, nil
-	}
-	epoch, err := servingBillingEpoch(tx)
-	if err != nil {
-		return 0, err
-	}
-	count := 0
-	for i := range usages {
-		cost, err := settleServingUsageTx(ctx, tx, &usages[i], prices, epoch)
-		if err != nil {
-			return 0, err
-		}
-		if cost > 0 {
-			count++
-		}
-	}
-	return count, nil
-}
-
-// Previous installs may still have a billing activation checkpoint.
-func servingBillingEpoch(tx *gorm.DB) (time.Time, error) {
-	var epoch model.SystemConfig
-	if err := tx.Where("key = ?", model.ConfigKeyServingBillingEpoch).Limit(1).Find(&epoch).Error; err != nil {
-		return time.Time{}, err
-	}
-	if epoch.Value == "" {
-		return time.Time{}, nil
-	}
-	return time.Parse(time.RFC3339Nano, epoch.Value)
-}
-
-func settleServingUsageTx(
-	ctx context.Context, tx *gorm.DB, usage *model.ServingUsage, prices map[string]int64, epoch time.Time,
-) (int64, error) {
-	cursor := usage.LastSettledAt
-	if !epoch.IsZero() && (cursor == nil || cursor.Before(epoch)) {
-		cursor = &epoch
-	}
-	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
-	duration, until, ok := computeSettlementWindow(usage.StartedAt, cursor, usage.ObservedUntil, freeMinutes)
+func settleServingUsageTx(tx *gorm.DB, usage *model.ServingUsage, timeline billingTimeline) (int64, error) {
+	duration, until, ok := computeSettlementWindow(usage.StartedAt, usage.LastSettledAt, usage.ObservedUntil, timeline.freeMinutes)
 	if !ok {
 		return 0, nil
 	}
-	cost, err := chargeEnabledServingIntervals(ctx, tx, usage, prices, until.Add(-duration), until)
+	amount := timeline.charge(usage.Resources.Data(), until.Add(-duration), until)
+	cost, fraction, err := roundSettlement(amount, usage.BilledPointsTotal, usage.BillingFraction)
 	if err != nil {
 		return 0, err
 	}
@@ -172,8 +128,12 @@ func settleServingUsageTx(
 			return 0, err
 		}
 	}
-	total := usage.BilledPointsTotal + cost
-	err = tx.Model(usage).Updates(map[string]any{"last_settled_at": until, "billed_points_total": total, "settlement_blocked_at": nil}).Error
+	err = tx.Model(usage).Updates(map[string]any{
+		"last_settled_at":       until,
+		"billed_points_total":   usage.BilledPointsTotal + cost,
+		"billing_fraction":      fraction,
+		"settlement_blocked_at": nil,
+	}).Error
 	return cost, err
 }
 
@@ -181,7 +141,8 @@ func settleServingUsageTx(
 type ServingBillingSummary struct {
 	BilledPoints      float64         `json:"billedPoints"`
 	LastSettledAt     *time.Time      `json:"lastSettledAt,omitempty"`
-	SettlementBlocked bool            `json:"settlementBlocked,omitempty"`
+	Pending           bool            `json:"pending"`
+	SettlementBlocked bool            `json:"settlementBlocked"`
 	MeteredPods       int64           `json:"meteredPods"`
 	FirstPodStartedAt *time.Time      `json:"firstPodStartedAt,omitempty"`
 	LastPodEndedAt    *time.Time      `json:"lastPodEndedAt,omitempty"`
@@ -197,7 +158,7 @@ type ServingPodRun struct {
 }
 
 func (s *BillingService) servingUsageScope(ctx context.Context, deploymentID string, userID, accountID uint) *gorm.DB {
-	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).
+	return s.q.DB().WithContext(ctx).
 		Model(&model.ServingUsage{}).
 		Where("deployment_id = ? AND user_id = ? AND account_id = ?", deploymentID, userID, accountID)
 }
@@ -219,36 +180,43 @@ func (s *BillingService) ServingPodUsage(
 	return &ServingPodRun{UID: usage.PodUID, StartedAt: usage.StartedAt, EndedAt: *usage.EndedAt}, nil
 }
 
-// ServingBilledPoints returns a deployment's settled charges without loading its Pod history.
-func (s *BillingService) ServingBilledPoints(
-	ctx context.Context, deploymentID string, userID, accountID uint,
-) (*float64, error) {
-	var total sql.NullInt64
-	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
-		Where("last_settled_at IS NOT NULL").Select("SUM(billed_points_total)").Row().Scan(&total)
-	if err != nil || !total.Valid {
-		return nil, err
-	}
-	points := ToDisplayPoints(total.Int64)
-	return &points, nil
-}
-
+// ServingBilling reads one deployment's settlement state. Only the history tab
+// needs individual completed Pod intervals for its monitoring charts.
 func (s *BillingService) ServingBilling(
-	ctx context.Context, deploymentID string, userID, accountID uint,
+	ctx context.Context, deploymentID string, userID, accountID uint, includeHistory bool,
 ) (ServingBillingSummary, error) {
+	scope := s.servingUsageScope(ctx, deploymentID, userID, accountID)
+	var billed int64
+	var summary ServingBillingSummary
+	if !includeHistory {
+		var last sql.NullTime
+		err := scope.Select(`COUNT(*), COALESCE(SUM(billed_points_total), 0), MAX(last_settled_at),
+			COALESCE(BOOL_OR(observed_until > COALESCE(last_settled_at, started_at)), false),
+			COALESCE(BOOL_OR(settlement_blocked_at IS NOT NULL), false)`).
+			Row().Scan(&summary.MeteredPods, &billed, &last, &summary.Pending, &summary.SettlementBlocked)
+		if last.Valid {
+			summary.LastSettledAt = &last.Time
+		}
+		summary.BilledPoints = float64(billed) / float64(BillingPointScale)
+		return summary, err
+	}
 	var usage []model.ServingUsage
-	err := s.servingUsageScope(ctx, deploymentID, userID, accountID).
-		Select("pod_uid, started_at, observed_until, ended_at, last_settled_at, billed_points_total, settlement_blocked_at").
+	err := scope.Select("pod_uid, started_at, observed_until, ended_at, last_settled_at, billed_points_total, settlement_blocked_at").
 		Order("started_at DESC, pod_uid").Find(&usage).Error
 	if err != nil {
 		return ServingBillingSummary{}, err
 	}
+	return summarizeServingHistory(usage), nil
+}
+
+func summarizeServingHistory(usage []model.ServingUsage) ServingBillingSummary {
 	summary := ServingBillingSummary{MeteredPods: int64(len(usage))}
 	var billed int64
 	for i := range usage {
 		pod := &usage[i]
 		billed += pod.BilledPointsTotal
 		summary.SettlementBlocked = summary.SettlementBlocked || pod.SettlementBlockedAt != nil
+		summary.Pending = summary.Pending || pod.ObservedUntil.After(settlementStart(pod.StartedAt, pod.LastSettledAt))
 		// Newest-first order leaves the earliest recorded start in the summary.
 		if !pod.StartedAt.IsZero() {
 			summary.FirstPodStartedAt = &pod.StartedAt
@@ -270,6 +238,6 @@ func (s *BillingService) ServingBilling(
 			summary.LastSettledAt = pod.LastSettledAt
 		}
 	}
-	summary.BilledPoints = ToDisplayPoints(billed)
-	return summary, nil
+	summary.BilledPoints = float64(billed) / float64(BillingPointScale)
+	return summary
 }

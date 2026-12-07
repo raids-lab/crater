@@ -356,6 +356,8 @@ helm install kthena oci://ghcr.io/volcano-sh/charts/kthena \
 
 发布时确认迁移包含模型部署授权字段与推理占用、调价、计费启停历史表。账本先提交占用区间，再尝试结算。结算失败时记录错误，保留待结算区间供后续结算重试。数据库暂时无法记录占用时，控制器保留 Pod 的计量 finalizer，终态 Pod 释放实际计算资源。停止或删除部署由 Kthena 回收运行对象，模型文件继续受 Crater 的存储引用保护。
 
+从 v1.4.5 升级时，先用新版迁移程序更新数据库，再启动新版 Backend。旧版资源价格页面和表单以 CPU 核、内存 GiB、GPU 卡及其他资源各自的定义单位报价。v1.4.5 后端曾以字节计算内存费用。新版结算改用页面公示的 GiB，存量内存单价沿用原值。迁移保留现有单价、余额、历史费用以及运行中作业的结算游标。运行中作业从原游标继续计费，未结算过的作业使用各自的开始时间，并按已记录的计费启停和调价时间切分区间。升级后的结算区间保留不足一个微点的余数，供同一作业或 Pod 下次结算继续累积。
+
 确认 `ModelServing` 提供 `workload.serving.volcano.sh/v1alpha1` API，`ModelServer` 和 `ModelRoute` 提供 `networking.serving.volcano.sh/v1alpha1` API。检查控制器和 Router 就绪，并确认 `kthena-system/kthena-router` Service 有名为 `http` 的端口和就绪端点。默认安装可用以下命令检查。
 
 ```bash

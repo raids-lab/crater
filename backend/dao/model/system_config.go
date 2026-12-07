@@ -9,7 +9,6 @@ type SystemConfig struct {
 }
 
 const (
-	ConfigKeyServingBillingEpoch = "SERVING_BILLING_EPOCH"
 	// LLM 相关配置键
 	ConfigKeyLLMBaseURL   = "LLM_API_BASE_URL" // 例如: https://api.openai.com/v1
 	ConfigKeyLLMAPIKey    = "LLM_API_KEY"      // #nosec G101

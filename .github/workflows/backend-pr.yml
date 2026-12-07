@@ -80,7 +80,7 @@ jobs:
           GIN_MODE: debug
           CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
         run: |
-          go test -count=1 ./internal/service -run '^Test(CalcJobCostMicroPoints|CalcSettlementCharge|ServingBill|ServingPriceChange|ServingUsagePersists)'
+          go test -count=1 ./internal/service -run '^Test(CalcJobCostMicroPoints|RoundSettlement|ServingBill|ServingPriceChange|ServingUsagePersists)'
 
       - name: Test client info parsing and upsert
         env:
@@ -166,7 +166,7 @@ jobs:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: |
           go test -count=1 ./cmd/gorm-gen/models \
-            -run 'Test(JobClientInfo(Migration|Persistence)|Serving(BillingHistory|BlockedSettlement)Migration)Postgres'
+            -run 'Test(JobClientInfo(Migration|Persistence)|Serving(BillingHistory|BlockedSettlement)Migration|SettlementFractionMigration)Postgres'
 
   inference-network-policy:
     runs-on: ubuntu-latest

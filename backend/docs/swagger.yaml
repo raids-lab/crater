@@ -2716,6 +2716,8 @@ definitions:
         type: string
       meteredPods:
         type: integer
+      pending:
+        type: boolean
       podRuns:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.ServingPodRun'
@@ -2910,8 +2912,8 @@ definitions:
         type: boolean
       allocatedResources:
         $ref: '#/definitions/v1.ResourceList'
-      billedPoints:
-        type: number
+      billing:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary'
       configuration:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration'
       createdAt:
@@ -2922,10 +2924,6 @@ definitions:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic'
         type: array
-      history:
-        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary'
-      historyUnavailable:
-        type: boolean
       id:
         type: string
       instanceResources:
@@ -4332,6 +4330,8 @@ definitions:
         type: string
       name:
         type: string
+      type:
+        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType'
       unitPrice:
         example: 2.5
         type: number

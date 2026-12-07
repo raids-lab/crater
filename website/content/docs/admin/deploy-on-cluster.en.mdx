@@ -356,6 +356,8 @@ Set the maximum runtime in minutes. The controller uses the first observed assig
 
 Apply the migrations for the user grant, serving usage, and the serving price and billing-state histories. Crater commits occupancy before attempting settlement. Settlement failures are logged and their intervals remain available for retry. If the database cannot record occupancy, the controller retains the metering finalizer while the terminal Pod releases compute resources. Kthena reclaims runtime objects after stopping or deleting a deployment. Crater's storage reference guard continues to protect the model files.
 
+When upgrading from v1.4.5, run the new database migrations before starting the new backend. The v1.4.5 price page and form estimates used CPU cores, GiB of memory, GPU cards, and the native units of other resources. The v1.4.5 backend used bytes to settle memory usage. The new backend settles memory in GiB and keeps existing memory rates at their stored values. The migration preserves rates, balances, historical charges, and the cursors of running jobs. A running job starts its next settlement at its existing cursor, or at its run start if it has never settled. Recorded rate and billing-state changes divide that interval. After the upgrade, each job or Pod carries any remainder below one micro-point to its next settlement.
+
 Verify that `ModelServing` is served under `workload.serving.volcano.sh/v1alpha1` and that `ModelServer` and `ModelRoute` are served under `networking.serving.volcano.sh/v1alpha1`. Check that the controller and Router are ready and that the `kthena-system/kthena-router` Service has a port named `http` and a ready endpoint. For a default installation, run the following checks.
 
 ```bash

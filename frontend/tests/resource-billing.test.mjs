@@ -41,7 +41,10 @@ async function cellHarness() {
       useMutation: () => ({ mutate: (price) => writes.push(price), isPending: false }),
     },
     'react-i18next': {
-      useTranslation: () => ({ t: (key) => key, i18n: { resolvedLanguage: 'en' } }),
+      useTranslation: () => ({
+        t: (key, data) => (data?.points ? `${data.points} points / ${data.unit} / h` : key),
+        i18n: { resolvedLanguage: 'en' },
+      }),
     },
     sonner: { toast: { success() {} } },
     '@/components/ui/button': {
@@ -60,7 +63,11 @@ async function cellHarness() {
     },
     '@/services/api/billing': {},
     '@/services/query/pagination-cache': {},
-    '@/utils/billing': { formatBillingUnitPrice: (price) => price.toFixed(2) },
+    '@/utils/billing': {
+      billingResourceUnit: (name) =>
+        ({ cpu: 'billing.unit.core', memory: 'billing.unit.gib' })[name],
+      formatBillingUnitPrice: (price) => price.toFixed(2),
+    },
   })
   return { UnitPriceCell, writes, controls }
 }
@@ -77,6 +84,7 @@ for (const [name, overrides, message] of [
     const html = renderToStaticMarkup(
       createElement(UnitPriceCell, {
         resourceId: 1,
+        resourceName: 'memory',
         unitPrice: undefined,
         isLoading: false,
         isError: false,
@@ -96,12 +104,13 @@ for (const price of [0, 2.5]) {
     const html = renderToStaticMarkup(
       createElement(UnitPriceCell, {
         resourceId: 1,
+        resourceName: 'memory',
         unitPrice: price,
         isLoading: false,
         isError: false,
       })
     )
-    assert.match(html, new RegExp(price.toFixed(2)))
+    assert.ok(html.includes(`${price.toFixed(2)} points / billing.unit.gib / h`))
     const save = controls.find((props) => props.disabled === false)
     assert.ok(save)
     save.onClick()
@@ -241,4 +250,48 @@ test('Kubernetes quantities and price availability produce distinct quote states
   const free = estimateBillingPrice({ cpu: '1' }, { cpu: { label: 'CPU', unitPrice: 0 } })
   assert.equal(free.state, 'ready')
   assert.equal(free.pointsPerHour, 0)
+})
+
+test('distributed quotes multiply each role by its submitted replica count', async () => {
+  const resource = await compile('../src/utils/resource.ts', {})
+  const { aggregateResourceLists, convertToResourceList, defaultResource } = await compile(
+    '../src/utils/form.ts',
+    {}
+  )
+  const { estimateBillingPrice } = await compile('../src/utils/billing.ts', {
+    './resource': resource,
+  })
+  const gpu = { count: 1, model: 'nvidia.com/gpu' }
+  const requests = aggregateResourceLists([
+    {
+      resources: convertToResourceList({ ...defaultResource, cpu: 4, memory: 16, gpu }),
+      replicas: 1,
+    },
+    {
+      resources: convertToResourceList({
+        ...defaultResource,
+        cpu: 8,
+        memory: 32,
+        gpu: { ...gpu, count: 2 },
+      }),
+      replicas: 2,
+    },
+  ])
+  assert.deepEqual({ ...requests }, { cpu: '20', memory: '80Gi', 'nvidia.com/gpu': '5' })
+  const prices = {
+    cpu: { label: 'CPU', unitPrice: 3 },
+    memory: { label: 'Memory', unitPrice: 0.2 },
+    'nvidia.com/gpu': { label: 'GPU', type: 'gpu', unitPrice: 5 },
+  }
+  const quote = estimateBillingPrice(requests, prices)
+  assert.equal(quote.state, 'ready')
+  assert.equal(quote.pointsPerHour, 101)
+  assert.deepEqual(
+    Array.from(quote.items, ({ amount, unit }) => [amount, unit]),
+    [
+      [20, 'billing.unit.core'],
+      [80, 'billing.unit.gib'],
+      [5, 'billing.unit.card'],
+    ]
+  )
 })

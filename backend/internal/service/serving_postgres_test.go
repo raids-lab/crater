@@ -195,9 +195,10 @@ func TestPostgresTrainingAndServingSettleTogether(t *testing.T) {
 	if job.BilledPointsTotal != halfHourCharge || usage.BilledPointsTotal != 2*halfHourCharge {
 		t.Fatalf("training charged %d, serving charged %d", job.BilledPointsTotal, usage.BilledPointsTotal)
 	}
-	points, err := svc.ServingBilledPoints(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID)
-	if err != nil || points == nil || *points != 16.10 {
-		t.Fatalf("running deployment billed points = %v, error = %v", points, err)
+	summary, err := svc.ServingBilling(t.Context(), usage.DeploymentID, usage.UserID, usage.AccountID, false)
+	must(t, err)
+	if summary.BilledPoints != 16.10 {
+		t.Fatalf("running deployment billing = %+v", summary)
 	}
 	var account model.UserAccount
 	must(t, db.First(&account).Error)
@@ -323,8 +324,10 @@ func TestPostgresServingPriceChangeSerializesFinalObservation(t *testing.T) {
 			must(t, db.First(&stored, "pod_uid = ?", usage.PodUID).Error)
 			var change model.ServingPriceChange
 			must(t, db.First(&change).Error)
-			want := calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: old.UnitPrice}, change.EffectiveAt.Sub(start)) +
-				calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: newPrice}, end.Sub(change.EffectiveAt))
+			amount := calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: old.UnitPrice}, change.EffectiveAt.Sub(start))
+			amount.Add(amount, calcJobCostMicroPoints(resources, map[string]int64{resourceCPU: newPrice}, end.Sub(change.EffectiveAt)))
+			want, _, err := roundSettlement(amount, 0, "")
+			must(t, err)
 			if stored.BilledPointsTotal != want || stored.LastSettledAt == nil || !stored.LastSettledAt.Equal(end) {
 				t.Fatalf("final usage billed %d, settled at %v; want %d through %v", stored.BilledPointsTotal, stored.LastSettledAt, want, end)
 			}
@@ -354,7 +357,7 @@ func waitForServingTimelineObserver(t *testing.T, ctx context.Context, db *gorm.
 					WHERE locktype = 'advisory' AND mode = 'ShareLock' AND NOT granted
 					AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
 					AND classid = ? AND objid = ? AND objsubid = 1)
-			`, servingBillingTimelineLockKey>>32, servingBillingTimelineLockKey&0xffffffff).Scan(&waiting).Error)
+			`, billingTimelineLockKey>>32, billingTimelineLockKey&0xffffffff).Scan(&waiting).Error)
 			if waiting {
 				return
 			}
@@ -404,5 +407,116 @@ func TestPostgresServingReclaimSerializesCreation(t *testing.T) {
 	must(t, tx.Commit().Error)
 	if _, err := reserve(t.Context()); err == nil {
 		t.Fatal("serving submission accepted a path being reclaimed")
+	}
+}
+
+func TestPostgresServingBillingSummary(t *testing.T) {
+	db := servingPostgres(t)
+	svc := seedServingBilling(t, db)
+	start := time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	for _, pod := range []model.ServingUsage{
+		{PodUID: "paid", DeploymentID: "mixed", UserID: 1, AccountID: 2, LastSettledAt: &end, EndedAt: &end, BilledPointsTotal: 8_175_001},
+		{PodUID: "blocked", DeploymentID: "mixed", UserID: 1, AccountID: 2, SettlementBlockedAt: &end},
+		{PodUID: "foreign", DeploymentID: "mixed", UserID: 9, AccountID: 2, BilledPointsTotal: 100_000_000},
+		{PodUID: "free", DeploymentID: "free", UserID: 1, AccountID: 2, LastSettledAt: &end},
+	} {
+		pod.StartedAt, pod.ObservedUntil = start, end
+		pod.Resources = datatypes.NewJSONType(corev1.ResourceList{})
+		must(t, db.Create(&pod).Error)
+	}
+	for _, history := range []bool{false, true} {
+		summary, err := svc.ServingBilling(t.Context(), "mixed", 1, 2, history)
+		must(t, err)
+		if summary.BilledPoints != 8.175001 || summary.MeteredPods != 2 || summary.LastSettledAt == nil ||
+			!summary.LastSettledAt.Equal(end) || !summary.Pending || !summary.SettlementBlocked || (len(summary.PodRuns) == 1) != history {
+			t.Fatalf("history=%t returned %+v", history, summary)
+		}
+	}
+	for _, name := range []string{"free", "no-checkpoint"} {
+		summary, err := svc.ServingBilling(t.Context(), name, 1, 2, false)
+		must(t, err)
+		if summary.BilledPoints != 0 || summary.Pending || summary.SettlementBlocked ||
+			(summary.LastSettledAt != nil) != (name == "free") {
+			t.Fatalf("%s returned %+v", name, summary)
+		}
+	}
+}
+
+func TestPostgresTrainingAndServingSettlementCarryFractionAcrossPolicyChanges(t *testing.T) {
+	db := servingPostgres(t)
+	svc := seedServingBilling(t, db)
+	ctx := t.Context()
+	start := time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC)
+	resources := datatypes.NewJSONType(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1m")})
+	job := model.Job{JobName: "training", UserID: 1, AccountID: 2, Status: batch.Running,
+		RunningTimestamp: start, Resources: resources}
+	must(t, db.Create(&job).Error)
+	usage := model.ServingUsage{PodUID: "incremental", UserID: 1, AccountID: 2, StartedAt: start, Resources: resources}
+	must(t, db.Model(&model.SystemConfig{}).Where("key = ?", model.ConfigKeyBillingJobFreeMinutes).Update("value", "5").Error)
+	must(t, db.Model(&model.Resource{}).Where("resource_name = ?", "cpu").Update("unit_price", 20_000).Error)
+	must(t, db.Create(&model.ServingPriceChange{ResourceName: "cpu", EffectiveAt: start.Add(35 * time.Minute),
+		PreviousPrice: 10_000, UnitPrice: 20_000}).Error)
+	must(t, db.Create(&[]model.ServingBillingChange{
+		{EffectiveAt: start.Add(45 * time.Minute), PreviousEnabled: true, Enabled: false},
+		{EffectiveAt: start.Add(50 * time.Minute), PreviousEnabled: false, Enabled: true},
+	}).Error)
+	for minute := 5; minute <= 60; minute += 5 {
+		usage.ObservedUntil = start.Add(time.Duration(minute) * time.Minute)
+		must(t, svc.ObserveServingUsage(ctx, &usage))
+		for range 2 {
+			_, err := svc.runRunningSettlementTickOnce(ctx, usage.ObservedUntil)
+			must(t, err)
+		}
+	}
+	delayed := usage
+	delayed.PodUID, delayed.EndedAt = "one-window", &usage.ObservedUntil
+	must(t, svc.ObserveServingUsage(ctx, &delayed))
+	must(t, svc.ObserveServingUsage(ctx, &delayed))
+	must(t, db.First(&job, job.ID).Error)
+	must(t, db.First(&usage, "pod_uid = ?", usage.PodUID).Error)
+	must(t, db.First(&delayed, "pod_uid = ?", delayed.PodUID).Error)
+	// 30 minutes at 10 micro-points/h and 20 minutes at 20 micro-points/h.
+	const want, fraction = 11, "2/3"
+	for _, got := range []struct {
+		kind      string
+		billed    int64
+		remainder string
+		cursor    *time.Time
+	}{
+		{"training", job.BilledPointsTotal, job.BillingFraction, job.LastSettledAt},
+		{"serving five-minute windows", usage.BilledPointsTotal, usage.BillingFraction, usage.LastSettledAt},
+		{"serving delayed finalization", delayed.BilledPointsTotal, delayed.BillingFraction, delayed.LastSettledAt},
+	} {
+		if got.billed != want || got.remainder != fraction || got.cursor == nil || !got.cursor.Equal(start.Add(time.Hour)) {
+			t.Errorf("%s settled %d + %q through %v", got.kind, got.billed, got.remainder, got.cursor)
+		}
+	}
+	var account model.UserAccount
+	must(t, db.First(&account, "user_id = ? AND account_id = ?", 1, 2).Error)
+	if account.PeriodFreeBalance != 100*BillingPointScale-3*want {
+		t.Fatalf("repeated settlement changed the balance: %d", account.PeriodFreeBalance)
+	}
+}
+
+func TestPostgresTrainingBulkBalanceResetWaitsForSettlement(t *testing.T) {
+	db := servingPostgres(t)
+	svc := seedServingBilling(t, db)
+	must(t, db.Create(&model.Account{Model: gorm.Model{ID: 2}, Name: "account", Nickname: "Account", Space: "account"}).Error)
+	tx := db.WithContext(t.Context()).Begin()
+	t.Cleanup(func() { _ = tx.Rollback().Error })
+	must(t, tx.Error)
+	must(t, lockBillingTimeline(tx, false))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := svc.ResetAllPeriodFreeBalances(ctx); err == nil || ctx.Err() == nil {
+		t.Fatalf("bulk balance reset did not wait for the active settlement: %v", err)
+	}
+	must(t, tx.Rollback().Error)
+	result, err := svc.ResetAllPeriodFreeBalances(t.Context())
+	must(t, err)
+	if result.AccountsAffected != 1 || result.UserAccountsAffected != 1 {
+		t.Fatalf("reset did not resume after settlement: %+v", result)
 	}
 }

@@ -92,26 +92,12 @@ func (mgr *Service) addServingBilling(ctx context.Context, response *KthenaServi
 		return
 	}
 	historyVisible := response.Phase == kthenaPhaseSuspended || (response.Phase == "Failed" && len(response.Pods) == 0)
-	if !historyVisible {
-		points, err := mgr.billing.ServingBilledPoints(ctx, response.ID, response.UserID, response.AccountID)
-		if err != nil {
-			klog.ErrorS(err, "read deployment billed points", "deploymentID", response.ID)
-		}
-		response.BilledPoints = points
-		return
-	}
-	history, err := mgr.billing.ServingBilling(ctx, response.ID, response.UserID, response.AccountID)
+	billing, err := mgr.billing.ServingBilling(ctx, response.ID, response.UserID, response.AccountID, historyVisible)
 	if err != nil {
-		klog.ErrorS(err, "read deployment runtime history", "deploymentID", response.ID)
-		response.HistoryUnavailable = true
+		klog.ErrorS(err, "read deployment billing", "deploymentID", response.ID)
 		return
 	}
-	if history.MeteredPods > 0 {
-		response.History = &history
-		if history.LastSettledAt != nil {
-			response.BilledPoints = &history.BilledPoints
-		}
-	}
+	response.Billing = &billing
 }
 
 func servingUsagePrincipal(obj *unstructured.Unstructured) (userID, accountID uint, ok bool) {
