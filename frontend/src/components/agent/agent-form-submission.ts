@@ -71,6 +71,16 @@ function differentFields(before: Record<string, unknown>, after: Record<string, 
   )
 }
 
+function requestedAccelerators(resource: ResourceSchema) {
+  const { gpu, network, vgpu } = resource
+  const hasGPU = gpu.count > 0 && Boolean(gpu.model)
+  return {
+    gpu: hasGPU ? gpu : undefined,
+    rdma: hasGPU && network.enabled ? network.model || undefined : undefined,
+    vgpu: hasGPU && vgpu.enabled && vgpu.models?.length ? vgpu.models : undefined,
+  }
+}
+
 export function agentJobSummary(values: FieldValues, baseline?: FieldValues): AgentJobSummary {
   // Use the same roles, replica counts and resources as the create request.
   const roles = values.task ? ['task'] : ['ps', 'worker']
@@ -84,12 +94,10 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
       : convertToTaskRequest(task)
     totals.push({ resources: request.resource, replicas: request.replicas })
     const comparable = (task: TaskSchema) => ({
-      replicas: task.replicas,
+      replicas: values.task ? 1 : task.replicas,
       cpu: task.resource.cpu,
       memory: task.resource.memory,
-      gpu: task.resource.gpu,
-      rdma: task.resource.network,
-      vgpu: task.resource.vgpu,
+      ...requestedAccelerators(task.resource),
       image: task.image,
       workingDir: task.workingDir ?? '',
       command: task.command ?? '',
@@ -104,9 +112,7 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
       image: task.image.imageLink.replace(/(\/\/[^/\s]*@)|[?#].*$/g, ''),
       cpu: resource.cpu,
       memory: resource.memory,
-      gpu: resource.gpu.count > 0 ? resource.gpu : undefined,
-      vgpu: resource.gpu.count > 0 && resource.vgpu.enabled ? resource.vgpu.models : undefined,
-      rdma: resource.gpu.count > 0 && resource.network.enabled ? resource.network.model : undefined,
+      ...requestedAccelerators(resource),
       workingDir: task.workingDir,
       changes,
     }
@@ -115,7 +121,7 @@ export function agentJobSummary(values: FieldValues, baseline?: FieldValues): Ag
     name: form.jobName,
     mounts: form.volumeMounts ?? [],
     environment: form.envs ?? [],
-    selectors: form.nodeSelector,
+    selectors: form.nodeSelector ? (buildNodeSelectors(form.nodeSelector) ?? []) : [],
     forwards: form.forwards ?? [],
     tensorboard: form.tensorboardLogDir?.trim() ?? '',
     alerts: Boolean(form.alertEnabled),

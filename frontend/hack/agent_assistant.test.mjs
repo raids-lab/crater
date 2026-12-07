@@ -838,3 +838,63 @@ test('a lost confirmation can be recovered only for the same current draft', asy
     assert.equal(createRequests, changesWhileConfirming ? 0 : 1)
   }
 })
+
+test('clone summaries compare effective resources and keep sensitive values local', async () => {
+  const convertToResourceList = (res) => ({ cpu: String(res.cpu), memory: `${res.memory}Gi` })
+  const { agentJobSummary } = await loadAgentModule('agent-form-submission', {
+    '@/utils/form': {
+      convertToResourceList,
+      convertToTaskRequest: (task) => ({
+        name: task.taskName,
+        replicas: task.replicas,
+        resource: convertToResourceList(task.resource),
+      }),
+      aggregateResourceLists: (tasks) => {
+        assert.deepEqual(
+          Array.from(tasks, (task) => task.replicas),
+          [1, 2]
+        )
+        return { cpu: '10', memory: '20Gi' }
+      },
+      buildNodeSelectors: () => [],
+    },
+  })
+  const task = {
+    replicas: 1,
+    taskName: 'master',
+    image: { imageLink: 'registry.invalid/example' },
+    resource: {
+      cpu: 6,
+      memory: 12,
+      gpu: { count: 0 },
+      network: { enabled: false },
+      vgpu: { enabled: false },
+    },
+    command: 'unchanged-private-command',
+    ports: [],
+  }
+  const source = {
+    jobName: 'source',
+    ps: task,
+    worker: {
+      ...task,
+      taskName: 'worker',
+      replicas: 4,
+      resource: { ...task.resource, cpu: 4, memory: 8 },
+    },
+    envs: [{ name: 'TOKEN', value: 'private-value' }],
+  }
+  const current = structuredClone(source)
+  current.worker.replicas = 2
+  current.worker.resource.cpu = 2
+  current.worker.resource.memory = 4
+  current.ps.resource.network.model = ''
+  current.ps.resource.vgpu.models = []
+  current.worker.command = 'changed-private-command'
+  const summary = agentJobSummary(current, source)
+  assert.deepEqual(Array.from(summary.tasks[0].changes), [])
+  assert.deepEqual(Array.from(summary.tasks[1].changes), ['replicas', 'cpu', 'memory', 'command'])
+  assert.equal(summary.totals.cpu, '10')
+  assert.equal(summary.totals.memory, '20Gi')
+  assert.doesNotMatch(JSON.stringify(summary), /private-command|private-value/)
+})
