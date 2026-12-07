@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronRightIcon, MessageSquareIcon, ShieldIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/select'
 
 import { AdminAgentConversationAudit } from '@/components/agent/admin-agent-conversation-audit'
+import TooltipButton from '@/components/button/tooltip-button'
 import { TimeDistance } from '@/components/custom/time-distance'
 import UserLabel from '@/components/label/user-label'
 import PageTitle from '@/components/layout/page-title'
@@ -36,12 +37,25 @@ export const Route = createFileRoute('/admin/agent/')({
 })
 
 const auditPageSizes = [5, 10, 20, 50, 100]
+const auditTableClassName =
+  '@container/audit min-w-0 [&_[data-slot=table]]:table-fixed [&_[data-slot=table-header]]:bg-muted/40 [&_[data-slot=table-head]]:h-9'
+const countColumn = {
+  className: 'w-16 px-2 text-center whitespace-normal tabular-nums @lg/audit:w-22',
+}
+const updatedColumn = {
+  className: 'text-muted-foreground w-24 px-2 text-right tabular-nums @lg/audit:w-32',
+}
 
 function IdentityBadge({ identity }: { identity: AgentIdentity }) {
   const { t } = useTranslation()
+  const isAdmin = identity === 'admin'
   return (
-    <Badge variant={identity === 'admin' ? 'default' : 'secondary'}>
-      {t(identity === 'admin' ? 'agentAudit.identityAdmin' : 'agentAudit.identityUser')}
+    <Badge
+      variant={isAdmin ? 'outline' : 'secondary'}
+      className={isAdmin ? 'border-primary/20 bg-primary/5 text-primary' : 'text-muted-foreground'}
+    >
+      {isAdmin && <ShieldIcon aria-hidden />}
+      {t(isAdmin ? 'agentAudit.identityAdmin' : 'agentAudit.identityUser')}
     </Badge>
   )
 }
@@ -63,49 +77,65 @@ function SubjectList({ onSelect }: { onSelect: (subject: AdminAgentSubject) => v
       id: 'user',
       accessorKey: 'username',
       header: t('agentAudit.user'),
-      cell: ({ row }) => <UserLabel info={row.original} />,
+      cell: ({ row }) => <UserLabel info={row.original} detailed />,
     },
     {
       id: 'identity',
       accessorKey: 'identityScope',
       header: t('agentAudit.identity'),
+      meta: { className: 'w-28 px-2' },
       cell: ({ row }) => <IdentityBadge identity={row.original.identityScope} />,
     },
     {
       accessorKey: 'conversationCount',
       header: t('agentAudit.conversationCount'),
+      meta: countColumn,
     },
     {
       accessorKey: 'messageCount',
       header: t('agentAudit.messageCount'),
+      meta: countColumn,
     },
     {
       accessorKey: 'updatedAt',
       header: t('agentAudit.updatedAt'),
+      meta: updatedColumn,
       cell: ({ row }) => <TimeDistance date={new Date(row.original.updatedAt).toISOString()} />,
     },
     {
       id: 'history',
-      header: t('agentAudit.actions'),
+      header: () => <span className="sr-only">{t('agentAudit.actions')}</span>,
       enableHiding: false,
+      meta: {
+        className:
+          'w-11 px-1 text-right @lg/audit:w-24 @lg/audit:text-start @max-lg/audit:sticky @max-lg/audit:right-0 @max-lg/audit:border-s @max-lg/audit:bg-background',
+      },
       cell: ({ row }) => (
-        <Button variant="ghost" size="sm" onClick={() => onSelect(row.original)}>
-          {t('agentAudit.viewHistory')}
-          <ChevronRightIcon />
-        </Button>
+        <TooltipButton
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground hover:text-primary size-8"
+          aria-label={t('agentAudit.viewHistory')}
+          tooltipContent={t('agentAudit.viewHistory')}
+          onClick={() => onSelect(row.original)}
+        >
+          <ChevronRightIcon aria-hidden className="size-3.5" />
+        </TooltipButton>
       ),
     },
   ]
 
   return (
     <div className="space-y-4">
-      <PageTitle title={t('agentAudit.title')} description={t('agentAudit.description')} />
+      <PageTitle title={t('navigation.agentConversations')} className="sm:h-auto" />
       <RemoteDataTable
         query={query}
         state={state}
         columns={columns}
         getRowId={(row) => row.userId + ':' + row.identityScope}
         pageSizeOptions={auditPageSizes}
+        className={`${auditTableClassName} [&_[data-slot=table]]:min-w-[35rem]`}
         toolbarConfig={{
           globalSearch: { enabled: true, placeholder: t('agentAudit.searchPlaceholder') },
           filterOptions: [],
@@ -160,28 +190,61 @@ function SubjectConversationList({
       accessorKey: 'title',
       header: t('agentAudit.conversationTitle'),
       enableHiding: false,
-      cell: ({ row }) => {
-        const title = row.original.title || t('craterAgent.newConversation')
+      cell: ({ row, table }) => {
+        const { title, messageCount, updatedAt } = row.original
+        const label = title || t('craterAgent.newConversation')
+        const hasMessageCount = table.getColumn('messageCount')?.getIsVisible()
+        const hasUpdatedAt = table.getColumn('updatedAt')?.getIsVisible()
         return (
-          <Button
-            variant="link"
-            className="h-auto max-w-[min(26rem,52vw)] justify-start px-0 py-1 text-left whitespace-normal"
-            onClick={() => onSelect(row.original)}
-          >
-            <span className="line-clamp-2 wrap-anywhere" title={title}>
-              {title}
-            </span>
-          </Button>
+          <div className="min-w-0">
+            <Button
+              type="button"
+              variant="ghost"
+              className="group/conversation hover:text-primary h-auto min-h-6 w-full min-w-0 justify-start gap-2.5 px-0 py-0 text-start whitespace-normal hover:bg-transparent focus-visible:ring-inset has-[>svg]:px-0 dark:hover:bg-transparent"
+              title={label}
+              onClick={() => onSelect(row.original)}
+            >
+              <span
+                aria-hidden="true"
+                className="bg-muted text-muted-foreground hidden size-8 shrink-0 place-items-center rounded-md @lg/audit:grid"
+              >
+                <MessageSquareIcon className="size-4" />
+              </span>
+              <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">{label}</span>
+              <ChevronRightIcon
+                aria-hidden
+                className="text-muted-foreground group-hover/conversation:text-primary size-3.5"
+              />
+            </Button>
+            {(hasMessageCount || hasUpdatedAt) && (
+              <div className="text-muted-foreground mt-0.5 flex items-center gap-2 text-xs tabular-nums @lg/audit:hidden">
+                {hasMessageCount && (
+                  <span
+                    className="inline-flex items-center gap-1"
+                    title={t('agentAudit.messageCount')}
+                  >
+                    <MessageSquareIcon aria-hidden className="size-3" />
+                    <span className="sr-only">{t('agentAudit.messageCount')} </span>
+                    {messageCount}
+                  </span>
+                )}
+                {hasMessageCount && hasUpdatedAt && <span aria-hidden>·</span>}
+                {hasUpdatedAt && <TimeDistance date={new Date(updatedAt).toISOString()} />}
+              </div>
+            )}
+          </div>
         )
       },
     },
     {
       accessorKey: 'messageCount',
       header: t('agentAudit.messageCount'),
+      meta: { className: `${countColumn.className} @max-lg/audit:hidden` },
     },
     {
       accessorKey: 'updatedAt',
       header: t('agentAudit.updatedAt'),
+      meta: { className: 'text-muted-foreground w-44 px-4 tabular-nums @max-lg/audit:hidden' },
       cell: ({ row }) => <TimeDistance date={new Date(row.original.updatedAt).toISOString()} />,
     },
   ]
@@ -193,6 +256,7 @@ function SubjectConversationList({
       columns={columns}
       getRowId={(row) => row.id}
       pageSizeOptions={auditPageSizes}
+      className={auditTableClassName}
       toolbarConfig={{
         globalSearch: { enabled: true, placeholder: t('agentAudit.searchConversations') },
         filterOptions: [],
@@ -220,38 +284,52 @@ function AgentOperationsPage() {
     )
   }
 
+  const heading = (
+    <div className="min-w-0 space-y-1">
+      <h1 className="text-xl leading-tight font-bold wrap-anywhere">
+        {conversation
+          ? conversation.title || t('craterAgent.newConversation')
+          : t('agentAudit.conversations')}
+      </h1>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <UserLabel info={subject} className="text-muted-foreground" />
+        <IdentityBadge identity={subject.identityScope} />
+      </div>
+    </div>
+  )
+
+  if (conversation) {
+    return (
+      <AdminAgentConversationAudit
+        key={conversation.id}
+        conversation={conversation}
+        heading={heading}
+        onBack={() => setConversation(undefined)}
+      />
+    )
+  }
+
   return (
     <div className="min-w-0 space-y-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-2 px-2"
-        onClick={() => (conversation ? setConversation(undefined) : setSubject(undefined))}
-      >
-        <ArrowLeftIcon />
-        {t(conversation ? 'agentAudit.backToConversationList' : 'agentAudit.backToUsers')}
-      </Button>
-      <header className="min-w-0 space-y-2">
-        <h1 className="text-xl font-bold wrap-anywhere">
-          {conversation
-            ? conversation.title || t('craterAgent.newConversation')
-            : t('agentAudit.conversations')}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <UserLabel info={subject} />
-          <IdentityBadge identity={subject.identityScope} />
-        </div>
+      <header className="flex min-w-0 items-start gap-2">
+        <TooltipButton
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground -ml-1 size-8"
+          aria-label={t('agentAudit.backToUsers')}
+          tooltipContent={t('agentAudit.backToUsers')}
+          onClick={() => setSubject(undefined)}
+        >
+          <ArrowLeftIcon aria-hidden />
+        </TooltipButton>
+        {heading}
       </header>
-
-      {conversation ? (
-        <AdminAgentConversationAudit key={conversation.id} conversationId={conversation.id} />
-      ) : (
-        <SubjectConversationList
-          subject={subject}
-          state={conversationTable}
-          onSelect={setConversation}
-        />
-      )}
+      <SubjectConversationList
+        subject={subject}
+        state={conversationTable}
+        onSelect={setConversation}
+      />
     </div>
   )
 }
