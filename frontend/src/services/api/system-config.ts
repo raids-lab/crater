@@ -2,6 +2,7 @@
 import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 
 import { IResponse } from '../types'
+import type { UserFields } from '../user-fields'
 
 export interface ILLMConfig {
   baseUrl: string
@@ -16,6 +17,16 @@ export interface IUpdateLLMConfigReq extends ILLMConfig {
 export interface IGpuAnalysisStatus {
   enabled: boolean
 }
+
+export interface IUserApprovalConfig {
+  enabled: boolean
+}
+
+export const apiAdminGetUserApprovalConfig = () =>
+  apiV1Get<IResponse<IUserApprovalConfig>>('admin/system-config/user-approval')
+
+export const apiAdminSetUserApprovalConfig = (enabled: boolean) =>
+  apiV1Put<IResponse<string>>('admin/system-config/user-approval', { enabled })
 
 export interface ISchedulerExtenderConfig {
   schedulerExtenderEnabled: boolean
@@ -38,6 +49,19 @@ export interface IAdminModelDownloadLimitConfig {
   maxSuccessfulDownloads: number
   whitelistUserIds: number[]
 }
+
+export interface ILargeFileUploadLimits {
+  maxPendingPerUser: number
+  maxActiveTotal: number
+}
+
+const largeFileUploadLimitsPath = 'admin/system-config/large-file-upload-limits'
+
+export const apiAdminGetLargeFileUploadLimits = () =>
+  apiV1Get<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath)
+
+export const apiAdminUpdateLargeFileUploadLimits = (data: ILargeFileUploadLimits) =>
+  apiV1Put<IResponse<ILargeFileUploadLimits>>(largeFileUploadLimitsPath, data)
 
 export interface IPodBandwidthConfig {
   enabled: boolean
@@ -172,3 +196,5 @@ export const apiAdminGrantAllUsersExtraBalance = (data: IGrantAllUsersExtraBalan
     'admin/system-config/billing/extra-balance-all',
     data
   )
+
+export const apiGetUserFields = () => apiV1Get<IResponse<UserFields>>('system-config/user-fields')

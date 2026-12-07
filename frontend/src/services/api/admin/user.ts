@@ -37,6 +37,7 @@ export interface IUserAttributes {
   name: string
   nickname: string
   email?: string
+  identity?: string // Profile identity or position; independent of permission role
   teacher?: string
   group?: string
   expiredAt?: string
@@ -46,11 +47,13 @@ export interface IUserAttributes {
   gid?: string
 }
 
-export interface IAdminUpdateUserAttributesReq extends IUserAttributes {
+export interface IAdminUpdateUserAttributesReq extends Partial<IUserAttributes> {
   containerSysAdminEnabled?: boolean
 }
 
 export interface IUser {
+  createdAt: string
+  lastLoginAt?: string | null
   containerSysAdminEnabled: boolean
   id: number
   name: string
@@ -105,6 +108,9 @@ export const apiAdminUserListAll = (signal?: AbortSignal) =>
 
 export const apiAdminUserDelete = (userName: string) =>
   apiV1Delete<IResponse<string>>(`admin/users/${userName}`)
+
+export const apiAdminUserApprove = (userId: number) =>
+  apiV1Put<IResponse<string>>(`admin/users/approval/${userId}`)
 
 export const apiAdminUpdateUserAttributes = (
   username: string,

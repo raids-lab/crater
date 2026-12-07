@@ -61,7 +61,7 @@ func validateAgentToolOutput(toolOutput *AgentToolOutput) error {
 		toolOutput.ToolCallID == "" || len(toolOutput.ToolCallID) > agentMaximumMessageIDLength {
 		return bizerr.BadRequest.ParameterError.New("Agent tool output identifier is invalid")
 	}
-	if toolOutput.State != agentToolStateAvailable && toolOutput.State != "output-error" {
+	if toolOutput.State != agentToolStateAvailable && toolOutput.State != agentToolStateError {
 		return bizerr.BadRequest.ParameterError.New("Agent tool output state is invalid")
 	}
 	if len(toolOutput.Output) > agentMaximumToolOutputBytes || len(toolOutput.ErrorText) > agentMaximumErrorLength ||
@@ -83,27 +83,32 @@ func saveAgentToolOutputTransaction(
 		return err
 	}
 
-	var message model.AgentMessage
-	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where(
-		"id = ? AND conversation_id = ? AND role = ? AND superseded_at IS NULL",
-		toolOutput.MessageID, conversationID, agentRoleAssistant,
-	).First(&message).Error; err != nil {
+	var record agentMessageWithRun
+	query := tx.WithContext(ctx).Model(&model.AgentMessage{})
+	// Only the message row is updated; its left-joined run can be absent.
+	if err := agentMessageWithRunQuery(query).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Table: clause.Table{Name: clause.CurrentTable}}).
+		Where("agent_messages.id = ? AND agent_messages.conversation_id = ? AND agent_messages.role = ? AND agent_messages.superseded_at IS NULL",
+			toolOutput.MessageID, conversationID, agentRoleAssistant).
+		First(&record).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return bizerr.NotFound.DataBaseNotFound.New("Agent message not found")
 		}
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent message")
 	}
+	message := &record.AgentMessage
 	var updatedParts []byte
 	var err error
 	if toolOutput.AccountID != 0 {
-		updatedParts, err = mergeScopedAgentToolOutput(ctx, tx, &message, toolOutput)
+		updatedParts, err = mergeScopedAgentToolOutput(ctx, tx, message, toolOutput)
 	} else {
 		updatedParts, err = mergeAgentToolOutput(message.Parts, toolOutput)
 	}
 	if err != nil {
 		return err
 	}
-	if err := tx.WithContext(ctx).Model(&message).Update("parts", datatypes.JSON(updatedParts)).Error; err != nil {
+	message.Parts = datatypes.JSON(updatedParts)
+	if err := tx.WithContext(ctx).Model(message).Update("parts", message.Parts).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent tool output")
 	}
 	parts, err := decodeAgentActions(updatedParts)
@@ -114,7 +119,8 @@ func saveAgentToolOutputTransaction(
 		toolOutput.State = agentPartString(parts[index], "state")
 		toolOutput.Output = parts[index]["output"]
 	}
-	toolOutput.Message = &AgentUIMessage{ID: message.ID, Role: message.Role, Parts: updatedParts, Metadata: cloneJSON(message.Metadata)}
+	saved := record.toDTO()
+	toolOutput.Message = &saved
 	return nil
 }
 
@@ -192,7 +198,7 @@ func isAgentConfirmationPart(raw json.RawMessage) bool {
 
 // A lost HTTP response may cause the browser to submit the same result again.
 func sameAgentToolOutput(part map[string]json.RawMessage, output *AgentToolOutput) bool {
-	if output.State == "output-error" {
+	if output.State == agentToolStateError {
 		var text string
 		return json.Unmarshal(part["errorText"], &text) == nil && text == output.ErrorText
 	}

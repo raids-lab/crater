@@ -39,12 +39,23 @@ import {
 import { CopyButton } from '@/components/button/copy-button'
 import { buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
-import { type ApprovalOrder, apiGetApprovalOrderPage } from '@/services/api/approvalorder'
+import {
+  type ApprovalOrder,
+  apiGetApprovalOrderPage,
+  isLiveUploadOrder,
+} from '@/services/api/approvalorder'
 import type { IPage } from '@/services/types'
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import {
+  approvalOrderListDefaults,
+  approvalOrderTableKeys,
+  migrateApprovalOrderSorting,
+} from '@/utils/approval-order-list'
+
 export const Route = createFileRoute('/portal/more/orders/')({
+  beforeLoad: () => migrateApprovalOrderSorting('portal'),
   component: RouteComponent,
 })
 
@@ -52,17 +63,13 @@ function RouteComponent() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [urgentApprovalOrder, setUrgentApprovalOrder] = useState<ApprovalOrder | null>(null)
-  const tableState = useRemoteTableState('portal_approvalorder_management', {
-    sorting: [
-      { id: 'status', desc: false },
-      { id: 'createdAt', desc: true },
-    ],
-  })
+  const tableState = useRemoteTableState(approvalOrderTableKeys.portal, approvalOrderListDefaults)
 
   const query = useQuery<IPage<ApprovalOrder>, Error>({
     queryKey: buildRemoteQueryKey('approval-orders-me', tableState.params),
     queryFn: ({ signal }) =>
       apiGetApprovalOrderPage(tableState.params, false, signal).then((res) => res.data),
+    refetchInterval: ({ state }) => (state.data?.items.some(isLiveUploadOrder) ? 2_000 : false),
     placeholderData: keepPreviousData,
   })
 
@@ -127,7 +134,7 @@ function RouteComponent() {
       <ApprovalOrderDataTable
         query={query}
         remoteState={tableState}
-        storageKey="portal_approvalorder_management"
+        storageKey={approvalOrderTableKeys.portal}
         info={{
           title: t('ApprovalOrderTable.info.title'),
           description: t('ApprovalOrderTable.info.description'),

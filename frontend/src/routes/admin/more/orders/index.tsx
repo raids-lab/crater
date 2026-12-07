@@ -47,6 +47,7 @@ import {
   type ApprovalOrder,
   apiGetApprovalOrderPage,
   apiGetApprovalOrderSummary,
+  isLiveUploadOrder,
   reviewApprovalOrder,
 } from '@/services/api/approvalorder'
 import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
@@ -57,9 +58,16 @@ import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import { useApprovalOrderLock } from '@/hooks/use-approval-order-lock'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import {
+  approvalOrderListDefaults,
+  approvalOrderTableKeys,
+  migrateApprovalOrderSorting,
+} from '@/utils/approval-order-list'
+
 import { DurationDialog } from '../../jobs/-components/duration-dialog'
 
 export const Route = createFileRoute('/admin/more/orders/')({
+  beforeLoad: () => migrateApprovalOrderSorting('admin'),
   component: RouteComponent,
 })
 export const getHeader = (key: string): string => {
@@ -85,7 +93,7 @@ function RouteComponent() {
 
   const [rejectReason, setRejectReason] = useState('')
   const [rejectTarget, setRejectTarget] = useState<ApprovalOrder | null>(null)
-  const tableState = useRemoteTableState('admin_approvalorder_management')
+  const tableState = useRemoteTableState(approvalOrderTableKeys.admin, approvalOrderListDefaults)
 
   // 使用锁定管理器 hook
   const {
@@ -103,6 +111,7 @@ function RouteComponent() {
     queryKey: buildRemoteQueryKey('approval-orders-admin', tableState.params),
     queryFn: ({ signal }) =>
       apiGetApprovalOrderPage(tableState.params, true, signal).then((res) => res.data),
+    refetchInterval: ({ state }) => (state.data?.items.some(isLiveUploadOrder) ? 2_000 : false),
     placeholderData: keepPreviousData,
   })
   const { scope, isCurrentScope } = useAccountListScope()
@@ -159,10 +168,10 @@ function RouteComponent() {
         to: `${order.id}`,
         search: (prev) => ({ ...prev, type: 'job' }),
       })
-    } else if (orderType === 'dataset') {
+    } else if (orderType === 'dataset' || orderType === 'large-file-upload') {
       navigate({
         to: `${order.id}`,
-        search: (prev) => ({ ...prev, type: 'dataset' }),
+        search: (prev) => ({ ...prev, type: orderType }),
       })
     }
   }
@@ -196,6 +205,8 @@ function RouteComponent() {
             approveOrder(order)
           }
         },
+        label:
+          order.type === 'large-file-upload' ? t('fileActions.largeUpload.approve') : undefined,
         disabled: () => isApproving || isRejecting || isProcessingLock,
       },
       reject: {
@@ -258,7 +269,7 @@ function RouteComponent() {
       <ApprovalOrderDataTable
         query={query}
         remoteState={tableState}
-        storageKey="admin_approvalorder_management"
+        storageKey={approvalOrderTableKeys.admin}
         info={{
           title: t('ApprovalOrderTable.info.title'),
           description: t('ApprovalOrderTable.info.description'),

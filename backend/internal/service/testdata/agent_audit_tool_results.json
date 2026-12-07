@@ -1,0 +1,123 @@
+[
+  {
+    "name": "bounded list retains a record",
+    "output": {
+      "truncated": true,
+      "items": [{ "name": "test-secret" }],
+      "total": 2,
+      "omitted": 1
+    },
+    "status": "partial"
+  },
+  {
+    "name": "bounded list retains no records",
+    "output": { "truncated": true, "items": [], "total": 1, "omitted": 1 },
+    "status": "unavailable"
+  },
+  {
+    "name": "shortened job diagnostic retains job and findings",
+    "output": {
+      "truncated": true,
+      "job": { "jobName": "test-secret", "status": "Pending" },
+      "findings": [{ "code": "Pending", "evidence": ["test-secret"] }]
+    },
+    "status": "partial"
+  },
+  {
+    "name": "shortened job diagnostic retains an event",
+    "output": {
+      "truncated": true,
+      "job": {},
+      "events": [{ "reason": "FailedScheduling", "message": "test-secret" }]
+    },
+    "status": "partial"
+  },
+  {
+    "name": "shortened diagnostic batch retains a snapshot",
+    "output": {
+      "truncated": true,
+      "status": "success",
+      "requested": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "results": [
+        {
+          "jobName": "test-secret",
+          "status": "success",
+          "data": { "truncated": true, "job": { "jobName": "test-secret" } }
+        }
+      ]
+    },
+    "status": "partial"
+  },
+  {
+    "name": "all jobs failed in a diagnostic batch",
+    "output": {
+      "truncated": true,
+      "status": "partial-error",
+      "succeeded": 0,
+      "failed": 1,
+      "results": [{ "jobName": "test-secret", "status": "error", "error": "test-secret" }]
+    },
+    "status": "error"
+  },
+  {
+    "name": "saved history contains only an omission marker",
+    "output": { "truncated": true, "notice": "test-secret" },
+    "status": "unavailable"
+  },
+  {
+    "name": "diagnostic shell retains no evidence",
+    "output": { "truncated": true, "job": {}, "findings": [], "events": [] },
+    "status": "unavailable"
+  },
+  {
+    "name": "unrecognized truncated payload",
+    "output": { "truncated": true, "records": [{ "name": "test-secret" }] },
+    "status": "unknown"
+  },
+  {
+    "name": "truncated list with an unrecognized items shape",
+    "output": { "truncated": true, "items": { "name": "test-secret" } },
+    "status": "unknown"
+  },
+  {
+    "name": "executed complete query returns an empty list",
+    "output": { "executionStatus": "executed", "dataAvailability": "complete", "data": [] },
+    "status": "success"
+  },
+  {
+    "name": "executed query explicitly reports partial evidence",
+    "output": {
+      "executionStatus": "executed",
+      "dataAvailability": "partial",
+      "data": { "truncated": true, "items": [{ "name": "test-secret" }] }
+    },
+    "status": "partial"
+  },
+  {
+    "name": "reused query explicitly reports unavailable evidence",
+    "output": {
+      "executionStatus": "reused",
+      "dataAvailability": "unavailable",
+      "data": { "truncated": true, "notice": "test-secret" }
+    },
+    "status": "unavailable",
+    "reused": true
+  },
+  {
+    "name": "executed query lacks an evidence status",
+    "output": { "executionStatus": "executed", "data": { "name": "test-secret" } },
+    "status": "unknown"
+  },
+  {
+    "name": "query was skipped",
+    "output": { "executionStatus": "skipped", "reason": "repeat_limit" },
+    "status": "skipped"
+  },
+  {
+    "name": "query failed",
+    "output": { "executionStatus": "failed", "reason": "query_unavailable" },
+    "status": "error"
+  }
+]

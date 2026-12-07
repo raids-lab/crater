@@ -22,7 +22,14 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import {
+  apiClient,
+  apiRequest,
+  apiV1Delete,
+  apiV1Get,
+  apiV1Post,
+  apiV1Put,
+} from '@/services/client'
 
 import { V1ResourceList } from '@/utils/resource'
 import { globalJobUrl } from '@/utils/store'
@@ -699,6 +706,7 @@ export interface CronJobConfig {
   spec: string
   config: object
   status: CronJobConfigStatusType
+  executing?: boolean
   entry_id: number
 }
 
@@ -713,68 +721,59 @@ export const apiJobScheduleAdmin = () =>
 export const apiJobScheduleChangeAdmin = (schedule: object) =>
   apiV1Put<IResponse<string>>('admin/operations/cronjob', schedule)
 
-// 作业清理
-export interface WaitingJobCancelReq {
-  waitMinutes: number
+export const CRONJOB_RECORD_STATUSES = [
+  'success',
+  'running',
+  'partial_failure',
+  'failed',
+  'canceled',
+  'unknown',
+] as const
+
+export interface CleanupIssue {
+  job?: string
+  stage: string
+  reason: string
 }
 
-export interface CleanLongTimeReq {
-  batchDays?: number
-  interactiveDays?: number
+export interface CleanupActions {
+  reminded?: string[] | null
+  deleted?: string[] | null
+  skipped?: CleanupIssue[]
+  failed?: CleanupIssue[]
 }
 
-export interface CleanLowGPUUsageReq {
-  timeRange: number
-  waitTime?: number
-  util?: number
+export interface CleanupExecution extends CleanupActions {
+  executionId: number
+  status: (typeof CRONJOB_RECORD_STATUSES)[number]
+  message?: string
 }
 
-export interface CleanupResult {
-  reminded: string[]
-  deleted: string[]
-}
-
-export const apiAdminWaitingJupyterJobCancel = (param: WaitingJobCancelReq) => {
-  return apiV1Post<IResponse<CleanupResult>>('admin/operations/clean/clean-waiting-jupyter-job', {
-    waitMinitues: param.waitMinutes,
-    jobTypes: [JobType.Jupyter],
-  })
-}
-
-export const apiAdminWaitingCustomJobCancel = (param: WaitingJobCancelReq) => {
-  return apiV1Post<IResponse<CleanupResult>>('admin/operations/clean/clean-waiting-custom-job', {
-    waitMinitues: param.waitMinutes,
-    jobTypes: [JobType.Custom],
-  })
-}
-
-export const apiAdminLongTimeRunningJobsCleanup = (param: CleanLongTimeReq) => {
-  return apiV1Post<IResponse<CleanupResult>>('admin/operations/clean/clean-long-running-job', {
-    batchDays: param.batchDays,
-    interactiveDays: param.interactiveDays,
-  })
-}
-
-export const apiAdminLowGPUUsageJobsCleanup = (param: CleanLowGPUUsageReq) => {
-  return apiV1Post<IResponse<CleanupResult>>('admin/operations/clean/clean-low-gpu-usage-job', {
-    timeRange: param.timeRange,
-    waitTime: param.waitTime,
-    util: param.util,
-  })
-}
+export const apiAdminRunCleanupPolicy = (name: string) =>
+  apiRequest(
+    () =>
+      apiClient
+        .post(`v1/admin/operations/cronjob/${encodeURIComponent(name)}/run`, { timeout: 150_000 })
+        .json<IResponse<CleanupExecution>>(),
+    undefined,
+    'caller'
+  )
 
 // Cronjob 执行记录
 export interface CronJobRecord {
-  id: number
+  ID: number
   createdAt: string
   updatedAt: string
   name: string
   executeTime: string
   status: string
   message: string
-  jobData?: {
-    reminded?: string[]
-    deleted?: string[]
+  jobData?: CleanupActions & {
+    trigger?: 'manual' | 'scheduled' | 'ad_hoc'
+    operator?: { userId: number; username: string }
+    parameters?: object
+    paused?: boolean
+    finishedAt?: string
   }
 }
 
@@ -819,6 +818,7 @@ export interface GetCronjobConfigStatusReq {
 export interface GetCronjobConfigStatusRespItem {
   name: string
   status: CronJobConfigStatusType
+  executing?: boolean
   entry_id: number
   scheduled?: boolean
   next_run?: string

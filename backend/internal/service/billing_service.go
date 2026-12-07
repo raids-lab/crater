@@ -700,8 +700,7 @@ func (s *BillingService) settleAllRunningJobsAtTx(ctx context.Context, tx *gorm.
 
 func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID uint, unitPrice int64) error {
 	settleAt := time.Now()
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		txQuery := query.Use(tx)
+	return s.q.TransactionWithContext(ctx, func(txQuery *query.Query) error {
 		resourceQuery := txQuery.Resource
 		resource, err := resourceQuery.WithContext(ctx).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -714,7 +713,7 @@ func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID
 			return nil
 		}
 		if s.IsFeatureEnabled(ctx) && s.IsActive(ctx) {
-			if _, err := s.settleAllRunningJobsAtTx(ctx, tx, settleAt); err != nil {
+			if _, err := s.settleAllRunningJobsAtTx(ctx, txQuery.Resource.WithContext(ctx).UnderlyingDB(), settleAt); err != nil {
 				return err
 			}
 		}

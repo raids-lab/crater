@@ -319,6 +319,24 @@ frontendConfig:
 
 # -- Backend configuration
 backendConfig:
+  # -- Enabled user fields; absent fields are disabled, disclosure is opt-in. See website/content/docs/admin/more/user-fields.mdx.
+  userFields: {}
+  # Example: explicitly list every field to enable. Omitted fields stay disabled.
+  # userFields:
+  #   nickname: {}
+  #   email: {}
+  #   teacher: {}
+  #   group: {}
+  #   phone: {}
+  #   expiredAt: {}
+  #   identity:
+  #     showToAll: false
+  #     labels:
+  #       zh: 身份
+  #       en: Position
+  #   createdAt: {}
+  #   lastLoginAt: {}
+  # To synchronize email from LDAP, also set auth.ldap.attributeMapping.email: "mail".
   # -- Enable leader election for controller manager to ensure high availability
   # Defaults to false if not specified
   enableLeaderElection: false
@@ -400,6 +418,13 @@ backendConfig:
   storage:
     # -- Additional exact public collection paths to block when registering or mounting resources. Subdirectories remain available.
     blockedPublicPaths: []
+    largeFileUpload:
+      # -- Maximum GiB reserved for one user's resumable uploads, including paused uploads.
+      maxStagingGiBPerUser: 100
+      # -- Maximum GiB reserved across all resumable uploads.
+      maxStagingGiBTotal: 1024
+      # -- Hard verification deadline per file, including copying and publication.
+      verificationTimeoutMinutes: 120
     reclaim:
       # -- Allow administrator-confirmed idle data reclaim after the database migration and backend and storage-server upgrade.
       enabled: true
@@ -556,7 +581,9 @@ backendConfig:
         # -- LDAP attribute for display name (Required)
         displayName: "cn"
         # -- LDAP attribute for email
-        email: "mail"
+        email: ""
+        # -- LDAP attribute for profile identity/position (empty disables synchronization; independent of permission role)
+        identity: ""
       # -- UID/GID acquisition settings
       uid:
         # -- Source of UID/GID ("default", "ldap", "rid", "external")

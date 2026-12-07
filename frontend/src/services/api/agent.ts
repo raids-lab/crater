@@ -51,6 +51,10 @@ export interface AgentConversation {
   updatedAt: number
 }
 
+export type AgentChatMessage = UIMessage & {
+  run?: { id: string; status: 'completed' | 'failed' | 'canceled'; error?: string }
+}
+
 export interface AdminAgentConversation extends AgentConversation {
   userId: number
   username: string
@@ -117,7 +121,11 @@ export const apiGetAgentConversations = (identity: AgentIdentity) =>
   agentRequest<AgentConversation[]>('get', 'agent/conversations', identity)
 
 export const apiGetAgentConversationMessages = (identity: AgentIdentity, conversationID: string) =>
-  agentRequest<UIMessage[]>('get', `agent/conversations/${conversationID}/messages`, identity)
+  agentRequest<AgentChatMessage[]>(
+    'get',
+    `agent/conversations/${conversationID}/messages`,
+    identity
+  )
 
 export const apiCancelAgentConversationRun = (
   identity: AgentIdentity,
@@ -138,7 +146,7 @@ export interface AgentToolOutputInput {
 }
 
 export interface AgentToolOutputResult extends AgentToolOutputInput {
-  message?: UIMessage
+  message?: AgentChatMessage
 }
 
 export const apiSaveAgentToolOutput = (
@@ -162,7 +170,10 @@ export const apiRenameAgentConversation = (
 export const apiDeleteAgentConversation = (identity: AgentIdentity, conversationID: string) =>
   agentRequest<string>('delete', `agent/conversations/${conversationID}`, identity)
 
-export const apiAdminGetAgentConversations = (params: AdminAgentConversationQuery) => {
+export const apiAdminGetAgentConversations = (
+  params: AdminAgentConversationQuery,
+  signal?: AbortSignal
+) => {
   const searchParams: Record<string, string | number> = {
     page: params.page,
     pageSize: params.pageSize,
@@ -172,18 +183,78 @@ export const apiAdminGetAgentConversations = (params: AdminAgentConversationQuer
   if (params.userId) searchParams.userId = params.userId
   return apiV1Get<IResponse<AdminAgentConversationPage>>('admin/agent/conversations', {
     searchParams,
+    signal,
   })
 }
 
-export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery) => {
+export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery, signal?: AbortSignal) => {
   const searchParams: Record<string, string | number> = {
     page: params.page,
     pageSize: params.pageSize,
   }
   if (params.search) searchParams.search = params.search
   if (params.identityScope) searchParams.identityScope = params.identityScope
-  return apiV1Get<IResponse<AdminAgentSubjectPage>>('admin/agent/subjects', { searchParams })
+  return apiV1Get<IResponse<AdminAgentSubjectPage>>('admin/agent/subjects', {
+    searchParams,
+    signal,
+  })
 }
 
-export const apiAdminGetAgentConversationMessages = (conversationID: string) =>
-  apiV1Get<IResponse<UIMessage[]>>(`admin/agent/conversations/${conversationID}/messages`)
+export type AgentToolStatus =
+  | 'waiting'
+  | 'success'
+  | 'error'
+  | 'canceled'
+  | 'superseded'
+  | 'awaitingConfirmation'
+  | 'skipped'
+  | 'partial'
+  | 'unavailable'
+  | 'unknown'
+
+export interface AdminAgentAuditTool {
+  name: string
+  status: AgentToolStatus
+  reused?: boolean
+  assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
+}
+
+export interface AdminAgentAuditMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  runId?: string
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditRun {
+  id: string
+  triggerMessageId: string
+  formAssistance?: boolean
+  superseded?: boolean
+  accountId?: number
+  accountName?: string
+  accountNickname?: string
+  status: 'running' | 'unconfirmed' | 'completed' | 'failed' | 'canceled' | 'unknown'
+  startedAt?: number
+  finishedAt?: number
+  failureReason?:
+    | 'noAnswer'
+    | 'timeout'
+    | 'responseTooLarge'
+    | 'saveFailed'
+    | 'unavailable'
+    | 'unknown'
+  tools?: AdminAgentAuditTool[]
+}
+
+export interface AdminAgentAuditDetail {
+  messages: AdminAgentAuditMessage[]
+  runs: AdminAgentAuditRun[]
+  unattributedTools?: AdminAgentAuditTool[]
+}
+
+export const apiAdminGetAgentConversationAudit = (conversationID: string, signal?: AbortSignal) =>
+  apiV1Get<IResponse<AdminAgentAuditDetail>>(`admin/agent/conversations/${conversationID}/audit`, {
+    signal,
+  })

@@ -5,7 +5,7 @@ description: "Crater 플랫폼 Helm Chart 상세 설정 파라미터 설명. 백
 
 <ChartBadge />
 
-Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU 자원 관리, 컨테이너화된 개발 환경 및 워크플로우 오케스트레이션 기능을 제공합니다. 이 문서는 Helm 을 통해 Crater 를 배포할 때 설정 가능한 모든 항목을 상세히 설명합니다.
+Crater는 Kubernetes를 위해 설계된 종합 AI 개발 플랫폼으로, GPU 자원 관리, 컨테이너화된 개발 환경 및 워크플로우 오케스트레이션 기능을 제공합니다. 이 문서는 Helm을 통해 Crater를 배포할 때 설정 가능한 모든 항목을 상세히 설명합니다.
 
 **프로젝트 홈페이지:** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
@@ -53,6 +53,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
 | backendConfig.port | string | `":8088"` | 백엔드 API 서비스 리스닝 포트 |
+| backendConfig.userFields | object | `{}` | 사용자 관리 표시 설정. [필드 설정](./more/user-fields) 참조. |
 | backendConfig.enableLeaderElection | bool | `false` | Leader 선출 활성화 여부 (고가용성 배포용) |
 | backendConfig.modelDownload.image | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | 모델 및 데이터셋 다운로드 작업에 사용하는 컨테이너 이미지 |
 | backendConfig.modelDownload.huggingFaceEndpoint | string | `"https://huggingface.co"` | 다운로드 작업이 사용하는 Hugging Face Hub URL. 관리자가 승인한 미러로 변경 가능 |
@@ -93,7 +94,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
-| backendConfig.secrets.tlsSecretName | string | `"crater-tls-secret"`| HTTPS 용 TLS 인증서 Secret 이름 ||
+| backendConfig.secrets.tlsSecretName | string | `"crater-tls-secret"`| HTTPS용 TLS 인증서 Secret 이름 ||
 | backendConfig.secrets.tlsForwardSecretName | string | `"crater-tls-forward-secret"` | 전달용 TLS 인증서 Secret 이름 |
 | backendConfig.secrets.imagePullSecretName | string | `""` | 프라이빗 이미지를 가져오기 위한 Secret 이름 |
 
@@ -108,6 +109,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 | backendConfig.auth.ldap.server.baseDN | string | `"..."` | 사용자 검색을 위한 Base DN |
 | backendConfig.auth.ldap.attributeMapping.username | string | `"uid"` | 사용자 이름에 대응하는 LDAP 속성 이름 |
 | backendConfig.auth.ldap.attributeMapping.displayName | string | `"cn"` | 표시 이름에 대응하는 LDAP 속성 이름 |
+| backendConfig.auth.ldap.attributeMapping.identity | string | `""` | 신분/직책을 읽을 LDAP 속성. 비어 있으면 동기화하지 않습니다. |
 | backendConfig.auth.ldap.uid.source | string | `"default"` | **UID/GID 획득 전략**: `default`, `ldap`, `rid`, `external` (권장되지 않음) 중 선택 |
 | backendConfig.auth.ldap.uid.rid.offset | int | `10000` | source가 `rid`일 때의 UID/GID 계산 오프셋 (UID/GID = RID + offset) |
 | backendConfig.auth.ldap.uid.rid.sidAttribute | string | `"objectSid"` | source가 `rid`일 때 사용자의 바이너리 SID를 저장하는 LDAP 속성 이름 (UID 계산에 사용) |
@@ -164,7 +166,7 @@ Crater 는 Kubernetes 를 위해 설계된 종합 AI 개발 플랫폼으로, GPU
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
 | modelMetadataRefresh.enabled | bool | `true` | 주기적 메타데이터 갱신 작업을 생성하며, 첫 실행에서 기존 Ready 다운로드를 자동 처리함 |
-| modelMetadataRefresh.apply | bool | `true` | 소스 메타데이터와 캐시한 Logo 를 데이터베이스에 기록함 |
+| modelMetadataRefresh.apply | bool | `true` | 소스 메타데이터와 캐시한 Logo를 데이터베이스에 기록함 |
 | modelMetadataRefresh.schedule | string | `"15 */6 * * *"` | 메타데이터 갱신 Cron 일정 |
 | modelMetadataRefresh.batchSize | int | `100` | 데이터베이스 배치 하나에서 처리하는 Ready 다운로드 레코드 수 |
 | modelMetadataRefresh.staleAfter | string | `"168h"` | 이후 실행에서는 이 기간보다 오래된 레코드만 갱신함 |
@@ -224,9 +226,9 @@ backendConfig:
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |-----|------|---------|-------------|
-| tls.base.create | bool | `false`| Helm 에서 기본 인증서 Secret 생성 여부 ||
+| tls.base.create | bool | `false`| Helm에서 기본 인증서 Secret 생성 여부 ||
 | tls.base.cert | string | `""` | 기본 인증서 내용 (Base64) |
-| tls.forward.create | bool | `false`| Helm 에서 전달 인증서 Secret 생성 여부 ||
+| tls.forward.create | bool | `false`| Helm에서 전달 인증서 Secret 생성 여부 ||
 | tls.forward.cert | string | `""` | 전달 인증서 내용 (Base64) |
 
 ## 컴포넌트 이미지 버전 (images)

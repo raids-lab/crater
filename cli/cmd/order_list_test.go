@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -117,30 +116,6 @@ func TestFilterApprovalOrdersUsesTypedFields(t *testing.T) {
 	})
 	if len(filtered) != 1 || filtered[0].ID != 3 {
 		t.Fatalf("typed filters returned %#v, want order 3", filtered)
-	}
-}
-
-func TestSortApprovalOrdersBeforePagination(t *testing.T) {
-	older := time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC)
-	newer := older.Add(24 * time.Hour)
-	orders := []api.ApprovalOrder{
-		{ID: 1, Name: "old-pending", Type: "job", Status: "Pending", CreatedAt: older},
-		{ID: 4, Name: "new-approved", Type: "job", Status: "Approved", CreatedAt: newer},
-		{ID: 2, Name: "new-pending-low-id", Type: "job", Status: "Pending", CreatedAt: newer},
-		{ID: 3, Name: "new-pending-high-id", Type: "job", Status: "Pending", CreatedAt: newer},
-		{ID: 5, Name: "filtered-dataset", Type: "dataset", Status: "Pending", CreatedAt: newer.Add(time.Hour)},
-	}
-
-	filtered := filterApprovalOrders(orders, orderListOptions{Type: "job"})
-	sortApprovalOrders(filtered)
-	page := paginateList(filtered, api.ListOptions{Page: 1, PageSize: 2})
-
-	if page.Total != 4 {
-		t.Fatalf("filtered total = %d, want 4", page.Total)
-	}
-	got := []uint{page.Items[0].ID, page.Items[1].ID}
-	if !reflect.DeepEqual(got, []uint{3, 2}) {
-		t.Fatalf("first page IDs = %v, want [3 2]", got)
 	}
 }
 

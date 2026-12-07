@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,8 @@ var (
 	once    sync.Once
 	alerter *alertMgr
 )
+
+const alertRecordTimeout = 5 * time.Second
 
 func GetAlertMgr() AlertInterface {
 	once.Do(func() {
@@ -49,6 +52,9 @@ func initAlertMgr() *alertMgr {
 }
 
 func (a *alertMgr) SendVerificationCode(ctx context.Context, code string, receiver *model.UserAttribute) error {
+	if !config.GetConfig().UserFieldEnabled("email") {
+		return nil
+	}
 	if a.err != nil {
 		return a.err
 	}
@@ -101,7 +107,7 @@ func (a *alertMgr) getJobAlertInfo(ctx context.Context, jobName string) (*JobInf
 	return &JobInformation{
 		Name:              job.Name,
 		JobName:           job.JobName,
-		Username:          job.User.Attributes.Data().Nickname,
+		Username:          job.User.Nickname,
 		jobURL:            jobURL,
 		Receiver:          receiver,
 		CreationTimestamp: job.CreationTimestamp,
@@ -119,18 +125,35 @@ func (a *alertMgr) sendJobNotification(
 	condition func(info *JobInformation) bool,
 	bodyFormatter func(info *JobInformation) string,
 ) error {
+	_, err := a.sendJobNotificationWithStatus(ctx, jobName, subject, alertType, condition, bodyFormatter)
+	return err
+}
+
+func (a *alertMgr) sendJobNotificationWithStatus(
+	ctx context.Context,
+	jobName, subject string,
+	alertType model.AlertType,
+	condition func(info *JobInformation) bool,
+	bodyFormatter func(info *JobInformation) string,
+) (DeliveryStatus, error) {
+	if !config.GetConfig().UserFieldEnabled("email") {
+		return DeliveryNoEmail, nil
+	}
 	if a.err != nil {
-		return a.err
+		return "", a.err
 	}
 
 	info, err := a.getJobAlertInfo(ctx, jobName)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	// 如果条件不满足，则不发送通知
 	if condition != nil && !condition(info) {
-		return nil
+		return "", nil
+	}
+	if info.Receiver.Email == nil || strings.TrimSpace(*info.Receiver.Email) == "" {
+		return DeliveryNoEmail, nil
 	}
 
 	// 检查是否已发送过
@@ -140,43 +163,39 @@ func (a *alertMgr) sendJobNotification(
 	if alertErr == nil && !record.AllowRepeat {
 		// 该job该type的邮件已经发送过，且不允许再发送
 		klog.Infof("job %s type %s already sent", jobName, alertType.String())
-		return nil
+		return DeliveryDeduplicated, nil
 	}
 
 	if alertErr != nil && !errors.Is(alertErr, gorm.ErrRecordNotFound) {
 		// 发生错误
-		return alertErr
+		return "", alertErr
 	}
 
 	body := bodyFormatter(info)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := a.handler.SendMessageTo(ctx, &info.Receiver, subject, body); err != nil {
-		return err
+		return "", err
 	}
 
-	// 审计，留下所有发送邮件记录
-	if alertErr != nil && errors.Is(alertErr, gorm.ErrRecordNotFound) {
-		// 1. 邮件没发送过，创建新纪录
-		newRecord := &model.Alert{
-			JobName:        jobName,
-			AlertType:      alertType.String(),
-			AllowRepeat:    false,
-			AlertTimestamp: utils.GetLocalTime(),
-			SendCount:      1,
-		}
-		if err := alertDB.WithContext(ctx).Create(newRecord); err != nil {
-			return err
-		}
-	} else {
-		// 2. 邮件已经发送过，更新记录
-		record.SendCount++
-		record.AlertTimestamp = utils.GetLocalTime()
-		record.AllowRepeat = false
-		if err := alertDB.WithContext(ctx).Save(record); err != nil {
-			return err
-		}
+	if errors.Is(alertErr, gorm.ErrRecordNotFound) {
+		record = &model.Alert{JobName: jobName, AlertType: alertType.String()}
 	}
+	return DeliverySent, saveAlertDelivery(ctx, record)
+}
 
-	return nil
+func saveAlertDelivery(ctx context.Context, record *model.Alert) error {
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), alertRecordTimeout)
+	defer cancel()
+	record.SendCount++
+	record.AlertTimestamp = utils.GetLocalTime()
+	record.AllowRepeat = false
+	alerts := query.Alert.WithContext(recordCtx)
+	if record.ID == 0 {
+		return alerts.Create(record)
+	}
+	return alerts.Save(record)
 }
 
 // 作业开始通知，只有当作业创建和运行间隔超过 10 分钟时才发送
@@ -231,8 +250,8 @@ func (a *alertMgr) JobCompleteAlert(ctx context.Context, jobName string) error {
 }
 
 // 低GPU利用率作业删除通知
-func (a *alertMgr) DeleteJob(ctx context.Context, jobName string, _ map[string]any) error {
-	return a.sendJobNotification(ctx, jobName, "作业已被系统删除 - GPU利用率过低", model.LowGPUJobDeletedAlert,
+func (a *alertMgr) DeleteJob(ctx context.Context, jobName string) (DeliveryStatus, error) {
+	return a.sendJobNotificationWithStatus(ctx, jobName, "作业已被系统删除 - GPU利用率过低", model.LowGPUJobDeletedAlert,
 		nil,
 		func(info *JobInformation) string {
 			return generateHTMLEmail(
@@ -247,8 +266,8 @@ func (a *alertMgr) DeleteJob(ctx context.Context, jobName string, _ map[string]a
 }
 
 // 长时间运行作业删除通知
-func (a *alertMgr) CleanJob(ctx context.Context, jobName string, _ map[string]any) error {
-	return a.sendJobNotification(ctx, jobName, "作业已被系统删除 - 运行时间超限", model.LongTimeJobDeletedAlert,
+func (a *alertMgr) CleanJob(ctx context.Context, jobName string) (DeliveryStatus, error) {
+	return a.sendJobNotificationWithStatus(ctx, jobName, "作业已被系统删除 - 运行时间超限", model.LongTimeJobDeletedAlert,
 		nil,
 		func(info *JobInformation) string {
 			return generateHTMLEmail(
@@ -263,16 +282,15 @@ func (a *alertMgr) CleanJob(ctx context.Context, jobName string, _ map[string]an
 }
 
 // RemindLowUsageJob 发送低资源使用率告警
-func (a *alertMgr) RemindLowUsageJob(ctx context.Context, jobName string, deleteTime time.Time, _ map[string]any) error {
-	return a.sendJobNotification(ctx, jobName, "警告：作业即将被删除 - GPU利用率过低", model.LowGPUJobRemindedAlert,
+func (a *alertMgr) RemindLowUsageJob(ctx context.Context, jobName string, paused bool) (DeliveryStatus, error) {
+	return a.sendJobNotificationWithStatus(ctx, jobName, "作业清理提醒 - GPU 利用率过低", model.LowGPUJobRemindedAlert,
 		nil,
 		func(info *JobInformation) string {
-			deleteTimeStr := deleteTime.Format("2006-01-02 15:04:05")
 			return generateHTMLEmail(
 				info.Username,
-				"警告：作业即将被删除",
-				fmt.Sprintf("您的作业 <strong>%s</strong> (ID: %s) 申请了GPU资源，但资源利用率持续过低。<br><br><strong style='color: #e74c3c;'>系统将于 %s 自动删除该作业</strong>。<br><br>如有特殊需求，请及时联系管理员锁定作业或调整您的作业以提高资源利用率。",
-					info.Name, info.JobName, deleteTimeStr),
+				"作业清理提醒",
+				fmt.Sprintf("您的作业 <strong>%s</strong> (ID: %s) 有 GPU 达到低利用率提醒条件。<br><br>%s<br><br>您可以调整资源用量或联系管理员锁定作业。",
+					info.Name, info.JobName, cleanupReminderSchedule(paused)),
 				info.jobURL,
 				"立即查看作业",
 			)
@@ -281,21 +299,27 @@ func (a *alertMgr) RemindLowUsageJob(ctx context.Context, jobName string, delete
 }
 
 // RemindLongTimeRunningJob 发送长时间运行告警
-func (a *alertMgr) RemindLongTimeRunningJob(ctx context.Context, jobName string, deleteTime time.Time, _ map[string]any) error {
-	return a.sendJobNotification(ctx, jobName, "警告：作业即将被删除 - 运行时间过长", model.LongTimeJobRemindedAlert,
+func (a *alertMgr) RemindLongTimeRunningJob(ctx context.Context, jobName string, paused bool) (DeliveryStatus, error) {
+	return a.sendJobNotificationWithStatus(ctx, jobName, "作业清理提醒 - 运行时间过长", model.LongTimeJobRemindedAlert,
 		nil,
 		func(info *JobInformation) string {
-			deleteTimeStr := deleteTime.Format("2006-01-02 15:04:05")
 			return generateHTMLEmail(
 				info.Username,
-				"警告：作业即将被删除",
-				fmt.Sprintf("您的作业 <strong>%s</strong> (ID: %s) 已运行较长时间，达到了平台设定的运行时间上限。<br><br><strong style='color: #e74c3c;'>系统将于 %s 自动删除该作业</strong>。<br><br>如有特殊需求，请及时联系管理员锁定作业或考虑对作业进行优化以减少运行时间。",
-					info.Name, info.JobName, deleteTimeStr),
+				"作业清理提醒",
+				fmt.Sprintf("您的作业 <strong>%s</strong> (ID: %s) 已达到运行时间提醒条件。<br><br>%s<br><br>如有特殊需求，请联系管理员锁定作业。",
+					info.Name, info.JobName, cleanupReminderSchedule(paused)),
 				info.jobURL,
 				"立即查看作业",
 			)
 		},
 	)
+}
+
+func cleanupReminderSchedule(paused bool) string {
+	if paused {
+		return "本次检查时自动清理策略处于暂停状态，当前没有已安排的自动清理。若管理员再次执行时作业满足清理条件，作业可能被删除。"
+	}
+	return "若作业在后续清理执行时仍满足清理条件，作业可能被删除。"
 }
 
 // 生成HTML格式的邮件内容

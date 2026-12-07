@@ -48,6 +48,9 @@ func (cm *CronJobManager) DeleteCronjobRecords(
 	startTime *time.Time,
 	endTime *time.Time,
 ) (int64, error) {
+	if len(ids) == 0 && startTime == nil && endTime == nil {
+		return 0, fmt.Errorf("an execution ID or time range is required")
+	}
 	tx := query.GetDB().WithContext(ctx)
 	if len(ids) > 0 {
 		tx = tx.Where(query.CronJobRecord.ID.In(ids...))
@@ -59,6 +62,7 @@ func (cm *CronJobManager) DeleteCronjobRecords(
 		tx = tx.Where(query.CronJobRecord.ExecuteTime.Lte(*endTime))
 	}
 	res := tx.
+		Where(query.CronJobRecord.Status.Neq(string(model.CronJobRecordStatusRunning))).
 		Unscoped().
 		Delete(&model.CronJobRecord{})
 	if err := res.Error; err != nil {

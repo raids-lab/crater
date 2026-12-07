@@ -48,11 +48,13 @@ func NewSystemConfigMgr(conf *RegisterConfig) Manager {
 func (mgr *SystemConfigMgr) GetName() string                   { return mgr.name }
 func (mgr *SystemConfigMgr) RegisterPublic(_ *gin.RouterGroup) {}
 func (mgr *SystemConfigMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.GET("/user-fields", mgr.GetUserFields)
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.GET("/model-download-limit", mgr.GetModelDownloadLimitConfig)
 }
 
 func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET("/user-fields", mgr.GetUserFields)
 	// 路由组: /v1/admin/system-config
 	g.GET("/llm", mgr.GetLLMConfig)
 	g.PUT("/llm", mgr.UpdateLLMConfig)
@@ -65,9 +67,17 @@ func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.PUT("/scheduler-extender", mgr.UpdateSchedulerExtenderConfig)
 	g.GET("/model-download-limit", mgr.GetAdminModelDownloadLimitConfig)
 	g.PUT("/model-download-limit", mgr.UpdateModelDownloadLimitConfig)
+	g.GET("/large-file-upload-limits", mgr.GetAdminLargeFileUploadLimits)
+	g.PUT("/large-file-upload-limits", mgr.UpdateAdminLargeFileUploadLimits)
 	g.GET("/pod-bandwidth", mgr.GetAdminPodBandwidthConfig)
 	g.PUT("/pod-bandwidth", mgr.UpdateAdminPodBandwidthConfig)
+	g.GET("/user-approval", mgr.GetUserApprovalConfig)
+	g.PUT("/user-approval", mgr.UpdateUserApprovalConfig)
 
+	mgr.registerBillingAdminRoutes(g)
+}
+
+func (mgr *SystemConfigMgr) registerBillingAdminRoutes(g *gin.RouterGroup) {
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.PUT("/billing", mgr.SetBillingStatus)
 	g.POST("/billing/reconcile", mgr.TriggerBillingBaseLoop)

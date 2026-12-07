@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
@@ -87,6 +88,9 @@ func (c *TensorboardConfig) logSummary() {
 }
 
 type Config struct {
+	// UserFields controls user management presentation independently of authentication.
+	UserFields map[string]UserFieldConfig `json:"userFields"`
+
 	// EnableLeaderElection enables leader election for controller manager to ensure high availability.
 	// Optional: Defaults to false if not specified.
 	EnableLeaderElection bool `json:"enableLeaderElection"`
@@ -154,6 +158,18 @@ type Config struct {
 	// Storage contains persistent volume claim and path prefix configurations.
 	// Required: All PVC names and prefix paths must be specified.
 	Storage struct {
+		LargeFileUpload struct {
+			// Limits cover active upload sessions across storage replicas.
+			MaxActivePerUser int `json:"maxActivePerUser,omitempty"`
+			MaxActiveTotal   int `json:"maxActiveTotal,omitempty"`
+			// MaxMiBPerSecond caps each stream. Zero uses the default.
+			MaxMiBPerSecond int `json:"maxMiBPerSecond,omitempty"`
+			// Shared staging budgets apply even on storage without directory quotas.
+			MaxStagingGiBPerUser       int `json:"maxStagingGiBPerUser,omitempty"`
+			MaxStagingGiBTotal         int `json:"maxStagingGiBTotal,omitempty"`
+			VerificationTimeoutMinutes int `json:"verificationTimeoutMinutes,omitempty"`
+		} `json:"largeFileUpload,omitempty"`
+
 		Reclaim struct {
 			Enabled          bool   `json:"enabled,omitempty"`
 			StorageKey       string `json:"storageKey,omitempty"`
@@ -399,6 +415,8 @@ type Config struct {
 				DisplayName string `json:"displayName"`
 				// Email maps to user's email.
 				Email string `json:"email"`
+				// Identity maps to an optional profile identity or position, not an authorization role.
+				Identity string `json:"identity"`
 				// Teacher maps to user's teacher/advisor.
 				Teacher string `json:"teacher"`
 				// Group maps to user's group.
@@ -486,7 +504,7 @@ type Config struct {
 //
 //nolint:gocyclo // This is long but simple.
 func (c *Config) ValidateConfig() error {
-	var errors []string
+	errors := c.validateUserFields()
 
 	// Validate basic required fields
 	if c.Host == "" {
@@ -684,6 +702,15 @@ const (
 	defaultStorageQuotaToolboxLabelSelector = "app=rook-ceph-tools"
 	defaultStorageQuotaCephFSName           = "cephfs"
 )
+
+// UploadVerificationTimeout bounds one checksum and publication attempt.
+func (c *Config) UploadVerificationTimeout() time.Duration {
+	minutes := c.Storage.LargeFileUpload.VerificationTimeoutMinutes
+	if minutes <= 0 {
+		minutes = 120
+	}
+	return time.Duration(minutes) * time.Minute
+}
 
 func (c *Config) StorageQuotaRookNamespace() string {
 	if value := strings.TrimSpace(c.Storage.Quota.RookNamespace); value != "" {

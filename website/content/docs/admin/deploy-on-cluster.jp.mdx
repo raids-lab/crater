@@ -304,7 +304,7 @@ EOF
 
 ### 2.8 ingress-nginx (Ingress Controller)
 
-**機能：** Crate rのフロントエンドとAPIに外部アクセスのエントリポイントを提供します。
+**機能：** CraterのフロントエンドとAPIに外部アクセスのエントリポイントを提供します。
 
 ```bash
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
@@ -542,6 +542,8 @@ HTTPS を有効化しない場合、デフォルト値のままにしてくだ�
 LDAP を有効にすると、ユーザーの初回ログイン時にアカウント登録が自動的に完了し、LDAP からニックネームやメールアドレスなどの情報が継続的に同期されます。
 
 特に必要がない場合は、`auth.ldap.enable` を `false` に設定し、他の LDAP 設定項目はデフォルトのままにしてください。
+
+[ユーザー項目とログイン日時](./more/user-fields)
 
 ```yaml
 backendConfig:
