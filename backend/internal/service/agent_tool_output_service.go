@@ -19,14 +19,16 @@ import (
 const agentMaximumToolOutputBytes = 32 << 10
 
 type AgentToolOutput struct {
-	MessageID   string            `json:"messageId"`
-	ToolCallID  string            `json:"toolCallId"`
-	State       string            `json:"state"`
-	Output      json.RawMessage   `json:"output,omitempty"`
-	ErrorText   string            `json:"errorText,omitempty"`
-	AccountID   uint              `json:"-"`
-	PageContext *AgentPageContext `json:"-"`
-	Message     *AgentUIMessage   `json:"message,omitempty"`
+	MessageID      string              `json:"messageId"`
+	ToolCallID     string              `json:"toolCallId"`
+	State          string              `json:"state"`
+	Output         json.RawMessage     `json:"output,omitempty"`
+	ErrorText      string              `json:"errorText,omitempty"`
+	AccountID      uint                `json:"-"`
+	ReserveJobName func(string) string `json:"-"`
+	Claimed        bool                `json:"claimed,omitempty"`
+	PageContext    *AgentPageContext   `json:"-"`
+	Message        *AgentUIMessage     `json:"message,omitempty"`
 }
 
 func (s *AgentConversationService) SaveToolOutput(
@@ -191,6 +193,10 @@ func isAgentConfirmationPart(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &partType) != nil {
 		return false
 	}
+	return isAgentConfirmationType(partType)
+}
+
+func isAgentConfirmationType(partType string) bool {
 	switch partType {
 	case agentToolNavigate, agentToolNavigateJob, agentToolFormPatch:
 		return true

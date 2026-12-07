@@ -35,17 +35,19 @@ type agentActionInput struct {
 	InstanceID       string `json:"instanceId"`
 	SchemaVersion    uint   `json:"schemaVersion"`
 	SourceToolCallID string `json:"sourceToolCallId"`
+	CloneJobName     string `json:"cloneJobName"`
 }
 
 type agentActionOutput struct {
-	Status                string `json:"status"`
-	AssistanceStatus      string `json:"assistanceStatus,omitempty"`
-	Path                  string `json:"path,omitempty"`
-	CapabilityID          string `json:"capabilityId,omitempty"`
-	InstanceID            string `json:"instanceId,omitempty"`
-	FormReady             bool   `json:"formReady"`
-	RunID                 string `json:"runId,omitempty"`
-	PreparationAfterRunID string `json:"preparationAfterRunId,omitempty"`
+	Status                string              `json:"status"`
+	AssistanceStatus      string              `json:"assistanceStatus,omitempty"`
+	Path                  string              `json:"path,omitempty"`
+	CapabilityID          string              `json:"capabilityId,omitempty"`
+	InstanceID            string              `json:"instanceId,omitempty"`
+	FormReady             bool                `json:"formReady"`
+	RunID                 string              `json:"runId,omitempty"`
+	PreparationAfterRunID string              `json:"preparationAfterRunId,omitempty"`
+	Submission            *AgentJobSubmission `json:"submission,omitempty"`
 }
 
 func decodeAgentActions(raw []byte) ([]map[string]json.RawMessage, error) {
@@ -122,7 +124,7 @@ func prepareAgentActionContinuation(
 		return agentConversationChanged()
 	}
 	message := &active[len(active)-1]
-	if _, err := loadAgentActionOrigin(tx, message, scope.AccountID); err != nil {
+	if err := ensureAgentActionAccount(tx, message, scope.AccountID); err != nil {
 		return err
 	}
 	parts, err := decodeAgentActions(message.Parts)
@@ -297,27 +299,45 @@ func mergeScopedAgentToolOutput(ctx context.Context, tx *gorm.DB, message *model
 	}
 	part := parts[index]
 	var input agentActionInput
-	var incoming agentActionOutput
 	_ = json.Unmarshal(part["input"], &input)
-	if result.State != agentToolStateAvailable || json.Unmarshal(result.Output, &incoming) != nil {
-		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation result")
-	}
-	if incoming.Status != agentActionAccepted && incoming.Status != agentActionRejected {
-		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation status")
+	incoming, err := decodeAgentConfirmation(result)
+	if err != nil {
+		return nil, err
 	}
 	if origin.AccountID != result.AccountID {
-		if !isAgentActionCancellation(&incoming) {
+		if !isAgentActionCancellation(incoming) {
 			return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
 		}
 		return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
 	}
-	if ignoreResolvedAgentAction(part, &input, &incoming) {
+	if incoming.Submission != nil {
+		if agentPartString(part, "type") != agentToolNavigate || !validAgentCloneInput(&input) ||
+			origin.IdentityScope != string(AgentIdentityUser) {
+			return nil, bizerr.BadRequest.ParameterError.New("Agent action does not support submission")
+		}
+		if err := updateAgentJobSubmission(tx, origin, part, &input, result, incoming.Submission); err != nil {
+			return nil, err
+		}
 		return encodeAgentMessageParts(parts)
 	}
-	if err := applyAgentActionOutput(tx, message, origin, parts, index, &input, &incoming, result); err != nil {
+	if ignoreResolvedAgentAction(part, &input, incoming) {
+		return encodeAgentMessageParts(parts)
+	}
+	if err := applyAgentActionOutput(tx, message, origin, parts, index, &input, incoming, result); err != nil {
 		return nil, err
 	}
 	return encodeAgentMessageParts(parts)
+}
+
+func decodeAgentConfirmation(result *AgentToolOutput) (*agentActionOutput, error) {
+	var output agentActionOutput
+	if result.State != agentToolStateAvailable || json.Unmarshal(result.Output, &output) != nil {
+		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation result")
+	}
+	if output.Status != agentActionAccepted && output.Status != agentActionRejected {
+		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation status")
+	}
+	return &output, nil
 }
 
 func ignoreResolvedAgentAction(part map[string]json.RawMessage, input *agentActionInput, incoming *agentActionOutput) bool {
@@ -389,24 +409,45 @@ func applyAgentActionOutput(tx *gorm.DB, message *model.AgentMessage, origin *mo
 	}
 	part["output"] = result.Output
 	if kind == agentToolNavigate && incoming.Status == agentActionAccepted {
-		if incoming.Path != input.Path {
-			return bizerr.BadRequest.ParameterError.New("Agent navigation destination does not match")
-		}
-		if input.AssistForm {
-			if incoming.AssistanceStatus != agentActionSkipped && incoming.AssistanceStatus != agentActionOptionsError {
-				incoming.AssistanceStatus = agentActionWaiting
-			}
-			priorRunID, err := precedingAgentActionRunID(tx, message, result.ToolCallID)
-			if err != nil {
-				return err
-			}
-			// Only a server-side continuation may attach a Run to the current outcome.
-			incoming.RunID, incoming.PreparationAfterRunID = "", priorRunID
-			part["output"], _ = json.Marshal(incoming)
+		if err := applyAgentNavigationOutput(tx, message, part, input, incoming, result.ToolCallID); err != nil {
+			return err
 		}
 	}
 	part["state"] = mustMarshalJSON(agentToolStateAvailable)
 	updateAgentActionDependencies(parts, kind, input, incoming, result.ToolCallID)
+	return nil
+}
+
+func applyAgentNavigationOutput(tx *gorm.DB, message *model.AgentMessage, part map[string]json.RawMessage,
+	input *agentActionInput, incoming *agentActionOutput, toolCallID string,
+) error {
+	if input.CloneJobName != "" && !validAgentCloneInput(input) {
+		return bizerr.BadRequest.ParameterError.New("invalid Agent job clone")
+	}
+	if incoming.Path != input.Path {
+		return bizerr.BadRequest.ParameterError.New("Agent navigation destination does not match")
+	}
+	if !input.AssistForm {
+		return nil
+	}
+	if incoming.AssistanceStatus != agentActionSkipped && incoming.AssistanceStatus != agentActionOptionsError {
+		incoming.AssistanceStatus = agentActionWaiting
+	}
+	priorRunID, err := precedingAgentActionRunID(tx, message, toolCallID)
+	if err != nil {
+		return err
+	}
+	// Only a server-side continuation may attach a Run to the current outcome.
+	incoming.RunID, incoming.PreparationAfterRunID = "", priorRunID
+	return recordAgentActionOutput(part, incoming)
+}
+
+func recordAgentActionOutput(part map[string]json.RawMessage, output *agentActionOutput) error {
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent action outcome")
+	}
+	part["output"] = raw
 	return nil
 }
 
@@ -445,15 +486,15 @@ func updateAgentActionDependencies(parts []map[string]json.RawMessage, kind stri
 	}
 }
 
-func loadAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage, accountID uint) (*model.AgentRun, error) {
+func ensureAgentActionAccount(tx *gorm.DB, message *model.AgentMessage, accountID uint) error {
 	origin, err := readAgentActionOrigin(tx, message)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if accountID == 0 || origin.AccountID != accountID {
-		return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
+		return bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
 	}
-	return origin, nil
+	return nil
 }
 
 func readAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage) (*model.AgentRun, error) {

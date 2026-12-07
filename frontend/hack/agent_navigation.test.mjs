@@ -92,6 +92,7 @@ function navigationHarness(parts, ready = true) {
     needsAgentFormOptions,
     agentNavigationFormTarget,
     identity: 'user',
+    isRecord: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
     formRuntimeRef: { current: undefined },
     actionContextRef: { current: undefined },
     pendingFormActionRef: { current: undefined },

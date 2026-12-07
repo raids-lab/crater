@@ -65,7 +65,7 @@ import { PublishConfigForm } from '@/components/job/publish'
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { apiTensorflowCreate } from '@/services/api/vcjob'
+import { type ConfirmJobSubmission, apiTensorflowCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
 
@@ -304,50 +304,60 @@ function RouteComponent() {
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { captureJobSubmissionScope, attachCreatedJob } = useAgentJobSubmission()
+  const jobSubmission = useAgentJobSubmission()
+  const { captureJobSubmissionScope, attachCreatedJob } = jobSubmission
   const {
-    mutate: createTask,
+    mutateAsync: createTask,
     isPending,
     status,
     error,
   } = useMutation({
     onMutate: captureJobSubmissionScope,
-    mutationFn: (values: FormSchema) => {
+    mutationFn: ({
+      values,
+      confirmation,
+    }: {
+      values: FormSchema
+      confirmation?: ConfirmJobSubmission
+    }) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
 
-      return apiTensorflowCreate({
-        name: values.jobName,
-        sysAdminEnabled: values.sysAdminEnabled,
-        tasks: [
-          {
-            name: values.ps.taskName,
-            replicas: values.ps.replicas,
-            resource: convertToResourceList(values.ps.resource),
-            image: values.ps.image,
-            command: values.ps.command,
-            workingDir: values.ps.workingDir,
-            ports: values.ps.ports,
-          },
-          {
-            name: values.worker.taskName,
-            replicas: values.worker.replicas,
-            resource: convertToResourceList(values.worker.resource),
-            image: values.worker.image,
-            command: values.worker.command,
-            workingDir: values.worker.workingDir,
-            ports: values.worker.ports,
-          },
-        ],
-        volumeMounts: values.volumeMounts,
-        envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
-        alertEnabled: values.alertEnabled,
-        selectors: buildNodeSelectors(values.nodeSelector),
-        template: exportToJsonString(MetadataFormTensorflow, values),
-        forwards: values.forwards,
-      })
+      return apiTensorflowCreate(
+        {
+          name: values.jobName,
+          sysAdminEnabled: values.sysAdminEnabled,
+          tasks: [
+            {
+              name: values.ps.taskName,
+              replicas: values.ps.replicas,
+              resource: convertToResourceList(values.ps.resource),
+              image: values.ps.image,
+              command: values.ps.command,
+              workingDir: values.ps.workingDir,
+              ports: values.ps.ports,
+            },
+            {
+              name: values.worker.taskName,
+              replicas: values.worker.replicas,
+              resource: convertToResourceList(values.worker.resource),
+              image: values.worker.image,
+              command: values.worker.command,
+              workingDir: values.worker.workingDir,
+              ports: values.worker.ports,
+            },
+          ],
+          volumeMounts: values.volumeMounts,
+          envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
+          alertEnabled: values.alertEnabled,
+          selectors: buildNodeSelectors(values.nodeSelector),
+          template: exportToJsonString(MetadataFormTensorflow, values),
+          forwards: values.forwards,
+        },
+        confirmation
+      )
     },
-    onSuccess: async (response, { jobName: taskname }, submissionScope) => {
+    onSuccess: async (response, { values: { jobName: taskname } }, submissionScope) => {
       attachCreatedJob(response, submissionScope)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job'] }),
@@ -432,16 +442,18 @@ function RouteComponent() {
     fields: agentFields,
     form,
     submission: { status, error },
+    submitAdapter: searchParams.fromJob
+      ? {
+          sourceJob: searchParams.fromJob,
+          loadStatus: () => jobSubmission.cloneLoadStatus(searchParams.fromJob!),
+          validate: (values) => validateJobSubmit(values),
+          submit: (values, confirmation) => onSubmit(values, confirmation),
+        }
+      : undefined,
   })
 
   // 2. Define a submit handler.
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
-    if (isPending) {
-      toast.info('请勿重复提交')
-      return
-    }
+  const validateJobSubmit = (values: FormSchema) => {
     if (
       values.ps.resource.network.enabled !== values.worker.resource.network.enabled ||
       (values.ps.resource.network.enabled &&
@@ -455,9 +467,18 @@ function RouteComponent() {
         type: 'manual',
         message: 'RDMA 资源配置必须在所有角色中保持一致',
       })
+      return false
+    }
+    return true
+  }
+
+  const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (isPending) {
+      toast.info('请勿重复提交')
       return
     }
-    createTask(values)
+    if (!validateJobSubmit(values)) return
+    return jobSubmission.manageJobSubmission(() => createTask({ values, confirmation }))
   }
 
   return (
@@ -468,7 +489,9 @@ function RouteComponent() {
       />
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit((values) => {
+            void onSubmit(values)?.catch(() => undefined)
+          })}
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:col-span-3 lg:grid-cols-3"
         >
           <PageTitle
@@ -819,6 +842,7 @@ function RouteComponent() {
               form={form}
               metadata={MetadataFormTensorflow}
               searchParams={searchParams}
+              onCloneLoad={jobSubmission.reportCloneLoad}
               uiStateUpdaters={[
                 {
                   condition: (data) => data.envs.length > 0,

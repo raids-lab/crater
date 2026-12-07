@@ -46,6 +46,7 @@ interface TemplateInfoProps<T extends FieldValues> {
   defaultMarkdown?: string
   /** Search Params */
   searchParams: PublishSearch
+  onCloneLoad?: (jobName: string, status: 'loading' | 'ready' | 'error') => void
 }
 
 export function TemplateInfo<T extends FieldValues>({
@@ -53,6 +54,7 @@ export function TemplateInfo<T extends FieldValues>({
   metadata,
   uiStateUpdaters = [],
   onSuccess,
+  onCloneLoad,
   searchParams,
   dataProcessor,
   defaultMarkdown,
@@ -65,6 +67,7 @@ export function TemplateInfo<T extends FieldValues>({
     metadata,
     uiStateUpdaters,
     onSuccess,
+    onCloneLoad,
     dataProcessor,
     searchParams,
   })

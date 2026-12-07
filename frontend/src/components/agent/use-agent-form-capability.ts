@@ -23,13 +23,14 @@ import type {
 import { type Resource, apiResourceList } from '@/services/api/resource'
 import { queryBaseImages } from '@/services/query/image'
 
-import { atomAgentFormRuntime, atomUserContext } from '@/utils/store'
+import { atomAgentFormRuntime, atomUserContext, atomUserInfo } from '@/utils/store'
 
 import {
   type AgentSubmissionState,
   getAgentFieldErrorCode,
   getAgentSubmissionFeedback,
 } from './agent-form-feedback'
+import { type AgentFormSubmissionAdapter, bindAgentFormSubmission } from './agent-form-submission'
 import {
   matchesValueType,
   mergeAgentEnvironment,
@@ -54,6 +55,7 @@ interface UseAgentFormCapabilityOptions<TValues extends FieldValues> {
   form: UseFormReturn<TValues>
   adapter?: AgentFormAdapter
   submission?: AgentSubmissionState
+  submitAdapter?: AgentFormSubmissionAdapter<TValues>
 }
 
 export function defineAgentFormFields<TValues extends FieldValues>() {
@@ -68,16 +70,21 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   form,
   adapter,
   submission,
+  submitAdapter,
 }: UseAgentFormCapabilityOptions<TValues>) {
   const setRuntime = useSetAtom(atomAgentFormRuntime)
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
   const account = useAtomValue(atomUserContext)?.queue
+  const userId = useAtomValue(atomUserInfo)?.id
   const isJobForm = capability.id.startsWith('job.')
   const adapterRef = useRef(adapter)
   adapterRef.current = adapter
   const submissionRef = useRef(submission)
   submissionRef.current = submission
+  const submitAdapterRef = useRef(submitAdapter)
+  submitAdapterRef.current = submitAdapter
+  const submissionSource = submitAdapter?.sourceJob
   const {
     data: resourceResponse,
     isError: resourceError,
@@ -143,6 +150,9 @@ export function useAgentFormCapability<TValues extends FieldValues>({
             }
           : undefined,
       })),
+      submission: submissionSource
+        ? bindAgentFormSubmission(form, submissionSource, () => submitAdapterRef.current)
+        : undefined,
       snapshot: () => {
         const values = Object.fromEntries(
           fields
@@ -303,9 +313,30 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         return changedPaths
       },
     }
+    const unsubscribe =
+      runtime.submission &&
+      form.subscribe({
+        formState: { values: true },
+        callback: runtime.submission.invalidate,
+      })
     setRuntime(runtime)
-    return () => setRuntime((current) => (current === runtime ? undefined : current))
-  }, [capability, fields, form, setRuntime, t, pathname, account, refetchResources, refetchImages])
+    return () => {
+      unsubscribe?.()
+      setRuntime((current) => (current === runtime ? undefined : current))
+    }
+  }, [
+    capability,
+    fields,
+    form,
+    setRuntime,
+    t,
+    pathname,
+    account,
+    userId,
+    submissionSource,
+    refetchResources,
+    refetchImages,
+  ])
 }
 
 function boundedCurrentValues(values: Record<string, unknown>): Record<string, unknown> {

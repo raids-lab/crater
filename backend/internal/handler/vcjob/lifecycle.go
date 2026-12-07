@@ -2,13 +2,18 @@ package vcjob
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/klog/v2"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
+	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
@@ -17,6 +22,39 @@ import (
 	"github.com/raids-lab/crater/pkg/utils"
 	vcjobadmission "github.com/raids-lab/crater/pkg/vcjob/admission"
 )
+
+const agentJobClaimKey = "crater-agent-job-claim"
+
+func bindJobSubmission(c *gin.Context, request any) error {
+	if c.GetHeader(service.AgentJobSubmissionHeader) == "" {
+		return c.ShouldBindJSON(request)
+	}
+	return c.ShouldBindBodyWithJSON(request)
+}
+
+func jobSubmissionName(c *gin.Context, token util.JWTMessage, prefix string) (string, error) {
+	header := c.GetHeader(service.AgentJobSubmissionHeader)
+	if header == "" {
+		return utils.GenerateJobName(prefix, token.Username), nil
+	}
+	raw, _ := c.Get(gin.BodyBytesKey)
+	body, ok := raw.([]byte)
+	if !ok {
+		return "", bizerr.BadRequest.ParameterError.New("missing confirmed job request")
+	}
+	digest := sha256.Sum256(body)
+	claim, err := service.NewAgentConversationService(query.GetDB()).TakeJobSubmission(
+		c.Request.Context(), token.UserID, token.AccountID, prefix, header, hex.EncodeToString(digest[:]),
+	)
+	if err != nil {
+		return "", err
+	}
+	if _, err := getJob(c.Request.Context(), claim.SourceJob, &token); err != nil {
+		return "", bizerr.Forbidden.PermissionDenied.New("source job is no longer accessible")
+	}
+	c.Set(agentJobClaimKey, claim)
+	return claim.JobName, nil
+}
 
 // submitJob hands the job straight to volcano. Queue quota and timeout blocking are decided by the
 // extender endpoint during volcano's scheduling session, not here.
@@ -39,7 +77,24 @@ func (mgr *VolcanojobMgr) submitJob(
 	if err := mgr.checkRequestedResourceLimit(ctx, token, job); err != nil {
 		return err
 	}
-	return mgr.activateJob(ctx, job)
+	claim, _ := ctx.Value(agentJobClaimKey).(*service.AgentJobSubmissionClaim)
+	if claim != nil {
+		if job.Annotations == nil {
+			job.Annotations = make(map[string]string)
+		}
+		job.Annotations[service.AgentJobRevisionAnnotation] = claim.Revision
+	}
+	if err := mgr.activateJob(ctx, job); err != nil {
+		return err
+	}
+	if claim != nil {
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := service.NewAgentConversationService(query.GetDB()).FinishJobSubmission(persistCtx, claim); err != nil {
+			klog.Warningf("record confirmed Agent job submission %q: %v", job.Name, err)
+		}
+	}
+	return nil
 }
 
 func (mgr *VolcanojobMgr) activateJob(ctx context.Context, job *batch.Job) error {

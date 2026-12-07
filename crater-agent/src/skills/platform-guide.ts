@@ -25,7 +25,7 @@ export function createPlatformGuideSkill(identity: AgentIdentity): AgentSkill {
     limitations: [
       "镜像构建只提供说明和列表页面跳转，不支持自动打开或填写构建表单。",
       "作业日志提供限量脱敏片段。调度估算用于准备作业，最终由调度器决定。",
-      "不能创建、修改、停止、删除或重新提交平台资源。",
+      "作业克隆由 Portal 加载原配置，实际创建仅在用户确认后经原作业表单提交。Agent 模型不能直接写入平台资源。",
       "不能越过当前身份和后端对象权限。",
     ],
     activeTools: [

@@ -58,7 +58,7 @@ func (mgr *VolcanojobMgr) CreateTensorflowJob(c *gin.Context) {
 	token := util.GetToken(c)
 
 	var req CreateTensorflowReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := bindJobSubmission(c, &req); err != nil {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
@@ -106,7 +106,11 @@ func (mgr *VolcanojobMgr) CreateTensorflowJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("tf", token.Username)
+	jobName, err := jobSubmissionName(c, token, "tf")
+	if err != nil {
+		handleJobSubmissionError(c, err)
+		return
+	}
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[3:] // Remove "tf-" prefix
 

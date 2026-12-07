@@ -74,7 +74,7 @@ import { PublishConfigForm, publishValidateSearch } from '@/components/job/publi
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { apiTrainingCreate } from '@/services/api/vcjob'
+import { type ConfirmJobSubmission, apiTrainingCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
 
@@ -174,36 +174,46 @@ function RouteComponent() {
   const user = useAtomValue(atomUserInfo)
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
-  const { captureJobSubmissionScope, attachCreatedJob } = useAgentJobSubmission()
+  const jobSubmission = useAgentJobSubmission()
+  const { captureJobSubmissionScope, attachCreatedJob } = jobSubmission
   const {
-    mutate: createTask,
+    mutateAsync: createTask,
     isPending,
     status,
     error,
   } = useMutation({
     onMutate: captureJobSubmissionScope,
-    mutationFn: (values: FormSchema) => {
+    mutationFn: ({
+      values,
+      confirmation,
+    }: {
+      values: FormSchema
+      confirmation?: ConfirmJobSubmission
+    }) => {
       const tensorboardLogDir =
         values.tensorboardLogDir?.trim() || getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}`)
 
-      return apiTrainingCreate({
-        name: values.jobName,
-        sysAdminEnabled: values.sysAdminEnabled,
-        resource: convertToResourceList(values.task.resource),
-        image: values.task.image,
-        shell: values.task.shell,
-        command: values.task.command,
-        workingDir: values.task.workingDir,
-        volumeMounts: values.volumeMounts,
-        envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
-        forwards: values.forwards,
-        alertEnabled: values.alertEnabled,
-        cpuPinningEnabled: values.cpuPinningEnabled,
-        selectors: buildNodeSelectors(values.nodeSelector),
-        template: exportToJsonString(MetadataFormCustom, values),
-      })
+      return apiTrainingCreate(
+        {
+          name: values.jobName,
+          sysAdminEnabled: values.sysAdminEnabled,
+          resource: convertToResourceList(values.task.resource),
+          image: values.task.image,
+          shell: values.task.shell,
+          command: values.task.command,
+          workingDir: values.task.workingDir,
+          volumeMounts: values.volumeMounts,
+          envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
+          forwards: values.forwards,
+          alertEnabled: values.alertEnabled,
+          cpuPinningEnabled: values.cpuPinningEnabled,
+          selectors: buildNodeSelectors(values.nodeSelector),
+          template: exportToJsonString(MetadataFormCustom, values),
+        },
+        confirmation
+      )
     },
-    onSuccess: async (response, { jobName }, submissionScope) => {
+    onSuccess: async (response, { values: { jobName } }, submissionScope) => {
       attachCreatedJob(response, submissionScope)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job'] }),
@@ -265,6 +275,13 @@ function RouteComponent() {
     fields: agentFields,
     form,
     submission: { status, error },
+    submitAdapter: searchParams.fromJob
+      ? {
+          sourceJob: searchParams.fromJob,
+          loadStatus: () => jobSubmission.cloneLoadStatus(searchParams.fromJob!),
+          submit: (values, confirmation) => onSubmit(values, confirmation),
+        }
+      : undefined,
     adapter: {
       options: () => ({
         'task.shell': {
@@ -278,14 +295,12 @@ function RouteComponent() {
     },
   })
 
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
+  const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
     if (isPending) {
       toast.info('请勿重复提交')
       return
     }
-    createTask(values)
+    return jobSubmission.manageJobSubmission(() => createTask({ values, confirmation }))
   }
 
   return (
@@ -296,7 +311,9 @@ function RouteComponent() {
       />
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit((values) => {
+            void onSubmit(values)?.catch(() => undefined)
+          })}
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:grid-cols-3"
         >
           <PageTitle
@@ -486,6 +503,7 @@ conda activate base;
                 },
               ]}
               searchParams={searchParams}
+              onCloneLoad={jobSubmission.reportCloneLoad}
               dataProcessor={dataProcessor}
               defaultMarkdown={markdown}
             />

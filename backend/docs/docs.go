@@ -17850,6 +17850,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage": {
             "type": "object",
             "properties": {
+                "actionSummary": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -17926,8 +17929,17 @@ const docTemplate = `{
                         "skipped"
                     ]
                 },
+                "cloneSourceJobName": {
+                    "type": "string"
+                },
+                "confirmedAt": {
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
+                },
+                "preparedAt": {
+                    "type": "integer"
                 },
                 "reused": {
                     "type": "boolean"
@@ -17946,6 +17958,27 @@ const docTemplate = `{
                         "unavailable",
                         "unknown"
                     ]
+                },
+                "submissionErrorCode": {
+                    "type": "string"
+                },
+                "submissionStatus": {
+                    "type": "string",
+                    "enum": [
+                        "prepared",
+                        "confirmed",
+                        "submitting",
+                        "submitted",
+                        "failed",
+                        "unknown",
+                        "canceled"
+                    ]
+                },
+                "submittedAt": {
+                    "type": "integer"
+                },
+                "submittedJobName": {
+                    "type": "string"
                 }
             }
         },
@@ -18359,6 +18392,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AgentToolOutput": {
             "type": "object",
             "properties": {
+                "claimed": {
+                    "type": "boolean"
+                },
                 "errorText": {
                     "type": "string"
                 },

@@ -21,11 +21,11 @@ function formProposalSchema(form: NonNullable<AgentPageContext["form"]>) {
   });
 }
 
-export function isConfirmedFormNavigation(
+export function findConfirmedFormNavigation(
   messages: UIMessage[],
   pageContext: AgentPageContext | undefined,
   toolCallId?: string,
-): boolean {
+) {
   if (
     !pageContext?.form ||
     !navigationForms.some(
@@ -34,36 +34,34 @@ export function isConfirmedFormNavigation(
         form.route === pageContext.route,
     )
   ) {
-    return false;
+    return undefined;
   }
   const latest = messages.at(-1);
-  return (
-    latest?.role === "assistant" &&
-    latest.parts.some(
-      (part) =>
-        part.type === "tool-navigate_to_page" &&
-        (!toolCallId || part.toolCallId === toolCallId) &&
-        part.state === "output-available" &&
-        typeof part.input === "object" &&
-        part.input !== null &&
-        "assistForm" in part.input &&
-        part.input.assistForm === true &&
-        typeof part.output === "object" &&
-        part.output !== null &&
-        "status" in part.output &&
-        part.output.status === "accepted" &&
-        (toolCallId !== undefined ||
-          !("formReady" in part.output) ||
-          part.output.formReady !== false) &&
-        (toolCallId !== undefined ||
-          !("capabilityId" in part.output) ||
-          part.output.capabilityId === pageContext.form?.capabilityId) &&
-        (toolCallId !== undefined ||
-          !("instanceId" in part.output) ||
-          part.output.instanceId === pageContext.form?.instanceId) &&
-        "path" in part.output &&
-        part.output.path === pageContext.route,
-    )
+  if (latest?.role !== "assistant") return undefined;
+  return latest.parts.find(
+    (part) =>
+      part.type === "tool-navigate_to_page" &&
+      (!toolCallId || part.toolCallId === toolCallId) &&
+      part.state === "output-available" &&
+      typeof part.input === "object" &&
+      part.input !== null &&
+      "assistForm" in part.input &&
+      part.input.assistForm === true &&
+      typeof part.output === "object" &&
+      part.output !== null &&
+      "status" in part.output &&
+      part.output.status === "accepted" &&
+      (toolCallId !== undefined ||
+        !("formReady" in part.output) ||
+        part.output.formReady !== false) &&
+      (toolCallId !== undefined ||
+        !("capabilityId" in part.output) ||
+        part.output.capabilityId === pageContext.form?.capabilityId) &&
+      (toolCallId !== undefined ||
+        !("instanceId" in part.output) ||
+        part.output.instanceId === pageContext.form?.instanceId) &&
+      "path" in part.output &&
+      part.output.path === pageContext.route,
   );
 }
 
@@ -76,6 +74,7 @@ export async function generateFormProposal(
   accountId?: number,
   toolCallId?: string,
   modelMetadata?: ModelMetadata,
+  clone = false,
 ): Promise<z.infer<ReturnType<typeof formProposalSchema>>> {
   const context = await convertToModelMessages(
     buildModelContext(messages, accountId),
@@ -87,7 +86,11 @@ export async function generateFormProposal(
 
 根据用户原始请求给出简短说明和可一键填写的字段补丁。text、summary 和每个 reason 必须使用用户最新一条消息的主要语言，用户切换语言时也要跟随。只输出一个 JSON 对象：{"text":"...","summary":"...","patches":[{"path":"...","value":"...","reason":"..."}]}，不要 Markdown。
 只用 fields 中的 path，字段值必须符合 valueType。${buildFormInstructions(form)}
-应用之前用“建议填写”，不要说已经写入。用户确认后才写入表单，提交由用户完成。`;
+${
+  clone
+    ? "当前动作在加载真实克隆配置后准备用户明确要求的修改。补丁只写入未提交的草稿。说明只列拟修改的字段或阻碍准备的原因。用户在对话的确认卡点击「确认提交作业」后才会调用原提交逻辑。"
+    : "应用之前用“建议填写”，不要说已经写入。用户确认后才写入表单，提交由用户完成。"
+}`;
   const schema = formProposalSchema(form);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await generateText({

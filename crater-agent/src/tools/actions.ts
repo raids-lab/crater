@@ -24,7 +24,7 @@ function createNavigationTool(identity: AgentIdentity, tensorboard: boolean) {
     description:
       identity === "admin"
         ? "After completing requested read queries and the user-facing answer, propose allowlisted Crater administrator destinations as final confirmation cards. For multiple requested pages, call this tool once per destination in the requested order; do not skip intermediate pages or claim only one card is supported. Each card needs user confirmation. Never use a /portal path."
-        : "After completing requested read queries and the user-facing answer, propose allowlisted Crater user destinations as final confirmation cards. For multiple requested pages, call this tool once per destination in the requested order; do not skip intermediate pages or claim only one card is supported. Each card needs user confirmation. Never use an /admin path.",
+        : "After the answer, propose allowlisted Portal destinations. For an explicit job clone, use cloneJobName for the exact authorized source and the registered creation form matching its job type. The browser loads the existing clone and prepares consent before job creation. Other destinations require navigation confirmation. For multiple requested pages, call this tool once per destination in the requested order.",
     inputSchema: z
       .object({
         path: z.enum(paths),
@@ -63,8 +63,36 @@ function createNavigationTool(identity: AgentIdentity, tensorboard: boolean) {
           .describe(
             "For form assistance, identify the registered form matching the destination.",
           ),
+        cloneJobName: z
+          .string()
+          .max(253)
+          .regex(/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/)
+          .optional()
+          .describe(
+            "Exact source job identifier returned by an authorized job query or the current verified job context. Set only for an explicit clone request.",
+          ),
+        cloneEdit: z
+          .boolean()
+          .optional()
+          .describe(
+            "True when the user wants changes to the cloned configuration before confirming submission.",
+          ),
       })
       .refine((input) => {
+        if (input.cloneJobName)
+          return (
+            identity === "user" &&
+            !input.tensorboardId &&
+            !input.approvalOrderId &&
+            !input.editApprovalOrder &&
+            input.assistForm &&
+            input.capabilityId?.startsWith("job.") &&
+            navigationForms.some(
+              (form) =>
+                form.id === input.capabilityId && form.route === input.path,
+            )
+          );
+        if (input.cloneEdit) return false;
         if (input.tensorboardId !== undefined)
           return (
             input.path === "/portal/jobs/tensorboard" &&

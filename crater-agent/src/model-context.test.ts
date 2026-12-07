@@ -105,3 +105,46 @@ void test("a short follow-up receives the previous turn's exact scoped job refer
   const failed = buildModelContext([assistant, followUp, failedReply], 7);
   assert.doesNotMatch(JSON.stringify(failed), /Single job confirmed/);
 });
+
+void test("only an accepted same-account clone receipt becomes the follow-up subject", () => {
+  function cloneReply(phase: "confirmed" | "submitted"): UIMessage {
+    return {
+      id: "clone-reply",
+      role: "assistant",
+      metadata: { agentAccountId: 7 },
+      parts: [
+        {
+          type: "tool-navigate_to_page",
+          state: "output-available",
+          toolCallId: "clone",
+          input: { cloneJobName: "source-job" },
+          output: {
+            status: "accepted",
+            submission: {
+              phase,
+              jobName: "new-job-reference",
+              revision: "private-revision",
+              requestDigest: "private-digest",
+            },
+          },
+        },
+      ],
+    };
+  }
+  const confirmed = JSON.stringify(
+    buildModelContext([cloneReply("confirmed")], 7),
+  );
+  assert.doesNotMatch(
+    confirmed,
+    /new-job-reference|private-revision|private-digest/,
+  );
+  const submitted = JSON.stringify(
+    buildModelContext([cloneReply("submitted")], 7),
+  );
+  assert.match(submitted, /most recent submission receipt.*new-job-reference/);
+  assert.doesNotMatch(submitted, /private-revision|private-digest/);
+  const otherAccount = JSON.stringify(
+    buildModelContext([cloneReply("submitted")], 8),
+  );
+  assert.doesNotMatch(otherAccount, /source-job|new-job-reference/);
+});

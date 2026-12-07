@@ -141,6 +141,7 @@ test('a job response attaches only the backend identifier to its originating cha
     'use-agent-job-submission',
     {
       jotai: { useStore: () => state },
+      react: { useRef: (current) => ({ current }) },
       '@/utils/store': atoms,
     }
   )
@@ -252,6 +253,7 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     resourceErrorRef: { current: false },
     imageErrorRef: { current: false },
     adapterRef: { current: undefined },
+    submissionSource: undefined,
     matchesValueType,
     resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
   })

@@ -28,6 +28,7 @@ import type { AgentIdentity, AgentToolStatus } from '@/services/api/agent'
 
 import { cn } from '@/lib/utils'
 
+import { type PreparedAgentSubmission, readAgentSubmission } from './agent-form-submission'
 import { toolDisplayName, toolStatusLabel } from './agent-tool-label'
 import { resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
 import { formatAgentFormPatchPreview } from './form-patch-values'
@@ -64,6 +65,10 @@ export function isAgentMetricTrend(part: AgentToolPart) {
 const AgentMetricChart = lazy(() => import('./agent-metric-chart'))
 
 export function confirmedAgentJobName(part: AgentToolPart) {
+  const submission = readAgentSubmission(part.output)
+  if (submission?.phase === 'submitted' && isAgentJobName(submission.jobName ?? '')) {
+    return submission.jobName
+  }
   if (part.type !== 'tool-navigate_to_job_detail' || part.state !== 'output-available') return
   const output = part.output
   if (!isRecord(output) || output.status !== 'accepted') return
@@ -78,6 +83,16 @@ function acceptedReceipt(type: string) {
   return 'craterAgent.toolAccepted'
 }
 
+export interface AgentCloneCardActions {
+  draft?: PreparedAgentSubmission & { account: string; jobType: string }
+  prepare: () => Promise<void>
+  submit: () => Promise<void>
+  edit: () => void
+  reconcile: () => Promise<void>
+  view: (jobName: string) => void
+  track: (jobName: string) => void
+}
+
 interface AgentToolCardProps {
   identity: AgentIdentity
   part: AgentToolPart
@@ -89,6 +104,7 @@ interface AgentToolCardProps {
   onApply: (patches: readonly AgentFormPatch[]) => Promise<string[]>
   onReject: () => Promise<void>
   onContinue?: () => Promise<void>
+  clone?: AgentCloneCardActions
 }
 
 const toolStatusTone: Record<AgentToolStatus, string> = {
@@ -115,6 +131,7 @@ export function AgentToolCard({
   onApply,
   onReject,
   onContinue,
+  clone,
 }: AgentToolCardProps) {
   const { t } = useTranslation()
   const [working, setWorking] = useState(false)
@@ -151,6 +168,113 @@ export function AgentToolCard({
   if (part.type === 'tool-navigate_to_page') {
     const path = typeof input.path === 'string' ? input.path : ''
     const allowed = isAgentNavigationDestination(identity, path)
+    if (typeof input.cloneJobName === 'string' && clone) {
+      const receipt = readAgentSubmission(output)
+      const phase = receipt?.phase ?? (output.status === 'rejected' ? 'canceled' : undefined)
+      const draft =
+        phase === 'prepared' && clone.draft?.revision === receipt?.revision
+          ? clone.draft
+          : undefined
+      const uncertain = phase === 'confirmed' || phase === 'submitting' || phase === 'unknown'
+      const activeSubmit = working && (Boolean(draft) || uncertain)
+      const terminal =
+        uncertain || phase === 'submitted' || phase === 'failed' || phase === 'canceled'
+      const jobName = receipt?.jobName ?? ''
+      return (
+        <ConfirmationToolCard
+          title={t('craterAgent.clone.title')}
+          status={
+            working
+              ? 'waiting'
+              : phase === 'submitted'
+                ? 'success'
+                : phase === 'failed'
+                  ? 'error'
+                  : phase === 'canceled'
+                    ? 'canceled'
+                    : uncertain
+                      ? 'unavailable'
+                      : 'awaitingConfirmation'
+          }
+          pending={Boolean(draft)}
+          errorText={errorText}
+        >
+          <p className="text-sm wrap-anywhere">
+            {t('craterAgent.clone.source', { name: input.cloneJobName })}
+          </p>
+          <p className="text-muted-foreground text-xs">
+            {t(
+              `craterAgent.clone.${activeSubmit ? 'submitting' : uncertain ? 'unknown' : (phase ?? 'preparing')}`
+            )}
+          </p>
+          {draft && <CloneJobConfiguration draft={draft} />}
+          {phase === 'failed' && receipt?.errorCode && (
+            <p className="text-destructive text-xs">
+              {t(`craterAgent.clone.error.${receipt.errorCode}`)}
+            </p>
+          )}
+          {phase === 'submitted' && isAgentJobName(jobName) ? (
+            <>
+              <p className="text-sm font-medium wrap-anywhere">{jobName}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => clone.view(jobName)}
+                >
+                  {t('craterAgent.createdJob.view')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => clone.track(jobName)}
+                >
+                  {t('craterAgent.followUp.jobStatus')}
+                </Button>
+              </div>
+            </>
+          ) : uncertain ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy || working}
+              onClick={() => void run(clone.reconcile)}
+            >
+              {t('craterAgent.clone.reconcile')}
+            </Button>
+          ) : (
+            !terminal && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {resolved && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || working}
+                    onClick={clone.edit}
+                  >
+                    {t('craterAgent.clone.edit')}
+                  </Button>
+                )}
+                <ToolActions
+                  disabled={busy || working || navigationBlocked}
+                  confirmDisabled={!allowed}
+                  working={working}
+                  confirmIcon={draft ? CheckIcon : undefined}
+                  confirmLabel={t(draft ? 'craterAgent.clone.submit' : 'craterAgent.clone.prepare')}
+                  onConfirm={() => void run(draft ? clone.submit : clone.prepare)}
+                  onReject={() => void run(onReject)}
+                />
+              </div>
+            )
+          )}
+        </ConfirmationToolCard>
+      )
+    }
     const assistance =
       needsAgentFormOptions(input, path) &&
       output.status === 'accepted' &&
@@ -577,7 +701,49 @@ function ToolResult({ accepted, type }: { accepted: boolean; type: string }) {
   )
 }
 
-function parsePatches(value: unknown): AgentFormPatch[] {
+function CloneJobConfiguration({
+  draft,
+}: {
+  draft: PreparedAgentSubmission & { account: string; jobType: string }
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="bg-muted/40 space-y-2 rounded-md border p-2.5 text-xs wrap-anywhere">
+      <p className="text-foreground text-sm font-medium">{draft.summary.name}</p>
+      <p className="text-muted-foreground">
+        {draft.jobType} · {t('craterAgent.clone.account', { account: draft.account })}
+      </p>
+      <ul className="divide-y">
+        {draft.summary.tasks.map((task, index) => (
+          <li key={index} className="space-y-1 py-1.5">
+            <p className="font-medium">
+              {t('craterAgent.clone.task', { name: task.name, count: task.replicas })}
+            </p>
+            <p>{task.image}</p>
+            <p>
+              {task.cpu} CPU · {task.memory} GiB · GPU {task.gpu.count}
+              {task.gpu.count > 0 && task.gpu.model ? ` (${task.gpu.model})` : ''}
+              {task.vgpu?.map(({ label, value }) => ` · ${value} ${label}`)}
+            </p>
+            {task.hasCommand && (
+              <p className="text-muted-foreground">
+                {t('craterAgent.clone.commandConfigured')}
+                {task.shell ? ` · ${task.shell}` : ''}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {draft.summary.mounts.length > 0 && (
+        <p className="text-muted-foreground">
+          {t('craterAgent.clone.mounts', { mounts: draft.summary.mounts.join(', ') })}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function parsePatches(value: unknown): AgentFormPatch[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((candidate) => {
     if (!isRecord(candidate) || typeof candidate.path !== 'string') return []

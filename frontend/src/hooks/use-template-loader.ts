@@ -15,7 +15,7 @@
  */
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FieldValues, UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -28,7 +28,7 @@ import { JobTemplate } from '@/services/api/jobtemplate'
 import { apiJobTemplate } from '@/services/api/vcjob'
 
 import { importFromJsonString } from '@/utils/form'
-import { atomUserInfo } from '@/utils/store'
+import { atomUserContext, atomUserInfo } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
 export interface UIStateUpdater<T> {
@@ -53,6 +53,7 @@ interface TemplateLoaderOptions<T extends FieldValues> {
   dataProcessor?: (data: T) => T
   /** Search Params */
   searchParams: PublishSearch
+  onCloneLoad?: (jobName: string, status: 'loading' | 'ready' | 'error') => void
 }
 
 interface ImageTemplateLoaderOptions<T extends FieldValues> {
@@ -89,15 +90,24 @@ export function useTemplateLoader<T extends FieldValues>({
   metadata,
   uiStateUpdaters = [],
   onSuccess,
+  onCloneLoad,
   dataProcessor,
   searchParams: { fromJob, fromTemplate },
 }: TemplateLoaderOptions<T>) {
   const user = useAtomValue(atomUserInfo)
+  const account = useAtomValue(atomUserContext)?.queue
+  const cloneScope = fromJob ? `${user?.id}:${account}` : ''
+  const activeClone = useRef({ fromJob, cloneScope })
+  activeClone.current = { fromJob, cloneScope }
   const [templateData, setTemplateData] = useState<JobTemplate | null>(null)
+  const isCurrentClone = (request: { jobName: string; scope: string }) =>
+    activeClone.current.fromJob === request.jobName &&
+    activeClone.current.cloneScope === request.scope
 
   const { mutate: loadJobTemplate } = useMutation({
-    mutationFn: (jobName: string) => apiJobTemplate(jobName),
-    onSuccess: (response) => {
+    mutationFn: ({ jobName }: { jobName: string; scope: string }) => apiJobTemplate(jobName),
+    onSuccess: (response, request) => {
+      if (!isCurrentClone(request)) return
       try {
         // replace /home/${CRATER_USERNAME} with /home/${username}
         // Import the template data
@@ -123,12 +133,16 @@ export function useTemplateLoader<T extends FieldValues>({
           onSuccess(jobInfo)
         }
 
-        toast.success(`已加载作业 ${fromJob} 的模板配置`)
+        onCloneLoad?.(request.jobName, 'ready')
+        toast.success(`已加载作业 ${request.jobName} 的模板配置`)
       } catch (error) {
+        onCloneLoad?.(request.jobName, 'error')
         showErrorToast(error)
       }
     },
-    onError: () => {
+    onError: (_, request) => {
+      if (!isCurrentClone(request)) return
+      onCloneLoad?.(request.jobName, 'error')
       toast.error('获取作业模板失败')
     },
   })
@@ -178,13 +192,16 @@ export function useTemplateLoader<T extends FieldValues>({
   })
 
   // Load template when fromJob or fromTemplate changes
+  const reportCloneLoad = useRef(onCloneLoad)
+  reportCloneLoad.current = onCloneLoad
   useEffect(() => {
     if (fromJob) {
-      loadJobTemplate(fromJob)
+      reportCloneLoad.current?.(fromJob, 'loading')
+      loadJobTemplate({ jobName: fromJob, scope: cloneScope })
     } else if (fromTemplate) {
       loadTemplate(Number(fromTemplate))
     }
-  }, [loadJobTemplate, loadTemplate, fromJob, fromTemplate])
+  }, [loadJobTemplate, loadTemplate, fromJob, fromTemplate, cloneScope])
 
   return { fromJob, fromTemplate, templateData }
 }

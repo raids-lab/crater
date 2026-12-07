@@ -35,6 +35,11 @@ import { type AuditRunEntry, buildAgentAuditTimeline } from './agent-audit-timel
 
 const dateFormat = 'yyyy-MM-dd HH:mm:ss'
 const sectionPadding = 'px-4 py-3.5 sm:px-6'
+const submissionNotes = [
+  ['preparedAt', 'agentAudit.clonePrepared'],
+  ['confirmedAt', 'agentAudit.cloneConfirmed'],
+  ['submittedAt', 'agentAudit.cloneSubmitted'],
+] as const
 
 function AuditTools({
   tools,
@@ -67,6 +72,43 @@ function AuditTools({
                 {t('agentAudit.assistance.' + tool.assistanceStatus)}
               </span>
             )}
+            {tool.cloneSourceJobName && (
+              <span className="text-muted-foreground text-xs wrap-anywhere">
+                {t('craterAgent.clone.source', { name: tool.cloneSourceJobName })}
+              </span>
+            )}
+            {tool.submissionStatus && (
+              <span className="text-muted-foreground text-xs wrap-anywhere">
+                {t('craterAgent.clone.' + tool.submissionStatus)}
+                {tool.submittedJobName && (
+                  <>
+                    {' '}
+                    · <code>{tool.submittedJobName}</code>
+                  </>
+                )}
+                {tool.submissionErrorCode && (
+                  <> · {t('craterAgent.clone.error.' + tool.submissionErrorCode)}</>
+                )}
+              </span>
+            )}
+            {tool.preparedAt && (
+              <ul className="text-muted-foreground flex w-full flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+                {submissionNotes.map(([field, label]) => {
+                  const timestamp = tool[field]
+                  return timestamp ? (
+                    <li key={field}>
+                      {t(label)} ·{' '}
+                      <time
+                        dateTime={new Date(timestamp).toISOString()}
+                        title={format(timestamp, dateFormat)}
+                      >
+                        {format(timestamp, 'HH:mm:ss')}
+                      </time>
+                    </li>
+                  ) : null
+                })}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
@@ -83,6 +125,7 @@ function AuditMessage({
 }) {
   const { t } = useTranslation()
   const fromUser = message.role === 'user'
+  const text = message.text || message.actionSummary
   return (
     <section className={cn('min-w-0 space-y-2', sectionPadding, fromUser && 'bg-muted/20')}>
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -103,12 +146,12 @@ function AuditMessage({
         )}
       </div>
       <div className="min-w-0 space-y-2 text-sm leading-6 wrap-anywhere">
-        {message.text ? (
+        {text ? (
           fromUser ? (
-            <p className="whitespace-pre-wrap">{message.text}</p>
+            <p className="whitespace-pre-wrap">{text}</p>
           ) : (
             <MarkdownRenderer className="min-w-0 [&_table]:min-w-full [&_table:has(thead_th:nth-child(4))]:min-w-[32rem] [&_th]:whitespace-nowrap">
-              {message.text}
+              {text}
             </MarkdownRenderer>
           )
         ) : (

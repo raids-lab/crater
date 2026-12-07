@@ -2278,6 +2278,8 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage:
     properties:
+      actionSummary:
+        type: string
       id:
         type: string
       role:
@@ -2330,8 +2332,14 @@ definitions:
         - options-error
         - skipped
         type: string
+      cloneSourceJobName:
+        type: string
+      confirmedAt:
+        type: integer
       name:
         type: string
+      preparedAt:
+        type: integer
       reused:
         type: boolean
       status:
@@ -2346,6 +2354,22 @@ definitions:
         - partial
         - unavailable
         - unknown
+        type: string
+      submissionErrorCode:
+        type: string
+      submissionStatus:
+        enum:
+        - prepared
+        - confirmed
+        - submitting
+        - submitted
+        - failed
+        - unknown
+        - canceled
+        type: string
+      submittedAt:
+        type: integer
+      submittedJobName:
         type: string
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentConversationPage:
@@ -2621,6 +2645,8 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AgentToolOutput:
     properties:
+      claimed:
+        type: boolean
       errorText:
         type: string
       message:

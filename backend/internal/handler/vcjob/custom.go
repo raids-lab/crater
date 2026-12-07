@@ -47,7 +47,7 @@ func (mgr *VolcanojobMgr) CreateTrainingJob(c *gin.Context) {
 	token := util.GetToken(c)
 
 	var req CreateCustomReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := bindJobSubmission(c, &req); err != nil {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
@@ -85,7 +85,11 @@ func (mgr *VolcanojobMgr) CreateTrainingJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("sg", token.Username)
+	jobName, err := jobSubmissionName(c, token, "sg")
+	if err != nil {
+		handleJobSubmissionError(c, err)
+		return
+	}
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[3:] // Remove "sg-" prefix
 

@@ -42,7 +42,7 @@ func (mgr *VolcanojobMgr) CreateWebIDEJob(c *gin.Context) {
 	token := util.GetToken(c)
 
 	var req CreateJupyterReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := bindJobSubmission(c, &req); err != nil {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
@@ -80,7 +80,11 @@ func (mgr *VolcanojobMgr) CreateWebIDEJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("vsc", token.Username)
+	jobName, err := jobSubmissionName(c, token, "vsc")
+	if err != nil {
+		handleJobSubmissionError(c, err)
+		return
+	}
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[4:] // Remove "vsc-" prefix
 

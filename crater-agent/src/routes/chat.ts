@@ -30,7 +30,7 @@ import { matchesBearerToken } from "../auth.js";
 import type { AgentConfig } from "../config.js";
 import {
   generateFormProposal,
-  isConfirmedFormNavigation,
+  findConfirmedFormNavigation,
 } from "../agent/form-assistance.js";
 import { publicReasoningStream } from "../agent/public-reasoning.js";
 import { buildModelContext } from "../model-context.js";
@@ -249,14 +249,18 @@ export function createChatRoutes(config: AgentConfig) {
         throw new MissingReadOnlyAnswerError(completion.error ?? missingAnswer);
     };
     const form = parsed.data.pageContext?.form;
-    if (
-      form &&
-      isConfirmedFormNavigation(
-        messages,
-        parsed.data.pageContext,
-        parsed.data.continuationToolCallId,
-      )
-    ) {
+    const navigation = findConfirmedFormNavigation(
+      messages,
+      parsed.data.pageContext,
+      parsed.data.continuationToolCallId,
+    );
+    if (form && navigation) {
+      const input = "input" in navigation ? navigation.input : undefined;
+      const clone =
+        typeof input === "object" &&
+        input !== null &&
+        "cloneJobName" in input &&
+        typeof input.cloneJobName === "string";
       const stream = createUIMessageStream({
         originalMessages: messages,
         generateId,
@@ -273,15 +277,18 @@ export function createChatRoutes(config: AgentConfig) {
             parsed.data.accountId,
             parsed.data.continuationToolCallId,
             parsed.data.modelMetadata,
+            clone,
           );
-          const textId = generateId();
-          writer.write({ type: "text-start", id: textId });
-          writer.write({
-            type: "text-delta",
-            id: textId,
-            delta: proposal.text,
-          });
-          writer.write({ type: "text-end", id: textId });
+          if (!clone || proposal.patches.length === 0) {
+            const textId = generateId();
+            writer.write({ type: "text-start", id: textId });
+            writer.write({
+              type: "text-delta",
+              id: textId,
+              delta: proposal.text,
+            });
+            writer.write({ type: "text-end", id: textId });
+          }
           if (proposal.patches.length === 0) return;
           writer.write({
             type: "tool-input-available",

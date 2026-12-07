@@ -49,6 +49,7 @@ const toolNameKeys: Record<string, string> = {
   list_tensorboards: 'craterAgent.toolName.tensorboards',
   get_tensorboard_source_config: 'craterAgent.toolName.tensorboardSource',
   navigate_to_page: 'craterAgent.toolName.navigate',
+  prepare_job_clone: 'craterAgent.clone.title',
   navigate_to_job_detail: 'craterAgent.toolName.navigateJobDetail',
   propose_form_patch: 'craterAgent.toolName.formPatch',
 }

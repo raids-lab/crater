@@ -1,3 +1,5 @@
+import type { AgentFormSubmissionRuntime } from './agent-form-submission'
+
 export type AgentActionKind =
   | 'choose-job-type'
   | 'choose-template'
@@ -112,6 +114,7 @@ export interface AgentFormRuntime {
   retryOptions?: () => Promise<void>
   options: () => Record<string, AgentFormOptionSet>
   preview?: (patches: readonly AgentFormPatch[]) => readonly string[]
+  submission?: AgentFormSubmissionRuntime
   apply: (
     patches: readonly AgentFormPatch[],
     beforeApply?: (changedPaths: readonly string[]) => Promise<void>

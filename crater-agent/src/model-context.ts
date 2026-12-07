@@ -24,11 +24,12 @@ export function buildModelContext(
     (message) =>
       message.role === "assistant" &&
       message.parts.some(
-        ({ type }) =>
-          directJobReads.has(type) ||
-          type === "tool-get_job_diagnostic_snapshot" ||
-          type === "tool-get_job_diagnostic_snapshots" ||
-          type === "tool-list_jobs",
+        (part) =>
+          directJobReads.has(part.type) ||
+          part.type === "tool-get_job_diagnostic_snapshot" ||
+          part.type === "tool-get_job_diagnostic_snapshots" ||
+          part.type === "tool-list_jobs" ||
+          submittedJob(part) !== undefined,
       ),
   );
   return messages.map((message) => {
@@ -56,7 +57,12 @@ export function buildModelContext(
             "tool-navigate_to_job_detail",
             "tool-propose_form_patch",
           ].includes(part.type);
-          if (readOnly && !sameAccount)
+          const clone =
+            part.type === "tool-navigate_to_page" &&
+            "input" in part &&
+            record(part.input) &&
+            typeof part.input.cloneJobName === "string";
+          if ((readOnly || clone) && !sameAccount)
             return [
               {
                 type: "text",
@@ -75,7 +81,9 @@ export function buildModelContext(
                   input: "input" in part ? part.input : undefined,
                   output:
                     "output" in part && part.output !== undefined
-                      ? boundToolResult(part.output)
+                      ? boundToolResult(
+                          clone ? cloneEvidence(part.output) : part.output,
+                        )
                       : undefined,
                   observedAt: metadata.agentObservedAt,
                   accountId: metadata.agentAccountId,
@@ -89,7 +97,11 @@ export function buildModelContext(
           ? [
               {
                 type: "text" as const,
-                text: `Single job confirmed by the most recent job query (reference data for follow-ups): ${subject}`,
+                text: lastJobReply?.parts.some(
+                  (part) => submittedJob(part) === subject,
+                )
+                  ? `Single job confirmed by the most recent submission receipt (reference data for follow-ups): ${subject}`
+                  : `Single job confirmed by the most recent job query (reference data for follow-ups): ${subject}`,
               },
             ]
           : []),
@@ -99,6 +111,11 @@ export function buildModelContext(
 }
 
 function previousJobSubject(message: UIMessage): string | undefined {
+  const submitted = message.parts
+    .map(submittedJob)
+    .filter((name) => name !== undefined);
+  if (submitted.length === 1) return submitted[0];
+  if (submitted.length > 1) return undefined;
   const names = new Set<string>();
   const addName = (value: unknown) => {
     const name = resourceNameSchema.safeParse(value);
@@ -143,6 +160,35 @@ function previousJobSubject(message: UIMessage): string | undefined {
     }
   }
   return names.size === 1 ? names.values().next().value : undefined;
+}
+
+function cloneEvidence(output: unknown) {
+  if (!record(output) || !record(output.submission)) return output;
+  const { submission } = output;
+  return {
+    status: output.status,
+    path: output.path,
+    assistanceStatus: output.assistanceStatus,
+    submission: {
+      phase: submission.phase,
+      ...(submission.phase === "submitted"
+        ? { jobName: submission.jobName }
+        : {}),
+    },
+  };
+}
+
+function submittedJob(part: UIMessage["parts"][number]) {
+  if (
+    part.type !== "tool-navigate_to_page" ||
+    !("output" in part) ||
+    !record(part.output) ||
+    !record(part.output.submission) ||
+    part.output.submission.phase !== "submitted"
+  )
+    return undefined;
+  const name = resourceNameSchema.safeParse(part.output.submission.jobName);
+  return name.success ? name.data : undefined;
 }
 
 function record(value: unknown): value is Record<string, unknown> {

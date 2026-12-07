@@ -17,7 +17,9 @@ type AuditTurn = { sequence?: number; entries: AuditMessageEntry[] }
 export function buildAgentAuditTimeline({ messages, runs }: AdminAgentAuditDetail) {
   const messageIds = new Set(messages.map((message) => message.id))
   const runsWithText = new Set(
-    messages.filter((message) => message.text).map((message) => message.runId)
+    messages
+      .filter((message) => message.text || message.actionSummary)
+      .map((message) => message.runId)
   )
   const runNumbers = new Map<string, number>()
   const runsByTrigger = new Map<string, AuditRunEntry[]>()

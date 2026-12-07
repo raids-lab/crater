@@ -152,6 +152,7 @@ export interface AgentToolOutputInput {
 
 export interface AgentToolOutputResult extends AgentToolOutputInput {
   message?: AgentChatMessage
+  claimed?: boolean
 }
 
 export const apiSaveAgentToolOutput = (
@@ -218,12 +219,20 @@ export interface AdminAgentAuditTool {
   status: AgentToolStatus
   reused?: boolean
   assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
+  submissionStatus?: import('@/components/agent/agent-form-submission').AgentSubmissionPhase
+  cloneSourceJobName?: string
+  submittedJobName?: string
+  submissionErrorCode?: string
+  preparedAt?: number
+  confirmedAt?: number
+  submittedAt?: number
 }
 
 export interface AdminAgentAuditMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+  actionSummary?: string
   runId?: string
   tools?: AdminAgentAuditTool[]
 }

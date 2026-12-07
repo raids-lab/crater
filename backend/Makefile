@@ -181,6 +181,7 @@ AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/
 		internal/service/agent_audit_service.go internal/service/agent_audit_service_test.go \
 		internal/service/agent_tool_output_service.go internal/service/agent_tool_output_service_test.go \
 		internal/service/agent_action_service.go internal/service/agent_action_service_test.go \
+		internal/service/agent_job_submission.go internal/service/agent_job_submission_test.go \
 		internal/service/agent_platform_read_service.go internal/service/agent_platform_read_service_test.go \
 		internal/service/agent_node_resources.go \
 		internal/service/agent_job_diagnostic_service.go internal/service/agent_job_diagnostic_service_test.go

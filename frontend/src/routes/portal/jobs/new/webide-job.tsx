@@ -61,7 +61,7 @@ import { PublishConfigForm, publishValidateSearch } from '@/components/job/publi
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { apiWebIDECreate } from '@/services/api/vcjob'
+import { type ConfirmJobSubmission, apiWebIDECreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
 
@@ -138,32 +138,42 @@ function RouteComponent() {
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { captureJobSubmissionScope, attachCreatedJob } = useAgentJobSubmission()
+  const jobSubmission = useAgentJobSubmission()
+  const { captureJobSubmissionScope, attachCreatedJob } = jobSubmission
   const {
-    mutate: createTask,
+    mutateAsync: createTask,
     isPending,
     status,
     error,
   } = useMutation({
     onMutate: captureJobSubmissionScope,
-    mutationFn: (values: FormSchema) => {
+    mutationFn: ({
+      values,
+      confirmation,
+    }: {
+      values: FormSchema
+      confirmation?: ConfirmJobSubmission
+    }) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}/workspace`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
 
-      return apiWebIDECreate({
-        name: values.jobName,
-        sysAdminEnabled: values.sysAdminEnabled,
-        resource: convertToResourceList(values.task.resource),
-        image: values.task.image,
-        volumeMounts: values.volumeMounts,
-        envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
-        alertEnabled: values.alertEnabled,
-        selectors: buildNodeSelectors(values.nodeSelector),
-        template: exportToJsonString(MetadataFormWebIDE, values),
-        forwards: values.forwards,
-      })
+      return apiWebIDECreate(
+        {
+          name: values.jobName,
+          sysAdminEnabled: values.sysAdminEnabled,
+          resource: convertToResourceList(values.task.resource),
+          image: values.task.image,
+          volumeMounts: values.volumeMounts,
+          envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
+          alertEnabled: values.alertEnabled,
+          selectors: buildNodeSelectors(values.nodeSelector),
+          template: exportToJsonString(MetadataFormWebIDE, values),
+          forwards: values.forwards,
+        },
+        confirmation
+      )
     },
-    onSuccess: async (response, { jobName }, submissionScope) => {
+    onSuccess: async (response, { values: { jobName } }, submissionScope) => {
       attachCreatedJob(response, submissionScope)
       await new Promise((resolve) => setTimeout(resolve, 500)).then(() =>
         queryClient.invalidateQueries({ queryKey: ['job'] })
@@ -233,15 +243,17 @@ function RouteComponent() {
     fields: agentFields,
     form,
     submission: { status, error },
+    submitAdapter: searchParams.fromJob
+      ? {
+          sourceJob: searchParams.fromJob,
+          loadStatus: () => jobSubmission.cloneLoadStatus(searchParams.fromJob!),
+          validate: (values) => validateJobSubmit(values),
+          submit: (values, confirmation) => onSubmit(values, confirmation),
+        }
+      : undefined,
   })
 
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
-    if (isPending) {
-      toast.info('请勿重复提交')
-      return
-    }
+  const validateJobSubmit = (values: FormSchema) => {
     if (
       values.task.resource.gpu.count > 0 &&
       values.task.resource.cpu <= 2 &&
@@ -259,9 +271,18 @@ function RouteComponent() {
         type: 'manual',
         message: '请增加内存大小',
       })
+      return false
+    }
+    return true
+  }
+
+  const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (isPending) {
+      toast.info('请勿重复提交')
       return
     }
-    createTask(values)
+    if (!validateJobSubmit(values)) return
+    return jobSubmission.manageJobSubmission(() => createTask({ values, confirmation }))
   }
 
   return (
@@ -272,7 +293,9 @@ function RouteComponent() {
       />
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit((values) => {
+            void onSubmit(values)?.catch(() => undefined)
+          })}
           className="grid items-start gap-4 md:gap-6 lg:grid-cols-3"
         >
           <PageTitle
@@ -375,6 +398,7 @@ function RouteComponent() {
               form={form}
               metadata={MetadataFormWebIDE}
               searchParams={searchParams}
+              onCloneLoad={jobSubmission.reportCloneLoad}
               uiStateUpdaters={[
                 {
                   condition: (data) => data.envs.length > 0,
