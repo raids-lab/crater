@@ -91,6 +91,62 @@ func TestCompleteResourceListsValidateIdentities(t *testing.T) {
 	}
 }
 
+func TestOrderListModesPreserveCreationOrder(t *testing.T) {
+	newer := time.Unix(2, 0)
+	alice := api.ApprovalUserInfo{Username: "alice"}
+	orders := []api.ApprovalOrder{
+		{ID: 4, Creator: alice, Status: "Rejected", CreatedAt: newer},
+		{ID: 3, Creator: alice, Status: "Approved", CreatedAt: newer},
+		{ID: 7, Creator: alice, Status: "Pending", CreatedAt: time.Unix(1, 0)},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("sort") != "-createdAt" {
+			t.Errorf("unexpected sort in %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var data any = orders
+		if q.Has("page") {
+			page, err := strconv.Atoi(q.Get("page"))
+			if err != nil || page < 1 || page > 2 || q.Get("page_size") != "2" {
+				http.Error(w, "unexpected page", http.StatusBadRequest)
+				return
+			}
+			data = api.Page[api.ApprovalOrder]{Items: orders[(page-1)*2 : min(page*2, len(orders))], Page: page, PageSize: 2, Total: int64(len(orders))}
+		}
+		_ = json.NewEncoder(w).Encode(api.Response[any]{Data: data})
+	}))
+	defer server.Close()
+	bin := snaptest.CraterExecutable(t)
+	env := append(snaptest.EnvMinimal(t.TempDir(), "en"), "CRATER_TEST_SANDBOX_HTTP=passthrough", "CRATER_TEST_SANDBOX_PLATFORM_URL="+server.URL)
+	for _, command := range []string{
+		"order ls", "order ls --all-pages", "order ls --search alice",
+		"admin order ls", "admin order ls --all-pages", "admin order ls --search alice", "admin order ls --creator alice",
+	} {
+		t.Run(command, func(t *testing.T) {
+			args := append(strings.Fields(command), "--page-size", "2", "--json", "--no-interactive")
+			result, err := snaptest.Run(bin, env, args)
+			var response struct {
+				Data struct{ Orders []struct{ ID uint } }
+			}
+			if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(result.Stdout), &response) != nil {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			var got []uint
+			for _, order := range response.Data.Orders {
+				got = append(got, order.ID)
+			}
+			want := []uint{4, 3}
+			if slices.Contains(args, "--all-pages") {
+				want = append(want, 7)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("order IDs = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestResourceSinglePageFiltersUseBackend(t *testing.T) {
 	bin := snaptest.CraterExecutable(t)
 	for _, tc := range []struct {
@@ -99,8 +155,8 @@ func TestResourceSinglePageFiltersUseBackend(t *testing.T) {
 		{"image ls --visibility Private", api.ImagesPrefix + "/image", "imageShareStatus=Private&page=2&page_size=1&sort=-createdAt", "images"},
 		{"admin image ls", api.AdminImagesPrefix + "/image", "page=2&page_size=1&sort=-createdAt", "images"},
 		{"admin user ls --role User --status Active", api.AdminUsersPrefix, "page=2&page_size=1&role=2&sort=-id&status=2", "users"},
-		{"order ls --status pending --type job", api.ApprovalOrderPrefix, "page=2&page_size=1&status=Pending&type=job", "orders"},
-		{"admin order ls", api.AdminApprovalPrefix, "page=2&page_size=1", "orders"},
+		{"order ls --status pending --type job", api.ApprovalOrderPrefix, "page=2&page_size=1&sort=-createdAt&status=Pending&type=job", "orders"},
+		{"admin order ls", api.AdminApprovalPrefix, "page=2&page_size=1&sort=-createdAt", "orders"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			var calls atomic.Int32
