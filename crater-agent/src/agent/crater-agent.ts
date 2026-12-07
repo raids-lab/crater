@@ -1,5 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
+  APICallError,
   isStepCount,
   streamText,
   ToolLoopAgent,
@@ -51,6 +52,13 @@ export function createCraterModel(
 
 export class EmptySummaryError extends Error {}
 
+function logModelStreamError({ error }: { error: unknown }) {
+  console.warn("Agent model stream failed", {
+    name: error instanceof Error ? error.name : undefined,
+    status: APICallError.isInstance(error) ? error.statusCode : undefined,
+  });
+}
+
 function summaryInstructions(instructions: string, reason: SummaryReason) {
   return `${instructions}
 
@@ -99,6 +107,7 @@ export async function streamCraterTurn(
     maxOutputTokens: 4_096,
     maxRetries: 0,
     include: { rawChunks: true },
+    onError: logModelStreamError,
     prepareStep: ({ stepNumber, messages }) => {
       latestStepMessages = messages;
       const reason = budget.startStep(stepNumber);
@@ -176,6 +185,7 @@ export async function streamCraterTurn(
       maxRetries: 0,
       include: { rawChunks: true },
       abortSignal: budget.signal,
+      onError: logModelStreamError,
       onStepEnd: (step) => {
         budget.recordCompletedStep(step.toolCalls.length, false);
         summaryHasText = step.text.trim().length > 0;

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   type FormEvent,
+  Fragment,
   type KeyboardEvent,
   type PointerEvent,
   useEffect,
@@ -332,6 +333,9 @@ type AssistantBlock =
   | { type: 'tools'; parts: AgentToolPart[] }
   | { type: 'confirmation'; part: AgentToolPart }
 
+const assistantReplyClass =
+  'border-border/75 flex min-w-0 items-start gap-2.5 rounded-2xl border px-3 py-2.5'
+
 function assistantBlocks(parts: UIMessage['parts']): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
   for (const part of parts) {
@@ -453,8 +457,8 @@ function ChatMessage({
   return (
     <div
       className={cn(
-        'group flex max-w-full min-w-0 items-start gap-2.5',
-        fromUser ? 'flex-row-reverse' : 'flex-row'
+        'group max-w-full',
+        fromUser ? 'flex min-w-0 flex-row-reverse items-start gap-2.5' : assistantReplyClass
       )}
     >
       {fromUser ? <UserAvatar user={user} className="mt-1" /> : <AgentAvatar />}
@@ -538,6 +542,17 @@ function ChatMessage({
 
 type CraterAgentPanelProps = {
   identity: AgentIdentity
+}
+
+function AgentTurnProgress({ progress }: { progress: AgentResponseProgress }) {
+  return (
+    <div className={assistantReplyClass}>
+      <AgentAvatar />
+      <div className="min-w-0 flex-1">
+        <AgentProgressCard progress={progress} />
+      </div>
+    </div>
+  )
 }
 
 export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
@@ -828,6 +843,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   )
   const historyLoading = open && historyLoadedIdentity !== identityCacheKey
   const busy = generating || synchronizing || requestLocked || historyLoading || toolExecuting
+  const latestMessage = messages.at(-1)
+  const recoveringRun = latestMessage?.role === 'user' && latestMessage.run?.status === 'running'
   const awaitingConfirmation = messages.some((message) =>
     message.parts.some(
       (part) =>
@@ -882,6 +899,29 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       disposed = true
     }
   }, [available, identity, identityCacheKey, open, setMessages, userID])
+
+  useEffect(() => {
+    if (!open || busy || !recoveringRun) return
+    let pending = false
+    let disposed = false
+    const timer = window.setInterval(() => {
+      if (pending) return
+      pending = true
+      void apiGetAgentConversationMessages(identity, activeConversationID)
+        .then(({ data }) => {
+          if (!disposed && activeConversationIDRef.current === activeConversationID)
+            setMessages(data)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pending = false
+        })
+    }, 2_500)
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+    }
+  }, [activeConversationID, busy, identity, open, recoveringRun, setMessages])
 
   useEffect(() => {
     if (!open) return
@@ -989,7 +1029,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
 
   const sendPrompt = (prompt: string) => {
     const text = prompt.trim()
-    if (!text || busy || awaitingConfirmation || interactionLockedRef.current) return
+    if (!text || busy || recoveringRun || awaitingConfirmation || interactionLockedRef.current)
+      return
     interactionLockedRef.current = true
     setRequestLocked(true)
     navigationSequenceRef.current += 1
@@ -1016,7 +1057,14 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     event.preventDefault()
     const text = editingText.trim()
     const messageIndex = messages.findIndex((message) => message.id === editingMessageID)
-    if (!text || busy || awaitingConfirmation || interactionLockedRef.current || messageIndex < 0)
+    if (
+      !text ||
+      busy ||
+      recoveringRun ||
+      awaitingConfirmation ||
+      interactionLockedRef.current ||
+      messageIndex < 0
+    )
       return
     interactionLockedRef.current = true
     setRequestLocked(true)
@@ -1550,46 +1598,52 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                     }}
                   />
                 )}
-                {messages.map((message) => (
-                  <ChatMessage
-                    key={message.id}
-                    identity={identity}
-                    message={message}
-                    user={user}
-                    busy={busy}
-                    progress={
-                      getSavedAgentProgress(message) ??
-                      (responseProgress?.messageID === message.id ? responseProgress : undefined)
-                    }
-                    editing={message.id === editingMessageID}
-                    editingText={editingText}
-                    onEditingTextChange={setEditingText}
-                    onCopy={copyMessage}
-                    onEdit={(messageID, text) => {
-                      setEditingMessageID(messageID)
-                      setEditingText(text)
-                    }}
-                    onCancelEdit={() => {
-                      setEditingMessageID(undefined)
-                      setEditingText('')
-                    }}
-                    onResend={resendEditedMessage}
-                    runtime={formRuntime}
-                    onNavigate={navigateFromTool}
-                    onNavigateJob={navigateToJobDetailFromTool}
-                    onApply={applyFormPatch}
-                    onReject={rejectTool}
-                    onContinue={continueFormAction}
-                  />
-                ))}
-                {responseProgress && !responseProgress.messageID && (
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <AgentAvatar />
-                    <div className="min-w-0 flex-1">
-                      <AgentProgressCard progress={responseProgress} />
-                    </div>
-                  </div>
-                )}
+                {messages.map((message) => {
+                  const savedProgress = getSavedAgentProgress(message)
+                  return (
+                    <Fragment key={message.id}>
+                      <ChatMessage
+                        identity={identity}
+                        message={message}
+                        user={user}
+                        busy={busy || recoveringRun}
+                        progress={
+                          savedProgress ??
+                          (responseProgress?.messageID === message.id
+                            ? responseProgress
+                            : undefined)
+                        }
+                        editing={message.id === editingMessageID}
+                        editingText={editingText}
+                        onEditingTextChange={setEditingText}
+                        onCopy={copyMessage}
+                        onEdit={(messageID, text) => {
+                          setEditingMessageID(messageID)
+                          setEditingText(text)
+                        }}
+                        onCancelEdit={() => {
+                          setEditingMessageID(undefined)
+                          setEditingText('')
+                        }}
+                        onResend={resendEditedMessage}
+                        runtime={formRuntime}
+                        onNavigate={navigateFromTool}
+                        onNavigateJob={navigateToJobDetailFromTool}
+                        onApply={applyFormPatch}
+                        onReject={rejectTool}
+                        onContinue={continueFormAction}
+                      />
+                      {message.role === 'user' && savedProgress && (
+                        <AgentTurnProgress progress={savedProgress} />
+                      )}
+                    </Fragment>
+                  )
+                })}
+                {responseProgress &&
+                  !responseProgress.messageID &&
+                  !getSavedAgentProgress(latestMessage) && (
+                    <AgentTurnProgress progress={responseProgress} />
+                  )}
                 {error && <p className="text-destructive text-sm">{error.message}</p>}
               </div>
             </ScrollArea>
@@ -1625,7 +1679,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                   disabled={
                     generating
                       ? cancelled
-                      : busy || awaitingConfirmation || input.trim().length === 0
+                      : busy || recoveringRun || awaitingConfirmation || input.trim().length === 0
                   }
                   aria-label={sendActionLabel}
                   title={sendActionLabel}

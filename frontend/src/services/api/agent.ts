@@ -71,7 +71,7 @@ export interface AgentConversation {
 }
 
 export type AgentChatMessage = UIMessage & {
-  run?: { id: string; status: 'completed' | 'failed' | 'canceled'; error?: string }
+  run?: { id: string; status: 'running' | 'completed' | 'failed' | 'canceled'; error?: string }
 }
 
 export interface AdminAgentConversation extends AgentConversation {

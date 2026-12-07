@@ -26,6 +26,7 @@ const (
 	agentMaximumMessagePartsBytes = 256 << 10
 	agentMaximumErrorLength       = 2048
 	agentRunFailureTimeout        = 5 * time.Second
+	agentRunExpiredMessage        = "Agent run expired before completion"
 
 	AgentRunStatusRunning   = "running"
 	AgentRunStatusCompleted = "completed"
@@ -112,7 +113,7 @@ type AgentUIMessage struct {
 	Run      *AgentMessageRun `json:"run,omitempty"`
 }
 
-// AgentMessageRun describes the persisted outcome of a saved assistant reply.
+// AgentMessageRun describes a reply or the run for an unanswered user message.
 type AgentMessageRun struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
@@ -892,7 +893,7 @@ func ensureNoRunningAgentRun(ctx context.Context, tx *gorm.DB, conversationID st
 		Updates(map[string]any{
 			"status":        AgentRunStatusFailed,
 			"finished_at":   now,
-			"error_message": "Agent run expired before completion",
+			"error_message": agentRunExpiredMessage,
 		}).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to expire stale Agent runs")
 	}
@@ -955,14 +956,22 @@ func activeAgentMessages(ctx context.Context, db *gorm.DB, conversationID string
 
 type agentMessageWithRun struct {
 	model.AgentMessage
-	RunStatus string
-	RunError  string
+	HistoryRunID *string
+	RunStartedAt *time.Time
+	RunStatus    string
+	RunError     string
 }
 
 func agentMessageWithRunQuery(query *gorm.DB) *gorm.DB {
-	return query.
-		Select("agent_messages.*, agent_runs.status AS run_status, agent_runs.error_message AS run_error").
-		Joins("LEFT JOIN agent_runs ON agent_runs.id = agent_messages.run_id AND agent_runs.conversation_id = agent_messages.conversation_id")
+	return query.Select(`agent_messages.*, agent_runs.id AS history_run_id, agent_runs.started_at AS run_started_at,
+		agent_runs.status AS run_status, agent_runs.error_message AS run_error`).
+		Joins(`LEFT JOIN agent_runs ON agent_runs.conversation_id = agent_messages.conversation_id
+		AND agent_runs.id = COALESCE(agent_messages.run_id, (
+			SELECT initiating_run.id FROM agent_runs AS initiating_run
+			WHERE agent_messages.role = 'user' AND initiating_run.conversation_id = agent_messages.conversation_id
+			AND initiating_run.trigger_message_id = agent_messages.id
+			ORDER BY initiating_run.created_at DESC, initiating_run.id DESC LIMIT 1
+		))`)
 }
 
 func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string) ([]AgentUIMessage, error) {
@@ -972,8 +981,21 @@ func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string)
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent history")
 	}
 	messages := make([]AgentUIMessage, 0, len(records))
+	replied := make(map[string]struct{})
 	for index := range records {
-		messages = append(messages, records[index].toDTO())
+		message := records[index].toDTO()
+		if message.Role == agentRoleAssistant && message.Run != nil {
+			replied[message.Run.ID] = struct{}{}
+		}
+		messages = append(messages, message)
+	}
+	for index := range messages {
+		message := &messages[index]
+		if message.Role == agentRoleUser && message.Run != nil {
+			if _, hasReply := replied[message.Run.ID]; hasReply {
+				message.Run = nil
+			}
+		}
 	}
 	return messages, nil
 }
@@ -1276,11 +1298,16 @@ func publicAgentMessageParts(parts json.RawMessage) json.RawMessage {
 
 func (record *agentMessageWithRun) toDTO() AgentUIMessage {
 	message := messageRecordToDTO(&record.AgentMessage)
-	if record.Role == agentRoleAssistant && record.RunID != nil && isTerminalRunStatus(record.RunStatus) {
-		message.Run = &AgentMessageRun{ID: *record.RunID, Status: record.RunStatus}
-		if record.RunStatus == AgentRunStatusFailed {
-			message.Run.Error = record.RunError
-		}
+	if record.HistoryRunID == nil || (record.Role == agentRoleUser && record.RunStatus == AgentRunStatusCompleted) {
+		return message
+	}
+	status, reason := record.RunStatus, record.RunError
+	if status == AgentRunStatusRunning && record.RunStartedAt != nil && time.Since(*record.RunStartedAt) > agentContextLifetime {
+		status, reason = AgentRunStatusFailed, agentRunExpiredMessage
+	}
+	message.Run = &AgentMessageRun{ID: *record.HistoryRunID, Status: status}
+	if status == AgentRunStatusFailed {
+		message.Run.Error = reason
 	}
 	return message
 }

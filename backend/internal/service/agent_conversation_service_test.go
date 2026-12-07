@@ -132,6 +132,32 @@ func TestAgentConversationFiltersPrivateReasoningOnSaveAndReload(t *testing.T) {
 	}
 }
 
+func TestAgentHistoryRestoresUnansweredRun(t *testing.T) {
+	t.Parallel()
+	svc := NewAgentConversationService(newAgentConversationTestDB(t))
+	ctx := context.Background()
+	conversationID := uuid.NewString()
+	user := testAgentMessage("question", "user", "Read cluster capacity")
+	run, err := svc.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend, &user)
+	mustAgentTestNoError(t, err)
+	assertRun := func(status, reason string) {
+		t.Helper()
+		messages, err := svc.GetMessages(ctx, 1, AgentIdentityUser, conversationID)
+		mustAgentTestNoError(t, err)
+		mustAgentTestLength(t, len(messages), 1)
+		if messages[0].ID != user.ID || messages[0].Run == nil ||
+			*messages[0].Run != (AgentMessageRun{ID: run.RunID, Status: status, Error: reason}) {
+			t.Fatalf("unexpected restored run: %+v", messages[0].Run)
+		}
+	}
+	assertRun(AgentRunStatusRunning, "")
+	reason := "模型请求已达并发或频率上限，请稍后重试。"
+	mustAgentTestNoError(t, svc.CompleteRun(ctx, 1, AgentIdentityUser, run.RunID, AgentRunCompletion{
+		Status: AgentRunStatusFailed, ErrorMessage: reason,
+	}))
+	assertRun(AgentRunStatusFailed, reason)
+}
+
 func TestAgentContinuationRequiresAcceptedNavigation(t *testing.T) {
 	s, id, scope := newAgentActionFixture(t)
 	answer := &AgentUIMessage{ID: "answer", Role: agentRoleAssistant}

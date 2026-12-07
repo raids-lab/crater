@@ -460,6 +460,17 @@ test('restored histories and new turns do not inherit stale progress', () => {
   assert.equal(result.messageID, undefined)
   assert.equal(progress([user, old], 'submitted', 'complete').phase, 'waiting')
   assert.equal(progress([user, old], 'submitted', 'complete').messageID, undefined)
+  assert.deepEqual(getSavedAgentProgress({ ...user, run: { id: 'active', status: 'running' } }), {
+    phase: 'processing',
+    messageID: user.id,
+  })
+  assert.deepEqual(
+    getSavedAgentProgress({
+      ...user,
+      run: { id: 'limited', status: 'failed', error: 'Model is busy' },
+    }),
+    { phase: 'failed', messageID: user.id, detail: 'Model is busy' }
+  )
 })
 
 test('restoring a failed reply keeps its reason with that reply after resending', () => {

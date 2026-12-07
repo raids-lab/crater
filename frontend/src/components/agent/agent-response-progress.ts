@@ -34,9 +34,10 @@ export type AgentResponseProgress = {
 }
 
 export function getSavedAgentProgress(
-  message: AgentChatMessage
+  message?: AgentChatMessage
 ): AgentResponseProgress | undefined {
-  if (message.role !== 'assistant') return undefined
+  if (!message) return undefined
+  if (message.run?.status === 'running') return { phase: 'processing', messageID: message.id }
   if (message.run?.status === 'canceled') return { phase: 'stopped', messageID: message.id }
   if (message.run?.status === 'failed') {
     return { phase: 'failed', messageID: message.id, detail: message.run.error }

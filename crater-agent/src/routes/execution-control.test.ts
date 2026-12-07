@@ -69,7 +69,8 @@ async function fixture(
 ) {
   const requests: ModelRequest[] = [];
   const backend: string[] = [];
-  const completions: { status: string; message?: UIMessage }[] = [];
+  const completions: { status: string; message?: UIMessage; error?: string }[] =
+    [];
   let peak = 0;
   let active = 0;
   let disconnected = 0;
@@ -261,6 +262,37 @@ void test("public reasoning uses typed summaries and native boundaries while pri
     { id: "q2", role: "user", parts: [{ type: "text", text: "Thanks" }] },
   ]);
   assert.doesNotMatch(await followup.text(), /reasoning-start|reasoning-delta/);
+});
+
+void test("rate limits preserve a safe failure and suggest personal settings for the platform model", async (t) => {
+  for (const source of ["platform", "personal"] as const) {
+    const env = await fixture(
+      t,
+      (_step, _request, response) => {
+        response.writeHead(429, { "Content-Type": "application/json" });
+        response.end('{"error":{"message":"PRIVATE_UPSTREAM_ERROR"}}');
+        return undefined;
+      },
+      {
+        modelMetadata: {
+          source,
+          degraded: false,
+          modalities: ["text"],
+          toolSupport: "available",
+        },
+      },
+    );
+    const wire = await (await env.chat()).text();
+    assert.match(wire, /模型请求已达并发或频率上限/);
+    assert.doesNotMatch(wire, /PRIVATE_UPSTREAM_ERROR/);
+    const completion = env.completions[0];
+    assert.ok(completion);
+    assert.equal(completion.status, "failed");
+    const failure = completion.error ?? "";
+    assert.match(failure, /模型请求已达并发或频率上限/);
+    assert.equal(wire.includes("个人 LLM 配置"), source === "platform");
+    assert.equal(failure.includes("个人 LLM 配置"), source === "platform");
+  }
 });
 
 void test("dataset download follow-up fetches the same public task again", async (t) => {

@@ -1,4 +1,5 @@
 import {
+  APICallError,
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -197,14 +198,20 @@ export function createChatRoutes(config: AgentConfig) {
       parsed.data.executionPolicy ?? compatibilityExecutionPolicy,
       AbortSignal.any([context.req.raw.signal, disconnect.signal]),
     );
+    const modelSource = parsed.data.modelMetadata?.source;
+    const describeError = (error: unknown) =>
+      publicErrorMessage(
+        error,
+        modelSource === "platform" || modelSource === "backup",
+      );
     const finalize: UIMessageStreamOnEndCallback<UIMessage> = async (event) => {
-      const completion = completionFromStreamEvent(event);
+      const completion = completionFromStreamEvent(event, describeError);
       if (budget.clientSignal.aborted) {
         completion.status = "canceled";
         delete completion.error;
       } else if (budget.signal.aborted) {
         completion.status = "failed";
-        completion.error = publicErrorMessage(budget.signal.reason);
+        completion.error = describeError(budget.signal.reason);
       }
       const missingAnswer =
         completion.status === "completed"
@@ -218,6 +225,14 @@ export function createChatRoutes(config: AgentConfig) {
         completion.status = "failed";
         completion.error = missingAnswer;
       }
+      if (
+        completion.status === "failed" &&
+        budget.summaryReason === "model_step_timeout"
+      ) {
+        completion.error = describeError(
+          new DOMException("Model step timed out", "TimeoutError"),
+        );
+      }
       console.info("Agent execution", {
         runId: parsed.data.runId,
         status: completion.status,
@@ -229,7 +244,8 @@ export function createChatRoutes(config: AgentConfig) {
         parsed.data.runId,
         completion,
       );
-      if (missingAnswer) throw new MissingReadOnlyAnswerError(missingAnswer);
+      if (missingAnswer)
+        throw new MissingReadOnlyAnswerError(completion.error ?? missingAnswer);
     };
     const form = parsed.data.pageContext?.form;
     if (
@@ -243,7 +259,7 @@ export function createChatRoutes(config: AgentConfig) {
       const stream = createUIMessageStream({
         originalMessages: messages,
         generateId,
-        onError: publicErrorMessage,
+        onError: describeError,
         execute: async ({ writer }) => {
           const proposal = await generateFormProposal(
             config,
@@ -283,7 +299,7 @@ export function createChatRoutes(config: AgentConfig) {
         onEnd: finalize,
       });
       return createUIMessageStreamResponse({
-        stream: withStreamErrorMessages(stream, disconnect),
+        stream: withStreamErrorMessages(stream, disconnect, describeError),
       });
     }
     const skill = selectSkill(
@@ -321,11 +337,12 @@ export function createChatRoutes(config: AgentConfig) {
           stream: publicReasoningStream(stream),
           sendReasoning: true,
           originalMessages: messages,
-          onError: (error) => publicErrorMessage(error),
+          onError: describeError,
           generateMessageId: generateId,
           onEnd: finalize,
         }),
         disconnect,
+        describeError,
       ),
     });
   });
@@ -364,6 +381,7 @@ export function createChatRoutes(config: AgentConfig) {
 function withStreamErrorMessages(
   stream: ReadableStream<UIMessageChunk>,
   disconnect: AbortController,
+  describeError: (error: unknown) => string,
 ): ReadableStream<UIMessageChunk> {
   const reader = stream.getReader();
   return new ReadableStream({
@@ -380,7 +398,7 @@ function withStreamErrorMessages(
         reader.releaseLock();
         controller.enqueue({
           type: "error",
-          errorText: publicErrorMessage(error),
+          errorText: describeError(error),
         });
         controller.close();
       }
@@ -514,6 +532,7 @@ function hasReadResult(output: unknown): boolean {
 
 function completionFromStreamEvent(
   event: Parameters<UIMessageStreamOnEndCallback<UIMessage>>[0],
+  describeError: (error: unknown) => string,
 ): RunCompletion {
   if (event.isAborted || event.outcome.status === "aborted") {
     return { status: "canceled", message: event.responseMessage };
@@ -522,7 +541,7 @@ function completionFromStreamEvent(
     return {
       status: "failed",
       message: event.responseMessage,
-      error: publicErrorMessage(event.outcome.error),
+      error: describeError(event.outcome.error),
     };
   }
   return { status: "completed", message: event.responseMessage };
@@ -650,7 +669,13 @@ function fallbackConversationTitle(firstMessage: string): string {
   return normalized || "Crater";
 }
 
-function publicErrorMessage(error: unknown): string {
+function publicErrorMessage(error: unknown, platformModel: boolean): string {
+  const settingsHint = platformModel
+    ? "如经常遇到排队或响应较慢，可以在「用户设置 → 个人 LLM 配置」接入自己的外部模型。"
+    : "";
+  if (APICallError.isInstance(error) && error.statusCode === 429) {
+    return "模型请求已达并发或频率上限，请稍后重试。" + settingsHint;
+  }
   if (error instanceof MissingReadOnlyAnswerError) {
     return error.message;
   }
@@ -673,7 +698,7 @@ function publicErrorMessage(error: unknown): string {
     return "对话已取消";
   }
   if (error instanceof Error && error.name === "TimeoutError") {
-    return "请求超时，请稍后重试";
+    return "模型响应超时，请缩小问题范围后重试。" + settingsHint;
   }
   return "AI 服务或平台数据暂不可用，请稍后重试";
 }
