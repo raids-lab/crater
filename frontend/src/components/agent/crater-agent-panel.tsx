@@ -57,6 +57,7 @@ import {
   type AgentResponseProgress,
   getAgentResponseProgress,
   getSavedAgentProgress,
+  getWaitingPlatformModelMessage,
 } from '@/components/agent/agent-response-progress'
 import {
   AgentToolCard,
@@ -841,6 +842,15 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     status,
     cancelled ? 'stopped' : responseOutcome
   )
+  const platformWaitMessage = getWaitingPlatformModelMessage(messages, responseProgress)
+  const [slowPlatformMessage, setSlowPlatformMessage] = useState<string>()
+  const showPersonalModelLink =
+    platformWaitMessage !== undefined && platformWaitMessage === slowPlatformMessage
+  useEffect(() => {
+    if (!open || !platformWaitMessage) return
+    const reminder = window.setTimeout(() => setSlowPlatformMessage(platformWaitMessage), 20_000)
+    return () => window.clearTimeout(reminder)
+  }, [open, platformWaitMessage])
   const historyLoading = open && historyLoadedIdentity !== identityCacheKey
   const busy = generating || synchronizing || requestLocked || historyLoading || toolExecuting
   const latestMessage = messages.at(-1)
@@ -1651,6 +1661,25 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
               className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-3 sm:px-5"
               onSubmit={submit}
             >
+              {showPersonalModelLink && (
+                <div
+                  role="status"
+                  className="text-muted-foreground mb-2 flex flex-wrap items-center justify-between gap-1 text-xs"
+                >
+                  <span>{t('craterAgent.platformModelSlow')}</span>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0 text-xs"
+                    onClick={() => {
+                      handleOpenChange(false)
+                      void navigate({ to: '/portal/more/user', hash: 'personal-llm' })
+                    }}
+                  >
+                    {t('craterAgent.configurePersonalModel')}
+                  </Button>
+                </div>
+              )}
               <div className="bg-background border-input focus-within:border-ring focus-within:ring-ring/15 flex items-end gap-1.5 rounded-2xl border p-1.5 focus-within:ring-2">
                 <Textarea
                   ref={composerRef}

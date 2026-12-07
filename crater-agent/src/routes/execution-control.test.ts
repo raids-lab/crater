@@ -1022,6 +1022,8 @@ void test("real SSE: capability prompt carries backend model metadata without gu
       },
     },
   );
-  assert.match(await (await env.chat()).text(), /using crater-test-model/);
+  const wire = await (await env.chat()).text();
+  assert.match(wire, /using crater-test-model/);
+  assert.match(wire, /"messageMetadata":\{"modelSource":"backup"\}/);
   assert.deepEqual(env.backend, []);
 });

@@ -44,6 +44,24 @@ export function getSavedAgentProgress(
   }
 }
 
+export function getWaitingPlatformModelMessage(
+  messages: readonly UIMessage[],
+  progress?: AgentResponseProgress
+): string | undefined {
+  if (!progress?.messageID || !['waiting', 'processing', 'thinking'].includes(progress.phase)) {
+    return undefined
+  }
+  const message = messages.find((part) => part.id === progress.messageID)
+  const metadata = message?.metadata
+  if (message?.role !== 'assistant' || !metadata || typeof metadata !== 'object') return undefined
+  if (
+    'modelSource' in metadata &&
+    (metadata.modelSource === 'platform' || metadata.modelSource === 'backup')
+  ) {
+    return message.id
+  }
+}
+
 const confirmationTools = new Set([
   'tool-navigate_to_page',
   'tool-navigate_to_job_detail',

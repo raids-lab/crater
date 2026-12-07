@@ -27,9 +27,11 @@ const source = await readFile(
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 })
-const { getAgentResponseProgress: progress, getSavedAgentProgress } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-)
+const {
+  getAgentResponseProgress: progress,
+  getSavedAgentProgress,
+  getWaitingPlatformModelMessage,
+} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
 const statusSource = await readFile(
   new URL('../src/components/agent/agent-tool-status.ts', import.meta.url),
   'utf8'
@@ -470,6 +472,24 @@ test('restored histories and new turns do not inherit stale progress', () => {
       run: { id: 'limited', status: 'failed', error: 'Model is busy' },
     }),
     { phase: 'failed', messageID: user.id, detail: 'Model is busy' }
+  )
+})
+
+test('only a waiting platform model qualifies for a personal model reminder', () => {
+  const pending = answer([])
+  const running = { phase: 'processing', messageID: pending.id }
+  const platform = { ...pending, metadata: { modelSource: 'platform' } }
+  const personal = { ...pending, metadata: { modelSource: 'personal' } }
+  assert.equal(getWaitingPlatformModelMessage([platform], running), pending.id)
+  assert.equal(getWaitingPlatformModelMessage([personal], running), undefined)
+  assert.equal(getWaitingPlatformModelMessage([pending], running), undefined)
+  assert.equal(
+    getWaitingPlatformModelMessage([platform], { ...running, phase: 'tools' }),
+    undefined
+  )
+  assert.equal(
+    getWaitingPlatformModelMessage([platform], { ...running, phase: 'responding' }),
+    undefined
   )
 })
 

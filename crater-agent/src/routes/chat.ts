@@ -199,6 +199,7 @@ export function createChatRoutes(config: AgentConfig) {
       AbortSignal.any([context.req.raw.signal, disconnect.signal]),
     );
     const modelSource = parsed.data.modelMetadata?.source;
+    const displayModel = modelSource ? { modelSource } : undefined;
     const describeError = (error: unknown) =>
       publicErrorMessage(
         error,
@@ -261,6 +262,8 @@ export function createChatRoutes(config: AgentConfig) {
         generateId,
         onError: describeError,
         execute: async ({ writer }) => {
+          if (displayModel)
+            writer.write({ type: "start", messageMetadata: displayModel });
           const proposal = await generateFormProposal(
             config,
             contextToken,
@@ -339,6 +342,8 @@ export function createChatRoutes(config: AgentConfig) {
           originalMessages: messages,
           onError: describeError,
           generateMessageId: generateId,
+          messageMetadata: ({ part }) =>
+            part.type === "start" ? displayModel : undefined,
           onEnd: finalize,
         }),
         disconnect,
