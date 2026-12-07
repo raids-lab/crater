@@ -25,27 +25,29 @@ description: オールインワンの Jupyter Lab、インタラクティブな�
 
 リソース、イメージアーキテクチャ、ノード制御、環境変数、起動コマンド、ストレージマウント、ポート転送などの共通設定項目の詳細は、[ジョブ設定リファレンス](./job-configuration.md)を参照してください。
 
-共有ストレージを必要としないジョブは、ファイルディレクトリとデータセットのマウントをすべて削除してから送信できます。ストレージのマウントがないジョブは容量制限の確認を省略し、個人ディレクトリが容量上限に達している場合や容量制限の取得に失敗した場合も、ほかの作成時チェックに進みます。マウントがある場合、容量制限または使用量の取得に失敗すると作成は中止され、後で再試行するか、すべてのマウントを削除するよう案内されます。これは必ずしも Ceph クラスタの障害を意味しません。マウントを削除する前に、イメージ、起動コマンド、作業ディレクトリがそのファイルに依存していないことを確認し、出力を別の方法で保存してください。コンテナの一時ファイルは共有ストレージに自動保存されません。
+- **既定のマウントと永続性**: Jupyter Lab は初期状態で個人領域 `user` を `/home/<ユーザー名>` にマウントします（既定の作業ディレクトリと一致）。Web IDE は `user` を `/home/<ユーザー名>/workspace` に、`user/.ssh` を `/home/<ユーザー名>/.ssh` にマウントします（`HOME` ルート `/home/<ユーザー名>` 全体はマウントされません）。永続化は実際に有効なマウントパスに従い、コンテナの一時ファイルは共有ストレージに自動保存されません。
+- **ストレージクォータ検査の条件**: クラスタでストレージクォータ機能が有効かつマウントが 1 件以上ある場合のみ検査が行われます。すべてのディレクトリおよびデータセットマウントを削除すればクォータ検査を省略して他の提出チェックへ進みます。マウントがある状態で上限超過や取得失敗が発生すると作成はブロックされ、再試行または全マウント削除が案内されます。マウントを外す前に、イメージ、起動コマンド、作業ディレクトリが該当ファイルに依存していないことと、別の出力先を用意していることを確認してください。
 
 ![](./images/inter/settings.webp)
 
-インタラクティブなジョブの設定は**設定ファイルのインポート**で行うこともできます。また、すでに設定されたジョブは**設定ファイルのエクスポート**も可能です。以下は例です：
+インタラクティブなジョブの設定は**設定ファイルのインポート**で行うこともできます。また、すでに設定されたジョブは**設定ファイルのエクスポート**も可能です。以下は現行フォーム形式（`20261103`）の Jupyter インポート例です：
 
 ```json
 {
-  "version": "20260922",
+  "version": "20261103",
   "type": "jupyter",
   "data": {
-    "jobName": "DL-bench-test",
+    "jobName": "jupyter-demo",
+    "sysAdminEnabled": false,
     "task": {
       "taskName": "training",
       "replicas": 1,
       "resource": {
-        "cpu": 2,
+        "cpu": 4,
         "memory": 8,
         "gpu": {
           "count": 1,
-          "model": "nvidia.com/a100"
+          "model": "<gpu-resource-name>"
         },
         "network": {
           "enabled": false
@@ -55,33 +57,41 @@ description: オールインワンの Jupyter Lab、インタラクティブな�
         }
       },
       "image": {
-        "imageLink": "harbor.act.buaa.edu.cn/crater-images/nvidia-pytorch:24.08-py3",
+        "imageLink": "registry.example.com/your-org/jupyter-pytorch:24.08-py3",
         "archs": ["linux/amd64"]
       },
       "shell": "",
       "command": "",
-      "workingDir": "/home/liuxw24",
+      "workingDir": "/home/<username>",
       "ports": []
     },
     "volumeMounts": [
       {
         "type": 1,
-        "subPath": "liuxw24",
-        "mountPath": "/home/liuxw24"
+        "subPath": "user",
+        "mountPath": "/home/<username>"
       }
     ],
+    "tensorboardLogDir": "",
     "envs": [],
     "nodeSelector": {
       "enable": false,
       "mode": "include",
       "nodes": []
     },
-    "alertEnabled": true,
+    "alertEnabled": false,
     "cpuPinningEnabled": false,
     "forwards": []
   }
 }
 ```
+
+インポート後、投入前にアカウントおよびクラスタ環境に合わせて次のプレースホルダーを置き換えてください：
+
+- `data.task.image.imageLink` と `archs`: クラスタから取得可能で Jupyter Lab を含むイメージ URL と対応アーキテクチャに変更します。
+- `data.task.resource.gpu.model`: クラスタで公開されている GPU リソース名に変更します（GPU を使わない場合は `gpu.count` を `0` にして `model` を削除します）。
+- `data.task.workingDir` と `data.volumeMounts[0].mountPath`: `<username>` をご自身の Crater ユーザー名（例: `/home/alice`）に変更し、`subPath` は論理ルート `"user"` のまま維持します。
+- `data.tensorboardLogDir`: 空欄のままにすると `/home/<username>/tensorboard-runs/<unique-job-name>` が使われ、カスタム指定する場合は絶対パスを入力します。
 
 提出されたジョブが正常に実行されていることが確認できます。
 

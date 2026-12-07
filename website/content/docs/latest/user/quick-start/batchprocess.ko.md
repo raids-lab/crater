@@ -138,9 +138,9 @@ def main():
         transforms.ToTensor(),
         transforms.Normalize((0.1307,), (0.3081,))
     ])
-    dataset1 = datasets.MNIST('../data', train=True, download=True,
+    dataset1 = datasets.MNIST('./data', train=True, download=True,
                               transform=transform)
-    dataset2 = datasets.MNIST('../data', train=False,
+    dataset2 = datasets.MNIST('./data', train=False,
                               transform=transform)
     train_loader = torch.utils.data.DataLoader(dataset1, **train_kwargs)
     test_loader = torch.utils.data.DataLoader(dataset2, **test_kwargs)
@@ -186,48 +186,56 @@ if __name__ == '__main__':
 
 자원, 이미지, 노드 제어, 환경 변수, 시작 명령 및 마운트에 대한 공통 규칙은 [작업 설정 참조](./job-configuration.md)를 확인하십시오. 다중 노드 분산 학습에는 [PyTorch DDP](./pytorch-ddp.md) 또는 [TensorFlow PS](./tensorflow-ps.md) 문서를 참고하십시오.
 
+이 예시는 PyTorch GPU 학습 작업이므로 자원 설정에서 클러스터에 제공되는 GPU `1`장과 적절한 CPU/메모리(예: `4` CPU / `8` GiB 메모리)를 선택하십시오.
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### 컨테이너 이미지 선택
 
-공용 이미지나 사용자 정의 이미지를 선택할 수 있습니다. 공용 이미지에 대한 설명과 사용자 정의 이미지를 생성하는 방법은 관련 문서에서 확인할 수 있습니다.
+공용 이미지나 사용자 정의 GPU 이미지를 선택할 수 있습니다(이미지에 PyTorch, `torchvision` 및 클러스터 드라이버와 호환되는 CUDA 런타임이 설치되어 있어야 함). 공용 이미지 설명과 이미지 생성 방법은 관련 문서를 참조하십시오.
+
+### 데이터 마운트 및 작업 디렉터리
+
+사용자 정의(Custom) 폼의 기본값은 **작업 디렉터리(`workingDir`)**가 `/home/<사용자명>`, 개인 공간 `user` 마운트 대상이 `/home/<사용자명>`, **Shell**이 `/crater-start.sh`(일반 사용자 `NB_USER`로 실행)입니다.
+
+사용자 지정 마운트 경로 `/mnt/mnist`를 사용하는 예시는 다음과 같습니다:
+
+1. **데이터 마운트**에서 개인 공간의 `user/mnist`를 컨테이너 경로 `/mnt/mnist`에 마운트하도록 수정하거나 추가합니다.
+2. **작업 디렉터리**를 마운트 경로와 일치하도록 `/mnt/mnist`로 통일합니다.
+
+예제 `train.py`의 `datasets.MNIST('./data', ...)`는 `workingDir`이 `/mnt/mnist`일 때 `/mnt/mnist/data`(개인 공간의 `user/mnist/data`)를 읽고 쓰므로, 다운로드된 데이터셋과 모델 가중치 `mnist_cnn.pt`가 모두 동일한 영구 마운트 디렉터리에 저장됩니다. `download=True`로 처음 실행할 때는 컨테이너에서 MNIST 다운로드 소스에 접근할 수 있어야 하며, 오프라인이나 네트워크가 제한된 환경에서는 사전에 완전한 MNIST 디렉터리를 `user/mnist/data`(컨테이너 내부 `/mnt/mnist/data`)에 준비하십시오.
+
+클러스터에 스토리지 할당량 검사가 활성화되어 있고 작업에 마운트가 1개 이상 설정된 경우에만 생성 시 개인 할당량을 검사합니다. 공유 스토리지가 필요하지 않은 작업은 모든 파일 디렉터리 및 데이터셋 마운트를 삭제한 후 제출하여 할당량 검사를 건너뛰고 다른 생성 검사를 진행할 수 있습니다. 마운트가 있는 상태에서 할당량 초과 또는 조회 실패 시 생성이 차단되며 나중에 다시 시도하거나 모든 마운트를 제거하라는 안내가 표시됩니다. 마운트를 제거하기 전에 이미지, 시작 명령, 작업 디렉터리가 해당 파일에 의존하지 않는지 확인하고 별도의 결과 저장 경로를 준비하십시오. 컨테이너의 임시 파일은 공유 스토리지에 자동 저장되지 않습니다.
+
+![mount](./assets/mount.webp)
+
+개인 공간의 `user/mnist` 폴더를 `/mnt/mnist`에 마운트하면 컨테이너 안에서 `/mnt/mnist`로 접근할 수 있습니다:
+
+![filemount](./assets/filemount.webp)
+
+데이터셋 마운트도 마찬가지로 데이터셋 폴더 전체를 지정된 컨테이너 경로(예: `/mnt/` 아래)에 마운트합니다:
+
+![datasetmount](./assets/datasetmount.webp)
+
+![opendataset](./assets/opendataset.webp)
 
 ### 시작 명령
 
 #### 예시 명령
 
 ```bash
-cd /mnt/mnist;
-python train.py
+cd /mnt/mnist && python train.py
 ```
 
-1. /mnt/mnist 폴더 열기
-2. python을 사용하여 train.py 실행
+1. `/mnt/mnist` 디렉터리로 이동하며 이동에 성공한 경우에만 다음 명령을 실행
+2. `python`으로 `train.py` 실행(**작업 디렉터리**를 이미 `/mnt/mnist`로 지정했다면 `python train.py`만 입력해도 됨)
 
 #### 주의사항
 
-- 명령 사이에 `;`를 사용하여 분리해야 하며, 이는 동일한 shell 세션에서 순차적으로 실행됩니다.
-- 명령에 특수 문자나 공백이 포함된 경우 전체 명령 문자열을 따옴표로 감싸는 것이 좋습니다. 이는 해석 오류를 방지하기 위해서입니다.
+- 명령 단계 사이는 `&&`로 연결해 앞 단계(`cd /mnt/mnist`)가 실패하면 즉시 중단되도록 하십시오. `;`는 앞 명령이 실패해도 뒤 명령을 계속 실행합니다.
+- Web **시작 명령** 입력란에는 셸 명령을 그대로 입력하고 **전체 입력 문자열을 바깥쪽 따옴표로 감싸지 마십시오**(백엔드가 `[shell, -c, command]`의 `-c` 인자로 그대로 전달합니다). 공백이 포함된 개별 인자(예: `--data-dir "/mnt/my data"`)에만 따옴표를 사용하십시오.
 
-이 방법을 통해 컨테이너를 시작할 때 이미지의 기본 시작 명령을 덮어쓸 수 있으며, 여러 줄의 명령을 실행할 수 있습니다.
-
-### 데이터 마운트
-
-초기 상태는 전체 사용자 파일 시스템이 마운트되어 있습니다. 일반적으로 파일 시스템과 데이터셋은 모두 /mnt/ 폴더에 마운트됩니다.
-
-공유 스토리지가 필요하지 않은 작업은 모든 파일 디렉터리 및 데이터셋 마운트를 삭제한 후 제출할 수 있습니다. 스토리지 마운트가 없는 작업은 스토리지 할당량 검사를 건너뛰므로 개인 디렉터리가 가득 찼거나 할당량 조회가 실패해도 다른 생성 검사를 계속합니다. 마운트가 있는 작업은 할당량 또는 사용량 조회에 실패하면 생성이 중단되며, 나중에 다시 시도하거나 모든 마운트를 제거하라는 안내가 표시됩니다. 이것이 반드시 Ceph 클러스터 장애를 의미하는 것은 아닙니다. 마운트를 제거하기 전에 이미지, 시작 명령 및 작업 디렉터리가 해당 파일에 의존하지 않는지 확인하고, 출력물을 다른 방법으로 저장하도록 준비하세요. 컨테이너의 임시 파일은 공유 스토리지에 자동 저장되지 않습니다.
-
-![mount](./assets/mount.webp)
-
-예를 들어, 사용자 공간의 mnist 폴더를 가져오는 경우 cd /mnt/mnist; 명령을 통해 이 폴더에 접근할 수 있습니다.
-
-![filemount](./assets/filemount.webp)
-
-폴더와 마찬가지로, 데이터셋 마운트는 데이터셋이 포함된 전체 폴더를 /mnt/ 폴더에 마운트하는 것입니다. 아래와 같습니다.
-
-![datasetmount](./assets/datasetmount.webp)
-
-![opendataset](./assets/opendataset.webp)
+이 방법을 통해 컨테이너 시작 시 이미지 기본 시작 명령을 덮어쓰고 여러 줄의 명령을 실행할 수 있습니다.
 
 ## 작업 실행 상태 확인
 
@@ -269,6 +277,8 @@ sleep 600 # 프로그램을 10분간 일시 중지
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
 
-이 예제에서는 `/mnt/mnist`가 사용자 원본 디렉터리에 마운트되어 있고 시작 명령에서 `cd /mnt/mnist`로 작업 디렉터리를 이동하므로 `mnist_cnn.pt`가 보존됩니다. `/tmp`나 컨테이너 루트 파일시스템에 저장한 파일은 유지되지 않습니다.
+이 예제에서는 `/mnt/mnist`가 사용자 원본 디렉터리 `user/mnist`에 마운트되어 있고 작업 디렉터리와 시작 명령 모두 `/mnt/mnist`를 가리키므로 `mnist_cnn.pt`가 보존됩니다. `/tmp`나 컨테이너 루트 파일시스템에 저장한 파일은 유지되지 않습니다.
 
 ![jobsave](./assets/jobsave.webp)
+
+> **검증 상태**: 스크립트 구문, `cd &&` 시작 동작 및 폼/백엔드 마운트 규격은 검증되었으며, GPU 전체 학습은 실행하지 않았습니다.

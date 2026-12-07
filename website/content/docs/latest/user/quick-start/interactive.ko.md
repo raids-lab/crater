@@ -25,27 +25,29 @@ description: 즉시 사용 가능한 Jupyter Lab, 인터랙티브 작업의 생�
 
 자원, 이미지 아키텍처, 노드 제어, 환경 변수, 시작 명령, 스토리지 마운트, 포트 포워딩 등 공통 설정 항목의 자세한 규칙과 기본값은 [작업 설정 참조](./job-configuration.md)를 확인하십시오.
 
-공유 스토리지가 필요하지 않은 작업은 모든 파일 디렉터리 및 데이터셋 마운트를 삭제한 후 제출할 수 있습니다. 스토리지 마운트가 없는 작업은 스토리지 할당량 검사를 건너뛰므로 개인 디렉터리가 가득 찼거나 할당량 조회가 실패해도 다른 생성 검사를 계속합니다. 마운트가 있는 작업은 할당량 또는 사용량 조회에 실패하면 생성이 중단되며, 나중에 다시 시도하거나 모든 마운트를 제거하라는 안내가 표시됩니다. 이것이 반드시 Ceph 클러스터 장애를 의미하는 것은 아닙니다. 마운트를 제거하기 전에 이미지, 시작 명령 및 작업 디렉터리가 해당 파일에 의존하지 않는지 확인하고, 출력물을 다른 방법으로 저장하도록 준비하세요. 컨테이너의 임시 파일은 공유 스토리지에 자동 저장되지 않습니다.
+- **기본 마운트 및 영속성 범위**: Jupyter Lab은 기본적으로 개인 공간 `user`를 `/home/<사용자명>`에 마운트합니다(기본 작업 디렉터리와 동일). Web IDE는 `user`를 `/home/<사용자명>/workspace`에, `user/.ssh`를 `/home/<사용자명>/.ssh`에 마운트합니다(`HOME` 루트 `/home/<사용자명>` 전체는 마운트되지 않음). 데이터 영속성은 실제로 적용된 마운트 경로를 따르며 컨테이너의 임시 파일은 공유 스토리지에 자동 저장되지 않습니다.
+- **스토리지 할당량 검사 조건**: 클러스터에서 스토리지 할당량 기능이 활성화되어 있고 작업에 마운트가 1개 이상 있을 때만 개인 공간 할당량을 검사합니다. 모든 파일 디렉터리 및 데이터셋 마운트를 삭제하면 할당량 검사를 건너뛰고 다른 생성 검사를 진행합니다. 마운트가 있는 상태에서 할당량을 초과하거나 조회에 실패하면 생성이 차단되며 나중에 다시 시도하거나 모든 마운트를 제거하라는 안내가 표시됩니다. 마운트를 제거하기 전에 이미지, 시작 명령, 작업 디렉터리가 해당 파일에 의존하지 않는지 확인하고 별도의 결과 저장 경로를 준비하십시오.
 
 ![](./images/inter/settings.webp)
 
-인터랙티브 작업의 다양한 설정은 **설정 파일을 가져오기**를 통해 수행할 수 있으며, 이미 설정된 작업은 **설정 파일을 내보내기**를 통해 설정 파일을 내보낼 수 있습니다. 예시는 다음과 같습니다:
+인터랙티브 작업의 다양한 설정은 **설정 파일을 가져오기**를 통해 수행할 수 있으며, 이미 설정된 작업은 **설정 파일을 내보내기**를 통해 설정 파일을 내보낼 수 있습니다. 현재 폼 버전(`20261103`) 기준 Jupyter 가져오기 예시는 다음과 같습니다:
 
 ```json
 {
-  "version": "20260922",
+  "version": "20261103",
   "type": "jupyter",
   "data": {
-    "jobName": "DL-bench-test",
+    "jobName": "jupyter-demo",
+    "sysAdminEnabled": false,
     "task": {
       "taskName": "training",
       "replicas": 1,
       "resource": {
-        "cpu": 2,
+        "cpu": 4,
         "memory": 8,
         "gpu": {
           "count": 1,
-          "model": "nvidia.com/a100"
+          "model": "<gpu-resource-name>"
         },
         "network": {
           "enabled": false
@@ -55,33 +57,41 @@ description: 즉시 사용 가능한 Jupyter Lab, 인터랙티브 작업의 생�
         }
       },
       "image": {
-        "imageLink": "harbor.act.buaa.edu.cn/crater-images/nvidia-pytorch:24.08-py3",
+        "imageLink": "registry.example.com/your-org/jupyter-pytorch:24.08-py3",
         "archs": ["linux/amd64"]
       },
       "shell": "",
       "command": "",
-      "workingDir": "/home/liuxw24",
+      "workingDir": "/home/<username>",
       "ports": []
     },
     "volumeMounts": [
       {
         "type": 1,
-        "subPath": "liuxw24",
-        "mountPath": "/home/liuxw24"
+        "subPath": "user",
+        "mountPath": "/home/<username>"
       }
     ],
+    "tensorboardLogDir": "",
     "envs": [],
     "nodeSelector": {
       "enable": false,
       "mode": "include",
       "nodes": []
     },
-    "alertEnabled": true,
+    "alertEnabled": false,
     "cpuPinningEnabled": false,
     "forwards": []
   }
 }
 ```
+
+가져오기 후 제출하기 전에 현재 계정과 클러스터 환경에 맞게 아래 플레이스홀더를 교체하십시오:
+
+- `data.task.image.imageLink` 및 `archs`: 클러스터에서 가져올 수 있고 Jupyter Lab이 포함된 이미지 주소와 일치하는 아키텍처로 바꿉니다.
+- `data.task.resource.gpu.model`: 클러스터에서 제공하는 실제 GPU 자원 이름으로 바꿉니다(GPU를 사용하지 않으면 `gpu.count`를 `0`으로 설정하고 `model`을 제거).
+- `data.task.workingDir` 및 `data.volumeMounts[0].mountPath`: `<username>`을 본인의 Crater 사용자 이름으로 바꾸고(예: `/home/alice`) `subPath`는 논리 루트 `"user"`를 유지합니다.
+- `data.tensorboardLogDir`: 비워 두면 `/home/<username>/tensorboard-runs/<unique-job-name>`이 기본 사용되며, 직접 지정할 때는 절대 경로를 입력해야 합니다.
 
 제출된 작업이 성공적으로 실행되었음을 확인할 수 있습니다.
 

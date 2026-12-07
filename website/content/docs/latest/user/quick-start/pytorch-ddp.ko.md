@@ -25,20 +25,22 @@ Crater의 PyTorch 작업은 Volcano `pytorch` 플러그인(`--master=master --wo
 
 ## 주입되는 환경 변수
 
-[Volcano v1.13.0 `pytorch.go`](https://github.com/volcano-sh/volcano/blob/v1.13.0/pkg/controllers/job/plugins/distributed-framework/pytorch/pytorch.go) 기준으로 다음 환경 변수가 각 Pod에 주입됩니다.
+저장소 권장 배포 버전인 [Volcano v1.10.0 `pytorch.go`](https://github.com/volcano-sh/volcano/blob/v1.10.0/pkg/controllers/job/plugins/distributed-framework/pytorch/pytorch.go) 기준으로(핵심 환경 변수 동작은 v1.13.0과 동일) 다음 환경 변수가 각 Pod에 주입됩니다.
 
 | 변수명 | 설명 |
 | --- | --- |
 | `MASTER_ADDR` | `master` Pod의 DNS 주소 |
 | `MASTER_PORT` | `23456` |
-| `WORLD_SIZE` | `master + worker` 레플리카 총합(**Pod 수**이며, 항상 전체 GPU 프로세스 수를 의미하지는 않음) |
+| `WORLD_SIZE` | `master + worker` 레플리카 총합(**Pod 수**이며 전체 GPU 프로세스 수를 의미하지 않음) |
 | `RANK` | `master`는 `0`, `worker`는 `worker 인덱스 + 1` |
 
 Crater는 `LOCAL_RANK`를 자동 주입하지 않습니다. `torchrun`(`python -m torch.distributed.run`) 같은 런처가 Pod 내부 로컬 프로세스 랭크와 프로세스 기준 `WORLD_SIZE` / `LOCAL_RANK`를 생성합니다. Pod당 1개 프로세스를 실행하면 총 프로세스 수는 Pod 수와 같고, Pod당 `g`개(`--nproc-per-node=g`)를 실행하면 총 프로세스 수는 `Pod 수 × g`가 됩니다. 클러스터의 Volcano 버전이 다를 경우 실제 플러그인 동작을 확인하십시오.
 
 ## 시작 명령 예시
 
-Python과 PyTorch가 포함된 이미지를 사용하고, 마운트된 `/workspace/train.py`에 `torch.distributed` 초기화와 `DistributedDataParallel` / `DistributedSampler` 등이 구현되어 있다고 가정합니다. `master`와 `worker` 모두 작업 디렉터리를 `/workspace`로 설정하고 동일한 시작 명령을 입력합니다.
+Web 폼에서 `master`와 `worker`의 `workingDir` 및 `command` 기본값은 비어 있습니다. `command`를 지정하면 백엔드는 `root`(`RunAsUser: 0`) 권한으로 `[sh, -c, command]` 형태로 실행하며(`shell` 생략 시 기본값 `sh`), 비워 두면 이미지 기본 엔트리포인트가 유지됩니다.
+
+Python과 PyTorch가 포함된 이미지를 준비하고, 영구 마운트 경로 `/workspace/train.py`에 `torch.distributed` 초기화, `DistributedDataParallel`, `DistributedSampler`, 체크포인트 저장 로직을 구현한 뒤 `master`와 `worker` 모두 작업 디렉터리를 `/workspace`로 설정하고 동일한 시작 명령을 입력합니다.
 
 ```bash
 python -m torch.distributed.run \
@@ -48,11 +50,11 @@ python -m torch.distributed.run \
 ```
 
 - **Pod당 다중 GPU**: Pod당 `g`개 프로세스를 실행하려면 `--nproc-per-node=g`로 지정하고 Pod마다 최소 `g`개의 GPU를 할당하십시오. GPU 수를 `worker` 레플리카 수로 중복 계산하지 마십시오.
-- **예시 범위**: 위 예시는 실행 명령일 뿐 완전한 학습 코드가 아닙니다. 체크포인트는 반드시 영구 마운트 경로에 저장하십시오.
+- **검증 상태**: 시작 인자 확장, 폼 필드 및 Volcano `pytorch` 플러그인 환경 변수 규격은 검증되었으며, 클러스터에서 전체 분산 학습은 실행하지 않았습니다.
 
 ## 수명 주기 및 상태 확인
 
-`master`가 완료되면 전체 작업이 완료 처리되며, `master`가 실패하면 작업이 종료됩니다.
+`master`가 완료되면 전체 작업이 완료 처리되며, `master`가 실패하면 작업이 종료됩니다. 종료 전에 체크포인트와 출력을 영구 마운트 경로에 저장하십시오.
 
 CLI로 작업 상태, 이벤트, 로그 및 주입된 환경 변수를 확인할 수 있습니다.
 

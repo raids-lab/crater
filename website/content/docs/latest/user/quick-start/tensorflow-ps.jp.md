@@ -54,12 +54,14 @@ print("TF_CONFIG=" + os.environ["TF_CONFIG"], flush=True)
 runpy.run_path("/workspace/train.py", run_name="__main__")
 ```
 
-起動コマンドは `ps` ロールで `python /workspace/bootstrap.py ps`、`worker` ロールで `python /workspace/bootstrap.py worker` とします。
+起動コマンドは `ps` ロールで `python /workspace/bootstrap.py ps`、`worker` ロールで `python /workspace/bootstrap.py worker` とします。両ロールとも `workingDir` と `command` の初期値は未設定で、`command` 指定時はバックエンドが `root`（`RunAsUser: 0`）として `[sh, -c, command]` を実行します。
 
-## 学習コード互換性の注意
+## 学習コード互換性と TensorBoard の規約
 
 - 学習エントリーポイントは `ps` / `worker` 構成に対応した TensorFlow 分散学習を実装し、`TF_CONFIG` からクラスターのアドレスとロールを読み取る必要があります。
-- TensorFlow のバージョンや構成によっては、この 2 ロール形式（`ps` + `worker`）に含まれない `coordinator` タスクが必要な場合があります。このトポロジに適合する学習コードを選択してください（専用の coordinator が必要なプロトコルでは個別のジョブ定義が必要になることがあります）。
+- TensorBoard でグローバル指標を出力する場合は、`worker-0`（`TF_CONFIG` で `task.type == "worker"` かつ `task.index == 0`）を chief として `TENSORBOARD_LOGDIR` へ書き込み、`ps` や他の worker との重複書き込みを避けてください。
+- TensorFlow のバージョンや構成によっては、この 2 ロール形式（`ps` + `worker`）に含まれない `coordinator` タスクが必要な場合があります。このトポロジに適合する学習コードを選択するか、専用の coordinator が必要な場合は別途ジョブ定義を用意してください。
+- **検証状態**: `bootstrap.py` の `TF_CONFIG` 生成処理、フォーム項目、およびバックエンドの `env`/`svc` プラグイン仕様は検証済みです（クラスタ上での TensorFlow 訓練は未実行）。
 
 ## ライフサイクルと確認
 

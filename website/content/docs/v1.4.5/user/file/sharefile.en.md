@@ -1,39 +1,49 @@
 ---
 title: Share Files
-description: Documentation for ShareFile
+description: Learn how to create, share, browse, and mount shared files, including read/write and deletion rules
 icon: HomeIcon
 ---
 
 # Share Files
 
-## What is Share Files
+## What Are Share Files
 
-Share Files allows users to share files that they can read with others, allowing others to read and write.
+A Share File is a registered resource pointing to a path in shared storage so you can share files or directories with specific users or accounts and mount them in jobs.
 
-## Difference between Dataset/Model and Share Files
+## Differences from Datasets/Models and Read/Write Rules
 
-Datasets/Models mainly provide a type of read-only file. In the future, we will provide the option to move datasets/models into a read-only shared folder and use corresponding technologies to accelerate the datasets/models, thus improving training efficiency. Share Files mainly provide the functionality of sharing personal files with others and allowing others to read and write. If you need to read and write files in the public space, please contact the administrator.
+Datasets, models, and shared files use the same registration and mount mechanism, differing in their default editability and typical usage:
 
-## Where to View Share Files
+- **Default setting**: Creating a **Share File** in the Web UI marks it as **Editable** (`editable: true`) by default, whereas creating a **Dataset** or **Model** marks it as **Read-only** (`editable: false`) by default.
+- **Mount access depends on the resource flag, not the type alone**: Whether a mounted resource is writable in a job depends on its `editable` flag (shown as **Editable** or **Read-only** under the resource title in its detail page), rather than being unconditionally writable just because it is a Share File. Via the API, a Share File can be created as read-only (`editable: false`), and a dataset or model can be created as editable.
+- **Web browsing vs. writes**: In the **Files** tab on a Share File's detail page, authorized users can browse files and copy the logical mount path; direct upload or deletion is not performed in the detail view. To modify files, mount an **Editable** Share File in a job, or edit the underlying path in [File System](./file.md) if you have `RW` permission on that space.
 
-Under `Data Management - Share Files`, you can view shared files. The datasets displayed here include files created by the user, files shared with the individual, and files shared with the account.
+## Viewing and Managing Share Files
+
+Under **Data Management - Share Files**, you can view shared files created by you, shared directly with you, or shared with your current account.
 
 ![sharefile](./img/sharefile.webp)
 
-Each shared file will have some basic description, and on the right side, there are four buttons: Delete, Personal Share, Account Share, and Rename. These operations can only be used by the dataset creator.
+On the detail page, the creator and platform administrators see four actions in the top-right corner: **Edit** (update name, description, path, etc.), **User Share**, **Account Share**, and **Delete**.
 
 ![image-sharefiledetail](./img/sharefiledetail.webp)
 
-## How to Create a Share File
+### Cancel Share vs. Delete Record vs. Delete Data
 
-There is a Create Share File button in the top-left corner of the dataset page. Click it, then fill in the name, description, and select the folder location to create it.
+- **Cancel share**: Removing a user or account under the **User Shares** or **Account Shares** tab revokes access for that user or account only; both the Share File record and the underlying storage files remain intact.
+- **Delete record**: Using the delete button on the detail page removes the Share File registration and all sharing links, **without deleting the underlying files in shared storage**.
+- **Delete actual data**: To delete the underlying files or folders from storage, go to **Data Management - File System** (requires `RW` permission on that space).
+
+## Creating a Share File
+
+Select **Create Share File** in the top-left corner of the Share Files page, enter a name and description, and select the target file or folder.
 
 ![image-sharefilecreate](./img/sharefilecreate.webp)
 
-The name of the created shared folder cannot be the same. When selecting the folder, it will automatically pop up the files in the personal and current account spaces that you can read and write, and then you can select them.
+The path picker displays visible directories across your public, personal, and current account spaces (it is not limited to writable paths; built-in public collection roots such as `public`, `public/Models`, and `public/Datasets` are blocked by the path policy). Share Files created in the Web UI are not public to all users by default; grant access after creation via **User Share** or **Account Share**.
 
-## How to Use Share Files
+## Mounting Share Files
 
-On the new job page, there is a data mounting box on the right. After adding data mounting, you can search and select the corresponding shared file, then mount it into the container.
+On the new job page, add a mount in the **Data Mounts** panel on the right, switch to the dataset/shared-resource tab, search for the Share File, and mount it into the container.
 
 ![alt text](./img/mount.webp)

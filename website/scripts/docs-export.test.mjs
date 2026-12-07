@@ -63,7 +63,14 @@ test('historical links, Chart components, commands, tables, callouts and diagram
     const chart = read(`llms/zh/${version}/admin/chart.md`);
     assert.ok(chart.includes(`https://github.com/raids-lab/crater/tree/${version}/charts/crater`));
     assert.ok(chart.includes(`Chart ${version.slice(1)}`));
-    assert.ok(chart.includes('| backendConfig.port'));
+    const tables = parser.parse(chart).children.filter((node) => node.type === 'table');
+    const portRow = tables.flatMap((table) => table.children).find((row) =>
+      row.children[0].children.some((node) => node.value === 'backendConfig.port'),
+    );
+    assert.ok(portRow, `${version}: Chart parameter table preserved`);
+    assert.ok(portRow.children.some((cell) =>
+      cell.children.some((node) => node.value?.includes(':8088')),
+    ), `${version}: Chart port default preserved`);
     const quickStart = read(`llms/en/${version}/admin/quick-start.md`);
     assert.ok(quickStart.includes(`--version ${version.slice(1)}`));
     assert.match(quickStart, /```(?:bash|sh)/);

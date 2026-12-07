@@ -13,14 +13,14 @@ description: 提供可快速复现的作业创建方式
 
 ![image-20250528111753509](./assets/jobtempalte.webp)
 
-在创建时，可以通过通过写入 markdown 文档，为作业模板添加更详细的使用说明，使用说明会在该作业模板的左下方出现
+在创建时，可以通过写入 markdown 文档，为作业模板添加更详细的使用说明，使用说明会在该作业模板的左下方出现
 ![image-20250528111900417](./assets/jobtemplateintroduction.webp)
 
 ![image-20250528112137032](./assets/jobtemplateintroshow.webp)
 
 ## 作业模板更新和删除
 
-作业模板只能由创建者进行更行或者删除，创建者可通过筛选框选择自己创建的作业模板进行更新或删除。
+作业模板只能由创建者进行更新或者删除，创建者可通过筛选框选择自己创建的作业模板进行更新或删除。
 
 ![image-20250528114420132](./assets/jobtemplateselect.webp)
 
@@ -36,3 +36,9 @@ description: 提供可快速复现的作业创建方式
 ![image-20250528115052427](./assets/jobtemplateoperator.webp)
 
 ![image-20250528115231577](./assets/jobtemplatedelete.webp)
+
+## 配置导入导出与复现建议
+
+- **格式与版本迁移**：导入导出 JSON 使用 `{version, type, data}` 结构，其中 `version` 指**表单格式版本**（本版本标准作业表单为 `20261103`），而非 Crater 软件或文档版本号。导入时会校验 `type` 并依次执行版本迁移（兼容节点选择结构、已移除的 `scheduleType`、`tensorboardLogDir` 与 `sysAdminEnabled` 重置）。若 `type` 不匹配或缺少迁移路径会报错，此时请使用对应作业类型的表单或通过当前表单重新配置后再导出，切勿手动修改 `version` 字段。
+- **导入后核对**：导入仅负责回填表单，并会将 `sysAdminEnabled` 重置为 `false`（导入模板不保留特权模式）。提交前请逐项核对当前账户（调度队列）、镜像、资源规格、节点限制、存储挂载（例如个人逻辑根目录 `subPath: "user"`）、`tensorboardLogDir` 与环境变量。
+- **模板边界与复现**：模板保存表单配置，其中包含已填写的环境变量；分享前请移除敏感值。镜像内容和数据集文件需要另外提供。若需长期复现实验，除模板外还应记录代码版本（commit）、容器镜像 digest、数据集版本、资源规格与输出路径，并确保协作者具备相应镜像与存储访问权限。

@@ -15,6 +15,7 @@ related:
   - ./batchprocess.md
   - ./pytorch-ddp.md
   - ./tensorflow-ps.md
+  - ./job-lifecycle.md
   - ../toolbox/tensorboard-panels.md
   - ../toolbox/external-access/ingress-rule.md
 ---
@@ -45,7 +46,7 @@ related:
 
 目标节点控制默认关闭。开启后，所选节点列表会转换为基于 `kubernetes.io/hostname` 的强制亲和性约束（`In` 白名单或 `NotIn` 黑名单），开启时节点列表不能为空。
 
-目标节点控制不会绕过资源规格、GPU 型号、镜像架构或账户配额限制；条件冲突时作业会停留在排队或 Pending 状态。排查时可先查看作业列表、排队状态与事件（`crater job ls`、`crater job queue --mine`、`crater job events JOB`），再检查镜像与 Pod 日志。
+目标节点控制不会绕过资源规格、GPU 型号、镜像架构或账户配额限制。如果作业在提交阶段触发准入失败（如资源可放置性检查不通过）、单作业申请量超过用户在当前调度队列的资源上限，或存储配额校验失败，系统会**直接拒绝创建作业**；通过提交校验进入队列的作业，若节点或资源暂不满足，才会处于排队或 `Pending` 状态。调度与状态排查详见[作业生命周期](./job-lifecycle.md)，也可通过 CLI 查看作业列表、排队状态与事件（`crater job ls`、`crater job queue --mine`、`crater job events JOB`），再检查镜像与 Pod 日志。
 
 ## 账户与调度队列
 
@@ -53,22 +54,30 @@ Crater 中的**账户（Account）**指调度队列和计费归属上下文，�
 
 ## 环境变量与 TensorBoard 日志目录
 
-- **普通环境变量（`envs`）**：Web 表单中键值均不能为空，默认为空列表 `[]`；在分布式作业中会在所有角色间共享。示例：`OMP_NUM_THREADS=4`。
-- **字面量语义**：表单中的环境变量按字面字符串写入容器，不会在提交时展开；变量展开需要由容器内的 shell 在运行时完成。不要在共享模板中写入个人密钥或 Token。
-- **系统保留字段**：平台注入身份变量 `NB_USER`、`NB_UID`、`NB_GID`；PyTorch 插件注入 `MASTER_ADDR`、`MASTER_PORT`、`RANK`、`WORLD_SIZE`。请勿在自定义环境变量中覆盖。
-- **TensorBoard 目录**：请使用专用字段 `tensorboardLogDir` 指定日志目录，后端会注入 `TENSORBOARD_LOGDIR` 并解析相对路径；创建与查看规则见 [TensorBoard 面板](../toolbox/tensorboard-panels.md)。
+- **普通环境变量（`envs`）**：Web 表单中键值均不能为空，默认为空列表 `[]`；在分布式作业中会在所有角色间共享。
+- **变量引用与顺序语义**：`envs` 会写入容器 Pod 的 `env` 列表。Kubernetes 支持在 `env[].value` 中使用 `$(VAR_NAME)` 引用**此前已定义**的环境变量（依赖排列顺序）；容器启动命令由 shell 执行时使用 `$VAR_NAME` 进行运行时展开。例如，先定义 `TRAIN_ROOT=/workspace`，再在其后定义 `OUTPUT_DIR=$(TRAIN_ROOT)/output`，容器内 `OUTPUT_DIR` 会展开为 `/workspace/output`。不要在共享模板中写入个人密钥或 Token。
+- **系统保留字段**：后端 `GenerateEnvs` 会在用户自定义 `envs` 列表**之后**追加身份变量 `NB_USER`、`NB_GID`、`NB_UID`，因此用户列表中靠前的环境变量不能通过 `$(NB_USER)` 引用身份变量。PyTorch 插件会为 Pod 注入 `MASTER_ADDR`、`MASTER_PORT`、`RANK`、`WORLD_SIZE`。请勿在自定义环境变量中覆盖这些保留变量。
+- **TensorBoard 目录**：Web 表单提供专用的 `tensorboardLogDir` 字段（须填写绝对路径或留空）。留空时，前端会自动生成默认路径并写入 `envs` 的 `TENSORBOARD_LOGDIR`：WebIDE 为 `/home/<用户名>/workspace/tensorboard-runs/__CRATER_JOB_NAME__`，其余作业（Jupyter、自定义、PyTorch DDP、TensorFlow PS）为 `/home/<用户名>/tensorboard-runs/__CRATER_JOB_NAME__`。后端仅负责将 `__CRATER_JOB_NAME__` 替换为实际生成的唯一作业名，**不会解析相对路径**。CLI 与 API 没有独立的 `tensorboardLogDir` 字段，需直接通过 `envs` 提交 `TENSORBOARD_LOGDIR`。训练代码必须向该目录写入真实 event 文件；修改存储挂载后，请核对日志路径仍位于持久化挂载目录内。创建与查看规则见 [TensorBoard 面板](../toolbox/tensorboard-panels.md)。
 
 ## Shell、启动命令与工作目录
 
 | 作业入口 | 默认 `shell` | 默认 `workingDir` | 默认 `command` |
 | --- | --- | --- | --- |
 | Web 单机自定义（Custom） | `/crater-start.sh` | `/home/<用户名>` | 空（保留镜像默认启动命令） |
-| CLI `crater job create custom` | `sh` | `/workspace` | 空（不继承 Web 默认值） |
+| CLI `crater job create custom` | `sh` | `/workspace` | 空（继承镜像默认命令） |
 | Web 分布式（PyTorch / TensorFlow） | 未设置（有命令时后端默认 `sh`） | 未设置 | 未设置 |
 
-- **执行规则**：当 `command` 非空时，容器按 `[shell, -c, command]` 启动；若提交时省略 `shell`，后端默认使用 `sh`。当 `command` 为空时，保留容器镜像自身的启动命令。
-- **启动包装脚本**：`/crater-start.sh` 是平台挂载的启动包装脚本，并非所有作业都会使用它；自定义镜像若需配合平台启动流程，须自行具备所需的 shell、基础工具与用户环境支持。
-- **命令示例与分隔符**：假设将个人目录 `user/project` 挂载到 `/workspace`，并将工作目录设为 `/workspace`，启动命令可直接写为：
+Web 单机自定义表单的 **Shell** 下拉选项与执行身份对应关系如下：
+
+| 界面显示名称 | 提交值（`shell`） | 容器内执行身份 | 说明 |
+| --- | --- | --- | --- |
+| `bash`（`普通用户` 标签，默认） | `/crater-start.sh` | `NB_USER` | 通过启动包装脚本切换至普通用户，按 `/bin/zsh`、`/bin/bash`、`/bin/sh` 顺序选择可用 shell |
+| `bash`（`ROOT 用户` 标签） | `bash` | `root`（`RunAsUser: 0`） | 直接以 `["bash", "-c", command]` 执行 |
+| `sh`（`ROOT 用户` 标签） | `sh` | `root`（`RunAsUser: 0`） | 直接以 `["sh", "-c", command]` 执行 |
+
+- **执行规则**：容器默认以 `RunAsUser: 0` / `RunAsGroup: 0` 创建。当 `command` 非空时，容器按 `[shell, -c, command]` 启动；若提交时省略 `shell`，后端默认使用 `sh`。当 `command` 为空时，沿用容器镜像自身的 `ENTRYPOINT` / `CMD`。
+- **启动包装脚本**：Web 单机自定义作业选择普通用户模式时，通过平台挂载的 `/crater-start.sh` 准备 `NB_USER` 环境并执行命令，其镜像须具备 `/bin/bash`、`groupadd`/`useradd`、`sudo` 及目标 shell。选择 ROOT 用户、分布式作业或使用 CLI 默认参数时，容器直接运行对应 shell。
+- **命令示例与分隔符**：在 Web **启动命令** 输入框中请直接填写命令文本，不要将整段输入套上外层引号。假设将个人目录 `user/project` 挂载到 `/workspace`，并将工作目录设为 `/workspace`，启动命令可直接写为：
 
 ```bash
 python train.py --output-dir /workspace/output
@@ -78,11 +87,19 @@ python train.py --output-dir /workspace/output
 
 ## 存储挂载
 
-Web 表单默认将用户个人空间挂载到 `/home/<用户名>`。挂载路径必须为绝对路径，不能包含 `..` 或 `//`，不能挂载到 `/`，且规范化后的容器内挂载点不能重复。
+不同作业入口的默认挂载与工作目录不同，最终持久化范围**以作业实际生效的挂载路径为准**：
+
+| 作业类型 | 默认存储挂载（`subPath` -> 容器路径） | 默认 `workingDir` | 说明 |
+| --- | --- | --- | --- |
+| WebIDE | `user` -> `/home/<用户名>/workspace`<br/>`user/.ssh` -> `/home/<用户名>/.ssh` | `/home/<用户名>` | `HOME` 根目录 `/home/<用户名>` 本身未整体挂载，持久化需写入 `workspace` 等挂载目录 |
+| Jupyter / 单机自定义（Custom） | `user` -> `/home/<用户名>` | `/home/<用户名>` | 整个个人空间挂载到用户主目录 |
+| PyTorch DDP / TensorFlow PS | `user` -> `/home/<用户名>` | 未设置 | 各角色共享该挂载，可按需调整挂载与工作目录 |
+
+挂载路径必须为绝对路径，不能包含 `..` 或 `//`，不能挂载到 `/`（根目录），且规范化后的容器内挂载点不能重复。
 
 - **挂载类型**：工作区目录挂载（`type: 1`，按 `subPath` 挂载）与数据集挂载（`type: 2`，按数据集 ID 挂载）。共享目录的访问与写入权限由平台统一校验。
-- **数据持久性**：只有写入持久化挂载路径的数据才会在作业结束或删除后保留。容器根文件系统不会自动持久化，镜像新层或 `/tmp` 等容器临时文件也不会自动同步到共享存储。
-- **配额校验**：不配置任何存储挂载时，系统会跳过存储配额检查；配置了存储挂载时，配额超限或查询失败会阻止作业提交。
+- **数据持久性**：只有写入持久化挂载路径的数据才会在作业结束或删除后保留。容器根文件系统以及未挂载路径（例如未挂载 `HOME` 根目录时的 `/home/<用户名>` 顶层文件或 `/tmp`）中的数据均不会自动保留。
+- **配额校验**：仅当集群启用存储配额检查且作业配置了至少一条存储挂载时，后端才校验个人存储配额；未启用配额或挂载列表为空时跳过检查。校验失败或已超额会阻止作业创建。
 
 ## 端口转发与外部访问
 

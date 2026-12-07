@@ -138,9 +138,9 @@ def main():
         transforms.ToTensor(),
         transforms.Normalize((0.1307,), (0.3081,))
         ])
-    dataset1 = datasets.MNIST('../data', train=True, download=True,
+    dataset1 = datasets.MNIST('./data', train=True, download=True,
                        transform=transform)
-    dataset2 = datasets.MNIST('../data', train=False,
+    dataset2 = datasets.MNIST('./data', train=False,
                        transform=transform)
     train_loader = torch.utils.data.DataLoader(dataset1,**train_kwargs)
     test_loader = torch.utils.data.DataLoader(dataset2, **test_kwargs)
@@ -186,48 +186,56 @@ Select the custom single-machine batch job in the batch job.
 
 For shared rules covering resources, images, node control, environment variables, startup commands, and mounts, see the [Job Configuration Reference](./job-configuration.md). For multi-node distributed jobs, see [PyTorch DDP](./pytorch-ddp.md) or [TensorFlow PS](./tensorflow-ps.md).
 
+This example targets GPU training (`torch.cuda.is_available()`), so allocate `1` available GPU from your cluster along with matching CPU and memory (for example, `4` CPUs and `8` GiB memory).
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### Container Image Selection
 
-You can choose a public image or your own image. The introduction of public images and how to create your own image is described in the relevant documentation.
+You can choose a public image or your own GPU image (with PyTorch, `torchvision`, and a CUDA runtime compatible with the cluster driver installed). See the image documentation for details on public and custom images.
+
+### Data Mounting and Working Directory
+
+By default, the Custom form sets **Working Directory** (`workingDir`) to `/home/<username>`, mounts your personal workspace `user` at `/home/<username>`, and sets **Shell** to `/crater-start.sh` (running as regular user `NB_USER`).
+
+To use `/mnt/mnist` as a custom mount example:
+
+1. Under **Data Mounting**, adjust or add a workspace mount mapping `user/mnist` to `/mnt/mnist`.
+2. Set **Working Directory** (`workingDir`) to `/mnt/mnist` so it matches the mount path.
+
+In `train.py`, `datasets.MNIST('./data', ...)` reads and writes under `/mnt/mnist/data` (mapped to `user/mnist/data`) when `workingDir` is `/mnt/mnist`, keeping both the dataset and the saved weights (`mnist_cnn.pt`) inside the same persistent mount. Running with `download=True` for the first time requires container access to the MNIST download source; in offline or restricted environments, prepare the complete MNIST directory under `user/mnist/data` (`/mnt/mnist/data` inside the container) in advance.
+
+Personal storage quota is checked only when storage quota is enabled on the cluster and at least one mount is configured. If your job does not require shared storage, remove all file-directory and dataset mounts to skip the quota check and proceed with other creation checks. When mounts are present, exceeded quota or a quota/usage query failure blocks creation and prompts you to retry later or remove all mounts. Before removing mounts, confirm that your image, startup command, and working directory do not depend on those files, and arrange another output destination.
+
+![mount](./assets/mount.webp)
+
+After mounting `user/mnist` to `/mnt/mnist`, your job accesses the directory at `/mnt/mnist`:
+
+![filemount](./assets/filemount.webp)
+
+Dataset mounting similarly mounts a dataset directory under a container path (such as `/mnt/`):
+
+![datasetmount](./assets/datasetmount.webp)
+
+![opendataset](./assets/opendataset.webp)
 
 ### Startup Command
 
 #### Example Command
 
 ```bash
-cd /mnt/mnist;
-python train.py
+cd /mnt/mnist && python train.py
 ```
 
-1. Open the /mnt/mnist folder
-2. Run train.py with Python
+1. Change into `/mnt/mnist` and proceed only if the directory exists
+2. Run `train.py` with `python` (if `workingDir` is already set to `/mnt/mnist`, `python train.py` alone is sufficient)
 
 #### Notes
 
-- Ensure that commands are separated by `;` so that they are executed sequentially in the same shell session.
-- If the command contains special characters or spaces, it is recommended to enclose the entire command string in quotes to avoid parsing errors.
+- Use `&&` between steps so execution stops immediately if `cd /mnt/mnist` fails rather than running `python train.py` in the wrong directory; `;` continues even after a failed command.
+- Enter raw shell commands in the Web **Startup Command** box and **do not wrap the entire input string in outer quotes** (the backend passes the string directly as `-c` in `[shell, -c, command]`). Quote only individual arguments containing spaces, such as `--data-dir "/mnt/my data"`.
 
-By doing this, you can override the default startup command of the image and execute multi-line commands when starting the container.
-
-### Data Mounting
-
-The initial state is to mount the entire user file system. Generally, the file system and dataset are mounted to the /mnt/ folder.
-
-If your job does not require shared storage, you can remove all file-directory and dataset mounts before submitting it. Jobs without storage mounts skip the storage quota check and continue with other creation checks even if the personal directory is full or the quota query fails. For jobs with mounts, a quota or usage query failure prevents creation and suggests retrying later or removing all mounts; it does not necessarily mean that the Ceph cluster has failed. Before removing mounts, ensure that the image, startup command, and working directory do not depend on those files, and arrange another way to save outputs. Temporary container files are not automatically saved to shared storage.
-
-![mount](./assets/mount.webp)
-
-For example, to import the mnist folder from the user space, you can use the cd /mnt/mnist; command to access this folder.
-
-![filemount](./assets/filemount.webp)
-
-Similarly to the folder, the dataset mounting actually mounts the entire folder containing the dataset to the /mnt/ folder, as shown below.
-
-![datasetmount](./assets/datasetmount.webp)
-
-![opendataset](./assets/opendataset.webp)
+This overrides the image's default startup command when launching the container and supports multi-line commands.
 
 ## Check Job Status
 
@@ -269,6 +277,8 @@ A relative path such as `torch.save(model.state_dict(), "mnist_cnn.pt")` writes 
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
 
-In this example, `/mnt/mnist` is mounted to the user source directory and the startup command changes into `/mnt/mnist` (`cwd`), so `mnist_cnn.pt` persists in that source directory. Writing to `/tmp` or the container root filesystem does not persist.
+In this example, `/mnt/mnist` is mounted to the `user/mnist` source directory and both `workingDir` and the startup command target `/mnt/mnist`, so `mnist_cnn.pt` persists in that source directory. Writing to `/tmp` or the container root filesystem does not persist.
 
 ![jobsave](./assets/jobsave.webp)
+
+> **Verification status**: Script syntax, `cd &&` startup behavior, and the form/backend mount contract are verified; full GPU training has not been executed.

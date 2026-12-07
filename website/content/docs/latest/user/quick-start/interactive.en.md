@@ -25,27 +25,29 @@ On the **"New Jupyter Lab"** page, you can **set various configurations for inte
 
 For detailed rules and defaults covering resources, image architecture, node control, environment variables, startup commands, storage mounts, and port forwarding, see the [Job Configuration Reference](./job-configuration.md).
 
-If your job does not require shared storage, you can remove all file-directory and dataset mounts before submitting it. Jobs without storage mounts skip the storage quota check and continue with other creation checks even if the personal directory is full or the quota query fails. For jobs with mounts, a quota or usage query failure prevents creation and suggests retrying later or removing all mounts; it does not necessarily mean that the Ceph cluster has failed. Before removing mounts, ensure that the image, startup command, and working directory do not depend on those files, and arrange another way to save outputs. Temporary container files are not automatically saved to shared storage.
+- **Default mounts and persistence**: Jupyter Lab mounts personal workspace `user` at `/home/<username>` by default (matching its default `workingDir`). Web IDE mounts `user` at `/home/<username>/workspace` and `user/.ssh` at `/home/<username>/.ssh` by default (the `HOME` root `/home/<username>` itself is not mounted as a whole). Persistence always follows the actual configured mount paths; temporary container files are not synced back to shared storage.
+- **Storage quota checks**: Personal storage quota is checked only when storage quota is enabled on the cluster and the job includes at least one storage mount. Removing all directory and dataset mounts skips the quota check and proceeds with other submission checks. When mounts are present, exceeded quota or a quota/usage query failure blocks creation and prompts you to retry later or remove all mounts. Before removing mounts, verify that your image, startup command, and working directory do not rely on those files, and arrange another output destination.
 
 ![](./images/inter/settings.webp)
 
-Various settings for interactive jobs can be done by **importing a configuration file**. Jobs that have already been set up can also be **exported as a configuration file**, as shown in the following example:
+You can **import a configuration file** into the interactive job form or **export a configuration file** from configured settings. Below is a Jupyter import example for the current form schema (`20261103`):
 
 ```json
 {
-  "version": "20260922",
+  "version": "20261103",
   "type": "jupyter",
   "data": {
-    "jobName": "DL-bench-test",
+    "jobName": "jupyter-demo",
+    "sysAdminEnabled": false,
     "task": {
       "taskName": "training",
       "replicas": 1,
       "resource": {
-        "cpu": 2,
+        "cpu": 4,
         "memory": 8,
         "gpu": {
           "count": 1,
-          "model": "nvidia.com/a100"
+          "model": "<gpu-resource-name>"
         },
         "network": {
           "enabled": false
@@ -55,33 +57,41 @@ Various settings for interactive jobs can be done by **importing a configuration
         }
       },
       "image": {
-        "imageLink": "harbor.act.buaa.edu.cn/crater-images/nvidia-pytorch:24.08-py3",
+        "imageLink": "registry.example.com/your-org/jupyter-pytorch:24.08-py3",
         "archs": ["linux/amd64"]
       },
       "shell": "",
       "command": "",
-      "workingDir": "/home/liuxw24",
+      "workingDir": "/home/<username>",
       "ports": []
     },
     "volumeMounts": [
       {
         "type": 1,
-        "subPath": "liuxw24",
-        "mountPath": "/home/liuxw24"
+        "subPath": "user",
+        "mountPath": "/home/<username>"
       }
     ],
+    "tensorboardLogDir": "",
     "envs": [],
     "nodeSelector": {
       "enable": false,
       "mode": "include",
       "nodes": []
     },
-    "alertEnabled": true,
+    "alertEnabled": false,
     "cpuPinningEnabled": false,
     "forwards": []
   }
 }
 ```
+
+After importing and before submitting, replace the placeholders to match your account and cluster:
+
+- `data.task.image.imageLink` and `archs`: Replace with an accessible image that provides Jupyter Lab and its matching architectures.
+- `data.task.resource.gpu.model`: Replace with an available GPU resource name advertised by your cluster (or set `gpu.count` to `0` and omit `model` for CPU-only jobs).
+- `data.task.workingDir` and `data.volumeMounts[0].mountPath`: Replace `<username>` with your Crater username (for example, `/home/alice`), keeping `subPath` as the logical root `"user"`.
+- `data.tensorboardLogDir`: Leave empty for `/home/<username>/tensorboard-runs/<unique-job-name>`, or enter an absolute path.
 
 You can see that the submitted job has successfully started.
 

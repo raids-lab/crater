@@ -65,6 +65,9 @@ jobs:
       - name: Build website
         run: pnpm build
 
+      - name: Test exported documentation
+        run: pnpm test:docs:export
+
       # 6. Check for non-WEBP images in the pull request
       - name: Check for Non-WEBP Images in PR
         run: |

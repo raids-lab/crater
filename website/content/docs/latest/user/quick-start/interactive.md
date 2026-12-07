@@ -25,27 +25,29 @@ description: 开箱即用的 Jupyter Lab，交互式作业的创建和管理等�
 
 关于资源配额、镜像架构、节点控制、环境变量、启动命令、存储挂载与端口转发等通用字段的详细规则与默认值，参见[作业配置参考](./job-configuration.md)。
 
-如果作业不依赖共享存储，可以删除全部文件目录和数据集挂载后提交。无存储挂载的作业跳过存储配额检查，即使个人目录已满或配额查询失败也可继续其他创建校验。有挂载时，配额或用量查询失败会阻止创建，并提示稍后重试或移除全部挂载；这不一定表示 Ceph 集群故障。取消挂载前，请确认镜像、启动命令和工作目录不依赖这些文件，并为输出安排其他保存方式，容器临时文件不会自动保存到共享存储。
+- **默认存储挂载与持久化范围**：Jupyter Lab 默认将个人空间 `user` 挂载到 `/home/<用户名>`（与默认工作目录一致）；Web IDE 默认将 `user` 挂载到 `/home/<用户名>/workspace`、将 `user/.ssh` 挂载到 `/home/<用户名>/.ssh`（`HOME` 根目录 `/home/<用户名>` 本身未整体挂载）。最终持久化以实际生效的挂载路径为准，容器临时文件不会自动保存到共享存储。
+- **存储配额检查条件**：仅当集群启用存储配额且作业配置了存储挂载时，后端才会校验个人空间配额；删除全部文件目录和数据集挂载后，作业会跳过存储配额检查并继续其他创建校验。配置了挂载且配额超额或用量查询失败时，系统会阻止创建并提示稍后重试或移除全部挂载。取消挂载前，请确认镜像、启动命令和工作目录不依赖这些文件，并为输出安排其他保存方式。
 
 ![](./images/inter/settings.webp)
 
-交互式作业各项设置可采用**导入配置文件**进行，已经设置完成的作业也可以**导出配置文件**，示例如下：
+交互式作业各项设置可采用**导入配置文件**进行，已经设置完成的作业也可以**导出配置文件**，以下为当前表单版本（`20261103`）的 Jupyter 导入示例：
 
 ```json
 {
-  "version": "20260922",
+  "version": "20261103",
   "type": "jupyter",
   "data": {
-    "jobName": "DL-bench-test",
+    "jobName": "jupyter-demo",
+    "sysAdminEnabled": false,
     "task": {
       "taskName": "training",
       "replicas": 1,
       "resource": {
-        "cpu": 2,
+        "cpu": 4,
         "memory": 8,
         "gpu": {
           "count": 1,
-          "model": "nvidia.com/a100"
+          "model": "<gpu-resource-name>"
         },
         "network": {
           "enabled": false
@@ -55,33 +57,41 @@ description: 开箱即用的 Jupyter Lab，交互式作业的创建和管理等�
         }
       },
       "image": {
-        "imageLink": "harbor.act.buaa.edu.cn/crater-images/nvidia-pytorch:24.08-py3",
+        "imageLink": "registry.example.com/your-org/jupyter-pytorch:24.08-py3",
         "archs": ["linux/amd64"]
       },
       "shell": "",
       "command": "",
-      "workingDir": "/home/liuxw24",
+      "workingDir": "/home/<username>",
       "ports": []
     },
     "volumeMounts": [
       {
         "type": 1,
-        "subPath": "liuxw24",
-        "mountPath": "/home/liuxw24"
+        "subPath": "user",
+        "mountPath": "/home/<username>"
       }
     ],
+    "tensorboardLogDir": "",
     "envs": [],
     "nodeSelector": {
       "enable": false,
       "mode": "include",
       "nodes": []
     },
-    "alertEnabled": true,
+    "alertEnabled": false,
     "cpuPinningEnabled": false,
     "forwards": []
   }
 }
 ```
+
+导入后提交前，请按当前账户和集群实际情况替换上述示例中的占位符：
+
+- `data.task.image.imageLink` 与 `archs`：替换为目标集群可拉取且包含 Jupyter Lab 的镜像地址与匹配架构。
+- `data.task.resource.gpu.model`：替换为集群实际可用的加速卡资源名（不使用加速卡时将 `gpu.count` 设为 `0` 并移除 `model`）。
+- `data.task.workingDir` 与 `data.volumeMounts[0].mountPath`：将 `<username>` 替换为你的 Crater 用户名（例如 `/home/alice`），保持 `subPath` 为逻辑根目录 `"user"`。
+- `data.tensorboardLogDir`：留空时默认使用 `/home/<用户名>/tensorboard-runs/<唯一作业名>`，自定义时须填写绝对路径。
 
 可以看到提交的作业已经成功运行。
 

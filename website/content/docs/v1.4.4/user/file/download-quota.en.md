@@ -7,7 +7,7 @@ description: Understand download quotas, public-resource reuse, pause, retry, an
 
 Administrators can configure two per-user limits: the number of tasks that are pending or downloading at the same time, and the number of successful downloads in a rolling time window. Creating a Kubernetes download Job reserves a rolling-window slot immediately so users cannot submit an unbounded number of tasks while earlier downloads are still running.
 
-Creating a new download, retrying a failed task, and resuming a paused task all check the quota of the user performing the action. A successful task starts consuming the rolling window from its actual completion time. A failed, paused, deleted, or unsuccessfully submitted Job releases its reservation and does not count as a successful download.
+Creating a new download, retrying a failed task, and resuming a paused task all check the quota of the user performing the action. A successful task starts consuming the rolling window from its actual completion time. A failed, paused, deleted (admin-only; removes the task record and stops any active download Job without deleting stored files), or unsuccessfully submitted Job releases its reservation and does not count as a successful download.
 
 ## Reusing public resources
 

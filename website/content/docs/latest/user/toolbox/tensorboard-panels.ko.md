@@ -9,9 +9,14 @@ Crater에서는 개인 디렉터리 또는 기존 작업의 로그로 TensorBoar
 
 ## 로그 기록
 
-단일 노드, Jupyter, WebIDE, PyTorch DDP 및 TensorFlow PS 작업 양식에서 `TENSORBOARD_LOGDIR`을 설정할 수 있습니다. 기본값은 작업 생성 후 백엔드에서 `/home/<user>/tensorboard-runs/<unique-job-name>`으로 해석되므로 표시 이름이 같은 작업도 로그 디렉터리를 공유하지 않습니다. 사용자 지정 디렉터리는 절대 경로여야 합니다.
+Web 폼에서 단일 노드 사용자 정의, Jupyter, WebIDE, PyTorch DDP 또는 TensorFlow PS 작업을 생성할 때 `tensorboardLogDir` 필드(절대 경로 또는 빈 값)를 설정할 수 있습니다. 제출 시 프론트엔드가 이 값을 `envs`의 `TENSORBOARD_LOGDIR` 환경 변수로 기록합니다.
 
-TensorFlow PS 템플릿은 여러 worker가 같은 이벤트를 중복 기록하지 않도록 기본적으로 worker-0(chief)이 summary를 기록합니다.
+- **WebIDE 기본값**: `/home/<user>/workspace/tensorboard-runs/<unique-job-name>`(WebIDE 기본 마운트 `/home/<user>/workspace` 기준).
+- **사용자 정의, Jupyter, PyTorch DDP, TensorFlow PS 기본값**: `/home/<user>/tensorboard-runs/<unique-job-name>`.
+
+필드를 비워 두면 프론트엔드가 `__CRATER_JOB_NAME__` 플레이스홀더 경로를 채우며, 백엔드는 이 플레이스홀더만 실제 고유 작업 ID로 치환하고(표시 이름이 같은 작업도 로그 디렉터리를 공유하지 않음) **상대 경로는 해석하지 않습니다**. CLI 및 API에는 독립된 `tensorboardLogDir` 필드가 없으므로 `envs`에 `TENSORBOARD_LOGDIR`을 직접 전달해야 합니다(`__CRATER_JOB_NAME__` 사용 가능).
+
+학습 프로그램은 해당 경로에 실제 TensorBoard event 파일을 기록해야 합니다. 스토리지 마운트를 변경한 경우 `TENSORBOARD_LOGDIR`이 영구 마운트 경로 안에 있는지 확인하십시오. TensorFlow PS 작업은 PS나 다른 worker가 같은 이벤트를 중복 기록하지 않도록 관례상 `worker-0`(chief)이 전역 summary를 기록합니다.
 
 ## 패널 생성
 

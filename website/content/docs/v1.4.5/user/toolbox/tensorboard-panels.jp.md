@@ -9,9 +9,14 @@ Crater では、個人ディレクトリまたは既存ジョブのログから 
 
 ## ログの出力
 
-単一ノード、Jupyter、WebIDE、PyTorch DDP、TensorFlow PS の作成フォームで `TENSORBOARD_LOGDIR` を設定できます。デフォルト値はジョブ作成後にバックエンドで `/home/<user>/tensorboard-runs/<unique-job-name>` に解決されるため、表示名が同じジョブでもログは共有されません。カスタムディレクトリには絶対パスを指定してください。
+Web フォームで単一ノードカスタム、Jupyter、WebIDE、PyTorch DDP、または TensorFlow PS ジョブを作成する場合、専用欄 `tensorboardLogDir`（絶対パスまたは空欄）を指定できます。送信時にフロントエンドがこの値を環境変数 `TENSORBOARD_LOGDIR` として `envs` に書き込みます：
 
-TensorFlow PS テンプレートでは、同じイベントを重複して書き込まないよう、デフォルトで worker-0（chief）が summary を出力します。
+- **WebIDE の既定値**: `/home/<user>/workspace/tensorboard-runs/<unique-job-name>`（WebIDE の既定マウント `/home/<user>/workspace` に準拠）。
+- **カスタム、Jupyter、PyTorch DDP、TensorFlow PS の既定値**: `/home/<user>/tensorboard-runs/<unique-job-name>`。
+
+空欄のまま送信するとフロントエンドが `__CRATER_JOB_NAME__` プレースホルダー付きパスを設定し、バックエンドはこのプレースホルダーを一意のジョブ名に置換するのみ（表示名が同じジョブでもログは共有されません）で、**相対パスは解決しません**。CLI や API には独立した `tensorboardLogDir` フィールドがないため、`envs` に `TENSORBOARD_LOGDIR` を直接指定してください（`__CRATER_JOB_NAME__` も利用できます）。
+
+学習プログラムは対象ディレクトリに実際の TensorBoard event ファイルを出力する必要があります。ストレージマウントを変更した場合は、`TENSORBOARD_LOGDIR` が引き続き永続マウント配下にあるか確認してください。TensorFlow PS ジョブでは、PS や他の worker との重複書き込みを避けるため、慣例として `worker-0`（chief）がグローバル summary を出力します。
 
 ## パネルの作成
 

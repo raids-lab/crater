@@ -54,12 +54,14 @@ print("TF_CONFIG=" + os.environ["TF_CONFIG"], flush=True)
 runpy.run_path("/workspace/train.py", run_name="__main__")
 ```
 
-Run `python /workspace/bootstrap.py ps` on `ps` and `python /workspace/bootstrap.py worker` on `worker`.
+Run `python /workspace/bootstrap.py ps` on `ps` and `python /workspace/bootstrap.py worker` on `worker`. Both roles leave `workingDir` and `command` unset by default; when `command` is provided, the backend executes `[sh, -c, command]` as `root` (`RunAsUser: 0`).
 
-## Framework Compatibility Notes
+## Framework Compatibility and TensorBoard Notes
 
 - The training entry point must implement TensorFlow distributed training for the `ps` / `worker` topology and read cluster addresses and roles from `TF_CONFIG`.
-- Some TensorFlow versions or topologies require a separate `coordinator` task not provided by this two-role form. Choose a training entry point matching the `ps` + `worker` topology; protocol-specific coordinator setups may require their own job specification.
+- When logging TensorBoard summaries, `worker-0` (`task.type == "worker"` and `task.index == 0` in `TF_CONFIG`) acts as chief and writes global events to `TENSORBOARD_LOGDIR`, avoiding duplicate writes from `ps` or other workers.
+- Some TensorFlow versions or topologies require a separate `coordinator` task not provided by this two-role form; choose a training entry point matching the `ps` + `worker` topology, or submit a separate job specification when a dedicated coordinator is required.
+- **Verification status**: `TF_CONFIG` generation in `bootstrap.py`, form fields, and the backend `env`/`svc` plugin contract are verified; full TensorFlow training has not been executed on a cluster.
 
 ## Lifecycle and Troubleshooting
 

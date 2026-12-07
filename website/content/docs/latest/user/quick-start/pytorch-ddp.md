@@ -25,7 +25,7 @@ Crater 的 PyTorch 作业基于 Volcano `pytorch` 插件调度（参数为 `--ma
 
 ## 自动注入的环境变量
 
-按 [Volcano v1.13.0 `pytorch.go`](https://github.com/volcano-sh/volcano/blob/v1.13.0/pkg/controllers/job/plugins/distributed-framework/pytorch/pytorch.go) 的标准行为，插件会为各 Pod 注入以下环境变量：
+按仓库推荐部署的 [Volcano v1.10.0 `pytorch.go`](https://github.com/volcano-sh/volcano/blob/v1.10.0/pkg/controllers/job/plugins/distributed-framework/pytorch/pytorch.go) 实现（核心环境变量行为与 v1.13.0 一致），插件会为各 Pod 注入以下环境变量：
 
 | 变量名 | 说明 |
 | --- | --- |
@@ -34,11 +34,13 @@ Crater 的 PyTorch 作业基于 Volcano `pytorch` 插件调度（参数为 `--ma
 | `WORLD_SIZE` | `master` 与 `worker` 副本总数（**Pod 数量**，并非通用意义上的总 GPU 进程数） |
 | `RANK` | `master` 为 `0`，`worker` 依次为 `worker 索引 + 1`（`1..N`） |
 
-Crater 不会自动注入 `LOCAL_RANK`。使用 `torchrun`（`python -m torch.distributed.run`）等启动器时，会由启动器在每个 Pod 内创建本地进程并设置进程级的 `WORLD_SIZE` 与 `LOCAL_RANK`：每 Pod 运行 `1` 个进程时总进程数等于 Pod 数；每 Pod 运行 `g` 个进程时总进程数等于 `Pod 数 × g`。若集群部署的 Volcano 版本不同，请以实际集群插件行为为准。
+Crater 不会自动注入 `LOCAL_RANK`。使用 `torchrun`（`python -m torch.distributed.run`）等启动器时，会由启动器在每个 Pod 内创建本地进程并设置进程级的 `WORLD_SIZE` 与 `LOCAL_RANK`：每 Pod 运行 `1` 个进程时总进程数等于 Pod 数；每 Pod 运行 `g` 个进程时总进程数等于 `Pod 数 × g`。若集群部署了其他 Volcano 版本，请以实际集群插件行为为准。
 
 ## 启动命令示例
 
-假设已将代码挂载到 `/workspace`，并在镜像中安装了 Python 与 PyTorch，且 `/workspace/train.py` 已正确实现 `torch.distributed` 初始化与分布式数据采样（例如 `DistributedDataParallel` 与 `DistributedSampler`）。在 `master` 和 `worker` 两个角色中均将工作目录设为 `/workspace`，并使用相同启动命令：
+在 `master` 和 `worker` 两个角色的表单中，**工作目录（`workingDir`）**与**启动命令（`command`）**默认均为空；设置 `command` 时，后端以 `root`（`RunAsUser: 0`）执行 `[sh, -c, command]`（未指定 `shell` 时默认 `sh`），留空则沿用镜像入口。
+
+提交前请准备好包含 PyTorch 与所需依赖的镜像，并在持久化挂载目录 `/workspace/train.py` 中实现 `torch.distributed` 初始化、模型封装（如 `DistributedDataParallel`）、分布式采样（如 `DistributedSampler`）以及检查点保存逻辑。在 `master` 和 `worker` 两个角色中均将工作目录设为 `/workspace`，并填写相同启动命令：
 
 ```bash
 python -m torch.distributed.run \
@@ -48,7 +50,7 @@ python -m torch.distributed.run \
 ```
 
 - **单 Pod 多卡**：若每个 Pod 分配了 `g` 张 GPU 并希望启动 `g` 个进程，将 `--nproc-per-node` 设为 `g`（确保每个 Pod 至少分配 `g` 张 GPU），不要把单 Pod 内的 GPU 数量重复计入 `worker` 副本数。
-- **示例边界**：上述命令仅为启动命令示例，而非完整训练程序；`train.py` 需自行完成分布式训练逻辑，并将检查点保存到持久化挂载目录。
+- **验证状态**：启动参数展开、表单字段与 Volcano `pytorch` 插件环境变量契约已验证通过，未在集群执行完整分布式训练。
 
 ## 作业生命周期与排查
 

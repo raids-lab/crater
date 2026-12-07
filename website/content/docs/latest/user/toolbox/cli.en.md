@@ -1,12 +1,13 @@
 ---
 title: Crater CLI Guide
-description: Install and sign in to Crater CLI, submit and inspect jobs, manage remote files, open job shells, and connect over SSH.
+description: Install and sign in to Crater CLI, understand API compatibility, JSON and exit code contracts, external agent Skills, CPU/GPU jobs, and exec/SSH access.
 audience: user
 keywords:
   - Crater CLI
   - crater job
   - crater file
   - crater auth
+  - crater skills
   - job exec
   - job ssh
 related:
@@ -17,50 +18,98 @@ related:
 
 Crater CLI (`@raids-lab/crater-cli`) lets you sign in, switch scheduling accounts, submit and inspect jobs, transfer remote files, and connect to running containers from your terminal. See [`cli/docs/COMMANDS.md`](https://github.com/raids-lab/crater/blob/main/cli/docs/COMMANDS.md) for the authoritative command contract and full flag list.
 
-## Installation, Sign-In, and Environment Checks
+## Installation and Platform Packages
+
+`@raids-lab/crater-cli` installs the native binary for your OS and CPU architecture via optional dependencies (`@raids-lab/crater-cli-{linux,darwin,win32}-{x64,arm64}`) while exposing the `crater` command. Do not pass `--no-optional` or `--omit=optional`; Windows support is experimental.
 
 ```bash
+# Install the npm latest dist-tag (currently 1.4.5)
 npm install -g @raids-lab/crater-cli
-crater version
-crater auth login --platform https://crater.example.com --mode normal
-crater compatibility
+
+# Pin the package version matching a specific released cluster, for example:
+npm install -g @raids-lab/crater-cli@1.4.5
 ```
 
-When `--username` and `--password` are omitted, `crater auth login` prompts interactively (supported modes: `normal` or `ldap`). To inspect or switch your active account and check cluster queues, nodes, and resources:
+When targeting unreleased `main` backend features (such as `crater user fields` or `crater job queue`), build the development binary from source in `cli/`.
+
+## Product Version, API Version, and Compatibility Diagnostics
+
+`crater` separates **product version** from **API contract version**:
+
+* **Product version**: Reported by `crater --version` or `crater version --json` (SemVer such as `1.4.5` for releases; `dev` for source development builds).
+* **API version**: Integer contract identifier between the CLI and backend, independent of `/api/v1` URL paths. On `main`:
+  * **CLI**: API version `13`, minimum supported backend API `12`.
+  * **Backend**: API version `13`, minimum supported CLI API `13`.
+
+Regular commands send `User-Agent` and `X-Crater-API-Version` headers for diagnostics only and do **not** run automatic handshakes or block requests globally. Run `crater compatibility` explicitly when checking version alignment (no login required; pass `--platform <URL>` when no active identity exists):
+
+```bash
+crater version --json
+crater auth login --platform https://crater.example.com --mode ldap
+crater compatibility
+crater compatibility --platform https://crater.example.com --json
+```
+
+* Exits `0` when compatible; exits `4` (`api_error` / `ERR_API_VERSION_MISMATCH`) when either side is below the other's minimum or when an older backend returns HTTP 404 on `/api/cli/compatibility`; exits `2` (`usage_error`) when no active identity exists and `--platform` is omitted.
+* Commands whose endpoints do not depend on the mismatched contract can still run; commands requiring newer or changed contracts (such as API 12 `crater user fields` or API 13 approval sorting) may fail or behave inconsistently.
+
+## Identities, Account Context, and Automation Contract
+
+### Authentication and Account Switching
+
+* **Login identities (`auth`)**: Stored in `state.json` (`0600`) keyed by `(platform_url, username, method)` where `method` is `ldap` (default) or `normal`. `crater auth ls --json` omits `token` and `refresh_token`, and the CLI automatically refreshes expired access tokens when a `refresh_token` is present. Never share passwords, tokens, or `state.json`, and avoid plain `--password` in interactive shell history.
+* **Account context (`account`)**: Determines scheduling queue and billing ownership. `crater account use NAME` requires the exact `name` returned by `crater account ls` rather than a nickname or numeric ID, and updates the stored credentials for the active identity:
 
 ```bash
 crater account ls
-crater account current
+crater account current --json
 crater account use NAME
-crater job ls
-crater job queue --mine
-crater node ls
-crater resource ls
 ```
 
-Pass the exact `name` returned by `crater account ls` to `crater account use NAME` rather than a nickname or numeric ID. Regular user commands stay under their resource domain (`crater job ...`, `crater image ...`), while administrator commands live under `crater admin ...` instead of an `--admin` flag.
+### JSON Output, Streams, and Exit Codes
 
-## Common Task Reference
+* **`--json`**: Forces `--no-interactive` and can appear anywhere before `--`. Success payloads (`{"status":"OK","data":{...}}`) go to `stdout`; structured errors (`{"category":"...","code":"...","message":"...","context":{...}}`) go to `stderr`.
+* **Exit codes**: `0` success; `1` unstructured error; `2` `usage_error` (invalid/missing flags or local `ERR_NOT_FOUND` missing credentials); `3` `cancelled` (structured user cancellation); `4` `api_error` (HTTP 4xx/5xx, network errors, `compatibility` mismatch, or `job exec` non-zero remote exit `ERR_REMOTE_COMMAND_FAILED` with `context.exit_code`); `5` `system_error` (local config/file I/O, JSON encoding, `job exec` output exceeding 16 MiB, or OpenSSH non-zero exit).
+
+## External Agents and CLI Skills
+
+When connecting an external AI agent (such as Claude Code or Codex) to Crater, install the bundled [Crater CLI Skills](https://github.com/raids-lab/crater/tree/main/cli/skills):
+
+```bash
+npx skills add https://github.com/raids-lab/crater/tree/main/cli -l
+npx skills add https://github.com/raids-lab/crater/tree/main/cli -g --all
+```
+
+Key agent conventions defined in `cli/skills/`:
+
+* Read `crater-cli-shared` first, pass `--json --no-interactive` for programmatic reads, parse `data.*` from `stdout`, and inspect `category`, `code`, and `context` from `stderr`.
+* Paginated list commands default to page `1` with `15` items; check `data.pagination.total` before requesting further pages and reserve `--all-pages` for cases that need the full list.
+* `crater-cli-auth` separates platform/user switching (`auth switch`) from scheduling account switching (`account use`). Confirm user intent before mutating commands and never add `--yes` silently.
+* `crater-cli-job` uses `crater job queue --mine --json`, `crater job get JOB --json`, and `crater job events JOB --json` for scheduling diagnostics. Administrator commands live under `crater admin ...` rather than an `--admin` flag.
+
+## Common Tasks and Job Submission
 
 | Task | Commands | Notes |
 | --- | --- | --- |
-| Inspect jobs and logs | `crater job get JOB`, `crater job pods JOB`, `crater job events JOB`, `crater job logs JOB` | `JOB` is the platform job name from `crater job ls` |
-| Submit custom or interactive jobs | `crater job create custom`, `crater job create jupyter\|webide` | Supports CLI flags or `--file <json>` |
-| Submit distributed jobs | `crater job create pytorch --file <json>`, `crater job create tensorflow --file <json>` | `--file` consumes **backend request JSON**, not the Web UI template envelope |
-| Manage remote files | `crater file ls [remote-path]`, `crater file upload <local-file> <remote-path>`, `crater file download <remote-file> [local-path]` | Remote logical roots are `user`, `public`, and `account` |
-| Download models and datasets | `crater download create`, `crater download model <NAME>`, `crater download dataset <NAME>`, `crater download ls`, `crater download logs <ID>` | Downloads run server-side rather than to your local machine |
-| List images and builds | `crater image ls`, `crater image build ls` | Use `crater image ls --available` to list selectable job images |
-| Check orders and templates | `crater order ls`, `crater order get <ID>`, `crater template ls`, `crater template get <ID>` | View approval requests and saved job templates |
+| Inspect queues and jobs | `crater job queue --mine`, `crater job get JOB`, `crater job pods JOB`, `crater job events JOB`, `crater job logs JOB` | `JOB` is the platform job name from `crater job ls` |
+| Submit custom or interactive jobs | `crater job create custom`, `crater job create jupyter\|webide` | Accepts CLI flags or `--file <json>` |
+| Submit distributed jobs | `crater job create pytorch --file <json>`, `crater job create tensorflow --file <json>` | `--file` consumes backend request JSON, not Web UI template envelopes |
+| Manage remote files | `crater file ls [remote-path]`, `crater file mkdir <remote-path>`, `crater file upload <local-file> <remote-path>`, `crater file download <remote-file> [local-path]` | Logical roots are `user`, `public`, and `account`; `upload` does not create parent directories |
+| Download models and datasets | `crater download create`, `crater download model <NAME>`, `crater download dataset <NAME>`, `crater download ls`, `crater download logs <ID>` | Runs server-side on the platform |
+| Images, resources, and orders | `crater image ls --available`, `crater resource ls --with-vendor-domain`, `crater order ls`, `crater template ls` | `crater user fields` reads enabled profile fields |
 
-### Submitting and Tracking a Custom Training Job
+### CPU and GPU Custom Job Examples
 
-The example below uploads a script and submits a single-node training job (replace `IMAGE` and paths with an accessible image and existing remote directory; see [Job Configuration Reference](../quick-start/job-configuration.md) for CLI vs. Web defaults):
+Upload a script and submit a single-node job (replace `IMAGE` with an accessible image; see [Job Configuration Reference](../quick-start/job-configuration.md) for CLI vs. Web defaults). Ensure the remote parent directory exists before `crater file upload`:
 
 ```bash
 crater file ls user
+crater file mkdir user/project
 crater file upload ./train.py user/project/train.py
+
+# CPU job example
 crater job create custom \
-  --name training \
+  --name cpu-training \
   --image IMAGE \
   --cpu 2 \
   --memory 4Gi \
@@ -70,83 +119,48 @@ crater job create custom \
   --command 'python train.py --output-dir /workspace/output'
 ```
 
-After submission, track the platform job name returned on creation:
+For GPU or accelerator jobs, query the cluster's resource names and node availability first, then replace `GPU_RESOURCE_NAME` with the `name` listed by `crater resource ls` (`--gpu-resource` defaults to `nvidia.com/gpu`):
+
+```bash
+crater resource ls --with-vendor-domain
+crater node ls --gpu nvidia --gpu-available
+
+crater job create custom \
+  --name gpu-training \
+  --image IMAGE \
+  --cpu 4 \
+  --memory 16Gi \
+  --gpu 1 \
+  --gpu-resource GPU_RESOURCE_NAME \
+  --volume user/project:/workspace \
+  --working-dir /workspace \
+  --shell sh \
+  --command 'python train.py --output-dir /workspace/output'
+```
+
+Track status and logs using the platform job name:
 
 ```bash
 crater job ls
 crater job logs JOB
 ```
 
-For distributed jobs (`crater job create pytorch --file <json>` and `crater job create tensorflow --file <json>`), supply a JSON file matching the backend request DTO contract rather than the Web UI `{version, type, data}` template envelope.
+## Connecting to Running Jobs (`exec` and `ssh`)
 
----
-
-After signing in to Crater CLI, use `crater job ls` to find the platform job name, then connect to your running job. Replace `JOB` below with that name. These commands support CPU-only nodes, domestic accelerators and other supported nodes. `job exec` requires a backend providing the feature (API v7), with no local kubectl, kubeconfig or container SSH service needed.
-
-## Open Your Shell
-
-Run in a local terminal:
+`JOB` below is the platform job name. `job exec` tunnels over platform WebSockets without requiring specific CPU architectures, accelerator vendors, local `kubectl`, or container `sshd` (user exec requires API v7; admin `crater admin job exec JOB` requires API v10):
 
 ```bash
+# Open interactive login shell (allocates TTY automatically)
 crater job exec JOB
-```
 
-The CLI forwards input, allocates a terminal, tracks its size, and opens the task user's interactive login shell in their HOME. It restores the local terminal on exit. For multiple Pods or containers, select `--pod POD` and `--container CONTAINER`; use `crater job pods JOB` to inspect candidates.
-
-## Run Commands and Scripts
-
-```bash
+# Run non-interactive commands and piped scripts (put command after --)
 crater job exec JOB -- python -V
 crater job exec JOB --pod POD -c CONTAINER -- uname -m
 cat script.sh | crater job exec JOB -i -- sh
-crater job exec JOB -it -- python
 crater job exec JOB --json --no-interactive -- python -V
-```
-
-Place the command and arguments after `--`; argument boundaries are preserved. For pipelines, variable expansion or redirection, explicitly use `-- sh -c '...'`. `-i` forwards stdin. `-t` allocates a terminal and requires `-i` and local terminal input/output; it cannot be combined with `--json` or `--no-interactive`.
-
-Ordinary mode streams stdout and stderr separately; TTY mode merges them. Successful JSON results appear in `data.exec`, containing the target, stdout, stderr and `exit_code`, with a combined output limit of 16 MiB. Redirect ordinary output for large or binary results. A nonzero remote exit makes the CLI return status 4; the remote status is available in the error's `context.exit_code`.
-
-## User Environment
-
-Exec selects the task user from `NB_USER` or uses the current container user. HOME and shell come from the container’s user database. Each shell controls its startup files.
-
-Exec starts with the container environment and loads the task user’s shell configuration. Configure variables needed by the command in the container environment or shell startup files. Commands retain the container working directory when accessible, otherwise HOME. Interactive shells start in HOME.
-
-Non-TTY commands first probe the user's exported shell environment (up to 10 seconds and 1 MiB), discard startup output, then execute the original arguments. If configuration blocks or you only need container settings, use:
-
-```bash
 crater job exec JOB --env-mode container -- env
 ```
 
-This mode retains the task user and HOME. Aliases and shell functions require an explicit shell command. Custom images bypassing platform startup must prepare the task user in the image or at job startup. Images also need `/bin/sh`, `env -0`, basic utilities such as dd/wc, and runuser, sudo or su for user switching. Missing users or failed identity switches stop execution.
-
-## WebIDE and Jupyter Jobs
-
-`job exec` starts a new process in the same job container. WebIDE, Jupyter and existing Notebooks continue running. It uses the task user's environment without reading WebIDE's selected Python interpreter or attaching to a Notebook kernel. Select a specific Conda environment or interpreter explicitly:
-
-```bash
-crater job exec JOB -- conda run -n myenv python script.py
-crater job exec JOB -- /opt/conda/envs/myenv/bin/python script.py
-```
-
-## Enter Jobs as a Platform Administrator
-
-Platform administrators can find a job name with `crater admin job ls` and open its shell with `crater admin job exec JOB`. Use `crater admin job exec JOB -- COMMAND` to run a command. This uses the current login and accepts the same targeting and output options as `job exec`. It requires backend API v10.
-
-## Use Local SSH
-
-Configure the container SSH service and public key using the [SSH guide](./ssh/ssh-func.md), then run:
-
-```bash
-crater job ssh JOB
-crater job ssh JOB --connect
-crater job ssh JOB --connect --identity-file ~/.ssh/id_ed25519
-crater job ssh JOB --connect --user USER
-```
-
-`job ssh` prints the address. With `--connect`, local OpenSSH connects using your SSH configuration and host-key checks. The platform login username is the default. Set `--user` for a different container account and `--identity-file` to select a key. Interactive connections require a local terminal.
-
-If the image permits SSH password authentication and you have neither a usable key nor a container password, enter the job with `crater job exec JOB`. Run `sudo passwd "$(id -un)"` in the container and enter the password at the terminal prompt. Root can run `passwd` directly. Exec works without a container password, while setting one requires root or usable sudo. This password belongs to the container user and is separate from the platform LDAP password. Connect with `crater job ssh JOB --connect` and specify `--user` if needed.
-
-SSH retains platform administrator access to jobs, while ordinary users require ownership in the current account. `job exec` always requires ownership in the current account. SSH automatically selects the job's main container even when sidecars are injected into the Pod.
+* `--env-mode` defaults to `user` (probes the user's login shell environment up to 10s / 1 MiB); switch to `--env-mode container` if shell startup blocks.
+* `job exec` selects `NB_USER` or the container's current user and starts a separate process inside WebIDE/Jupyter containers; invoke Conda environments explicitly (`conda run -n myenv python ...`).
+* For local SSH, configure container `sshd` and public keys per the [SSH Guide](./ssh/ssh-func.md), then run `crater job ssh JOB` or `crater job ssh JOB --connect [--identity-file FILE] [--user USER]`. SSH preserves admin access, whereas `job exec` requires owning the job in the active account (admins use `crater admin job exec JOB`).

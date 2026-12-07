@@ -5,6 +5,7 @@
     "interactive",
     "batchprocess",
     "job-configuration",
+    "job-lifecycle",
     "pytorch-ddp",
     "tensorflow-ps",
     "jobtemplate"

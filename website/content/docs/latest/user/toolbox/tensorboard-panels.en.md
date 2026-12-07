@@ -9,9 +9,14 @@ Crater can create a TensorBoard panel from a personal directory or logs produced
 
 ## Writing logs
 
-Single-node, Jupyter, WebIDE, PyTorch DDP, and TensorFlow PS job forms can set `TENSORBOARD_LOGDIR`. After job creation, the backend resolves the default to `/home/<user>/tensorboard-runs/<unique-job-name>`. Jobs with the same display name therefore do not share a log directory. A custom directory must be absolute.
+When creating Single-node Custom, Jupyter, WebIDE, PyTorch DDP, or TensorFlow PS jobs via Web forms, you can set `tensorboardLogDir` (must be an absolute path or left empty). On submission, the frontend writes the value into the `TENSORBOARD_LOGDIR` entry of `envs`:
 
-The TensorFlow PS template lets worker-0 (the chief) write summaries by default so workers do not duplicate the same event stream.
+- **WebIDE default**: `/home/<user>/workspace/tensorboard-runs/<unique-job-name>` (matching WebIDE's default `/home/<user>/workspace` mount).
+- **Custom, Jupyter, PyTorch DDP, and TensorFlow PS default**: `/home/<user>/tensorboard-runs/<unique-job-name>`.
+
+When `tensorboardLogDir` is left empty, the frontend fills the path with the `__CRATER_JOB_NAME__` placeholder, and the backend only replaces that placeholder with the generated unique job name (so jobs with the same display name do not share a log directory); the backend **does not resolve relative paths**. CLI and API submissions have no standalone `tensorboardLogDir` field—pass `TENSORBOARD_LOGDIR` directly in `envs` (optionally using `__CRATER_JOB_NAME__`).
+
+Your training code must actually write TensorBoard event files to this directory. If you modify the job's storage mounts, verify that `TENSORBOARD_LOGDIR` still points inside a persistent mount path. For TensorFlow PS jobs, `worker-0` acts as chief by convention to write global summaries so PS and other workers do not duplicate the same event stream.
 
 ## Creating a panel
 

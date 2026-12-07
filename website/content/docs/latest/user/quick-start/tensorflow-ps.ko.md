@@ -54,12 +54,14 @@ print("TF_CONFIG=" + os.environ["TF_CONFIG"], flush=True)
 runpy.run_path("/workspace/train.py", run_name="__main__")
 ```
 
-실행 명령은 `ps` 역할에 `python /workspace/bootstrap.py ps`, `worker` 역할에 `python /workspace/bootstrap.py worker`를 지정합니다.
+실행 명령은 `ps` 역할에 `python /workspace/bootstrap.py ps`, `worker` 역할에 `python /workspace/bootstrap.py worker`를 지정합니다. 두 역할 모두 `workingDir`과 `command` 기본값은 미설정이며, `command` 지정 시 백엔드가 `root`(`RunAsUser: 0`) 권한으로 `[sh, -c, command]`를 실행합니다.
 
-## 학습 코드 호환성 참고
+## 학습 코드 호환성 및 TensorBoard 규칙
 
 - 학습 진입점은 `ps` / `worker` 토폴로지에 맞는 TensorFlow 분산 학습을 구현하고 `TF_CONFIG`에서 클러스터 주소와 역할을 읽어야 합니다.
-- 일부 TensorFlow 버전은 이 두 역할(`ps` + `worker`) 폼에 포함되지 않는 `coordinator` 태스크를 요구할 수 있으므로 현재 토폴로지에 맞는 학습 진입점을 선택하십시오(전용 coordinator가 필요한 프로토콜은 별도 작업 명세가 필요할 수 있습니다).
+- TensorBoard 요약을 기록할 때는 `worker-0`(`TF_CONFIG`의 `task.type == "worker"` 및 `task.index == 0`)이 chief 역할로 `TENSORBOARD_LOGDIR`에 전역 이벤트를 기록하여 `ps`나 다른 worker의 중복 기록을 방지합니다.
+- 일부 TensorFlow 버전은 이 두 역할(`ps` + `worker`) 폼에 포함되지 않는 `coordinator` 태스크를 요구할 수 있으므로 현재 토폴로지에 맞는 학습 진입점을 선택하거나 전용 coordinator용 작업 명세를 별도로 구성하십시오.
+- **검증 상태**: `bootstrap.py`의 `TF_CONFIG` 생성 로직, 폼 필드 및 백엔드 `env`/`svc` 플러그인 규격은 검증되었으며, 클러스터에서 전체 TensorFlow 학습은 실행하지 않았습니다.
 
 ## 수명 주기 및 문제 해결
 

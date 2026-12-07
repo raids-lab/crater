@@ -9,9 +9,14 @@ Crater 可以从个人目录或已有作业的日志创建 TensorBoard 面板。
 
 ## 写入日志
 
-创建单机、Jupyter、WebIDE、PyTorch DDP 或 TensorFlow PS 作业时，可设置 `TENSORBOARD_LOGDIR`。默认目录由后端在作业创建后解析为 `/home/<用户>/tensorboard-runs/<唯一作业名>`，因此展示名称相同的作业也不会混用日志目录；自定义目录必须是绝对路径。
+在 Web 表单创建单机自定义、Jupyter、WebIDE、PyTorch DDP 或 TensorFlow PS 作业时，可通过专用字段 `tensorboardLogDir` 指定日志目录（须填写绝对路径或留空）。前端提交时会将其写入环境变量 `TENSORBOARD_LOGDIR`：
 
-TensorFlow PS 模板默认由 worker-0（chief）写入摘要，避免多个 worker 重复写入同一事件流。
+- **WebIDE 默认目录**：`/home/<用户>/workspace/tensorboard-runs/<唯一作业名>`（对应 WebIDE 默认将个人目录挂载到 `/home/<用户>/workspace`）。
+- **单机自定义、Jupyter、PyTorch DDP、TensorFlow PS 默认目录**：`/home/<用户>/tensorboard-runs/<唯一作业名>`。
+
+前端在字段留空时填入带 `__CRATER_JOB_NAME__` 占位符的路径，后端仅将该占位符替换为实际生成的唯一作业名（使展示名称相同的作业也不会混用日志目录），**不会解析相对路径**。通过 CLI 或 API 提交作业时没有独立的 `tensorboardLogDir` 字段，需直接在 `envs` 中传入 `TENSORBOARD_LOGDIR`（同样可使用 `__CRATER_JOB_NAME__` 占位符）。
+
+训练程序必须实际向该目录写入 TensorBoard event 文件；若修改了作业的存储挂载路径，提交前请核对 `TENSORBOARD_LOGDIR` 仍位于持久化挂载目录内。TensorFlow PS 作业约定由 `worker-0`（chief）写入全局摘要，避免 PS 或其他 worker 重复写入同一事件流。
 
 ## 创建面板
 

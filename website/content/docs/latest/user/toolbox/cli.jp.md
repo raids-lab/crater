@@ -1,12 +1,13 @@
 ---
 title: Crater CLI ガイド
-description: Crater CLI のインストール、ログイン、ジョブ投入と確認、リモートファイル操作、シェルおよび SSH 接続を説明します。
+description: Crater CLI のインストール、API 互換性、JSON・終了コード仕様、外部エージェント向け Skills、CPU/GPU ジョブ投入と exec/SSH 接続を説明します。
 audience: user
 keywords:
   - Crater CLI
   - crater job
   - crater file
   - crater auth
+  - crater skills
   - job exec
   - job ssh
 related:
@@ -15,52 +16,100 @@ related:
   - ./ssh/ssh-func.md
 ---
 
-Crater CLI（`@raids-lab/crater-cli`）は、ターミナルからプラットフォームへのログイン、スケジュールアカウントの切り替え、ジョブ投入・調査、リモートファイル操作、実行中コンテナへの接続を行うためのコマンドラインツールです。完全なコマンド仕様とフラグ一覧は [`cli/docs/COMMANDS.md`](https://github.com/raids-lab/crater/blob/main/cli/docs/COMMANDS.md) を参照してください。
+Crater CLI（`@raids-lab/crater-cli`）は、ターミナルからプラットフォームへのログイン、スケジュールアカウント切り替え、ジョブ投入と調査、リモートファイル操作、実行中コンテナへの接続を行う CLI ツールです。完全なコマンド仕様は [`cli/docs/COMMANDS.md`](https://github.com/raids-lab/crater/blob/main/cli/docs/COMMANDS.md) を参照してください。
 
-## インストール・ログイン・環境確認
+## インストールとプラットフォームパッケージ
+
+`@raids-lab/crater-cli` は `os` / `cpu` 制約付きのオプショナル依存パッケージ（`@raids-lab/crater-cli-{linux,darwin,win32}-{x64,arm64}`）を通じてネイティブバイナリを導入し、`crater` コマンドを提供します。インストール時に `--no-optional` や `--omit=optional` を指定しないでください。Windows サポートは現在実験的です。
 
 ```bash
+# npm の latest タグ（現在は 1.4.5）をインストール
 npm install -g @raids-lab/crater-cli
-crater version
-crater auth login --platform https://crater.example.com --mode normal
-crater compatibility
+
+# リリース済みクラスタに合わせてバージョンを固定する例：
+npm install -g @raids-lab/crater-cli@1.4.5
 ```
 
-`--username` / `--password` を省略した場合、`crater auth login` は対話式プロンプトで認証情報を入力します（`normal` または `ldap` を指定可能）。現在のアカウント確認・切り替え、クラスタ状況の確認は以下を実行します。
+`main` ブランチの未リリース機能（`crater user fields` や `crater job queue` 等）を使う場合は、`cli/` ディレクトリから開発版バイナリをビルドしてください。
+
+## 製品バージョン・API バージョン・互換性診断
+
+`crater` は**製品バージョン**と **API 契約バージョン**を区別します。
+
+* **製品バージョン**：`crater --version` または `crater version --json` で表示されます（リリース版は `1.4.5` 等の SemVer、ソース開発ビルドは `dev`）。
+* **API バージョン**：CLI とバックエンド間の契約を表す整数値であり、URL の `/api/v1` とは独立しています。`main` ブランチのバージョンは次のとおりです。
+  * **CLI**：API バージョン `13`、最小対応バックエンド API `12`。
+  * **バックエンド**：API バージョン `13`、最小対応 CLI API `13`。
+
+通常コマンドは診断用に `User-Agent` と `X-Crater-API-Version` ヘッダーを送るのみで、自動ハンドシェイクや全体ブロックは**行いません**。互換性を確認する場合は明示的に `crater compatibility` を実行してください（ログイン不要、未ログイン時は `--platform <URL>` を指定）。
+
+```bash
+crater version --json
+crater auth login --platform https://crater.example.com --mode ldap
+crater compatibility
+crater compatibility --platform https://crater.example.com --json
+```
+
+* 互換性がある場合は終了コード `0` を返します。どちらかが最小要件を下回る場合、または古いバックエンドで `/api/cli/compatibility` が 404 を返す場合は `api_error`（`ERR_API_VERSION_MISMATCH`）となり、**終了コード `4`** で終了します。アクティブ認証がなく `--platform` も未指定の場合は `usage_error`（終了コード `2`）です。
+* 非互換と判定されても、契約変更に依存しないコマンドは引き続き実行可能で、新しい契約に依存するコマンド（例：API 12 の `crater user fields` や API 13 の承認申請一覧ソートなど）のみ失敗または制約を受けます。
+
+## ログイン状態・アカウントコンテキスト・自動化仕様
+
+### 認証とアカウント切り替え
+
+* **ログイン情報（`auth`）**：`(platform_url, username, method)` の組でローカルの `state.json`（権限 `0600`）に保存されます（`method` はデフォルト `ldap` または `normal`）。`crater auth ls --json` は `token` と `refresh_token` を出力に含めません。アクセストークン期限切れ時は `refresh_token` で自動更新します。パスワード、トークン、`state.json` をチャットや平文のシェル履歴に残さないでください。
+* **アカウントコンテキスト（`account`）**：スケジューリングキューと課金帰属を決定します。`crater account use NAME` には `crater account ls` が返す正確な `name` を指定してください（ニックネームや数値 ID は不可）。
 
 ```bash
 crater account ls
-crater account current
+crater account current --json
 crater account use NAME
-crater job ls
-crater job queue --mine
-crater node ls
-crater resource ls
 ```
 
-`crater account use NAME` にはニックネームや数値 ID ではなく、`crater account ls` が返す正確な `name` を指定してください。一般ユーザー向けコマンドは各リソース配下（`crater job ...`、`crater image ...` 等）にあり、管理者向けコマンドは `--admin` フラグではなく `crater admin ...` にまとめられています。
+### JSON 出力・ストリーム・終了コード
 
-## 主なタスク別コマンド
+* **`--json`**：`--no-interactive` を強制し、`--` より前の任意の位置に指定できます。成功時は整形済み JSON（`{"status":"OK","data":{...}}`）を `stdout` に、エラー時は構造化 JSON（`{"category":"...","code":"...","message":"...","context":{...}}`）を `stderr` に出力します。
+* **終了コード**：`0` 成功、`1` 非構造化エラー、`2` `usage_error`（引数不正やローカル `ERR_NOT_FOUND`）、`3` `cancelled`（構造化されたユーザーキャンセル）、`4` `api_error`（HTTP 4xx/5xx、通信エラー、`compatibility` 不一致、`job exec` のリモート非ゼロ終了 `ERR_REMOTE_COMMAND_FAILED`）、`5` `system_error`（ローカル設定・I/O、JSON エンコード、`job exec` 16 MiB 超、OpenSSH 非ゼロ終了）。
 
-| 用途 | 主なコマンド | 補足 |
+## 外部エージェントと CLI Skills
+
+Claude Code や Codex などの外部 AI エージェントと連携する場合は、同梱の [Crater CLI Skills](https://github.com/raids-lab/crater/tree/main/cli/skills) の導入を推奨します。
+
+```bash
+npx skills add https://github.com/raids-lab/crater/tree/main/cli -l
+npx skills add https://github.com/raids-lab/crater/tree/main/cli -g --all
+```
+
+`cli/skills/` に定義された主な運用ルール：
+
+* 実行前に `crater-cli-shared` を参照し、スクリプト・エージェント連携では `--json --no-interactive` を付与して `stdout` の `data.*` と `stderr` の `category` / `code` / `context` を解析します。
+* ページネーション付き一覧はデフォルト `1` ページ目・`15` 件を返します。`data.pagination.total` で次ページ有無を確認し、全件が必要な場合のみ `--all-pages` を使用します。
+* `crater-cli-auth` ではプラットフォーム/ユーザー切替（`auth switch`）とアカウント切替（`account use`）を区別します。変更操作前はユーザー確認を行い、`--yes` を無断付与しません。
+* `crater-cli-job` は `crater job queue --mine --json`、`crater job get JOB --json`、`crater job events JOB --json` で待機・実行状態を診断します。管理者コマンドは `crater admin ...` 配下に置かれます。
+
+## 主なコマンドとジョブ投入例
+
+| 用途 | 主なコマンド | 備考 |
 | --- | --- | --- |
-| ジョブ詳細・ログ確認 | `crater job get JOB`、`crater job pods JOB`、`crater job events JOB`、`crater job logs JOB` | `JOB` は `crater job ls` で確認するプラットフォーム上のジョブ名 |
-| 単一ノード・対話ジョブ投入 | `crater job create custom`、`crater job create jupyter\|webide` | 主要フラグまたは `--file <json>` を指定可能 |
-| 分散ジョブ投入 | `crater job create pytorch --file <json>`、`crater job create tensorflow --file <json>` | `--file` は Web UI テンプレートではなく**バックエンド要求 JSON** を受け付ける |
-| リモートファイル操作 | `crater file ls [remote-path]`、`crater file upload <local-file> <remote-path>`、`crater file download <remote-file> [local-path]` | 論理ルートは `user`、`public`、`account` のみ |
-| モデル・データセット取得 | `crater download create`、`crater download model <NAME>`、`crater download dataset <NAME>`、`crater download ls`、`crater download logs <ID>` | ダウンロードはローカルではなくプラットフォーム側で実行 |
-| イメージ・ビルド確認 | `crater image ls`、`crater image build ls` | `crater image ls --available` でジョブに選択可能なイメージを表示 |
-| 申請・テンプレート確認 | `crater order ls`、`crater order get <ID>`、`crater template ls`、`crater template get <ID>` | 承認申請と保存済みテンプレートを参照 |
+| キュー・ジョブ確認 | `crater job queue --mine`、`crater job get JOB`、`crater job pods JOB`、`crater job events JOB`、`crater job logs JOB` | `JOB` は `crater job ls` のプラットフォームジョブ名 |
+| 単体・対話ジョブ投入 | `crater job create custom`、`crater job create jupyter\|webide` | フラグ指定または `--file <json>` に対応 |
+| 分散ジョブ投入 | `crater job create pytorch --file <json>`、`crater job create tensorflow --file <json>` | `--file` はバックエンド要求 JSON を指定（Web テンプレート形式は不可） |
+| リモートファイル操作 | `crater file ls [remote-path]`、`crater file mkdir <remote-path>`、`crater file upload <local-file> <remote-path>`、`crater file download <remote-file> [local-path]` | 論理ルートは `user`、`public`、`account`。`upload` は親ディレクトリを自動作成しません |
+| モデル・データセット取得 | `crater download create`、`crater download model <NAME>`、`crater download dataset <NAME>`、`crater download ls`、`crater download logs <ID>` | ダウンロードはプラットフォーム側で実行 |
+| イメージ・資源・申請 | `crater image ls --available`、`crater resource ls --with-vendor-domain`、`crater order ls`、`crater template ls` | `crater user fields` で有効なユーザー項目を取得 |
 
-### カスタム学習ジョブの投入と追跡
+### CPU / GPU カスタムジョブの例
 
-スクリプトをアップロードして単一ノード学習ジョブを投入する例です（利用可能なイメージと既存のリモートパスに置き換えてください。CLI と Web のデフォルト差は[ジョブ設定リファレンス](../quick-start/job-configuration.md)を参照）。
+スクリプトをアップロードして単体学習ジョブを投入する例です（`IMAGE` は利用可能なイメージへ置き換え、CLI と Web の既定値差は[ジョブ設定リファレンス](../quick-start/job-configuration.md)を参照してください）。`crater file upload` 前に親ディレクトリを作成します。
 
 ```bash
 crater file ls user
+crater file mkdir user/project
 crater file upload ./train.py user/project/train.py
+
+# CPU ジョブの例
 crater job create custom \
-  --name training \
+  --name cpu-training \
   --image IMAGE \
   --cpu 2 \
   --memory 4Gi \
@@ -70,83 +119,48 @@ crater job create custom \
   --command 'python train.py --output-dir /workspace/output'
 ```
 
-作成結果に返されたプラットフォーム上のジョブ名を使って状態とログを確認します。
+GPU やアクセラレータを使う場合は、まずクラスタの資源名とノード空き状況を確認し、例中の `GPU_RESOURCE_NAME` を `crater resource ls` が返す `name` 列の値に置き換えて指定します（`--gpu-resource` の既定値は `nvidia.com/gpu`）：
+
+```bash
+crater resource ls --with-vendor-domain
+crater node ls --gpu nvidia --gpu-available
+
+crater job create custom \
+  --name gpu-training \
+  --image IMAGE \
+  --cpu 4 \
+  --memory 16Gi \
+  --gpu 1 \
+  --gpu-resource GPU_RESOURCE_NAME \
+  --volume user/project:/workspace \
+  --working-dir /workspace \
+  --shell sh \
+  --command 'python train.py --output-dir /workspace/output'
+```
+
+投入後はプラットフォームジョブ名で状態とログを確認します。
 
 ```bash
 crater job ls
 crater job logs JOB
 ```
 
-分散ジョブ（`crater job create pytorch --file <json>`、`crater job create tensorflow --file <json>`）では、Web UI からエクスポートした `{version, type, data}` テンプレートではなく、バックエンドの DTO 契約に準拠した JSON ファイルを渡してください。
+## 実行中ジョブへの接続（`exec` と `ssh`）
 
----
-
-Crater CLI にログイン後、`crater job ls` でプラットフォーム上のジョブ名を確認し、実行中の自分のジョブに接続します。以下のコマンド内の `JOB` はそのジョブ名に置き換えてください。CPU 専用ノード、国産アクセラレータ、その他サポート対象ノードで利用でき、`job exec` には対応するバックエンド（API v7）が必要です。ローカルの kubectl、kubeconfig、コンテナ内 SSH サービスは不要です。
-
-## ユーザーシェルに入る
-
-ローカル端末で実行します：
+`job exec` は WebSocket 経由でコンテナへ接続し、CPU アーキテクチャ、アクセラレータ種別、ローカル `kubectl` やコンテナ内 `sshd` に依存しません（一般ユーザーは API v7、管理者 `crater admin job exec JOB` は API v10 が必要）。
 
 ```bash
+# 対話型ログインシェルを開く（TTY 自動割り当て）
 crater job exec JOB
-```
 
-CLI は入力の転送、端末の割り当て、端末サイズの同期を自動で行い、タスクユーザーの HOME で対話型ログインシェルを起動します。終了するとローカル端末が復元されます。複数 Pod または複数コンテナのジョブでは `--pod POD` や `--container CONTAINER` で対象を指定します。候補は `crater job pods JOB` で確認できます。
-
-## コマンドとスクリプトを実行する
-
-```bash
+# 非対話コマンドやパイプ実行（コマンドは -- の後ろに配置）
 crater job exec JOB -- python -V
 crater job exec JOB --pod POD -c CONTAINER -- uname -m
 cat script.sh | crater job exec JOB -i -- sh
-crater job exec JOB -it -- python
 crater job exec JOB --json --no-interactive -- python -V
-```
-
-コマンドと引数は `--` の後ろに指定し、引数の境界はそのまま維持されます。パイプ、変数展開、リダイレクトを使う場合は `-- sh -c '...'` を明示してください。`-i` は標準入力を転送し、`-t` は端末を割り当てます（`-t` は `-i` とローカル側の TTY 入出力が必須で、`--json` および `--no-interactive` と併用できません）。
-
-通常モードでは stdout と stderr を個別にストリーム出力し、TTY モードでは両方を統合します。`--json` 成功時の結果は `data.exec`（対象情報、`stdout`、`stderr`、`exit_code`）に格納され、出力合計の上限は 16 MiB です。大きな出力やバイナリは通常モードでリダイレクトしてください。リモートコマンドが 0 以外で終了すると CLI は終了コード 4 を返し、リモート側の終了コードはエラーの `context.exit_code` に記録されます。
-
-## ユーザー環境
-
-Exec はコンテナの `NB_USER` を優先し、未設定の場合は現在のコンテナユーザーを使用します。HOME とシェルはコンテナのユーザー情報から取得され、起動設定は選択されたシェルの規則に従って読み込まれます。
-
-Exec はコンテナ環境とタスクユーザーのシェル設定を使用します。必要な環境変数はコンテナ環境またはシェル起動ファイルで設定してください。通常コマンドはアクセス可能であればコンテナの作業ディレクトリを維持し、不可の場合は HOME へ戻ります。対話型シェルは HOME から開始します。
-
-非 TTY コマンドは既定でユーザーのログインシェルからエクスポートされた環境を事前取得し（最大 10 秒・1 MiB）、起動時の出力を破棄したうえで元の引数を実行します。シェル設定がブロックする場合やコンテナ環境のみが必要な場合は次を実行してください：
-
-```bash
 crater job exec JOB --env-mode container -- env
 ```
 
-このモードでもタスクユーザーと HOME は維持されます。エイリアスやシェル関数を使う場合は明示的に該当シェルを呼び出してください。プラットフォーム起動スクリプトをバイパスするカスタムイメージでは、イメージまたは起動時にタスクユーザーを用意し、`/bin/sh`、`env -0`、dd/wc 等の基本ツールおよびユーザー切り替え用の runuser / sudo / su を備えておく必要があります。
-
-## WebIDE と Jupyter ジョブ
-
-`job exec` は同一コンテナ内で新しいプロセスを起動するため、WebIDE、Jupyter サービスおよび既存の Notebook は継続稼働します。タスクユーザー環境を使用し、WebIDE で選択中の Python インタープリタや Notebook カーネルには接続しません。特定の Conda 環境やインタープリタを使う場合は明示的に指定してください：
-
-```bash
-crater job exec JOB -- conda run -n myenv python script.py
-crater job exec JOB -- /opt/conda/envs/myenv/bin/python script.py
-```
-
-## プラットフォーム管理者としてジョブに入る
-
-プラットフォーム管理者は `crater admin job ls` でジョブ名を確認し、`crater admin job exec JOB` で対話型シェルを、または `crater admin job exec JOB -- COMMAND` でコマンドを実行できます。現在のログイン情報を使用し、`job exec` と同じ対象指定・出力オプションに対応します（バックエンド API v10 が必要です）。
-
-## ローカル SSH を使用する
-
-あらかじめ [SSH 接続ガイド](./ssh/ssh-func.md) に従ってコンテナ側の SSH サービスと公開鍵を設定したうえで実行します：
-
-```bash
-crater job ssh JOB
-crater job ssh JOB --connect
-crater job ssh JOB --connect --identity-file ~/.ssh/id_ed25519
-crater job ssh JOB --connect --user USER
-```
-
-`job ssh` は接続アドレスを出力します。`--connect` を指定するとローカルの OpenSSH が既存の設定とホスト鍵検証に従って接続します。既定では現在のプラットフォームログインユーザー名が使われ、異なるコンテナアカウントを使う場合は `--user`、秘密鍵を指定する場合は `--identity-file` を指定します。対話接続にはローカル端末が必要です。
-
-イメージが SSH パスワード認証を許可しており、利用可能な鍵もコンテナパスワードもない場合は、まず `crater job exec JOB` でコンテナに入り、`sudo passwd "$(id -un)"`（root の場合は `passwd`）でパスワードを設定してください。Exec 自体はコンテナパスワード不要ですが、パスワード設定には root または sudo が必要です。このパスワードはコンテナユーザー専用であり、プラットフォームの LDAP パスワードとは独立しています。その後、必要に応じて `--user` を指定して `crater job ssh JOB --connect` でログインします。
-
-SSH はプラットフォーム管理者のアクセス権を保持しますが、一般ユーザーは現在のアカウントにおける自身のジョブに限定されます（`job exec` も同様に現在のアカウントでの所有が必要です）。SSH は Pod に sidecar が注入されていてもジョブのメインコンテナを自動選択します。
+* `--env-mode` の既定は `user`（ログインシェル環境を最大 10 秒 / 1 MiB まで取得）で、起動処理が詰まる場合は `--env-mode container` を指定できます。
+* `job exec` は `NB_USER` またはコンテナの現在ユーザーを使用し、WebIDE/Jupyter とは別プロセスを起動します。Conda 環境は `conda run -n myenv python ...` のように明示指定してください。
+* ローカル SSH を使う場合は [SSH 接続ガイド](./ssh/ssh-func.md) に沿って設定したうえで `crater job ssh JOB` または `crater job ssh JOB --connect [--identity-file FILE] [--user USER]` を実行します。SSH は管理者アクセスにも対応し、`job exec` はアクティブアカウント内の自身のジョブのみ対象です（管理者は `crater admin job exec JOB` を使用）。

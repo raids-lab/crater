@@ -138,9 +138,9 @@ def main():
         transforms.ToTensor(),
         transforms.Normalize((0.1307,), (0.3081,))
         ])
-    dataset1 = datasets.MNIST('../data', train=True, download=True,
+    dataset1 = datasets.MNIST('./data', train=True, download=True,
                        transform=transform)
-    dataset2 = datasets.MNIST('../data', train=False,
+    dataset2 = datasets.MNIST('./data', train=False,
                        transform=transform)
     train_loader = torch.utils.data.DataLoader(dataset1,**train_kwargs)
     test_loader = torch.utils.data.DataLoader(dataset2, **test_kwargs)
@@ -184,48 +184,56 @@ if __name__ == '__main__':
 
 ### 填写作业信息
 
+本示例为 PyTorch GPU 训练作业，提交前请在资源配置中申请 `1` 张集群可用 GPU（以及匹配的 CPU 与内存，如 `4` 核 CPU / `8` GiB 内存）。
+
 ![filljobinfo](./assets/filljobinfo.webp)
 
 ### 容器镜像选择
 
-可以选择公共镜像，也可选择自己的镜像，关于公共镜像的介绍以及如何创建自己的镜像在相关文档中
+可以选择公共镜像，也可选择自己的镜像（镜像需已安装 PyTorch、`torchvision` 及与集群驱动兼容的 CUDA 运行环境），关于公共镜像以及如何创建自定义镜像可参考对应镜像文档。
+
+### 数据挂载与工作目录
+
+Custom 表单默认**工作目录（`workingDir`）**为 `/home/<用户名>`，默认将个人空间逻辑根目录 `user` 挂载到 `/home/<用户名>`，默认 **Shell** 为 `/crater-start.sh`（以普通用户 `NB_USER` 执行）。
+
+以下以自定义挂载路径 `/mnt/mnist` 为例：
+
+1. 在**数据挂载**中修改或添加目录挂载，将个人空间中的 `user/mnist` 挂载到容器路径 `/mnt/mnist`。
+2. 将**工作目录**统一设为 `/mnt/mnist`（与挂载路径保持一致）。
+
+示例 `train.py` 使用 `datasets.MNIST('./data', ...)`：当工作目录为 `/mnt/mnist` 时，数据读写路径为 `/mnt/mnist/data`（对应个人空间 `user/mnist/data`），下载的数据集与模型权重 `mnist_cnn.pt` 均保存在同一持久化挂载目录中。使用 `download=True` 首次运行需要容器可访问 MNIST 下载源；离线或网络受限环境请提前在 `user/mnist/data`（容器内 `/mnt/mnist/data`）准备好完整的 MNIST 数据目录。
+
+仅当集群启用存储配额检查且作业配置了至少一条存储挂载时，系统才会在创建时校验个人空间配额。如果作业不依赖共享存储，可以删除全部文件目录和数据集挂载后提交，跳过存储配额检查并继续其他创建校验。有挂载时，配额超限或用量查询失败会阻止创建，并提示稍后重试或移除全部挂载。取消挂载前，请确认镜像、启动命令和工作目录不依赖这些文件，并为输出安排其他保存方式，容器临时文件不会自动保存到共享存储。
+
+![mount](./assets/mount.webp)
+
+如将个人空间下的 `user/mnist` 文件夹挂载到 `/mnt/mnist`，后续命令即可直接访问该目录：
+
+![filemount](./assets/filemount.webp)
+
+与文件夹情况类似，数据集挂载会将包含数据集的文件夹整体挂载到指定容器路径（例如 `/mnt/` 下）：
+
+![datasetmount](./assets/datasetmount.webp)
+
+![opendataset](./assets/opendataset.webp)
 
 ### 启动命令
 
 #### 示例命令
 
 ```bash
-cd /mnt/mnist;
-python train.py
+cd /mnt/mnist && python train.py
 ```
 
-1. 打开/mnt/mnist 文件夹
-2. 用 python 运行 train.py
+1. 切换到 `/mnt/mnist` 目录，仅在切换成功时继续执行下一步
+2. 使用 `python` 运行 `train.py`（若**工作目录**已设置为 `/mnt/mnist`，也可直接填写 `python train.py`）
 
 #### 注意事项
 
-- 确保命令之间使用 `;` 分隔，这样它们会在同一个 shell 会话中顺序执行。
-- 如果命令中包含特殊字符或空格，建议使用引号将整个命令字符串括起来，以避免解析错误。
+- 在多个步骤之间使用 `&&` 连接，确保前一步（如 `cd /mnt/mnist`）失败时立即停止，避免在错误目录中执行训练命令；使用 `;` 则会在前一步失败后继续执行后续命令。
+- 在 Web **启动命令**输入框中直接填写命令文本，**不要将整段输入套上外层引号**（后端会按 `[shell, -c, command]` 原样传入 `-c` 参数）；仅当单个参数或路径包含空格时，为该参数加引号（如 `--data-dir "/mnt/my data"`）。
 
-通过这种方式，你可以在启动容器时覆盖镜像的默认启动命令，并执行多行命令。
-
-### 数据挂载
-
-初始状态是挂载整个用户文件系统。一般来说，文件系统和数据集都会挂载到/mnt/文件夹下
-
-如果作业不依赖共享存储，可以删除全部文件目录和数据集挂载后提交。无存储挂载的作业跳过存储配额检查，即使个人目录已满或配额查询失败也可继续其他创建校验。有挂载时，配额或用量查询失败会阻止创建，并提示稍后重试或移除全部挂载；这不一定表示 Ceph 集群故障。取消挂载前，请确认镜像、启动命令和工作目录不依赖这些文件，并为输出安排其他保存方式，容器临时文件不会自动保存到共享存储。
-
-![mount](./assets/mount.webp)
-
-如，导入用户空间下的 mnist 文件夹，可通过 cd /mnt/mnist;指令来访问该文件夹
-
-![filemount](./assets/filemount.webp)
-
-与文件夹情况类似，数据集挂载其实是将包含数据集的文件夹整体挂载到/mnt/文件夹下，具体如下
-
-![datasetmount](./assets/datasetmount.webp)
-
-![opendataset](./assets/opendataset.webp)
+通过这种方式，可以在启动容器时覆盖镜像的默认启动命令，并执行多行命令。
 
 ## 作业运行状况查看
 
@@ -251,8 +259,8 @@ python train.py
 
 同时，在新建批处理作业的时候可能遇到一些环境问题，可通过在**启动命令**中添加 sleep 指令，来进行调试。如：
 
-```
-sleep 600;//让程序暂停10分钟
+```bash
+sleep 600 # 让程序暂停 10 分钟
 ```
 
 然后通过终端和日志查看你想查看的信息
@@ -261,10 +269,14 @@ sleep 600;//让程序暂停10分钟
 
 ## 作业结果保存
 
-在执行文件中保存在镜像空间的当前文件夹下的内容会保存到用户空间的源文件夹中，如在示例代码中，运行后会将 mnist_cnn.pt 保存到 train.py 所在的源文件夹 mnist 中
+代码中如 `torch.save(model.state_dict(), "mnist_cnn.pt")` 使用相对路径时，文件会写入进程当前的工作目录（`cwd`）；**只有位于持久化挂载路径下的输出才会在作业结束后保留**。
 
-```
+```python
 torch.save(model.state_dict(), "mnist_cnn.pt")
 ```
 
+在本示例中，`/mnt/mnist` 已挂载到用户空间下的源目录 `user/mnist`，工作目录与启动命令均指向 `/mnt/mnist`，因此 `mnist_cnn.pt` 会持久化保存到源目录中；若输出写到 `/tmp` 或容器根文件系统等非挂载目录，则不会自动保留。
+
 ![jobsave](./assets/jobsave.webp)
+
+> **验证状态**：脚本语法、`cd &&` 启动逻辑及表单与后端挂载契约已验证通过，未执行 GPU 完整训练。

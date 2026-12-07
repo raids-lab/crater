@@ -1,184 +1,155 @@
 ---
 title: "配置说明"
-description: "Crater 平台 Helm Chart 详细配置参数说明，涵盖后端、前端、存储、监控及认证等核心模块。"
+description: "Crater Helm Chart 常用配置场景与核心参数指引，涵盖基础访问、存储与配额、LDAP 认证、既有 Grafana 代理、Agent、TensorBoard 与调度扩展。"
 ---
 
 <ChartBadge />
 
-Crater 是一个专为 Kubernetes 设计的综合性 AI 开发平台，提供 GPU 资源管理、容器化开发环境和工作流编排功能。本文档详细列出了通过 Helm 部署 Crater 时的所有可配置项。
+Crater 是面向 Kubernetes 的 AI 开发与调度平台。本页按配置场景说明 `charts/crater` 的常用参数、默认值与生效条件；由 `charts/crater/values.yaml` 通过 `helm-docs` 自动生成的完整字段参考，请以 [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) 为准。
 
 **项目主页：** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
 
-## 维护者
+## 维护者与完整参考
 
 | 名称 | 邮箱 | 网址 |
-| ---- | ------ | --- |
+| ---- | ---- | ---- |
 | RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
 
-## 源码
+* 自动生成完整参数表：[`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* 默认配置源文件：[`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart 源码目录：[https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
 
-* [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+## 1. 基础访问、数据库与安全密钥
 
-## 基础配置 (Global Values)
+首次部署必须提供外部访问域名、PostgreSQL 连接信息以及随机生成的 JWT 签名密钥。
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| host | string | `"crater.example.com"` | 平台访问的域名或 IP 地址 |
-| protocol | string | `"http"` | 访问协议类型（`http` 或 `https`） |
-| firstUser.username | string | `"crater-admin"` | 初始管理员用户名 |
-| firstUser.password | string | `"Masked@Password"` | 初始管理员密码（请务必修改） |
-| imagePullPolicy | string | `"Always"` | 容器镜像拉取策略 |
-| namespaces.create | bool | `true` | 是否自动创建命名空间 |
-| namespaces.job | string | `"crater-workspace"` | 用于运行作业任务的命名空间 |
-| namespaces.image | string | `"crater-images"` | 用于构建镜像的命名空间 |
-| storage.create | bool | `true` | 是否自动创建基础持久化存储（PVC） |
-| storage.request | string | `"10Gi"` | 存储申请容量 |
-| storage.storageClass | string | `"nfs"` | 存储类名称（需支持 ReadWriteMany） |
-| storage.pvcName | string | `"crater-rw-storage"` | 共享 PVC 的名称 |
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `host` | string | `"crater.example.com"` | 平台绑定域名或 IP，必填 |
+| `protocol` | string | `"http"` | 访问协议，可选 `"http"` 或 `"https"`；为 `"https"` 时 Ingress 启用 TLS 与跳转 |
+| `firstUser.username` | string | `"crater-admin"` | 首次初始化数据库时创建的管理员用户名 |
+| `firstUser.password` | string | `"Masked@Password"` | 初始管理员密码，部署前必须修改且不可为纯数字 |
+| `namespaces.create` | bool | `true` | 是否由 Chart 创建作业与镜像构建命名空间 |
+| `namespaces.job` | string | `"crater-workspace"` | 用户作业与存储服务端运行命名空间 |
+| `namespaces.image` | string | `"crater-images"` | 镜像构建任务运行命名空间 |
+| `imagePullPolicy` | string | `"Always"` | Chart 组件及动态 TensorBoard 面板的镜像拉取策略 |
+| `imagePullSecrets` | list | `[]` | 私有镜像拉取 Secret；若使用 TensorBoard 私有镜像，需在 `namespaces.job` 中同步存在 |
+| `backendConfig.port` | string | `":8088"` | 后端 API 监听端口，必填 |
+| `backendConfig.enableLeaderElection` | bool | `false` | 控制器 Leader 选举开关；启用调度扩展器时后端须保持单副本 |
+| `backendConfig.postgres.host` | string | `"crater-postgresql.crater-system.svc.cluster.local"` | PostgreSQL 服务地址，必填 |
+| `backendConfig.postgres.port` | int | `5432` | PostgreSQL 端口，必填 |
+| `backendConfig.postgres.dbname` | string | `"postgres"` | 数据库名，必填 |
+| `backendConfig.postgres.user` | string | `"postgres"` | 数据库用户名，必填 |
+| `backendConfig.postgres.password` | string | `"<MUSTEDIT>"` | 数据库密码，部署前必须替换为真实凭据 |
+| `backendConfig.postgres.sslmode` | string | `"disable"` | PostgreSQL SSL 模式 |
+| `backendConfig.postgres.TimeZone` | string | `"Asia/Shanghai"` | PostgreSQL 数据库连接时区（负责备份 CronJob 调度的时区由 `dbBackup.timeZone` 单独配置） |
+| `backendConfig.auth.token.accessTokenSecret` | string | `""` | JWT Access Token 签名密钥，必填且禁止使用公开示例值 |
+| `backendConfig.auth.token.refreshTokenSecret` | string | `""` | JWT Refresh Token 签名密钥，必填且禁止使用公开示例值 |
+| `backendConfig.secrets.tlsSecretName` | string | `"crater-tls-secret"` | 基础域名 HTTPS 证书 Secret 名称 |
+| `backendConfig.secrets.tlsForwardSecretName` | string | `"crater-tls-forward-secret"` | 作业子域名转发 HTTPS 证书 Secret 名称 |
+| `backendConfig.secrets.imagePullSecretName` | string | `""` | 作业与模型下载任务使用的私有镜像拉取 Secret |
+| `tls.base.create` | bool | `false` | 为 `true` 时在发布命名空间与 `namespaces.job` 创建基础 TLS Secret |
+| `tls.base.cert` / `key` | string | `"<MASKED>"` | `tls.base.create=true` 时填写明文 PEM 证书与私钥（模板内部自动执行 `b64enc`） |
+| `tls.forward.create` | bool | `false` | 为 `true` 时在发布命名空间与 `namespaces.job` 创建子域名转发 TLS Secret |
+| `tls.forward.cert` / `key` | string | `"<MASKED>"` | `tls.forward.create=true` 时填写明文 PEM 证书与私钥 |
 
-## 监控基础配置 (Monitoring)
+## 2. 监控与既有 Grafana 代理
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| prometheus.enable | bool | `true` | 是否启用内置 Prometheus 监控 |
-| prometheus.address | string | `"http://..."` | 集群内部 Prometheus 服务地址 |
-| grafana.enable | bool | `true` | 是否启用内置 Grafana 面板 |
-| grafana.address | string | `"http://..."` | 集群内部 Grafana 服务地址 |
-| monitoring.timezone | string | `"Asia/Shanghai"` | 监控面板显示时区 |
+Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在集群中独立安装（参见 [Prometheus 部署指南](./deployment/prometheus)）。Chart 中用于接入既有监控系统的配置如下：
 
-## 后端服务配置 (backendConfig)
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `backendConfig.prometheusAPI` | string | `"http://192.168.0.1:12345"` | 后端查询监控与 GPU 利用率指标的 Prometheus API 地址；留空则禁用集成 |
+| `grafanaProxy.enable` | bool | `false` | 为 `true` 时部署 Nginx 反向代理与 Ingress，代理集群内既有的 Grafana 实例 |
+| `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | 集群内既有 Grafana Service 地址；`grafanaProxy.enable=true` 时生效 |
+| `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | Grafana 代理 Ingress 域名；即使 `enable=false` 也会用于拼接前端仪表盘地址 |
+| `grafanaProxy.token` | string | `"<MASKED>"` | 代理注入 `Authorization` 请求头的只读 Grafana API Token 占位符 |
+| `frontendConfig.version` | string | `"1.0.0"` | 前端展示版本号 |
+| `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | 前端文档链接前缀 |
+| `frontendConfig.grafana.*` | string | 各面板相对路径 | 与 `grafanaProxy.host` 拼接生成前端内嵌面板 URL，详见 `values.yaml` |
 
-### 基础服务项
+启用 `grafanaProxy.enable=true` 前，需在既有 Grafana 中申请只读 Service Account Token 并替换 `grafanaProxy.token` 的占位值，同时确保 `grafanaProxy.host` 解析到集群 Ingress 入口。
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.port | string | `":8088"` | 后端 API 服务监听端口 |
-| backendConfig.enableLeaderElection | bool | `false` | 是否启用 Leader 选举（用于高可用部署） |
-| backendConfig.modelDownload.image | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | 模型和数据集下载作业使用的容器镜像 |
-| backendConfig.modelDownload.huggingFaceEndpoint | string | `"https://huggingface.co"` | 下载作业使用的 Hugging Face Hub 地址，可替换为管理员认可的镜像站 |
-| backendConfig.modelDownload.modelScopeEndpoint | string | `"https://modelscope.cn"` | 下载作业使用的 ModelScope 地址 |
-| backendConfig.modelMetadata.huggingFaceEndpoints | list | `["https://huggingface.co"]` | 元数据刷新按顺序尝试的 Hugging Face 兼容端点 |
-| backendConfig.modelMetadata.modelScopeEndpoints | list | `["https://modelscope.cn"]` | 元数据刷新按顺序尝试的 ModelScope 兼容端点 |
-| backendConfig.modelMetadata.logoAllowedHosts | list | `["huggingface.co", "cdn-avatars.huggingface.co", "resouces.modelscope.cn", "resources.modelscope.cn"]` | 允许抓取并缓存 Logo 的精确 HTTPS 主机白名单；重定向后的每一跳也会校验 |
-| backendConfig.modelMetadata.logicalPublicPrefix | string | `"public"` | 下载记录映射到公共存储前使用的逻辑路径前缀 |
-| backendConfig.modelMetadata.timeoutSeconds | int | `20` | 单次来源元数据请求的超时时间（秒） |
-| backendConfig.modelMetadata.maxLogoBytes | int | `524288` | Crater 缓存单个来源 Logo 的最大字节数 |
-| backendConfig.prometheusAPI | string | `"http://..."` | Prometheus API 地址，用于获取监控指标 |
-| backendConfig.auth.token.accessTokenSecret | string | `"..."` | JWT Access Token 签名密钥 |
-| backendConfig.auth.token.refreshTokenSecret | string | `"..."` | JWT Refresh Token 签名密钥 |
+## 3. 存储与 CephFS 配额
 
-### 数据库连接 (backendConfig.postgres)
+平台共享空间依赖支持 `ReadWriteMany` 的持久化存储卷。可选的 CephFS 目录配额开关按集群存储后端能力配置：
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.postgres.host | string | `"..."` | 数据库服务器地址 |
-| backendConfig.postgres.port | int | `5432` | 数据库端口 |
-| backendConfig.postgres.dbname | string | `"postgres"` | 数据库名称 |
-| backendConfig.postgres.user | string | `"postgres"` | 数据库用户名 |
-| backendConfig.postgres.password | string | `"..."` | 数据库密码 |
-| backendConfig.postgres.sslmode | string | `"disable"` | SSL 模式配置 |
-| backendConfig.postgres.TimeZone | string | `"Asia/Shanghai"` | 数据库连接使用的时区 |
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `storage.create` | bool | `true` | 是否创建基础共享 PVC |
+| `storage.request` | string | `"10Gi"` | 新建 PVC 申请容量 |
+| `storage.storageClass` | string | `"nfs"` | 存储类名称，必须支持 `ReadWriteMany` |
+| `storage.pvcName` | string | `"crater-rw-storage"` | 共享存储 PVC 名称，同步作为 `backendConfig.storage.pvc.readWriteMany` |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 共享读写 PVC 名称，必填 |
+| `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | 可选只读 PVC；不强制将模型或数据集设为只读，仅在基于来源、`editable` 或访问模式先判定为只读的挂载（及 TensorBoard 面板）上选用 |
+| `backendConfig.storage.prefix.user` | string | `"users"` | 用户个人空间目录前缀，必填 |
+| `backendConfig.storage.prefix.account` | string | `"accounts"` | 账户/队列共享目录前缀，必填 |
+| `backendConfig.storage.prefix.public` | string | `"public"` | 公共资源目录前缀，必填 |
+| `backendConfig.storage.quota.enabled` | bool | `false` | 启用 CephFS 目录用量与配额管理；NFS 存储需保持 `false` |
+| `backendConfig.storage.quota.provider` | string | `"auto"` | 配额执行器：`auto`（优先 `storageServer`，回退 `toolbox`）、`storageServer`、`toolbox` 或 `disabled` |
+| `backendConfig.storage.quota.rookNamespace` | string | `"rook-ceph"` | Rook Ceph 资源及可选 toolbox 所在命名空间 |
+| `quotaAgent.enabled` | bool | `false` | 部署专用 CephFS `crater-quota-agent`；启用时模板自动覆盖 `storage.quota.enabled=true`、`provider=storageServer` 并指向该服务 |
+| `quotaAgent.existingClaim` | string | `""` | `quotaAgent.enabled=true` 时必填，须为带 MDS `p` 权限且指向同一子卷的静态 CephFS PVC |
+| `quotaAgent.replicas` | int | `1` | `crater-quota-agent` 副本数 |
 
-### 存储路径绑定 (backendConfig.storage)
+存储部署前置条件详见 [存储部署指南](./deployment/storage)。
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.storage.pvc.readWriteMany | string | `"..."` | 绑定的共享存储 PVC 名称 |
-| backendConfig.storage.pvc.readOnlyMany | string | `null` | 可选的只读存储 PVC 名称（用于数据集和模型） |
-| backendConfig.storage.prefix.user | string | `"users"` | 用户个人空间的存储路径前缀 |
-| backendConfig.storage.prefix.account | string | `"accounts"` | 队列/账户公共空间的存储路径前缀 |
-| backendConfig.storage.prefix.public | string | `"public"` | 全局公共数据集的存储路径前缀 |
+## 4. 认证配置
 
-### 基础资源与密钥 (backendConfig.secrets)
+系统至少需保留一种可用登录方式（`auth.ldap.enable` 与 `auth.normal.allowLogin` 不可同时为 `false`）；开启本地注册 `allowRegister` 时必须同时开启 `allowLogin`。
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.secrets.tlsSecretName | string | `"crater-tls-secret"` | 用于 HTTPS 的 TLS 证书 Secret 名称 |
-| backendConfig.secrets.tlsForwardSecretName | string | `"crater-tls-forward-secret"` | 用于转发的 TLS 证书 Secret 名称 |
-| backendConfig.secrets.imagePullSecretName | string | `""` | 用于拉取私有镜像的 Secret 名称 |
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `backendConfig.auth.normal.allowLogin` | bool | `true` | 是否允许本地账号密码登录 |
+| `backendConfig.auth.normal.allowRegister` | bool | `true` | 是否允许用户自行注册本地账号 |
+| `backendConfig.auth.ldap.enable` | bool | `false` | 是否启用 LDAP 统一身份认证 |
+| `backendConfig.auth.ldap.alias` | string | `""` | 登录页展示短名称（如 `"ACT"`）；留空时前端回退为 `"LDAP"` |
+| `backendConfig.auth.ldap.help` | string | `""` | 登录方式悬浮提示文案 |
+| `backendConfig.auth.ldap.server.address` | string | `"ldap://ldap.example.com:389"` | LDAP 服务地址；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.server.bindDN` | string | `"cn=admin,dc=example,dc=org"` | 绑定查询 DN；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.server.bindPassword` | string | `"<MUSTEDIT>"` | 绑定密码；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.server.baseDN` | string | `"dc=example,dc=org"` | 搜索基准 DN；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.attributeMapping.username` | string | `"uid"` | 用户名属性；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.attributeMapping.displayName` | string | `"cn"` | 显示名称属性；启用 LDAP 时必填 |
+| `backendConfig.auth.ldap.attributeMapping.email` | string | `"mail"` | 邮箱对应的 LDAP 属性名 |
+| `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 来源：`default`（1001/1001）、`rid`（AD `objectSid`）、`ldap`（属性直读）或 `external`（已弃用） |
+| `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 时的偏移量，必须大于 `0` |
+| `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 时必填的 UID/GID 属性名 |
 
-### 认证方式配置 (backendConfig.auth)
+## 5. Crater-Agent、TensorBoard 与调度扩展
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.auth.ldap.enable | bool | `false` | 是否启用 LDAP 统一身份认证 |
-| backendConfig.auth.ldap.alias | string | `""` | LDAP 登录方式的显示名称（别名），建议简短（如 "ACT"） |
-| backendConfig.auth.ldap.help | string | `""` | 鼠标悬浮在 LDAP 登录方式上时显示的帮助说明 |
-| backendConfig.auth.ldap.server.address | string | `"..."` | LDAP 服务器地址 |
-| backendConfig.auth.ldap.server.baseDN | string | `"..."` | 用户搜索的 Base DN |
-| backendConfig.auth.ldap.attributeMapping.username | string | `"uid"` | 用户名对应的 LDAP 属性名 |
-| backendConfig.auth.ldap.attributeMapping.displayName | string | `"cn"` | 显示名称对应的 LDAP 属性名 |
-| backendConfig.auth.ldap.uid.source | string | `"default"` | **UID/GID 获取策略**：可选 `default`, `ldap`, `rid`, `external` (弃用) |
-| backendConfig.auth.ldap.uid.rid.offset | int | `10000` | 当 source 为 `rid` 时的 UID/GID 计算偏移量（UID/GID = RID + offset） |
-| backendConfig.auth.ldap.uid.rid.sidAttribute | string | `"objectSid"` | 当 source 为 `rid` 时，存储用户二进制 SID 的 LDAP 属性名（用于计算 UID） |
-| backendConfig.auth.ldap.uid.rid.pgidAttribute | string | `"primaryGroupID"` | 当 source 为 `rid` 时，存储主组 RID 的 LDAP 属性名（用于计算 GID） |
-| backendConfig.auth.ldap.uid.ldapAttribute.uid | string | `""` | 当 source 为 `ldap` 时的 UID 属性名 |
-| backendConfig.auth.ldap.uid.ldapAttribute.gid | string | `""` | 当 source 为 `ldap` 时的 GID 属性名 |
-| backendConfig.auth.normal.allowRegister | bool | `true` | 是否允许平台本地直接注册 |
-| backendConfig.auth.normal.allowLogin | bool | `true` | 是否允许使用本地数据库账号登录 |
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `agent.enabled` | bool | `false` | 是否部署内部 `crater-agent` 服务与 NetworkPolicy |
+| `agent.replicas` | int | `1` | 无状态 Agent Pod 副本数 |
+| `agent.existingSecretName` | string | `""` | `agent.enabled=true` 时必填，须包含 `internal-token`、`context-signing-key`、`encryption-key`（可选 `previous-encryption-keys`） |
+| `agent.secretRevision` | string | `""` | 轮换外部 Secret 后更新该值以触发 backend 与 Agent 滚动重启 |
+| `tensorboard.idleTimeoutSeconds` | int | `57600` | 无 HTTP 访问后的自动退出时长（秒，须为正整数） |
+| `tensorboard.ingressAuthEnabled` | bool | `true` | 是否通过 Crater 鉴权端点保护 TensorBoard Ingress |
+| `tensorboard.nodeSelector` | object | `{"kubernetes.io/arch": "amd64"}` | TensorBoard Pod 节点选择器，需与 `images.tensorboard` 架构匹配 |
+| `tensorboard.tolerations` | list | `[]` | TensorBoard Pod 容忍度 |
+| `tensorboard.affinity` | object | 倾向无 GPU 节点 | 优先调度至缺少 `nvidia.com/gpu.present` 标签的节点（`DoesNotExist`），仍允许调度到其他符合条件的节点 |
+| `backendConfig.schedulerExtenderPort` | string | `":8089"` | 部署 `crater-volcano-extender-svc` 的端口；留空则不注册端点。需在 Volcano ConfigMap 指向该服务并开启管理员开关后生效，且后端必须保持单副本 |
 
-### 镜像仓库集成 (backendConfig.registry)
+在 Chart 中启用 `agent` 只部署内部运行时服务，授权与审计要求见 [Crater-Agent 管理](./more/crater-agent)；TensorBoard 运维见 [TensorBoard 面板](./more/tensorboard-panels)；调度扩展器配置见 [调度插件配置](./more/scheduler-extender)。
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.registry.enable | bool | `false` | 是否启用容器镜像仓库（Harbor）集成 |
-| backendConfig.registry.harbor.server | string | `"..."` | Harbor 服务访问地址 |
-| backendConfig.registry.harbor.user | string | `"admin"` | Harbor 管理员账号 |
-| backendConfig.registry.harbor.password | string | `"..."` | Harbor 管理员密码 |
-| backendConfig.registry.buildTools.proxyConfig.httpProxy | string | `null` | 镜像构建和 Hugging Face 下载 Job 使用的 HTTP 出站代理 |
-| backendConfig.registry.buildTools.proxyConfig.httpsProxy | string | `null` | 镜像构建和 Hugging Face 下载 Job 使用的 HTTPS 出站代理 |
-| backendConfig.registry.buildTools.proxyConfig.noProxy | string | `null` | 镜像构建和 Hugging Face 下载 Job 不走代理的地址列表（逗号分隔） |
+## 6. 模型下载、元数据刷新与存储治理
 
-### 邮件服务配置 (backendConfig.smtp)
+| 参数 | 类型 | 默认值 | 说明与生效条件 |
+| --- | --- | --- | --- |
+| `backendConfig.modelDownload.image` | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | 模型与数据集下载任务容器镜像 |
+| `backendConfig.modelDownload.huggingFaceEndpoint` | string | `"https://huggingface.co"` | 下载任务使用的 Hugging Face 端点 |
+| `backendConfig.modelDownload.modelScopeEndpoint` | string | `"https://modelscope.cn"` | 下载任务使用的 ModelScope 端点 |
+| `backendConfig.modelMetadata.logoAllowedHosts` | list | `["huggingface.co", "cdn-avatars.huggingface.co", "resouces.modelscope.cn", "resources.modelscope.cn"]` | 允许缓存来源 Logo 的精确 HTTPS 主机白名单（重定向每一跳均校验） |
+| `modelMetadataRefresh.enabled` | bool | `true` | 创建周期性元数据刷新 CronJob；首次运行回填已有 `Ready` 记录 |
+| `modelMetadataRefresh.apply` | bool | `true` | 是否写入数据库；验证阶段可设为 `false` 仅输出日志 |
+| `modelMetadataRefresh.schedule` | string | `"15 */6 * * *"` | 元数据刷新 Cron 表达式 |
+| `modelMetadataRefresh.staleAfter` | string | `"168h"` | 超过该时长未同步的记录才会在后续周期刷新 |
+| `modelDatasetGovernance.enabled` | bool | `false` | 是否创建公共模型/数据集存储扫描治理 CronJob |
+| `modelDatasetGovernance.apply` | bool | `false` | 首次全盘扫描建议保持 `false` 校验日志后再开启写入 |
+| `modelDatasetGovernance.modelsSubdirectories` | list | `[]` | 多模型子目录列表（非空时覆盖单个 `modelsSubdirectory`） |
 
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| backendConfig.smtp.enable | bool | `false` | 是否启用邮件通知功能 |
-| backendConfig.smtp.host | string | `"mail.example.com"` | SMTP 服务器地址 |
-| backendConfig.smtp.port | int | `25` | SMTP 服务器端口 |
-| backendConfig.smtp.user | string | `"example"` | SMTP 认证用户名 |
-| backendConfig.smtp.password | string | `"..."` | SMTP 认证密码 |
-| backendConfig.smtp.notify | string | `"example@example.com"` | 系统通知发送者的邮箱地址 |
-
-## 镜像构建流水线 (buildkitConfig)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| buildkitConfig.amdConfig.enabled | bool | `false` | 是否启用 AMD64 架构构建节点 |
-| buildkitConfig.amdConfig.replicas | int | `3` | 构建节点的副本数 |
-| buildkitConfig.amdConfig.cache.storageSize | string | `"400Gi"` | 构建节点的缓存卷大小 |
-| buildkitConfig.generalConfig.resources.limits.cpu | int | `16` | 构建节点的最大 CPU 限制 |
-| buildkitConfig.generalConfig.resources.limits.memory | string | `"48Gi"` | 构建节点的最大内存限制 |
-
-## 自动任务策略 (cronjobConfig)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| cronjobConfig.jobs.lowGPUUtil.TIME_RANGE | string | `"90"` | 低利用率检测的时间范围（分钟） |
-| cronjobConfig.jobs.lowGPUUtil.UTIL | string | `"0"` | 触发提醒的利用率阈值 |
-| cronjobConfig.jobs.longTime.BATCH_DAYS | string | `"4"` | 批量作业的最长运行天数 |
-| cronjobConfig.jobs.waitingJupyter.JUPYTER_WAIT_MINUTES | string | `"5"` | Jupyter 作业处于 Waiting 状态的清理阈值 |
-
-## 模型与数据集元数据任务
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| modelMetadataRefresh.enabled | bool | `true` | 创建周期性元数据刷新任务；首次运行会自动处理现有 Ready 下载记录 |
-| modelMetadataRefresh.apply | bool | `true` | 将来源元数据和缓存的 Logo 写入数据库 |
-| modelMetadataRefresh.schedule | string | `"15 */6 * * *"` | 元数据刷新 Cron 表达式 |
-| modelMetadataRefresh.batchSize | int | `100` | 每个数据库批次处理的 Ready 下载记录数 |
-| modelMetadataRefresh.staleAfter | string | `"168h"` | 后续运行只刷新超过该时间未同步的记录 |
-| modelMetadataRefresh.delay | string | `"100ms"` | 两次来源请求之间的延迟 |
-| modelDatasetGovernance.enabled | bool | `false` | 是否创建公共模型和数据集存储治理任务；全盘扫描默认关闭 |
-| modelDatasetGovernance.apply | bool | `false` | 是否写入治理结果；首次扫描建议保持关闭并检查日志 |
-| modelDatasetGovernance.schedule | string | `"30 2 * * 0"` | 存储治理 Cron 表达式 |
-| modelDatasetGovernance.modelsSubdirectories | list | `[]` | 可选的模型子目录列表，例如 `["Models", "LLM"]`；非空时覆盖单个目录配置 |
-
-### 现有模型 Logo 首次回填
-
-Chart 1.1.0 默认启用元数据刷新并写入结果。第一次任务会选中状态为 `Ready` 且尚无刷新时间的现有模型和数据集下载记录，回填 Logo、README、来源统计等元数据；成功后写入刷新时间，后续只按 `staleAfter` 刷新过期记录，不会每 6 小时全量重刷。
-
-若希望配置生效后立即回填、不等待下一次 Cron 调度，可以手动从 CronJob 创建一次 Job：
+若希望在配置变更后立即执行一次元数据回填，可手动从 CronJob 触发单次 Job（若同名 Job 已存在请更换名称）：
 
 ```bash
 kubectl create job --from=cronjob/model-metadata-refresh \
@@ -186,54 +157,10 @@ kubectl create job --from=cronjob/model-metadata-refresh \
 kubectl logs -n crater -f job/model-metadata-refresh-initial
 ```
 
-如果同名 Job 已存在，请更换 Job 名称。需要先验证网络和元数据结果时，可临时将 `modelMetadataRefresh.apply` 设为 `false` 后触发任务；此时只输出日志，不写数据库。
+使用镜像站缓存 Logo 时，需在 `backendConfig.modelMetadata.logoAllowedHosts` 中追加精确主机名。
 
-Logo 只会从 `backendConfig.modelMetadata.logoAllowedHosts` 中列出的精确 HTTPS 主机抓取，且每次重定向都会重新校验。使用镜像站或其他可信 CDN 时，应显式追加对应主机：
+## 7. 清理策略、数据库备份与镜像构建
 
-```yaml
-backendConfig:
-  modelMetadata:
-    logoAllowedHosts:
-      - huggingface.co
-      - cdn-avatars.huggingface.co
-      - resouces.modelscope.cn
-      - resources.modelscope.cn
-      - your-trusted-logo-cdn.example.com
-```
-
-该任务只处理已有的 `Ready` 下载记录；未完成或失败的下载不会被当作现有资源回填。
-
-## 数据库备份 (dbBackup)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| dbBackup.enabled | bool | `true` | 是否启用数据库自动备份 |
-| dbBackup.schedule | string | `"0 2 * * *"` | 备份 Cron 表达式 |
-| dbBackup.config.retentionCount | int | `7` | 备份文件的保留天数/个数 |
-
-## 监控展示 (frontendConfig / grafanaProxy)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| frontendConfig.version | string | `"1.0.0"` | 前端应用版本 |
-| grafanaProxy.enable | bool | `false` | 是否启用 Grafana 免密代理（用于 Iframe 嵌入） |
-| grafanaProxy.address | string | `"..."` | 集群内 Grafana 服务地址 |
-| grafanaProxy.token | string | `"..."` | 只读权限的 Grafana API Token |
-
-## TLS 证书配置 (tls)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| tls.base.create | bool | `false` | 是否由 Helm 创建基础证书 Secret |
-| tls.base.cert | string | `""` | 基础证书内容 (Base64) |
-| tls.forward.create | bool | `false` | 是否由 Helm 创建转发证书 Secret |
-| tls.forward.cert | string | `""` | 转发证书内容 (Base64) |
-
-## 组件镜像版本 (images)
-
-| 参数 | 类型 | 默认值 | 描述 |
-|-----|------|---------|-------------|
-| images.backend.repository | string | `"..."` | 后端服务镜像仓库 |
-| images.frontend.repository | string | `"..."` | 前端服务镜像仓库 |
-| images.storage.repository | string | `"..."` | 存储管理服务镜像仓库 |
-| images.buildkit.tag | string | `"v0.23.1"` | Buildkit 核心镜像标签 |
+* **自动清理配置状态**：`values.yaml` 中的 `cronjobConfig`（`lowGPUUtil`、`longTime`、`waitingJupyter`）在 `charts/crater/templates/cronjob/` 中没有对应的 CronJob 模板渲染；作业自动清理策略目前在平台管理员后台运维配置中统一管理与执行。
+* **数据库备份（`dbBackup`）**：默认启用（`dbBackup.enabled=true`），按 `dbBackup.timeZone`（默认 `"Asia/Shanghai"`，与 `backendConfig.postgres.TimeZone` 分开配置）每日 `02:00` 执行 `pg_dump` 并将最近 `7` 份备份保存在 `pg-backup-pvc` 的 `/backups` 目录。
+* **镜像仓库与 BuildKit（`backendConfig.registry`、`buildkitConfig`、`backendConfig.smtp`、`images`）**：`registry.enable=false` 时禁用 Harbor 集成；启用时必须填写 `harbor.{server,user,password}`。`registry.buildTools.proxyConfig` 同时作用于镜像构建与 Hugging Face 下载任务。`buildkitConfig.armConfig.enabled` 仅在集群存在 ARM 节点时开启。`backendConfig.smtp.enable=true` 时需填写完整 SMTP 服务器与发件人配置。完整字段默认值见 [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)。

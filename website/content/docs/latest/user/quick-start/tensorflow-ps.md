@@ -54,12 +54,14 @@ print("TF_CONFIG=" + os.environ["TF_CONFIG"], flush=True)
 runpy.run_path("/workspace/train.py", run_name="__main__")
 ```
 
-随后在 `ps` 角色执行 `python /workspace/bootstrap.py ps`，在 `worker` 角色执行 `python /workspace/bootstrap.py worker`。
+随后在 `ps` 角色执行 `python /workspace/bootstrap.py ps`，在 `worker` 角色执行 `python /workspace/bootstrap.py worker`。两个角色的 `workingDir` 与 `command` 默认均为未设置；设置 `command` 时，后端以 `root`（`RunAsUser: 0`）执行 `[sh, -c, command]`。
 
-## 训练入口兼容性说明
+## 训练入口与 TensorBoard 约定
 
 - 训练入口需要实现与 `ps` / `worker` 拓扑匹配的 TensorFlow 分布式训练逻辑，并从 `TF_CONFIG` 读取集群地址和角色。
-- 部分 TensorFlow 版本或分发协议要求额外的 `coordinator` 角色，而当前双角色表单仅提供 `ps` 与 `worker`；请选择匹配该双角色拓扑的训练入口，依赖独立 `coordinator` 角色的协议可能需要单独的作业规范。
+- 若使用 TensorBoard 记录全局指标，约定由 `worker-0`（即 `TF_CONFIG` 中 `task.type == "worker"` 且 `task.index == 0`）作为 chief 写入 `TENSORBOARD_LOGDIR`，避免 `ps` 或其他 worker 重复写入同一事件目录。
+- 部分 TensorFlow 版本或分发协议要求额外的 `coordinator` 角色，而当前双角色表单仅提供 `ps` 与 `worker`；请选用匹配该双角色拓扑的训练入口，需独立 `coordinator` 角色的协议须单独编写作业规范。
+- **验证状态**：`bootstrap.py` 的 `TF_CONFIG` 生成逻辑、表单字段与后端 `env`/`svc` 插件契约已验证通过，未在集群执行完整 TensorFlow 训练。
 
 ## 生命周期与排查
 
