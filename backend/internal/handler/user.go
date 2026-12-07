@@ -306,8 +306,7 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		pattern := util.ContainsPattern(request.Search)
-		db = db.Where(field.Or(u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
+		db = db.Where(nameOrNicknameSearch(&u.Name, &u.Nickname, request.Search))
 	}
 	if len(request.roles) > 0 {
 		db = db.Where(u.Role.In(request.roles...))

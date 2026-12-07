@@ -39,7 +39,12 @@ func (mgr *VolcanojobMgr) submitJob(
 	if err := mgr.checkRequestedResourceLimit(ctx, token, job); err != nil {
 		return err
 	}
-	return mgr.activateJob(ctx, job)
+	attempt, _ := ctx.Value(agentJobAttemptKey).(*agentJobAttempt)
+	err := mgr.activateJob(ctx, job)
+	if attempt != nil {
+		attempt.completeActivation(ctx, mgr.client, job, err)
+	}
+	return err
 }
 
 func (mgr *VolcanojobMgr) activateJob(ctx context.Context, job *batch.Job) error {
@@ -82,6 +87,7 @@ func (mgr *VolcanojobMgr) checkRequestedResourceLimit(
 		return err
 	}
 	if check.Enabled && check.Exceeded {
+		recordAgentJobError(ctx, "quota_exceeded")
 		return bizerr.BadRequest.ParameterError.New(
 			"requested resources exceed user queue quota: " +
 				formatExceededResourceLimitDetails(check.Details),

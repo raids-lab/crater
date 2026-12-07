@@ -72,6 +72,23 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 	}
 }
 
+func TestAdminAgentAuditShowsPublicConfirmationSummary(t *testing.T) {
+	t.Parallel()
+	message := model.AgentMessage{Role: agentRoleAssistant, Parts: []byte(`[
+		{"type":"tool-get_job_logs","input":{"reason":"test-secret"}},
+		{"type":"tool-navigate_to_page","state":"input-available","input":{"reason":"Prepare the cloned configuration"}},
+		{"type":"tool-propose_form_patch","input":{"summary":"Set CPU to two cores","patches":[{"value":"test-secret"}]}}
+	]`)}
+	audit := summarizeAuditMessage(&message, nil, nil, nil, nil)
+	mustAgentTestEqual(t, audit.Text, "")
+	mustAgentTestEqual(t, audit.ActionSummary, "Prepare the cloned configuration")
+	raw, err := json.Marshal(audit)
+	mustAgentTestNoError(t, err)
+	if strings.Contains(string(raw), "test-secret") {
+		t.Fatal("audit exposed raw tool parameters")
+	}
+}
+
 //go:embed testdata/agent_audit_tool_results.json
 var auditToolResultFixtures []byte
 

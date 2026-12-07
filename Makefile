@@ -85,3 +85,8 @@ agent-kind-down: ## Delete the local Crater-Agent Kind cluster.
 
 # 默认目标
 .DEFAULT_GOAL := help
+
+.PHONY: sync-agent-form-capabilities
+sync-agent-form-capabilities: ## Copy the Agent form contract into the frontend and backend build contexts.
+	cp crater-agent/src/form-capabilities.json frontend/src/components/agent/form-capabilities.json
+	cp crater-agent/src/form-capabilities.json backend/internal/service/agent_form_capabilities.json

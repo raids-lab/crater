@@ -95,7 +95,7 @@ func (mgr *VolcanojobMgr) CreateJupyterJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("jpt", token.Username)
+	jobName := jobSubmissionName(c, token, "jpt")
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[4:] // Remove "jpt-" prefix
 

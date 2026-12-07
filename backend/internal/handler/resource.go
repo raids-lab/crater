@@ -204,18 +204,17 @@ func (mgr *ResourceMgr) listBillingPrices(c *gin.Context, showConfiguredPrices b
 
 	resp := make([]ResourceBillingPriceResp, 0, len(resources))
 	for i := range resources {
-		unitPrice := 0.0
-		if showConfiguredPrices {
-			unitPrice = service.ToDisplayPoints(resources[i].UnitPrice)
-		}
-		resp = append(resp, ResourceBillingPriceResp{
-			ID:        resources[i].ID,
-			Name:      resources[i].ResourceName,
-			Label:     resources[i].Label,
-			UnitPrice: unitPrice,
-		})
+		resp = append(resp, resourceBillingPrice(resources[i], showConfiguredPrices))
 	}
 	resputil.Success(c, resp)
+}
+
+func resourceBillingPrice(row *model.Resource, enabled bool) ResourceBillingPriceResp {
+	var unitPrice float64
+	if enabled {
+		unitPrice = service.ToDisplayPoints(row.UnitPrice)
+	}
+	return ResourceBillingPriceResp{ID: row.ID, Name: row.ResourceName, Label: row.Label, UnitPrice: unitPrice}
 }
 
 type (

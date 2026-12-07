@@ -232,6 +232,19 @@ func TestLowGPUAnyDeviceAnyPodAndConfirmedRecovery(t *testing.T) {
 		"mixed-worker0": {high0, low1}, "mixed-worker1": {low0},
 		"unknown-worker0": {high0}, "recovered-worker0": {high0, high1}, "recreated-worker0": {low0},
 	}
+	observedPods, err := kube.CoreV1().Pods(ns).List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvidence := map[string]string{
+		"mixed": "matched", "unknown": "insufficient", "recovered": "not_matched", "recreated": "insufficient",
+	}
+	for _, job := range objects {
+		evidence := ObserveJobGPUWindow(job, observedPods.Items, windows, false)
+		if evidence.Match != wantEvidence[job.Name] {
+			t.Errorf("job %s window evidence = %+v, want %s", job.Name, evidence, wantEvidence[job.Name])
+		}
+	}
 	clients := &Clients{
 		Client:     cleanupKubeClient(t, &interceptor.Funcs{}, mixed, unknown, recovered, newWorker),
 		KubeClient: kube, PromClient: gpuUsageFixture{cleanup: windows, reminder: windows},

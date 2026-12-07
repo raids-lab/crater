@@ -45,6 +45,16 @@ func TestModelDownloadQuotaServiceEnforcesConfiguredLimits(t *testing.T) {
 		createModelDownloadQuotaTestSubmission(t, db, userID, download.ID, model.ModelDownloadSubmissionReserved)
 		downloads = append(downloads, download)
 	}
+	other := createModelDownloadQuotaTestRecord(t, db, userID+1, "other-user-active", model.ModelDownloadStatusDownloading)
+	createModelDownloadQuotaTestSubmission(t, db, userID+1, other.ID, model.ModelDownloadSubmissionReserved)
+	assertUsage := func(active, windowUsed int64) {
+		t.Helper()
+		usage, err := ReadModelDownloadQuotaUsage(t.Context(), db, userID, limit.WindowHours)
+		if err != nil || usage.Active != active || usage.WindowUsed != windowUsed {
+			t.Fatalf("download quota usage = %+v, err = %v, want active=%d windowUsed=%d", usage, err, active, windowUsed)
+		}
+	}
+	assertUsage(2, 2)
 	target := createModelDownloadQuotaTestRecord(t, db, userID, "concurrent-target", model.ModelDownloadStatusPending)
 	err := quotaService.Reserve(t.Context(), db, userID, target.ID, model.ModelDownloadSubmissionCreate)
 	if !errors.Is(err, bizerr.RateLimit.Base) || !strings.Contains(err.Error(), "This account") {
@@ -60,6 +70,7 @@ func TestModelDownloadQuotaServiceEnforcesConfiguredLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	assertUsage(0, 2)
 	err = quotaService.Reserve(t.Context(), db, userID, target.ID, model.ModelDownloadSubmissionRetry)
 	if !errors.Is(err, bizerr.RateLimit.Base) || !strings.Contains(err.Error(), "rolling 2-hour window") {
 		t.Fatalf("configured rolling-window limit should return an English rate-limit error, got %v", err)
@@ -70,6 +81,7 @@ func TestModelDownloadQuotaServiceEnforcesConfiguredLimits(t *testing.T) {
 		Update("completed_at", time.Now().Add(-3*time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
+	assertUsage(0, 0)
 	if err := quotaService.Reserve(
 		t.Context(), db, userID, target.ID, model.ModelDownloadSubmissionResume,
 	); err != nil {

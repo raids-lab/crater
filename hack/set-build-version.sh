@@ -22,6 +22,11 @@ ref_name="${BUILD_REF_NAME:-${GITHUB_REF_NAME:-}}"
 build_time="${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 release_tag_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
+if [[ "${1:-}" == "--local-env" ]]; then
+	commit_sha="$(git rev-parse HEAD)"
+	ref_type="branch"
+fi
+
 if [[ -z "$commit_sha" ]]; then
 	echo "BUILD_COMMIT_SHA or GITHUB_SHA is required" >&2
 	exit 1
@@ -78,7 +83,12 @@ version_info="$(
 	printf 'build_time=%s\n' "$build_time"
 )"
 
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+if [[ "${1:-}" == "--local-env" ]]; then
+	printf 'export VITE_APP_VERSION=%q VITE_APP_COMMIT_SHA=%q VITE_APP_BUILD_TYPE=%q VITE_APP_BUILD_TIME=%q\n' \
+		"$app_version" "$commit_sha" "$build_type" "$build_time"
+	printf 'export CRATER_BUILD_LDFLAGS=%q\n' \
+		"-X main.AppVersion=$app_version -X main.CommitSHA=$commit_sha -X main.BuildType=$build_type -X main.BuildTime=$build_time"
+elif [[ -n "${GITHUB_OUTPUT:-}" ]]; then
 	printf '%s\n' "$version_info" >>"$GITHUB_OUTPUT"
 else
 	printf '%s\n' "$version_info"

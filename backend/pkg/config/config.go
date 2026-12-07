@@ -95,6 +95,9 @@ type Config struct {
 	// Optional: Defaults to false if not specified.
 	EnableLeaderElection bool `json:"enableLeaderElection"`
 
+	// DisableBackgroundWorkers serves the API alongside an existing deployment without another controller or cron scheduler.
+	DisableBackgroundWorkers bool `json:"disableBackgroundWorkers,omitempty"`
+
 	// Host defines the domain name or IP address that the server will bind to.
 	// Required: Must be specified for the server to start.
 	Host string `json:"host"`

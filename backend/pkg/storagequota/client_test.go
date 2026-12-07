@@ -27,6 +27,24 @@ func TestAuthenticate(t *testing.T) {
 	}
 }
 
+func TestClientUsesConfiguredInternalToken(t *testing.T) {
+	const token = "storage-internal-test-token"
+	t.Setenv(InternalTokenEnv, token)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(InternalTokenHeader) != token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(Capabilities{FileMetadata: true})
+	}))
+	defer server.Close()
+
+	capabilities, err := NewClient(server.URL, "test-login-signing-key").GetCapabilities(context.Background())
+	if err != nil || !capabilities.FileMetadata {
+		t.Fatalf("GetCapabilities() = %+v, %v", capabilities, err)
+	}
+}
+
 func TestClientGetUsageAndSetQuota(t *testing.T) {
 	t.Parallel()
 

@@ -19,8 +19,7 @@ import { useRouter } from '@tanstack/react-router'
 import { createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
-import { CpuIcon, LayoutGridIcon, XIcon } from 'lucide-react'
-import { ChevronLeftIcon, CircleArrowDown, CircleArrowUp } from 'lucide-react'
+import { ChevronLeftIcon, CpuIcon, LayoutGridIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -42,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageFormField } from '@/components/form/image-form-field'
 import { OtherOptionsFormCard } from '@/components/form/other-options-form-field'
@@ -64,10 +64,8 @@ import {
   convertToResourceList,
   ensureImageCompatibility,
   envsSchema,
-  exportToJsonFile,
   exportToJsonString,
   forwardsSchema,
-  importFromJsonFile,
   importFromJsonString,
   nodeSelectorSchema,
   taskSchema,
@@ -338,60 +336,20 @@ function RouteComponent() {
               </h1>
             </div>
             <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
-              <Button variant="outline" type="button" className="relative cursor-pointer">
-                <Input
-                  onChange={(e) => {
-                    importFromJsonFile<FormSchema>(MetadataFormSingle, e.target.files?.[0])
-                      .then((data) => {
-                        data = dataProcessor(data)
-                        form.reset(data)
-
-                        if (data.envs.length > 0) {
-                          setEnvOpen(true)
-                        }
-                        if (data.nodeSelector.enable || data.alertEnabled === false) {
-                          setOtherOpen(true)
-                        }
-                        toast.success(`导入配置成功`)
-                      })
-                      .catch(() => {
-                        toast.error(`解析错误，导入配置失败`)
-                      })
-                  }}
-                  type="file"
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-                <CircleArrowDown className="size-4" />
-                导入配置
-              </Button>
-              <Button
-                variant="outline"
-                type="button"
-                // className="h-8"
-                onClick={() => {
-                  form
-                    .trigger()
-                    .then((isValid) => {
-                      if (!isValid) {
-                        return
-                      }
-                      exportToJsonFile(
-                        {
-                          version: MetadataFormSingle.version,
-                          type: MetadataFormSingle.type,
-                          data: currentValues,
-                        },
-                        currentValues.jobName + '.json'
-                      )
-                    })
-                    .catch((error) => {
-                      toast.error((error as Error).message)
-                    })
+              <FormConfigMenu
+                metadata={MetadataFormSingle}
+                form={form}
+                dataProcessor={dataProcessor}
+                afterImport={(data) => {
+                  if (data.envs.length > 0) {
+                    setEnvOpen(true)
+                  }
+                  if (data.nodeSelector.enable || data.alertEnabled === false) {
+                    setOtherOpen(true)
+                  }
                 }}
-              >
-                <CircleArrowUp className="size-4" />
-                导出配置
-              </Button>
+                getExportFilename={(data) => data.jobName + '.json'}
+              />
               <JobSubmitButton isLoading={isPending} />
             </div>
           </div>

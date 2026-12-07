@@ -28,6 +28,7 @@ interface PageTitleProps {
   className?: string
   tipComponent?: ReactNode
   tipContent?: ReactNode
+  wrapActions?: boolean
 }
 
 const PageTitle: FC<PageTitleProps> = ({
@@ -38,12 +39,14 @@ const PageTitle: FC<PageTitleProps> = ({
   className,
   tipComponent,
   tipContent,
+  wrapActions,
 }) => {
   return (
     <div
       className={cn(
         'flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between',
-        title ? 'sm:h-12' : '',
+        title && (wrapActions ? 'sm:min-h-12' : 'sm:h-12'),
+        wrapActions && 'sm:flex-wrap',
         className
       )}
     >

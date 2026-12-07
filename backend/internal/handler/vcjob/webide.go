@@ -80,7 +80,7 @@ func (mgr *VolcanojobMgr) CreateWebIDEJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("vsc", token.Username)
+	jobName := jobSubmissionName(c, token, "vsc")
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[4:] // Remove "vsc-" prefix
 

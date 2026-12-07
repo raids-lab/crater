@@ -25,13 +25,14 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/resputil"
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 )
 
 const (
 	//nolint:misspell // Preserve the historical API spelling.
 	legacyCancelled     = "Cancelled"
-	filterPhaseInit     = "Init" // Nonempty wire encoding of the existing empty job phase.
-	filterPhaseStarting = "Starting"
+	filterPhaseInit     = vcjobservice.FilterPhaseInit
+	filterPhaseStarting = vcjobservice.FilterPhaseStarting
 )
 
 func validRawJobStatus(value string) bool {
@@ -53,30 +54,6 @@ func validJobFilterPhase(value string) bool {
 	return value != string(model.Prequeue) && value != legacyCancelled && validRawJobStatus(value)
 }
 
-// Filter the indexed jobs.status column before deriving the display phase from the PodGroup.
-func pendingJobStatuses() []string {
-	return []string{"", string(batch.Pending), string(model.Prequeue)}
-}
-
-// This is the sole database-stage expression, shared by filtering, facets, and sorting.
-// Fixed identifiers are never derived from input; every stage value is bound.
-// Keep the existing getJobDisplayPhase semantics, merging legacy Prequeue into Pending.
-func jobFilterPhaseExpr() field.Field {
-	return field.NewUnsafeFieldRaw(`CASE
- WHEN jobs.status = ? THEN ?
- WHEN jobs.status NOT IN (?, ?) THEN jobs.status
- WHEN COALESCE(jobs.pod_group_phase, '') IN (?, ?) THEN ?
- WHEN COALESCE(jobs.pod_group_phase, '') NOT IN (?, ?) THEN ?
- WHEN jobs.status = ? THEN ?
- ELSE ? END`,
-		model.Prequeue, batch.Pending,
-		"", batch.Pending,
-		scheduling.PodGroupRunning, scheduling.PodGroupCompleted, filterPhaseStarting,
-		"", scheduling.PodGroupPending, scheduling.PodGroupInqueue,
-		"", filterPhaseInit,
-		batch.Pending)
-}
-
 // These are sorting priorities only. Classification comes from the same CASE
 // used by filtering and facets, including the historical Prequeue alias.
 func jobFilterPhaseSortExpr(descending bool) field.Expr {
@@ -85,7 +62,7 @@ func jobFilterPhaseSortExpr(descending bool) field.Expr {
 		batch.Running, batch.Restarting, batch.Completing, batch.Aborting, batch.Terminating,
 		batch.Completed, batch.Aborted, batch.Terminated, batch.Failed, model.Deleted, model.Freed,
 	}
-	args := []any{jobFilterPhaseExpr()}
+	args := []any{vcjobservice.JobFilterPhaseExpr()}
 	for rank, phase := range phases {
 		if descending {
 			rank = -rank
@@ -106,7 +83,7 @@ func jobPhaseCountQuery(
 	defaultDays int,
 	extraColumns ...field.Expr,
 ) query.IJobDo {
-	columns := []field.Expr{jobFilterPhaseExpr().As("value"), query.Job.ID.Count().As("count")}
+	columns := []field.Expr{vcjobservice.JobFilterPhaseExpr().As("value"), query.Job.ID.Count().As("count")}
 	// Group by the output alias so PostgreSQL does not see two CASE expressions
 	// with different bind parameter numbers as different grouping expressions.
 	return applyJobFilters(ctx, scope, request, defaultDays).
@@ -130,7 +107,7 @@ type ActiveJobCounts struct {
 
 func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {
 	request := jobListQuery{
-		Statuses: append(pendingJobStatuses(), string(batch.Running)),
+		Statuses: append(vcjobservice.PendingJobStatuses(), string(batch.Running)),
 	}
 	var phases []struct {
 		Value      string

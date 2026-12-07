@@ -16,6 +16,8 @@
 import { linkOptions } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
 
+import { UserAvatar } from '@/components/user/user-avatar'
+
 import { IUserInfo } from '@/services/api/vcjob'
 
 import useIsAdmin from '@/hooks/use-admin'
@@ -39,26 +41,54 @@ const portalUserLinkOptions = linkOptions({
   search: { tab: '' },
 })
 
-const UserLabel = ({ info, className }: { info: IUserInfo; className?: string }) => {
+const UserLabel = ({
+  info,
+  className,
+  detailed = false,
+}: {
+  info: IUserInfo
+  className?: string
+  detailed?: boolean
+}) => {
   const hideUsername = useAtomValue(globalHideUsername)
   const isAdminMode = useIsAdmin()
 
-  // 根据 hideUsername 状态决定显示真实名称还是假名
-  const displayName = hideUsername
-    ? getUserPseudonym(info.username)
-    : info.nickname || info.username
+  const username = hideUsername ? getUserPseudonym(info.username) : info.username
+  const displayName = hideUsername ? username : info.nickname || username
+  const name = (
+    <span
+      className={cn('truncate text-sm', detailed ? 'block font-medium' : 'font-normal', className)}
+    >
+      {displayName}
+    </span>
+  )
 
   return (
     <TooltipLink
       {...(isAdminMode ? adminUserLinkOptions : portalUserLinkOptions)}
       params={{ name: info.username }}
-      name={<span className={cn('truncate text-sm font-normal', className)}>{displayName}</span>}
+      className={detailed ? 'inline-flex max-w-full min-w-0 items-center gap-2.5' : undefined}
+      name={
+        detailed ? (
+          <>
+            <span aria-hidden="true" className="shrink-0">
+              <UserAvatar user={{ name: username }} />
+            </span>
+            <span className="min-w-0 leading-tight">
+              {name}
+              {username !== displayName && (
+                <span className="text-muted-foreground block truncate text-xs">@{username}</span>
+              )}
+            </span>
+          </>
+        ) : (
+          name
+        )
+      }
       tooltip={
         <p>
           查看{displayName}
-          <span className="mx-0.5 font-mono">
-            (@{hideUsername ? getUserPseudonym(info.username) : info.username})
-          </span>
+          <span className="mx-0.5 font-mono">(@{username})</span>
           信息
         </p>
       }

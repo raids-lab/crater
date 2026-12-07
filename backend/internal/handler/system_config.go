@@ -56,6 +56,8 @@ func (mgr *SystemConfigMgr) RegisterProtected(g *gin.RouterGroup) {
 func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/user-fields", mgr.GetUserFields)
 	// 路由组: /v1/admin/system-config
+	g.GET("/agent-execution", mgr.GetAgentExecutionPolicy)
+	g.PUT("/agent-execution", mgr.UpdateAgentExecutionPolicy)
 	g.GET("/llm", mgr.GetLLMConfig)
 	g.PUT("/llm", mgr.UpdateLLMConfig)
 	// 新增：重置 LLM 配置

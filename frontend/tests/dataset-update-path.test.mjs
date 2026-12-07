@@ -27,6 +27,8 @@ function loadModule(file, imports) {
       const target = name.startsWith('@/') ? new URL(name.slice(2), src) : new URL(name, url)
       const key = '@/' + target.pathname.slice(src.pathname.length).replace(/\.ts$/, '')
       if (key in imports) return imports[key]
+      if (target.pathname.endsWith('.json'))
+        return { default: JSON.parse(readFileSync(target, 'utf8')) }
       const tsFile = target.pathname.endsWith('.ts') ? target : new URL(target.href + '.ts')
       if (existsSync(tsFile)) return loadModule(tsFile, imports)
     }

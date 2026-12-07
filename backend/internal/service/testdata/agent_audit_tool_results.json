@@ -116,8 +116,29 @@
     "status": "skipped"
   },
   {
+    "name": "legacy result reports partial evidence",
+    "output": { "status": "partial" },
+    "status": "partial"
+  },
+  {
+    "name": "legacy result reports unavailable evidence",
+    "output": { "status": "unavailable" },
+    "status": "unavailable"
+  },
+  {
     "name": "query failed",
     "output": { "executionStatus": "failed", "reason": "query_unavailable" },
     "status": "error"
-  }
+  },
+  {"name": "clone prepared", "output": {"status": "accepted", "submission": {"phase": "prepared"}}, "status": "awaitingConfirmation"},
+  {"name": "clone confirmed", "output": {"status": "accepted", "submission": {"phase": "confirmed"}}, "status": "waiting"},
+  {"name": "clone submitting", "output": {"status": "accepted", "submission": {"phase": "submitting"}}, "status": "waiting"},
+  {"name": "clone submitted", "output": {"status": "accepted", "submission": {"phase": "submitted"}}, "status": "success"},
+  {"name": "clone failed", "output": {"status": "accepted", "submission": {"phase": "failed"}}, "status": "error"},
+  {"name": "clone unknown", "output": {"status": "accepted", "submission": {"phase": "unknown"}}, "status": "unavailable"},
+  {"name": "clone canceled", "output": {"status": "accepted", "submission": {"phase": "canceled"}}, "status": "canceled"},
+  {"name": "clone patch pending", "output": {"status": "accepted", "application": "pending"}, "status": "waiting"},
+  {"name": "clone patch applied", "output": {"status": "accepted", "application": "applied"}, "status": "success"},
+  {"name": "clone patch failed", "output": {"status": "accepted", "application": "failed"}, "status": "error"},
+  {"name": "clone patch canceled", "output": {"status": "accepted", "application": "canceled"}, "status": "canceled"}
 ]
