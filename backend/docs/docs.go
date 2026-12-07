@@ -5518,7 +5518,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "查询当前系统是否允许用户创建和管理基于 Kthena 的在线模型部署。",
+                "description": "查询全局新建开关以及适用于新部署的最长运行时长。",
                 "produces": [
                     "application/json"
                 ],
@@ -5541,7 +5541,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Enable new deployments. Turning off creation keeps existing deployments accessible.",
+                "description": "Set the creation switch and optional maximum runtime for future deployments. Existing deployments remain accessible.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10557,7 +10557,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Proxy an OpenAI-compatible request to kthena-router for an inference service owned by the current user and account.",
+                "description": "Call a deployment you own in the active account or an explicitly shared deployment in the public account.",
                 "consumes": [
                     "application/json"
                 ],

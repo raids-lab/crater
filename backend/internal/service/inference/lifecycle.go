@@ -16,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -209,17 +210,17 @@ func placement(token util.JWTMessage) *kthena.Placement {
 }
 
 func (mgr *Service) findSubmission(ctx context.Context, name string, token util.JWTMessage) (*unstructured.Unstructured, error) {
-	reader := mgr.apiReader
-	if reader == nil {
-		reader = mgr.client
-	}
+	reader := mgr.reader()
 	key := client.ObjectKey{Namespace: mgr.namespace, Name: kthena.NativeName(name, token.UserID, token.AccountID)}
 	if existing, err := kthena.GetDeployment(ctx, reader, key); err == nil {
 		return existing, nil
 	} else if !apierrors.IsNotFound(err) {
 		return nil, err
 	}
-	// A root created with the original API still reserves its owner's display name.
+	// The original API used the display name as the object name and only accepted DNS labels.
+	if len(validation.IsDNS1123Label(name)) != 0 {
+		return nil, nil
+	}
 	legacy, legacyErr := kthena.GetDeployment(ctx, reader, client.ObjectKey{Namespace: mgr.namespace, Name: name})
 	if legacyErr == nil && legacy.GetAnnotations()[kthena.DisplayNameAnnotation] == "" &&
 		klabels.Set(servingOwnerLabels(token)).AsSelector().Matches(klabels.Set(legacy.GetLabels())) {

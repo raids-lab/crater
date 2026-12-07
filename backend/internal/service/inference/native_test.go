@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -239,6 +240,39 @@ func TestKthenaDoesNotOverwriteExistingDeployment(t *testing.T) {
 	loaded, err := kthena.GetDeployment(t.Context(), c, client.ObjectKeyFromObject(old))
 	if err != nil || !reflect.DeepEqual(loaded.Object["spec"], old.Object["spec"]) {
 		t.Fatal("existing deployment changed")
+	}
+}
+
+func TestKthenaDisplayNamePreservesLegacyCollisionChecks(t *testing.T) {
+	req := kthenatest.Request(t)
+	legacy := kthenatest.Root(t, req)
+	legacy.SetName(req.Name)
+	annotations := legacy.GetAnnotations()
+	delete(annotations, kthena.DisplayNameAnnotation)
+	legacy.SetAnnotations(annotations)
+	c := interceptor.NewClient(kthenatest.Client(legacy), interceptor.Funcs{
+		Get: func(ctx context.Context, raw client.WithWatch, key client.ObjectKey, obj client.Object,
+			opts ...client.GetOption,
+		) error {
+			if reasons := rest.IsValidPathSegmentName(key.Name); len(reasons) != 0 {
+				return apierrors.NewBadRequest(reasons[0])
+			}
+			return raw.Get(ctx, key, obj, opts...)
+		},
+	})
+	mgr := &Service{client: c, namespace: testServingNamespace}
+	owner := util.JWTMessage{UserID: 1, AccountID: 2}
+	if _, err := mgr.createNativeKthenaServiceLocked(t.Context(), req, owner); !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("expected a legacy name conflict, got %v", err)
+	}
+	req.Name = "组/模型 50%"
+	created, err := mgr.createNativeKthenaServiceLocked(t.Context(), req, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantName := kthena.NativeName(req.Name, owner.UserID, owner.AccountID)
+	if kthena.DisplayName(created) != req.Name || created.GetName() != wantName {
+		t.Fatalf("deployment name = %q, display name = %q", created.GetName(), kthena.DisplayName(created))
 	}
 }
 

@@ -357,7 +357,7 @@ func (mgr *SystemConfigMgr) SetGpuAnalysisStatus(c *gin.Context) {
 
 // GetKthenaInferenceStatus godoc
 // @Summary		获取模型部署功能开关状态
-// @Description	查询当前系统是否允许用户创建和管理基于 Kthena 的在线模型部署。
+// @Description	查询全局新建开关以及适用于新部署的最长运行时长。
 // @Tags			SystemConfig
 // @Produce		json
 // @Security		Bearer
@@ -374,7 +374,7 @@ func (mgr *SystemConfigMgr) GetKthenaInferenceStatus(c *gin.Context) {
 
 // SetKthenaInferenceStatus godoc
 // @Summary		设置模型部署功能开关
-// @Description	Enable new deployments. Turning off creation keeps existing deployments accessible.
+// @Description	Set the creation switch and optional maximum runtime for future deployments. Existing deployments remain accessible.
 // @Tags			SystemConfig
 // @Accept			json
 // @Produce		json

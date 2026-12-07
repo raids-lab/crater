@@ -11,7 +11,7 @@ import (
 // UserProxyKthenaService godoc
 //
 //	@Summary		Proxy OpenAI-compatible inference request
-//	@Description	Proxy an OpenAI-compatible request to kthena-router for an inference service owned by the current user and account.
+//	@Description	Call a deployment you own in the active account or an explicitly shared deployment in the public account.
 //	@Tags			kthena
 //	@Accept			json
 //	@Produce		json
