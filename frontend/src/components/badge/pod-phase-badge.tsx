@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useTranslation } from 'react-i18next'
+
 import { JobDisplayPhase } from '@/services/api/vcjob'
 
 import { getJobPhaseLabel } from './job-phase-badge'
@@ -52,6 +54,13 @@ export const podPhases = [
 ]
 
 const getPodPhaseLabel = (phase: string): PhaseBadgeData => {
+  if (phase === 'Terminating') {
+    return {
+      label: '终止中',
+      color: 'text-highlight-orange bg-highlight-orange/20',
+      description: '',
+    }
+  }
   if (phase === JobDisplayPhase.Starting) {
     // Pod badges carry no icon; take only the copy and color so both badges read the same.
     const { label, color, description } = getJobPhaseLabel(JobDisplayPhase.Starting)
@@ -73,9 +82,24 @@ const getPodPhaseLabel = (phase: string): PhaseBadgeData => {
 const getPodDisplayPhase = (phase: string, nodeName?: string): string =>
   phase === 'Pending' && nodeName ? JobDisplayPhase.Starting : phase
 
-const PodPhaseLabel = ({ podPhase, nodeName }: { podPhase: string; nodeName?: string }) => {
+const PodPhaseLabel = ({
+  podPhase,
+  nodeName,
+  terminating,
+}: {
+  podPhase: string
+  nodeName?: string
+  terminating?: boolean
+}) => {
+  const { t } = useTranslation()
   return (
-    <PhaseBadge phase={getPodDisplayPhase(podPhase, nodeName)} getPhaseLabel={getPodPhaseLabel} />
+    <PhaseBadge
+      phase={terminating ? 'Terminating' : getPodDisplayPhase(podPhase, nodeName)}
+      getPhaseLabel={(phase) => {
+        const badge = getPodPhaseLabel(phase)
+        return { ...badge, label: t(`podLogs.phase.${phase}`, { defaultValue: badge.label }) }
+      }}
+    />
   )
 }
 

@@ -19,11 +19,13 @@ import { Route as PortalUsersRouteRouteImport } from './routes/portal/users/rout
 import { Route as PortalTemplatesRouteRouteImport } from './routes/portal/templates/route'
 import { Route as PortalOverviewRouteRouteImport } from './routes/portal/overview/route'
 import { Route as PortalMoreRouteRouteImport } from './routes/portal/more/route'
+import { Route as PortalInferenceServicesRouteRouteImport } from './routes/portal/inference-services/route'
 import { Route as PortalAccountRouteRouteImport } from './routes/portal/account/route'
 import { Route as AdminUsersRouteRouteImport } from './routes/admin/users/route'
 import { Route as AdminStorageRouteRouteImport } from './routes/admin/storage/route'
 import { Route as AdminStatisticsRouteRouteImport } from './routes/admin/statistics/route'
 import { Route as AdminJobsRouteRouteImport } from './routes/admin/jobs/route'
+import { Route as AdminInferenceServicesRouteRouteImport } from './routes/admin/inference-services/route'
 import { Route as AdminGpuAnalysisRouteRouteImport } from './routes/admin/gpu-analysis/route'
 import { Route as AdminDataRouteRouteImport } from './routes/admin/data/route'
 import { Route as AdminAccountsRouteRouteImport } from './routes/admin/accounts/route'
@@ -31,12 +33,14 @@ import { Route as PortalUsersIndexRouteImport } from './routes/portal/users/inde
 import { Route as PortalTemplatesIndexRouteImport } from './routes/portal/templates/index'
 import { Route as PortalOverviewIndexRouteImport } from './routes/portal/overview/index'
 import { Route as PortalMoreIndexRouteImport } from './routes/portal/more/index'
+import { Route as PortalInferenceServicesIndexRouteImport } from './routes/portal/inference-services/index'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin/users/index'
 import { Route as AdminStorageIndexRouteImport } from './routes/admin/storage/index'
 import { Route as AdminStatisticsIndexRouteImport } from './routes/admin/statistics/index'
 import { Route as AdminOperationLogsIndexRouteImport } from './routes/admin/operation-logs/index'
 import { Route as AdminMoreIndexRouteImport } from './routes/admin/more/index'
 import { Route as AdminJobsIndexRouteImport } from './routes/admin/jobs/index'
+import { Route as AdminInferenceServicesIndexRouteImport } from './routes/admin/inference-services/index'
 import { Route as AdminGpuAnalysisIndexRouteImport } from './routes/admin/gpu-analysis/index'
 import { Route as AdminDataIndexRouteImport } from './routes/admin/data/index'
 import { Route as AdminCronjobsIndexRouteImport } from './routes/admin/cronjobs/index'
@@ -49,6 +53,7 @@ import { Route as PortalMoreUserRouteImport } from './routes/portal/more/user'
 import { Route as PortalMonitorNetworkRouteImport } from './routes/portal/monitor/network'
 import { Route as PortalMonitorIdleRouteImport } from './routes/portal/monitor/idle'
 import { Route as PortalMonitorGpuRouteImport } from './routes/portal/monitor/gpu'
+import { Route as PortalInferenceServicesIdRouteImport } from './routes/portal/inference-services/$id'
 import { Route as PortalFilesSplatRouteImport } from './routes/portal/files/$'
 import { Route as PortalAccountStatisticsRouteImport } from './routes/portal/account/statistics'
 import { Route as PortalAccountMemberRouteImport } from './routes/portal/account/member'
@@ -60,6 +65,7 @@ import { Route as AdminMonitorNetworkRouteImport } from './routes/admin/monitor/
 import { Route as AdminMonitorIdleRouteImport } from './routes/admin/monitor/idle'
 import { Route as AdminMonitorGpuRouteImport } from './routes/admin/monitor/gpu'
 import { Route as AdminJobsNameRouteImport } from './routes/admin/jobs/$name'
+import { Route as AdminInferenceServicesIdRouteImport } from './routes/admin/inference-services/$id'
 import { Route as AdminFilesSplatRouteImport } from './routes/admin/files/$'
 import { Route as AdminDataIdleRouteImport } from './routes/admin/data/idle'
 import { Route as AdminDataIdRouteImport } from './routes/admin/data/$id'
@@ -101,6 +107,7 @@ import { Route as PortalJobsNewJupyterJobRouteImport } from './routes/portal/job
 import { Route as PortalJobsNewEmiasJupyterJobRouteImport } from './routes/portal/jobs/new/emias-jupyter-job'
 import { Route as PortalJobsNewEmiasJobRouteImport } from './routes/portal/jobs/new/emias-job'
 import { Route as PortalJobsDetailNameRouteImport } from './routes/portal/jobs/detail/$name'
+import { Route as PortalInferenceServicesActionsNewRouteImport } from './routes/portal/inference-services/actions/new'
 import { Route as PortalFilesUploadTasksIdRouteImport } from './routes/portal/files/upload-tasks/$id'
 import { Route as PortalEnvRegistryNameRouteImport } from './routes/portal/env/registry/$name'
 import { Route as PortalDataModelsIdRouteImport } from './routes/portal/data/models/$id'
@@ -164,6 +171,12 @@ const PortalMoreRouteRoute = PortalMoreRouteRouteImport.update({
   path: '/more',
   getParentRoute: () => PortalRouteRoute,
 } as any)
+const PortalInferenceServicesRouteRoute =
+  PortalInferenceServicesRouteRouteImport.update({
+    id: '/inference-services',
+    path: '/inference-services',
+    getParentRoute: () => PortalRouteRoute,
+  } as any)
 const PortalAccountRouteRoute = PortalAccountRouteRouteImport.update({
   id: '/account',
   path: '/account',
@@ -189,6 +202,12 @@ const AdminJobsRouteRoute = AdminJobsRouteRouteImport.update({
   path: '/jobs',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminInferenceServicesRouteRoute =
+  AdminInferenceServicesRouteRouteImport.update({
+    id: '/inference-services',
+    path: '/inference-services',
+    getParentRoute: () => AdminRouteRoute,
+  } as any)
 const AdminGpuAnalysisRouteRoute = AdminGpuAnalysisRouteRouteImport.update({
   id: '/gpu-analysis',
   path: '/gpu-analysis',
@@ -224,6 +243,12 @@ const PortalMoreIndexRoute = PortalMoreIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PortalMoreRouteRoute,
 } as any)
+const PortalInferenceServicesIndexRoute =
+  PortalInferenceServicesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PortalInferenceServicesRouteRoute,
+  } as any)
 const AdminUsersIndexRoute = AdminUsersIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -254,6 +279,12 @@ const AdminJobsIndexRoute = AdminJobsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminJobsRouteRoute,
 } as any)
+const AdminInferenceServicesIndexRoute =
+  AdminInferenceServicesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AdminInferenceServicesRouteRoute,
+  } as any)
 const AdminGpuAnalysisIndexRoute = AdminGpuAnalysisIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -314,6 +345,12 @@ const PortalMonitorGpuRoute = PortalMonitorGpuRouteImport.update({
   path: '/monitor/gpu',
   getParentRoute: () => PortalRouteRoute,
 } as any)
+const PortalInferenceServicesIdRoute =
+  PortalInferenceServicesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => PortalInferenceServicesRouteRoute,
+  } as any)
 const PortalFilesSplatRoute = PortalFilesSplatRouteImport.update({
   id: '/files/$',
   path: '/files/$',
@@ -369,6 +406,12 @@ const AdminJobsNameRoute = AdminJobsNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => AdminJobsRouteRoute,
 } as any)
+const AdminInferenceServicesIdRoute =
+  AdminInferenceServicesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => AdminInferenceServicesRouteRoute,
+  } as any)
 const AdminFilesSplatRoute = AdminFilesSplatRouteImport.update({
   id: '/files/$',
   path: '/files/$',
@@ -582,6 +625,12 @@ const PortalJobsDetailNameRoute = PortalJobsDetailNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => PortalJobsDetailRouteRoute,
 } as any)
+const PortalInferenceServicesActionsNewRoute =
+  PortalInferenceServicesActionsNewRouteImport.update({
+    id: '/actions/new',
+    path: '/actions/new',
+    getParentRoute: () => PortalInferenceServicesRouteRoute,
+  } as any)
 const PortalFilesUploadTasksIdRoute =
   PortalFilesUploadTasksIdRouteImport.update({
     id: '/files/upload-tasks/$id',
@@ -655,11 +704,13 @@ export interface FileRoutesByFullPath {
   '/admin/accounts': typeof AdminAccountsRouteRouteWithChildren
   '/admin/data': typeof AdminDataRouteRouteWithChildren
   '/admin/gpu-analysis': typeof AdminGpuAnalysisRouteRouteWithChildren
+  '/admin/inference-services': typeof AdminInferenceServicesRouteRouteWithChildren
   '/admin/jobs': typeof AdminJobsRouteRouteWithChildren
   '/admin/statistics': typeof AdminStatisticsRouteRouteWithChildren
   '/admin/storage': typeof AdminStorageRouteRouteWithChildren
   '/admin/users': typeof AdminUsersRouteRouteWithChildren
   '/portal/account': typeof PortalAccountRouteRouteWithChildren
+  '/portal/inference-services': typeof PortalInferenceServicesRouteRouteWithChildren
   '/portal/more': typeof PortalMoreRouteRouteWithChildren
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
@@ -682,6 +733,7 @@ export interface FileRoutesByFullPath {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -693,6 +745,7 @@ export interface FileRoutesByFullPath {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -705,12 +758,14 @@ export interface FileRoutesByFullPath {
   '/admin/cronjobs': typeof AdminCronjobsIndexRoute
   '/admin/data/': typeof AdminDataIndexRoute
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services/': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
+  '/portal/inference-services/': typeof PortalInferenceServicesIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
@@ -723,6 +778,7 @@ export interface FileRoutesByFullPath {
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
   '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -766,6 +822,7 @@ export interface FileRoutesByTo {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -777,6 +834,7 @@ export interface FileRoutesByTo {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -789,12 +847,14 @@ export interface FileRoutesByTo {
   '/admin/cronjobs': typeof AdminCronjobsIndexRoute
   '/admin/data': typeof AdminDataIndexRoute
   '/admin/gpu-analysis': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics': typeof AdminStatisticsIndexRoute
   '/admin/storage': typeof AdminStorageIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
+  '/portal/inference-services': typeof PortalInferenceServicesIndexRoute
   '/portal/more': typeof PortalMoreIndexRoute
   '/portal/overview': typeof PortalOverviewIndexRoute
   '/portal/templates': typeof PortalTemplatesIndexRoute
@@ -807,6 +867,7 @@ export interface FileRoutesByTo {
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
   '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -846,11 +907,13 @@ export interface FileRoutesById {
   '/admin/accounts': typeof AdminAccountsRouteRouteWithChildren
   '/admin/data': typeof AdminDataRouteRouteWithChildren
   '/admin/gpu-analysis': typeof AdminGpuAnalysisRouteRouteWithChildren
+  '/admin/inference-services': typeof AdminInferenceServicesRouteRouteWithChildren
   '/admin/jobs': typeof AdminJobsRouteRouteWithChildren
   '/admin/statistics': typeof AdminStatisticsRouteRouteWithChildren
   '/admin/storage': typeof AdminStorageRouteRouteWithChildren
   '/admin/users': typeof AdminUsersRouteRouteWithChildren
   '/portal/account': typeof PortalAccountRouteRouteWithChildren
+  '/portal/inference-services': typeof PortalInferenceServicesRouteRouteWithChildren
   '/portal/more': typeof PortalMoreRouteRouteWithChildren
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
@@ -873,6 +936,7 @@ export interface FileRoutesById {
   '/admin/data/$id': typeof AdminDataIdRoute
   '/admin/data/idle': typeof AdminDataIdleRoute
   '/admin/files/$': typeof AdminFilesSplatRoute
+  '/admin/inference-services/$id': typeof AdminInferenceServicesIdRoute
   '/admin/jobs/$name': typeof AdminJobsNameRoute
   '/admin/monitor/gpu': typeof AdminMonitorGpuRoute
   '/admin/monitor/idle': typeof AdminMonitorIdleRoute
@@ -884,6 +948,7 @@ export interface FileRoutesById {
   '/portal/account/member': typeof PortalAccountMemberRoute
   '/portal/account/statistics': typeof PortalAccountStatisticsRoute
   '/portal/files/$': typeof PortalFilesSplatRoute
+  '/portal/inference-services/$id': typeof PortalInferenceServicesIdRoute
   '/portal/monitor/gpu': typeof PortalMonitorGpuRoute
   '/portal/monitor/idle': typeof PortalMonitorIdleRoute
   '/portal/monitor/network': typeof PortalMonitorNetworkRoute
@@ -896,12 +961,14 @@ export interface FileRoutesById {
   '/admin/cronjobs/': typeof AdminCronjobsIndexRoute
   '/admin/data/': typeof AdminDataIndexRoute
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
+  '/admin/inference-services/': typeof AdminInferenceServicesIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more/': typeof AdminMoreIndexRoute
   '/admin/operation-logs/': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
+  '/portal/inference-services/': typeof PortalInferenceServicesIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
@@ -914,6 +981,7 @@ export interface FileRoutesById {
   '/portal/data/models/$id': typeof PortalDataModelsIdRoute
   '/portal/env/registry/$name': typeof PortalEnvRegistryNameRoute
   '/portal/files/upload-tasks/$id': typeof PortalFilesUploadTasksIdRoute
+  '/portal/inference-services/actions/new': typeof PortalInferenceServicesActionsNewRoute
   '/portal/jobs/detail/$name': typeof PortalJobsDetailNameRoute
   '/portal/jobs/new/emias-job': typeof PortalJobsNewEmiasJobRoute
   '/portal/jobs/new/emias-jupyter-job': typeof PortalJobsNewEmiasJupyterJobRoute
@@ -954,11 +1022,13 @@ export interface FileRouteTypes {
     | '/admin/accounts'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/statistics'
     | '/admin/storage'
     | '/admin/users'
     | '/portal/account'
+    | '/portal/inference-services'
     | '/portal/more'
     | '/portal/overview'
     | '/portal/templates'
@@ -981,6 +1051,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -992,6 +1063,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1004,12 +1076,14 @@ export interface FileRouteTypes {
     | '/admin/cronjobs'
     | '/admin/data/'
     | '/admin/gpu-analysis/'
+    | '/admin/inference-services/'
     | '/admin/jobs/'
     | '/admin/more'
     | '/admin/operation-logs'
     | '/admin/statistics/'
     | '/admin/storage/'
     | '/admin/users/'
+    | '/portal/inference-services/'
     | '/portal/more/'
     | '/portal/overview/'
     | '/portal/templates/'
@@ -1022,6 +1096,7 @@ export interface FileRouteTypes {
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
     | '/portal/files/upload-tasks/$id'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1065,6 +1140,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -1076,6 +1152,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1088,12 +1165,14 @@ export interface FileRouteTypes {
     | '/admin/cronjobs'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/more'
     | '/admin/operation-logs'
     | '/admin/statistics'
     | '/admin/storage'
     | '/admin/users'
+    | '/portal/inference-services'
     | '/portal/more'
     | '/portal/overview'
     | '/portal/templates'
@@ -1106,6 +1185,7 @@ export interface FileRouteTypes {
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
     | '/portal/files/upload-tasks/$id'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1144,11 +1224,13 @@ export interface FileRouteTypes {
     | '/admin/accounts'
     | '/admin/data'
     | '/admin/gpu-analysis'
+    | '/admin/inference-services'
     | '/admin/jobs'
     | '/admin/statistics'
     | '/admin/storage'
     | '/admin/users'
     | '/portal/account'
+    | '/portal/inference-services'
     | '/portal/more'
     | '/portal/overview'
     | '/portal/templates'
@@ -1171,6 +1253,7 @@ export interface FileRouteTypes {
     | '/admin/data/$id'
     | '/admin/data/idle'
     | '/admin/files/$'
+    | '/admin/inference-services/$id'
     | '/admin/jobs/$name'
     | '/admin/monitor/gpu'
     | '/admin/monitor/idle'
@@ -1182,6 +1265,7 @@ export interface FileRouteTypes {
     | '/portal/account/member'
     | '/portal/account/statistics'
     | '/portal/files/$'
+    | '/portal/inference-services/$id'
     | '/portal/monitor/gpu'
     | '/portal/monitor/idle'
     | '/portal/monitor/network'
@@ -1194,12 +1278,14 @@ export interface FileRouteTypes {
     | '/admin/cronjobs/'
     | '/admin/data/'
     | '/admin/gpu-analysis/'
+    | '/admin/inference-services/'
     | '/admin/jobs/'
     | '/admin/more/'
     | '/admin/operation-logs/'
     | '/admin/statistics/'
     | '/admin/storage/'
     | '/admin/users/'
+    | '/portal/inference-services/'
     | '/portal/more/'
     | '/portal/overview/'
     | '/portal/templates/'
@@ -1212,6 +1298,7 @@ export interface FileRouteTypes {
     | '/portal/data/models/$id'
     | '/portal/env/registry/$name'
     | '/portal/files/upload-tasks/$id'
+    | '/portal/inference-services/actions/new'
     | '/portal/jobs/detail/$name'
     | '/portal/jobs/new/emias-job'
     | '/portal/jobs/new/emias-jupyter-job'
@@ -1325,6 +1412,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalMoreRouteRouteImport
       parentRoute: typeof PortalRouteRoute
     }
+    '/portal/inference-services': {
+      id: '/portal/inference-services'
+      path: '/inference-services'
+      fullPath: '/portal/inference-services'
+      preLoaderRoute: typeof PortalInferenceServicesRouteRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
     '/portal/account': {
       id: '/portal/account'
       path: '/account'
@@ -1358,6 +1452,13 @@ declare module '@tanstack/react-router' {
       path: '/jobs'
       fullPath: '/admin/jobs'
       preLoaderRoute: typeof AdminJobsRouteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/inference-services': {
+      id: '/admin/inference-services'
+      path: '/inference-services'
+      fullPath: '/admin/inference-services'
+      preLoaderRoute: typeof AdminInferenceServicesRouteRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/gpu-analysis': {
@@ -1409,6 +1510,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalMoreIndexRouteImport
       parentRoute: typeof PortalMoreRouteRoute
     }
+    '/portal/inference-services/': {
+      id: '/portal/inference-services/'
+      path: '/'
+      fullPath: '/portal/inference-services/'
+      preLoaderRoute: typeof PortalInferenceServicesIndexRouteImport
+      parentRoute: typeof PortalInferenceServicesRouteRoute
+    }
     '/admin/users/': {
       id: '/admin/users/'
       path: '/'
@@ -1450,6 +1558,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/jobs/'
       preLoaderRoute: typeof AdminJobsIndexRouteImport
       parentRoute: typeof AdminJobsRouteRoute
+    }
+    '/admin/inference-services/': {
+      id: '/admin/inference-services/'
+      path: '/'
+      fullPath: '/admin/inference-services/'
+      preLoaderRoute: typeof AdminInferenceServicesIndexRouteImport
+      parentRoute: typeof AdminInferenceServicesRouteRoute
     }
     '/admin/gpu-analysis/': {
       id: '/admin/gpu-analysis/'
@@ -1535,6 +1650,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalMonitorGpuRouteImport
       parentRoute: typeof PortalRouteRoute
     }
+    '/portal/inference-services/$id': {
+      id: '/portal/inference-services/$id'
+      path: '/$id'
+      fullPath: '/portal/inference-services/$id'
+      preLoaderRoute: typeof PortalInferenceServicesIdRouteImport
+      parentRoute: typeof PortalInferenceServicesRouteRoute
+    }
     '/portal/files/$': {
       id: '/portal/files/$'
       path: '/files/$'
@@ -1611,6 +1733,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/jobs/$name'
       preLoaderRoute: typeof AdminJobsNameRouteImport
       parentRoute: typeof AdminJobsRouteRoute
+    }
+    '/admin/inference-services/$id': {
+      id: '/admin/inference-services/$id'
+      path: '/$id'
+      fullPath: '/admin/inference-services/$id'
+      preLoaderRoute: typeof AdminInferenceServicesIdRouteImport
+      parentRoute: typeof AdminInferenceServicesRouteRoute
     }
     '/admin/files/$': {
       id: '/admin/files/$'
@@ -1899,6 +2028,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalJobsDetailNameRouteImport
       parentRoute: typeof PortalJobsDetailRouteRoute
     }
+    '/portal/inference-services/actions/new': {
+      id: '/portal/inference-services/actions/new'
+      path: '/actions/new'
+      fullPath: '/portal/inference-services/actions/new'
+      preLoaderRoute: typeof PortalInferenceServicesActionsNewRouteImport
+      parentRoute: typeof PortalInferenceServicesRouteRoute
+    }
     '/portal/files/upload-tasks/$id': {
       id: '/portal/files/upload-tasks/$id'
       path: '/files/upload-tasks/$id'
@@ -2028,6 +2164,22 @@ const AdminGpuAnalysisRouteRouteWithChildren =
     AdminGpuAnalysisRouteRouteChildren,
   )
 
+interface AdminInferenceServicesRouteRouteChildren {
+  AdminInferenceServicesIdRoute: typeof AdminInferenceServicesIdRoute
+  AdminInferenceServicesIndexRoute: typeof AdminInferenceServicesIndexRoute
+}
+
+const AdminInferenceServicesRouteRouteChildren: AdminInferenceServicesRouteRouteChildren =
+  {
+    AdminInferenceServicesIdRoute: AdminInferenceServicesIdRoute,
+    AdminInferenceServicesIndexRoute: AdminInferenceServicesIndexRoute,
+  }
+
+const AdminInferenceServicesRouteRouteWithChildren =
+  AdminInferenceServicesRouteRoute._addFileChildren(
+    AdminInferenceServicesRouteRouteChildren,
+  )
+
 interface AdminJobsRouteRouteChildren {
   AdminJobsNameRoute: typeof AdminJobsNameRoute
   AdminJobsIndexRoute: typeof AdminJobsIndexRoute
@@ -2140,6 +2292,7 @@ interface AdminRouteRouteChildren {
   AdminAccountsRouteRoute: typeof AdminAccountsRouteRouteWithChildren
   AdminDataRouteRoute: typeof AdminDataRouteRouteWithChildren
   AdminGpuAnalysisRouteRoute: typeof AdminGpuAnalysisRouteRouteWithChildren
+  AdminInferenceServicesRouteRoute: typeof AdminInferenceServicesRouteRouteWithChildren
   AdminJobsRouteRoute: typeof AdminJobsRouteRouteWithChildren
   AdminStatisticsRouteRoute: typeof AdminStatisticsRouteRouteWithChildren
   AdminStorageRouteRoute: typeof AdminStorageRouteRouteWithChildren
@@ -2165,6 +2318,8 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAccountsRouteRoute: AdminAccountsRouteRouteWithChildren,
   AdminDataRouteRoute: AdminDataRouteRouteWithChildren,
   AdminGpuAnalysisRouteRoute: AdminGpuAnalysisRouteRouteWithChildren,
+  AdminInferenceServicesRouteRoute:
+    AdminInferenceServicesRouteRouteWithChildren,
   AdminJobsRouteRoute: AdminJobsRouteRouteWithChildren,
   AdminStatisticsRouteRoute: AdminStatisticsRouteRouteWithChildren,
   AdminStorageRouteRoute: AdminStorageRouteRouteWithChildren,
@@ -2202,6 +2357,25 @@ const PortalAccountRouteRouteChildren: PortalAccountRouteRouteChildren = {
 
 const PortalAccountRouteRouteWithChildren =
   PortalAccountRouteRoute._addFileChildren(PortalAccountRouteRouteChildren)
+
+interface PortalInferenceServicesRouteRouteChildren {
+  PortalInferenceServicesIdRoute: typeof PortalInferenceServicesIdRoute
+  PortalInferenceServicesIndexRoute: typeof PortalInferenceServicesIndexRoute
+  PortalInferenceServicesActionsNewRoute: typeof PortalInferenceServicesActionsNewRoute
+}
+
+const PortalInferenceServicesRouteRouteChildren: PortalInferenceServicesRouteRouteChildren =
+  {
+    PortalInferenceServicesIdRoute: PortalInferenceServicesIdRoute,
+    PortalInferenceServicesIndexRoute: PortalInferenceServicesIndexRoute,
+    PortalInferenceServicesActionsNewRoute:
+      PortalInferenceServicesActionsNewRoute,
+  }
+
+const PortalInferenceServicesRouteRouteWithChildren =
+  PortalInferenceServicesRouteRoute._addFileChildren(
+    PortalInferenceServicesRouteRouteChildren,
+  )
 
 interface PortalMoreOrdersRouteRouteChildren {
   PortalMoreOrdersIdRoute: typeof PortalMoreOrdersIdRoute
@@ -2386,6 +2560,7 @@ const PortalJobsNewRouteRouteWithChildren =
 
 interface PortalRouteRouteChildren {
   PortalAccountRouteRoute: typeof PortalAccountRouteRouteWithChildren
+  PortalInferenceServicesRouteRoute: typeof PortalInferenceServicesRouteRouteWithChildren
   PortalMoreRouteRoute: typeof PortalMoreRouteRouteWithChildren
   PortalOverviewRouteRoute: typeof PortalOverviewRouteRouteWithChildren
   PortalTemplatesRouteRoute: typeof PortalTemplatesRouteRouteWithChildren
@@ -2411,6 +2586,8 @@ interface PortalRouteRouteChildren {
 
 const PortalRouteRouteChildren: PortalRouteRouteChildren = {
   PortalAccountRouteRoute: PortalAccountRouteRouteWithChildren,
+  PortalInferenceServicesRouteRoute:
+    PortalInferenceServicesRouteRouteWithChildren,
   PortalMoreRouteRoute: PortalMoreRouteRouteWithChildren,
   PortalOverviewRouteRoute: PortalOverviewRouteRouteWithChildren,
   PortalTemplatesRouteRoute: PortalTemplatesRouteRouteWithChildren,

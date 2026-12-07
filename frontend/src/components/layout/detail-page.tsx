@@ -15,7 +15,7 @@
  */
 import { linkOptions } from '@tanstack/react-router'
 import { ChevronDownIcon, LucideIcon } from 'lucide-react'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -84,6 +84,8 @@ interface DetailPageProps extends DetailPageCoreProps {
   header: ReactNode
   info: DetailInfoProps[]
   infoLayout?: 'inline' | 'stacked'
+  tabsClassName?: string
+  scrollOnCompact?: boolean
   tabs: DetailTabProps[]
 }
 
@@ -91,6 +93,8 @@ export default function DetailPage({
   header,
   info,
   infoLayout = 'inline',
+  tabsClassName,
+  scrollOnCompact,
   tabs: rawTabs,
   currentTab,
   setCurrentTab,
@@ -99,16 +103,8 @@ export default function DetailPage({
 
   const [selectedSubTab, setSelectedSubTab] = useState<Record<string, string>>({})
 
-  const tabs = useMemo(() => {
-    return rawTabs.filter((tab) => !tab.hidden)
-  }, [rawTabs])
-
-  const tab = useMemo(() => {
-    if (tabs.length === 0) {
-      return ''
-    }
-    return currentTab === undefined || currentTab === '' ? tabs[0].key : currentTab
-  }, [currentTab, tabs])
+  const tabs = rawTabs.filter((tab) => !tab.hidden)
+  const tab = tabs.find(({ key }) => key === currentTab)?.key ?? tabs[0]?.key ?? ''
 
   // 获取当前选中的子选项卡
   const getCurrentSubTab = (tabKey: string) => {
@@ -128,7 +124,12 @@ export default function DetailPage({
   }
 
   return (
-    <div className="flex h-full w-full flex-col gap-6 overflow-hidden">
+    <div
+      className={cn(
+        'flex h-full w-full flex-col gap-6 overflow-hidden',
+        scrollOnCompact && 'detail-page-compact'
+      )}
+    >
       <div
         className={cn('shrink-0 space-y-6', infoLayout === 'stacked' && '@container/detail-info')}
       >
@@ -173,7 +174,7 @@ export default function DetailPage({
         value={tab}
         onValueChange={setCurrentTab}
       >
-        <TabsList className="tabs-list-underline shrink-0">
+        <TabsList className={cn('tabs-list-underline shrink-0', tabsClassName)}>
           {tabs.map((tabItem) => {
             // 如果有子选项卡，渲染下拉菜单
             if (tabItem.subTabs && tabItem.subTabs.length > 0) {
@@ -186,6 +187,7 @@ export default function DetailPage({
                       variant="ghost"
                       className="tabs-trigger-underline data-[state=active]:border-primary flex items-center gap-1 data-[state=active]:border-b-2"
                       data-state={tab === tabItem.key ? 'active' : 'inactive'}
+                      aria-label={tabItem.label}
                       onClick={() => setCurrentTab?.(tabItem.key)}
                     >
                       {tabItem.icon && <tabItem.icon className="size-4" />}
@@ -213,7 +215,12 @@ export default function DetailPage({
 
             // 普通选项卡
             return (
-              <TabsTrigger key={tabItem.key} className="tabs-trigger-underline" value={tabItem.key}>
+              <TabsTrigger
+                key={tabItem.key}
+                className="tabs-trigger-underline"
+                value={tabItem.key}
+                aria-label={tabItem.label}
+              >
                 {tabItem.icon && <tabItem.icon className="size-4" />}
                 <p className="hidden md:block">{tabItem.label}</p>
               </TabsTrigger>

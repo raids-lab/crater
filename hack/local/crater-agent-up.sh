@@ -102,7 +102,7 @@ build_backend_image() {
   (
     cd "$ROOT_DIR/backend"
     CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/migrate" cmd/gorm-gen/models/migrate.go
+      -o "$binary_dir/migrate" ./cmd/gorm-gen/models
     CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
       -o "$binary_dir/controller" cmd/crater/main.go
     CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \

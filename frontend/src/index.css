@@ -499,3 +499,27 @@
     cursor: pointer;
   }
 }
+
+@media (max-height: 36rem), (width < 48rem) {
+  .detail-page-compact {
+    overflow-y: auto;
+  }
+
+  .detail-page-compact > [data-slot='tabs'] {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page-compact [data-slot='tabs-content'] {
+    container-type: inline-size;
+    overflow: visible;
+  }
+
+  .detail-page-compact [data-slot='tabs-content'] > [data-slot='scroll-area'] {
+    height: auto;
+  }
+
+  .detail-page-compact [data-slot='tabs-content'] > .h-full:not([data-slot='scroll-area']) {
+    height: max(18rem, calc(100dvh - 12rem));
+  }
+}

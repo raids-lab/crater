@@ -89,34 +89,32 @@ export const TerminatedSection = ({ state, index }: { state: TerminatedState; in
 
   return (
     <MetricSection title={`作业诊断信息 #${index + 1}`} icon={<BugIcon className="h-5 w-5" />}>
-      <Card className="border">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium">退出原因</CardTitle>
-          <p className="text-muted-foreground text-xs">
-            {state.exitCode === 0 ? '正常退出' : '异常退出'}的原因
-          </p>
-        </CardHeader>
-        <CardContent>
-          <div className="text-destructive font-mono text-2xl font-bold">
-            {state.reason || 'Unknown'}
-            <span className="ml-0.5 text-xl"></span>
-          </div>
-        </CardContent>
-      </Card>
-      {state.exitCode !== undefined && (
-        <Card className="border">
+      {[
+        {
+          title: '退出原因',
+          description: state.exitCode === 0 ? '正常退出的原因' : '异常退出的原因',
+          value: state.reason || 'Unknown',
+        },
+        ...(state.exitCode === undefined
+          ? []
+          : [
+              {
+                title: '退出代码',
+                description: exitCodeInfo.name || '未知错误',
+                value: state.exitCode,
+              },
+            ]),
+      ].map(({ title, description, value }) => (
+        <Card className="border" key={title}>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">退出代码</CardTitle>
-            <p className="text-muted-foreground text-xs">{exitCodeInfo.name || '未知错误'}</p>
+            <CardTitle className="text-sm font-medium">{title}</CardTitle>
+            <p className="text-muted-foreground text-xs">{description}</p>
           </CardHeader>
-          <CardContent>
-            <div className="text-destructive font-mono text-2xl font-bold">
-              {state.exitCode}
-              <span className="ml-0.5 text-xl"></span>
-            </div>
+          <CardContent className="text-destructive font-mono text-2xl font-bold">
+            {value}
           </CardContent>
         </Card>
-      )}
+      ))}
       <Card className="justify-between border">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">问题建议</CardTitle>

@@ -400,6 +400,8 @@ function Resources() {
               cell: ({ row }) => (
                 <UnitPriceCell
                   resourceId={row.original.ID}
+                  resourceName={row.original.name}
+                  resourceType={row.original.type}
                   unitPrice={billingPricesQuery.data?.[row.original.ID]?.unitPrice}
                   isLoading={billingPricesQuery.isPending}
                   isError={billingPricesQuery.isError}

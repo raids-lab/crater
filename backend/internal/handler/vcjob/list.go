@@ -41,18 +41,20 @@ func selfJobScope(c *gin.Context) jobListScope {
 }
 
 type jobListQuery struct {
-	Page           int      `form:"page,default=1" binding:"min=1"`
-	PageSize       int      `form:"page_size,default=10" binding:"min=1,max=200"`
-	Sort           string   `form:"sort"`
-	Search         string   `form:"search"`
-	Days           *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
-	IncludeRunning bool     `form:"include_running"`
-	Summary        string   `form:"summary" binding:"omitempty,oneof=submissions"`
-	JobTypes       []string `form:"job_type" binding:"max=20,dive,required"`
-	Statuses       []string `form:"status" binding:"max=20,dive,required"`
-	Phases         []string `form:"phase" binding:"max=20,dive,required"`
-	Node           *string  `form:"node"`
-	sorts          []jobSort
+	Page                       int      `form:"page,default=1" binding:"min=1"`
+	PageSize                   int      `form:"page_size,default=10" binding:"min=1,max=200"`
+	Sort                       string   `form:"sort"`
+	Search                     string   `form:"search"`
+	Days                       *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
+	IncludeDeployments         bool     `form:"include_deployments"`
+	IncludeOccupiedDeployments bool     `form:"include_occupied_deployments"`
+	IncludeRunning             bool     `form:"include_running"`
+	Summary                    string   `form:"summary" binding:"omitempty,oneof=submissions"`
+	JobTypes                   []string `form:"job_type" binding:"max=20,dive,required"`
+	Statuses                   []string `form:"status" binding:"max=20,dive,required"`
+	Phases                     []string `form:"phase" binding:"max=20,dive,required"`
+	Node                       *string  `form:"node"`
+	sorts                      []jobSort
 }
 
 type jobSort struct {
@@ -149,7 +151,7 @@ func parseJobSort(raw string) ([]jobSort, error) {
 func validateJobListEnums(request *jobListQuery) error {
 	for _, value := range request.JobTypes {
 		switch value {
-		case "jupyter", "webide", "pytorch", "tensorflow", "kuberay", "deepspeed", "openmpi", "custom":
+		case "jupyter", "webide", "pytorch", "tensorflow", "kuberay", "deepspeed", "openmpi", "custom", "inference":
 		default:
 			return bizerr.BadRequest.ParameterError.New("unsupported job_type " + strconv.Quote(value))
 		}
@@ -179,7 +181,7 @@ func findJobs(
 	fields := jobSortFields()
 	for _, sort := range request.sorts {
 		if sort.field == "phase" {
-			q = q.Order(jobFilterPhaseSortExpr(sort.descending))
+			q = q.Order(jobFilterPhaseRank(sort.descending).Asc())
 			continue
 		}
 		expression := fields[sort.field]

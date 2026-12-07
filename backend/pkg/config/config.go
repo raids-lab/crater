@@ -249,6 +249,11 @@ type Config struct {
 		ImagePullSecretName string `json:"imagePullSecretName"`
 	}
 
+	// Kthena configures Crater-managed native inference pod templates.
+	Kthena struct {
+		RuntimeImage string `json:"runtimeImage"`
+	} `json:"kthena"`
+
 	// ModelDownload contains configurations for model download functionality.
 	// Optional: If not specified, default values will be used.
 	ModelDownload struct {

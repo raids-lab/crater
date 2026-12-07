@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { type Locale, formatDuration } from 'date-fns'
+import { enUS, ja, ko, zhCN } from 'date-fns/locale'
 
 // crater-harbor.crater.example.io/docker.io/jupyter/base-notebook:ubuntu-22.04 -> base-notebook:ubuntu-22.04
 export const shortenImageName = (imageName: string): string => {
@@ -34,4 +36,22 @@ export function formatBytes(bytes: number, decimals: number = 2): string {
   const value = bytes / Math.pow(k, i)
 
   return `${value.toFixed(decimals)}${sizes[i]}`
+}
+
+const dateLocales = { en: enUS, ja, ko, zh: zhCN }
+
+export function dateLocale(language?: string) {
+  const lang = language?.split(/[-_]/)[0].toLowerCase() as keyof typeof dateLocales
+  return dateLocales[lang] ?? enUS
+}
+
+export function formatElapsedSeconds(total: number, locale?: Locale, showZero = false) {
+  return formatDuration(
+    {
+      hours: Math.floor(total / 3600),
+      minutes: Math.floor(total / 60) % 60,
+      seconds: Math.floor(total) % 60,
+    },
+    { locale, zero: showZero }
+  )
 }

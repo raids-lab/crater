@@ -21,6 +21,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/utils"
+	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
 type ForwardType uint
@@ -52,6 +53,13 @@ const (
 	jobTypeWebIDE  = "webide"
 	jupyterPort    = 8888
 )
+
+// MatchesUserQueue uses the same user annotation and queue assignment as job creation.
+func MatchesUserQueue(job *batch.Job, userID, accountID uint) bool {
+	token := util.JWTMessage{UserID: userID, AccountID: accountID, AccountName: vcqueue.PublicQueueName}
+	return job.Annotations[AnnotationKeyUserID] == strconv.FormatUint(uint64(userID), 10) &&
+		job.Spec.Queue == vcqueue.ResolveJobQueueName(token)
+}
 
 // ApplyClientInfoAnnotations records the UA-derived metadata on the Volcano Job.
 func ApplyClientInfoAnnotations(annotations map[string]string, info util.ClientInfo) {

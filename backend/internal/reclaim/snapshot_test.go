@@ -216,7 +216,7 @@ func TestUnrecognizedVolcanoTemplateKeepsStorageProtected(t *testing.T) {
 			"spec":     spec,
 		}}
 		client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-			map[schema.GroupVersionResource]string{volcanoJobResource: "JobList"}, job)
+			map[schema.GroupVersionResource]string{modelServingResource: "ModelServingList", volcanoJobResource: "JobList"}, job)
 		result := &snapshot{}
 		if err := result.scanVolcanoJobs(context.Background(), client, nil); err != nil {
 			t.Fatal(err)
@@ -229,7 +229,7 @@ func TestUnrecognizedVolcanoTemplateKeepsStorageProtected(t *testing.T) {
 
 func TestUntrackedWorkloadDoesNotRegisterOccupancy(t *testing.T) {
 	configureSnapshotTest(t)
-	for _, kind := range []string{"Pod", "Job", "Deployment", "ModelServing", "AIJob", "RecommendDLJob"} {
+	for _, kind := range []string{"Pod", "Job", "Deployment", "Deployment", "AIJob", "RecommendDLJob"} {
 		reservation, err := BeginUse(context.Background(), Reference{Kind: kind, Namespace: "jobs", Name: "ignored"}, "../invalid")
 		if err != nil || reservation.id != "" || len(reservation.rows) != 0 {
 			t.Fatalf("%s registered an excluded workload: %+v, %v", kind, reservation, err)
@@ -245,7 +245,7 @@ func TestBaselineClearsExcludedUsesAndPreservesVolcanoAndRequests(t *testing.T) 
 		ref := Reference{Kind: "VolcanoJob", Namespace: "jobs", Name: "running"}
 		info := model.DataReclaimInfo{Uses: []model.DataReclaimReference{
 			{ID: "pod", StorageKey: storageKey(), Kind: "Pod", CreatedAt: old, Confirmed: true},
-			{ID: "serving", StorageKey: storageKey(), Kind: "ModelServing", CreatedAt: old},
+			{ID: "serving", StorageKey: storageKey(), Kind: "Deployment", CreatedAt: old},
 			{ID: "infra", StorageKey: storageKey(), Kind: "Deployment", CreatedAt: old},
 			{ID: "request", StorageKey: storageKey(), CreatedAt: old},
 		}}

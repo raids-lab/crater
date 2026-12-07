@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -46,12 +47,14 @@ type ownerKey struct {
 }
 
 type snapshot struct {
-	views        []*jobView
-	byName       map[string]*jobView
-	queues       map[string]*scheduling.Queue
-	quotas       *service.QueueQuotaSet
-	usageByOwner map[ownerKey]v1.ResourceList
-	now          time.Time
+	uncertainServingOwners  map[ownerKey]bool
+	servingUsageUnavailable bool
+	views                   []*jobView
+	byName                  map[string]*jobView
+	queues                  map[string]*scheduling.Queue
+	quotas                  *service.QueueQuotaSet
+	usageByOwner            map[ownerKey]v1.ResourceList
+	now                     time.Time
 }
 
 func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapshot, error) {
@@ -94,6 +97,7 @@ func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapsho
 			snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], view.resources)
 		}
 	}
+	s.addServingViews(ctx, snap, &groups, namespace)
 	// Oldest first, so blockerFor names the longest-waiting blocker.
 	sort.Slice(snap.views, func(i, j int) bool {
 		a, b := snap.views[i], snap.views[j]
@@ -152,8 +156,17 @@ func newJobView(job *batch.Job, group *scheduling.PodGroup) *jobView {
 	return view
 }
 
-// reference points an event at the vcjob.
+// reference identifies the actual Volcano object for a hold warning.
 func (view *jobView) reference() *v1.ObjectReference {
+	if group, ok := strings.CutPrefix(view.name, servingGroupPrefix); ok {
+		return &v1.ObjectReference{
+			Kind:       "PodGroup",
+			APIVersion: scheduling.SchemeGroupVersion.String(),
+			Namespace:  view.namespace,
+			Name:       group,
+			UID:        view.uid,
+		}
+	}
 	return &v1.ObjectReference{
 		Kind:       vcJobKind,
 		APIVersion: batch.SchemeGroupVersion.String(),

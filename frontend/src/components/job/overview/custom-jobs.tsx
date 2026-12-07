@@ -21,33 +21,22 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
-import JobPhaseLabel from '@/components/badge/job-phase-badge'
-import JobTypeLabel from '@/components/badge/job-type-badge'
-import NodeBadges from '@/components/badge/node-badges'
-import ResourceBadges from '@/components/badge/resource-badges'
 import DocsButton from '@/components/button/docs-button'
-import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
-import { TimeDistance } from '@/components/custom/time-distance'
-import { jobClientColumn } from '@/components/job/job-client-column'
+import { jobColumns } from '@/components/job/job-columns'
 import JobResourceSummary from '@/components/job/job-resource-summary'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { QueueShortcut } from '@/components/job/queue/navigation'
 import { getHeader, getRemoteJobToolbarConfig } from '@/components/job/statuses'
-import { JobNameCell } from '@/components/label/job-name-label'
-import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildFacetQueryKey, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
-  JobPhase,
-  JobType,
   apiJobBatchFacets,
   apiJobBatchList,
   apiJobDelete,
   batchJobTypes,
-  getDisplayJobPhase,
 } from '@/services/api/vcjob'
 
 import useJobTableState from '@/hooks/use-job-table-state'
@@ -58,8 +47,6 @@ import { logger } from '@/utils/loglevel'
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import ListedNewJobButton from '../new-job-button'
-
-type JobTableRow = IJobInfo
 
 const VolcanoOverview = () => {
   const { t } = useTranslation()
@@ -110,100 +97,9 @@ const VolcanoOverview = () => {
     },
   })
 
-  const batchColumns = useMemo<ColumnDef<JobTableRow>[]>(
+  const batchColumns = useMemo<ColumnDef<IJobInfo>[]>(
     () => [
-      {
-        accessorKey: 'jobType',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('jobType')} />
-        ),
-        cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
-      },
-      jobClientColumn(),
-      {
-        accessorKey: 'name',
-        header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('name')} />,
-        cell: ({ row }) => <JobNameCell jobInfo={row.original} />,
-      },
-      {
-        accessorFn: (row) => getDisplayJobPhase(row.status),
-        id: 'status',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('status')} />
-        ),
-        cell: ({ row }) => {
-          return (
-            <JobPhaseLabel
-              jobPhase={row.getValue<JobPhase>('status')}
-              podGroupPhase={row.original.podGroupPhase}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          return (value as string[]).includes(row.getValue(id))
-        },
-      },
-      {
-        accessorKey: 'nodes',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('nodes')} />
-        ),
-        cell: ({ row }) => {
-          const nodes = row.getValue<string[]>('nodes')
-          return <NodeBadges nodes={nodes} />
-        },
-      },
-      {
-        accessorKey: 'resources',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('resources')} />
-        ),
-        cell: ({ row }) => {
-          const resources = row.getValue<Record<string, string> | undefined>('resources')
-          return <ResourceBadges resources={resources} />
-        },
-      },
-      ...(billingVisible
-        ? [
-            {
-              accessorKey: 'billedPointsTotal',
-              header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
-            } as ColumnDef<JobTableRow>,
-          ]
-        : []),
-      {
-        accessorKey: 'createdAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('createdAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('createdAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'startedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('startedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('startedAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'completedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('completedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('completedAt')}></TimeDistance>
-        },
-        sortingFn: 'datetime',
-      },
+      ...jobColumns({ layout: 'account', billingVisible, header: getHeader }),
       {
         id: 'actions',
         enableHiding: false,

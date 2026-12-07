@@ -24,6 +24,7 @@ interface RemoteDataTableProps<TData, TValue> extends HTMLAttributes<HTMLDivElem
   state: RemoteTableState
   columns: ColumnDef<TData, TValue>[]
   getRowId: (row: TData) => string
+  canSelectRow?: (row: TData) => boolean
   toolbarConfig?: DataTableToolbarConfig
   multipleHandlers?: MultipleHandler<TData>[]
   briefChildren?: React.ReactNode
@@ -37,6 +38,7 @@ export function RemoteDataTable<TData, TValue>({
   state,
   columns,
   getRowId,
+  canSelectRow,
   toolbarConfig,
   multipleHandlers,
   children,
@@ -63,23 +65,24 @@ export function RemoteDataTable<TData, TValue>({
           <Checkbox
             checked={table.getIsAllPageRowsSelected()}
             onCheckedChange={(value) => table.toggleAllPageRowsSelected(Boolean(value))}
-            disabled={rowsInactive}
+            disabled={rowsInactive || !table.getRowModel().rows.some((row) => row.getCanSelect())}
             hidden={table.getRowModel().rows.length === 0}
           />
         ),
-        cell: ({ row }) => (
-          <Checkbox
-            disabled={rowsInactive}
-            checked={!rowsInactive && row.getIsSelected()}
-            onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
-          />
-        ),
+        cell: ({ row }) =>
+          canSelectRow && !canSelectRow(row.original) ? null : (
+            <Checkbox
+              disabled={!row.getCanSelect()}
+              checked={!rowsInactive && row.getIsSelected()}
+              onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
+            />
+          ),
         enableSorting: false,
         enableHiding: false,
       } satisfies ColumnDef<TData>,
       ...columns,
     ]
-  }, [columns, multipleHandlers, rowsInactive])
+  }, [canSelectRow, columns, multipleHandlers, rowsInactive])
 
   const handleGlobalFilterChange: OnChangeFn<string> = (updater) => {
     const next = typeof updater === 'function' ? updater(state.search) : updater
@@ -99,7 +102,8 @@ export function RemoteDataTable<TData, TValue>({
       columnVisibility,
       rowSelection: rowsInactive ? {} : rowSelection,
     },
-    enableRowSelection: !rowsInactive && Boolean(multipleHandlers?.length),
+    enableRowSelection: (row) =>
+      !rowsInactive && Boolean(multipleHandlers?.length) && (canSelectRow?.(row.original) ?? true),
     enableMultiSort: true,
     maxMultiSortColCount: 3,
     autoResetPageIndex: false,

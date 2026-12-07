@@ -27,6 +27,8 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/jobevents"
+	"github.com/raids-lab/crater/pkg/podinfo"
 )
 
 //nolint:gochecknoinits // This is the standard way to register a gin handler.
@@ -119,14 +121,14 @@ func (mgr *APIServerMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET(":namespace/pods/:name/containers/:container/log/stream", mgr.StreamPodContainerLog)
 
 	// New ingress routes
-	g.GET(":namespace/pods/:name/ingresses", mgr.GetPodIngresses)
-	g.POST(":namespace/pods/:name/ingresses", mgr.CreatePodIngress)
-	g.DELETE(":namespace/pods/:name/ingresses", mgr.DeletePodIngress)
+	g.GET(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.GetPodIngresses)
+	g.POST(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.CreatePodIngress)
+	g.DELETE(":namespace/pods/:name/ingresses", mgr.requireJobToolPod, mgr.DeletePodIngress)
 
 	// New nodeport routes
-	g.GET(":namespace/pods/:name/nodeports", mgr.GetPodNodeports)
-	g.POST(":namespace/pods/:name/nodeports", mgr.CreatePodNodeport)
-	g.DELETE(":namespace/pods/:name/nodeports", mgr.DeletePodNodeport)
+	g.GET(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.GetPodNodeports)
+	g.POST(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.CreatePodNodeport)
+	g.DELETE(":namespace/pods/:name/nodeports", mgr.requireJobToolPod, mgr.DeletePodNodeport)
 }
 
 // GetJobNameFromPod retrieves the job name from a pod's owner references
@@ -699,18 +701,8 @@ type (
 		PodName   string `uri:"name" binding:"required"`
 	}
 
-	ContainerStatus struct {
-		Name            string            `json:"name"`
-		Image           string            `json:"image"`
-		State           v1.ContainerState `json:"state"`
-		Resources       v1.ResourceList   `json:"resources,omitempty"`
-		RestartCount    int32             `json:"restartCount"`
-		IsInitContainer bool              `json:"isInitContainer"`
-		Node            string            `json:"node"`
-	}
-
 	PodContainersResp struct {
-		Containers []ContainerStatus `json:"containers"`
+		Containers []podinfo.Container `json:"containers"`
 	}
 )
 
@@ -758,44 +750,11 @@ func (mgr *APIServerMgr) GetPodContainers(c *gin.Context) {
 		}
 	}
 
-	// TODO(liyilong): Check if the user has permission to view the pod.
-
-	var resourceRequestMap = make(map[string]v1.ResourceList)
-	for i := range pod.Spec.InitContainers {
-		container := &pod.Spec.InitContainers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
-	}
-	for i := range pod.Spec.Containers {
-		container := &pod.Spec.Containers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
+	if !allowJobTool(c, &pod) {
+		return
 	}
 
-	containers := make([]ContainerStatus, len(pod.Spec.Containers)+len(pod.Spec.InitContainers))
-	for i := range pod.Status.InitContainerStatuses {
-		cs := &pod.Status.InitContainerStatuses[i]
-		containers[i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: true,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	for i := range pod.Status.ContainerStatuses {
-		cs := &pod.Status.ContainerStatuses[i]
-		containers[len(pod.Spec.InitContainers)+i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: false,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	resputil.Success(c, PodContainersResp{Containers: containers})
+	resputil.Success(c, PodContainersResp{Containers: podinfo.Containers(&pod)})
 }
 
 type (
@@ -837,17 +796,17 @@ func (mgr *APIServerMgr) GetPodEvents(c *gin.Context) {
 		return
 	}
 
-	// get events
-	events, err := mgr.kubeClient.CoreV1().Events(req.Namespace).List(c, metav1.ListOptions{
-		FieldSelector: fmt.Sprintf("involvedObject.name=%s", req.PodName),
-		TypeMeta:      metav1.TypeMeta{Kind: "Pod"},
-	})
+	pod, ok := getJobToolPod(c, mgr.kubeClient, req.Namespace, req.PodName)
+	if !ok {
+		return
+	}
+	events, err := jobevents.ListForUID(c.Request.Context(), mgr.kubeClient, pod.Namespace, pod.UID)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
 
-	resputil.Success(c, events.Items)
+	resputil.Success(c, events)
 }
 
 type (

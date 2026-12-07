@@ -92,10 +92,11 @@ type (
 	}
 
 	ResourceBillingPriceResp struct {
-		ID        uint    `json:"id"`
-		Name      string  `json:"name"`
-		Label     string  `json:"label"`
-		UnitPrice float64 `json:"unitPrice" example:"2.50"`
+		ID        uint                      `json:"id"`
+		Name      string                    `json:"name"`
+		Label     string                    `json:"label"`
+		Type      *model.CraterResourceType `json:"type,omitempty"`
+		UnitPrice float64                   `json:"unitPrice" example:"2.50"`
 	}
 )
 
@@ -206,12 +207,13 @@ func (mgr *ResourceMgr) listBillingPrices(c *gin.Context, showConfiguredPrices b
 	for i := range resources {
 		unitPrice := 0.0
 		if showConfiguredPrices {
-			unitPrice = service.ToDisplayPoints(resources[i].UnitPrice)
+			unitPrice = float64(resources[i].UnitPrice) / float64(service.BillingPointScale)
 		}
 		resp = append(resp, ResourceBillingPriceResp{
 			ID:        resources[i].ID,
 			Name:      resources[i].ResourceName,
 			Label:     resources[i].Label,
+			Type:      resources[i].Type,
 			UnitPrice: unitPrice,
 		})
 	}

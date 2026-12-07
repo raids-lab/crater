@@ -17,37 +17,26 @@
 // Modified code
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
-import { t } from 'i18next'
 import { LockIcon, Trash2Icon } from 'lucide-react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import JobPhaseLabel from '@/components/badge/job-phase-badge'
-import JobTypeLabel from '@/components/badge/job-type-badge'
-import NodeBadges from '@/components/badge/node-badges'
-import ResourceBadges from '@/components/badge/resource-badges'
-import { BillingPointsBadge } from '@/components/custom/billing-points-badge'
-import { TimeDistance } from '@/components/custom/time-distance'
-import { jobClientColumn } from '@/components/job/job-client-column'
+import { DeploymentsUnavailableNotice } from '@/components/job/deployments-unavailable-notice'
+import { getWorkloadHeader, jobColumns } from '@/components/job/job-columns'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { JobDateRangeSelect } from '@/components/job/overview/job-date-range-select'
 import { getRemoteJobToolbarConfig } from '@/components/job/statuses'
-import { JobNameCell } from '@/components/label/job-name-label'
-import UserLabel from '@/components/label/user-label'
-import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildFacetQueryKey, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
-  JobPhase,
   JobType,
   apiAdminGetJobFacets,
   apiAdminGetJobList,
   apiJobDeleteForAdmin,
-  getDisplayJobPhase,
 } from '@/services/api/vcjob'
 
 import useJobTableState from '@/hooks/use-job-table-state'
@@ -58,36 +47,7 @@ import { logger } from '@/utils/loglevel'
 
 import { DurationDialog } from '../../../routes/admin/jobs/-components/duration-dialog'
 
-type JobTableRow = IJobInfo
-
-export const getHeader = (key: string): string => {
-  switch (key) {
-    case 'jobName':
-      return t('jobs.headers.jobName')
-    case 'jobType':
-      return t('jobs.headers.jobType')
-    case 'clientInfo':
-      return t('jobs.clientType')
-    case 'queue':
-      return t('jobs.headers.queue')
-    case 'owner':
-      return t('jobs.headers.owner')
-    case 'status':
-      return t('jobs.headers.status')
-    case 'createdAt':
-      return t('jobs.headers.createdAt')
-    case 'startedAt':
-      return t('jobs.headers.startedAt')
-    case 'completedAt':
-      return t('jobs.headers.completedAt')
-    case 'nodes':
-      return t('jobs.headers.nodes')
-    case 'resources':
-      return t('jobs.headers.resources')
-    default:
-      return key
-  }
-}
+const canSelectJob = (row: IJobInfo) => !row.deployment && row.jobType !== JobType.Inference
 
 const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {}) => {
   const { t } = useTranslation()
@@ -107,24 +67,31 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
     )?.[0] ?? 7
   )
 
+  const params = {
+    ...tableState.params,
+    filters: { ...tableState.params.filters, include_deployments: ['true'] },
+  }
   const vcjobQuery = useQuery({
-    queryKey: buildRemoteQueryKey('admin-jobs', tableState.params),
-    queryFn: async ({ signal }) => (await apiAdminGetJobList(tableState.params, signal)).data,
+    queryKey: buildRemoteQueryKey('admin-jobs', params),
+    queryFn: async ({ signal }) => (await apiAdminGetJobList(params, signal)).data,
     placeholderData: keepPreviousData,
   })
   const [selectedJobs, setSelectedJobs, checkLockTargets] = useRemoteRowAction(
     JSON.stringify(tableState.params),
     vcjobQuery,
     (items, jobs: IJobInfo[]) => {
-      const names = new Set(items.map((row) => row.jobName))
+      const names = new Set(items.filter(canSelectJob).map((row) => row.jobName))
       return jobs.length > 0 && jobs.every((job) => names.has(job.jobName))
     }
   )
   const facetsQuery = useQuery({
-    queryKey: buildFacetQueryKey('admin-jobs', tableState.params),
-    queryFn: async ({ signal }) => (await apiAdminGetJobFacets(tableState.params, signal)).data,
+    queryKey: buildFacetQueryKey('admin-jobs', params),
+    queryFn: async ({ signal }) => (await apiAdminGetJobFacets(params, signal)).data,
   })
-  const toolbarConfig = { ...getRemoteJobToolbarConfig(facetsQuery.data), getHeader }
+  const toolbarConfig = {
+    ...getRemoteJobToolbarConfig(facetsQuery.data),
+    getHeader: getWorkloadHeader,
+  }
 
   const refetchTaskList = useCallback(async () => {
     try {
@@ -147,149 +114,15 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
     },
   })
 
-  const vcjobColumns = useMemo<ColumnDef<JobTableRow>[]>(() => {
-    const getHeader = (key: string): string => {
-      switch (key) {
-        case 'jobName':
-          return t('jobs.headers.jobName')
-        case 'jobType':
-          return t('jobs.headers.jobType')
-        case 'clientInfo':
-          return t('jobs.clientType')
-        case 'queue':
-          return t('jobs.headers.queue')
-        case 'owner':
-          return t('jobs.headers.owner')
-        case 'status':
-          return t('jobs.headers.status')
-        case 'createdAt':
-          return t('jobs.headers.createdAt')
-        case 'startedAt':
-          return t('jobs.headers.startedAt')
-        case 'completedAt':
-          return t('jobs.headers.completedAt')
-        case 'nodes':
-          return t('jobs.headers.nodes')
-        case 'resources':
-          return t('jobs.headers.resources')
-        default:
-          return key
-      }
-    }
-    return [
-      {
-        accessorKey: 'jobType',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('jobType')} />
-        ),
-        cell: ({ row }) => <JobTypeLabel jobType={row.getValue<JobType>('jobType')} />,
-      },
-      jobClientColumn(),
-      {
-        accessorKey: 'jobName',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('jobName')} />
-        ),
-        cell: ({ row }) => <JobNameCell jobInfo={row.original} />,
-      },
-      {
-        accessorKey: 'owner',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('owner')} />
-        ),
-        cell: ({ row }) => <UserLabel info={row.original.userInfo} />,
-      },
-      {
-        accessorKey: 'queue',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('queue')} />
-        ),
-        cell: ({ row }) => <div>{row.getValue('queue')}</div>,
-      },
-      {
-        accessorKey: 'nodes',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('nodes')} />
-        ),
-        cell: ({ row }) => {
-          const nodes = row.getValue<string[]>('nodes')
-          return <NodeBadges nodes={nodes} />
-        },
-      },
-      {
-        accessorKey: 'resources',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('resources')} />
-        ),
-        cell: ({ row }) => {
-          const resources = row.getValue<Record<string, string> | undefined>('resources')
-          return <ResourceBadges resources={resources} />
-        },
-      },
-      ...(billingVisible
-        ? [
-            {
-              accessorKey: 'billedPointsTotal',
-              header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
-            } as ColumnDef<JobTableRow>,
-          ]
-        : []),
-      {
-        accessorFn: (row) => getDisplayJobPhase(row.status),
-        id: 'status',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('status')} />
-        ),
-        cell: ({ row }) => {
-          return (
-            <JobPhaseLabel
-              jobPhase={row.getValue<JobPhase>('status')}
-              podGroupPhase={row.original.podGroupPhase}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          return (value as string[]).includes(row.getValue(id))
-        },
-      },
-      {
-        accessorKey: 'createdAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('createdAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('createdAt')} />
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'startedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('startedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('startedAt')} />
-        },
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'completedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={getHeader('completedAt')} />
-        ),
-        cell: ({ row }) => {
-          return <TimeDistance date={row.getValue('completedAt')} />
-        },
-        sortingFn: 'datetime',
-      },
+  const vcjobColumns = useMemo<ColumnDef<IJobInfo>[]>(
+    () => [
+      ...jobColumns({ layout: 'admin', billingVisible, adminLinks: true }),
       {
         id: 'actions',
         enableHiding: false,
         cell: ({ row }) => {
           const jobInfo = row.original
+          if (jobInfo.deployment) return null
           return (
             <JobActionsMenu
               jobInfo={jobInfo}
@@ -300,11 +133,17 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
           )
         },
       },
-    ]
-  }, [billingVisible, deleteTask, refetchTaskList, t])
+    ],
+    [billingVisible, deleteTask, refetchTaskList]
+  )
 
   return (
     <>
+      <DeploymentsUnavailableNotice
+        unavailable={
+          vcjobQuery.data?.deploymentsUnavailable || facetsQuery.data?.deploymentsUnavailable
+        }
+      />
       <RemoteDataTable
         info={
           hideHeading
@@ -317,7 +156,8 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
         query={vcjobQuery}
         state={tableState}
         columns={vcjobColumns}
-        getRowId={(row) => row.jobName}
+        getRowId={(row) => (row.deployment ? `deployment:${row.deployment.id}` : row.jobName)}
+        canSelectRow={canSelectJob}
         toolbarConfig={toolbarConfig}
         multipleHandlers={[
           {

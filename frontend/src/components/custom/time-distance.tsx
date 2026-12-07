@@ -15,11 +15,12 @@
  */
 // i18n-processed-v1.1.0 (no translatable strings)
 import { format, formatDistanceToNow } from 'date-fns'
-import { type Locale, enUS, ja, ko, zhCN } from 'date-fns/locale'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+
+import { dateLocale } from '@/utils/formatter'
 
 import { cn } from '@/lib/utils'
 
@@ -33,38 +34,14 @@ export const TimeDistance = ({
   addSuffix?: boolean
 }) => {
   const [timeDiff, setTimeDiff] = useState('')
-  const [startTime, setStartTime] = useState<Date | null>(null)
+  const startTime = useMemo(() => (date ? new Date(date) : null), [date])
   const { i18n } = useTranslation()
-  const [locale, setLocale] = useState<Locale>(zhCN)
+  const locale = dateLocale(i18n.resolvedLanguage ?? i18n.language)
 
   useEffect(() => {
-    switch (i18n.language.split(/[-_]/)[0].toLowerCase()) {
-      case 'zh':
-        setLocale(zhCN)
-        break
-      case 'ja':
-        setLocale(ja)
-        break
-      case 'ko':
-        setLocale(ko)
-        break
-      default:
-        setLocale(enUS)
-    }
-  }, [i18n.language])
-
-  useEffect(() => {
-    if (!date) {
-      setStartTime(null)
-      setTimeDiff('')
-      return
-    }
-
-    const time = new Date(date)
-    setStartTime(time)
-
+    if (!startTime) return
     const updateTimeDiff = () => {
-      const timeDifference = formatDistanceToNow(time, {
+      const timeDifference = formatDistanceToNow(startTime, {
         locale,
         addSuffix,
       })
@@ -77,7 +54,7 @@ export const TimeDistance = ({
     updateTimeDiff()
     const timer = setInterval(updateTimeDiff, 10000)
     return () => clearInterval(timer)
-  }, [date, locale, addSuffix])
+  }, [startTime, locale, addSuffix])
 
   if (!startTime) {
     return null

@@ -1,3 +1,7 @@
+# Optional runtime image for single-node vLLM deployments. Use a fixed tag or digest.
+kthena:
+  runtimeImage: ""
+
 # Enable leader election for controller manager to ensure high availability
 # Optional: Defaults to false if not specified
 enableLeaderElection: false

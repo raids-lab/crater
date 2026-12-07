@@ -140,6 +140,9 @@ func (service *Service) scan(ctx context.Context) (*snapshot, error) {
 	if err := result.scanVolcanoJobs(ctx, service.dynamic, managed); err != nil {
 		return nil, err
 	}
+	if err := result.scanModelServings(ctx, service, managed); err != nil {
+		return nil, err
+	}
 	if err := result.scanVolcanoPods(ctx, service.kube, managed); err != nil {
 		return nil, err
 	}

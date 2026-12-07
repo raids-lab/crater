@@ -438,7 +438,7 @@ const getColumns = (
           nodeName={nodeName}
           resources={row.getValue('resources')}
           requestResources={row.original.requestResources}
-          showEdit={true}
+          showEdit={row.original.type === 'batch.volcano.sh/v1alpha1/Job'}
         />
       )
     },
@@ -716,7 +716,16 @@ export const NodeDetail = ({ nodeName, ...props }: NodeDetailProps) => {
                 columns={columns}
                 toolbarConfig={toolbarConfig}
               />
-              <LogDialog namespacedName={showLogPod} setNamespacedName={setShowLogPod} />
+              <LogDialog
+                namespacedName={showLogPod}
+                setNamespacedName={setShowLogPod}
+                allowResourceEdit={podsQuery.data?.some(
+                  (pod) =>
+                    pod.name === showLogPod?.name &&
+                    pod.namespace === showLogPod.namespace &&
+                    pod.type === 'batch.volcano.sh/v1alpha1/Job'
+                )}
+              />
               <Sheet open={showMonitor} onOpenChange={setShowMonitor}>
                 <SheetContent className="sm:max-w-4xl">
                   <SheetHeader>

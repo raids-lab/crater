@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
+import { Fragment, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -28,11 +29,16 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
+import NodeBadges from '@/components/badge/node-badges'
+import PodPhaseLabel from '@/components/badge/pod-phase-badge'
+import TooltipCopy from '@/components/label/tooltop-copy'
+
 import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
 
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
 import { shortenImageName, shortestImageName } from '@/utils/formatter'
+import { convertKResourceToResource } from '@/utils/resource'
 
 import { cn } from '@/lib/utils'
 
@@ -52,6 +58,7 @@ export type NamespacedName = PodNamespacedName | undefined
 export interface PodContainerDialogProps {
   namespacedName: NamespacedName
   setNamespacedName: (namespacedName: NamespacedName) => void
+  allowResourceEdit?: boolean
 }
 
 export interface PodIngressDialogProps {
@@ -67,23 +74,17 @@ export function ContainerSelect({
   containers,
 }: {
   currentContainer: ContainerInfo
-  setCurrentContainer: (container: ContainerInfo) => void
+  setCurrentContainer: (name: string) => void
   containers: ContainerInfo[]
 }) {
+  const { t } = useTranslation()
   return (
-    <Select
-      defaultValue={currentContainer.name}
-      onValueChange={(name) => {
-        const container = containers.find((container) => container.name === name)
-        if (container) {
-          setCurrentContainer(container)
-        } else {
-          toast.error('Container not found.')
-        }
-      }}
-    >
-      <SelectTrigger className="h-14 w-full data-[size=default]:h-14">
-        <SelectValue placeholder="请选择 Container" />
+    <Select value={currentContainer.name} onValueChange={setCurrentContainer}>
+      <SelectTrigger
+        aria-label={t('podLogs.selectContainer')}
+        className="h-14 w-full min-w-0 data-[size=default]:h-14"
+      >
+        <SelectValue placeholder={t('podLogs.selectContainer')} />
       </SelectTrigger>
       <SelectContent>
         {containers.map((container) => (
@@ -102,9 +103,9 @@ export function ContainerSelect({
                   })}
                 />
               </div>
-              <div className="flex flex-col items-start gap-0.5">
-                <p className="text-foreground">{container.name}</p>
-                <p className="truncate font-mono text-xs" data-description>
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                <p className="text-foreground max-w-full truncate">{container.name}</p>
+                <p className="max-w-full truncate font-mono text-xs" data-description>
                   {shortestImageName(container.image)}
                 </p>
               </div>
@@ -116,193 +117,327 @@ export function ContainerSelect({
   )
 }
 
-export const TableCellForm = ({
-  namespace,
-  podName,
-  selectedContainer,
-  appendInfos,
+type Field = readonly [label: string, content: React.ReactNode]
+
+export function PodDetailFields({
+  fields,
+  columns,
 }: {
-  namespace?: string
-  podName?: string
+  fields: readonly (Field | false | undefined)[]
+  columns?: string
+}) {
+  return (
+    <dl
+      className={cn(
+        'grid text-sm',
+        columns ?? 'grid-cols-[minmax(6rem,1fr)_minmax(0,1.4fr)] gap-x-2 gap-y-1.5 px-1'
+      )}
+    >
+      {fields.map((field) => {
+        if (!field) return null
+        const [label, content] = field
+        return (
+          <div key={label} className={columns ? 'min-w-0 space-y-1' : 'contents'}>
+            <dt className="text-muted-foreground min-w-0 wrap-anywhere">{label}</dt>
+            <dd className="min-w-0 wrap-anywhere">{content}</dd>
+          </div>
+        )
+      })}
+    </dl>
+  )
+}
+
+function CopyableRuntimeValue({ value, label = value }: { value: string; label?: string }) {
+  const { t } = useTranslation()
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="hover:text-primary block max-w-full truncate text-left font-mono underline decoration-dotted underline-offset-2"
+          title={value}
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="max-h-[min(22rem,70dvh)] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto p-3"
+      >
+        <TooltipCopy
+          name={value}
+          copyMessage={t('podLogs.copied')}
+          showIcon
+          className="max-w-full text-left font-mono text-sm wrap-anywhere [&>svg]:shrink-0"
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const runtimeMessage = (message: string) =>
+  message.length > 160 ? <CopyableRuntimeValue value={message} /> : message
+
+function TableCellForm({
+  selectedContainer,
+  sharedRequests,
+  resizeTarget,
+}: {
   selectedContainer: ContainerInfo
-  appendInfos?: {
-    title: string
-    content: React.ReactNode
-  }[]
-}) => {
-  const containerStatus: ContainerStatus = useMemo(() => {
-    if (selectedContainer.state.running) {
-      return ContainerStatus.Running
-    } else if (selectedContainer.state.terminated) {
-      return ContainerStatus.Terminated
-    } else {
-      return ContainerStatus.Waiting
-    }
-  }, [selectedContainer])
+  sharedRequests: boolean
+  resizeTarget?: PodNamespacedName
+}) {
+  const { t } = useTranslation()
+  const { name, image, resources, restartCount, state } = selectedContainer
+  const status = state.running
+    ? ContainerStatus.Running
+    : state.terminated
+      ? ContainerStatus.Terminated
+      : ContainerStatus.Waiting
+  const { terminated, waiting } = state
+  const problem = terminated ?? waiting
+  const fields: (Field | false | undefined)[] = [
+    [t('podLogs.state'), <ContainerStatusBadge containerStatus={status} />],
+    [t('podLogs.name'), <span className="font-mono">{name}</span>],
+    [
+      t('podLogs.image'),
+      image ? <CopyableRuntimeValue value={image} label={shortenImageName(image)} /> : '—',
+    ],
+    !!resources &&
+      Object.keys(resources).length > 0 && [
+        t(sharedRequests ? 'podLogs.sharedRequests' : 'podLogs.containerRequests'),
+        <ResourceBadges
+          resources={resources}
+          namespace={resizeTarget?.namespace}
+          podName={resizeTarget?.name}
+          showEdit={!!resizeTarget && !selectedContainer.isInitContainer}
+        />,
+      ],
+    [t('podLogs.restarts'), restartCount],
+    terminated && [t('podLogs.exitCode'), terminated.exitCode],
+    !!terminated?.startedAt && [
+      t('podLogs.startedAt'),
+      <TimeDistance date={terminated.startedAt} />,
+    ],
+    !!terminated?.finishedAt && [
+      t('podLogs.finishedAt'),
+      <TimeDistance date={terminated.finishedAt} />,
+    ],
+    !!problem?.reason && [
+      t(terminated ? 'podLogs.exitReason' : 'podLogs.waitReason'),
+      problem.reason,
+    ],
+    !!problem?.message && [
+      t(terminated ? 'podLogs.exitMessage' : 'podLogs.waitMessage'),
+      runtimeMessage(problem.message),
+    ],
+  ]
+
+  return <PodDetailFields fields={fields} />
+}
+
+export type PodContainerPanelProps = {
+  namespacedName?: PodNamespacedName
+  children?: React.ReactNode
+  pod?: {
+    phase: string
+    ready?: boolean
+    podReady?: boolean
+    terminating?: boolean
+    stage?: string
+    nodeName?: string
+    ip?: string
+    createdAt?: string
+    resources?: Record<string, string>
+    reason?: string
+    message?: string
+  }
+  instanceFields?: React.ComponentProps<typeof PodDetailFields>['fields']
+  allowResourceEdit?: boolean
+  suppliedContainers?: ContainerInfo[]
+  renderContainer: (props: {
+    namespacedName: PodNamespacedName
+    selectedContainer: ContainerInfo
+  }) => React.ReactNode
+  dialog?: boolean
+}
+
+export function PodContainerPanel({
+  namespacedName,
+  children,
+  pod,
+  instanceFields,
+  suppliedContainers,
+  allowResourceEdit = false,
+  renderContainer,
+  dialog = false,
+}: PodContainerPanelProps) {
+  const { t } = useTranslation()
+  const { namespace, name: podName } = namespacedName ?? {}
+  const [containerName, setContainerName] = useState('')
+
+  const containersQuery = useQuery({
+    queryKey: ['log', 'containers', namespace, podName],
+    queryFn: () => apiGetPodContainers(namespace, podName),
+    select: (res) => res.data.containers.filter((c) => c.name !== ''),
+    enabled: !suppliedContainers && !!namespace && !!podName,
+  })
+  const containers = suppliedContainers ?? containersQuery.data ?? []
+  const selectedContainer =
+    containers.find((container) => container.name === containerName) ??
+    containers.find((container) => !container.isInitContainer) ??
+    containers[0]
+
+  const podRequests = Object.entries(pod?.resources ?? {})
+  const containerRequests = selectedContainer?.resources
+  const sharedRequests =
+    !!containerRequests &&
+    podRequests.length > 0 &&
+    Object.keys(containerRequests).length === podRequests.length &&
+    podRequests.every(([key, value]) => {
+      const amount = convertKResourceToResource(key, value)
+      return (
+        containerRequests[key] === value ||
+        (amount !== undefined && amount === convertKResourceToResource(key, containerRequests[key]))
+      )
+    })
+  const effectiveReady = pod?.terminating ? false : pod?.ready
+  const rawReady = pod?.podReady ?? pod?.ready
+  const containerProblem = selectedContainer?.state.waiting ?? selectedContainer?.state.terminated
+  const problem = [
+    pod?.reason !== containerProblem?.reason && pod?.reason,
+    pod?.message !== containerProblem?.message && pod?.message,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
-    <div className="grid grid-cols-1 content-start gap-2 px-1 text-sm sm:grid-cols-3 sm:gap-4">
-      <p className="text-muted-foreground">状态</p>
-      <div className="group flex flex-row items-center justify-start gap-1 sm:col-span-2">
-        <ContainerStatusBadge containerStatus={containerStatus} />
-      </div>
-      <p className="text-muted-foreground">名称</p>
-      <p className="font-mono break-all sm:col-span-2">{selectedContainer.name}</p>
-      <p className="text-muted-foreground">镜像</p>
-      <p
-        className="overflow-hidden font-mono break-words whitespace-normal sm:col-span-2"
-        title={selectedContainer.image}
+    <div className="grid min-w-0 items-start gap-6 md:grid-cols-3 xl:grid-cols-4">
+      <section
+        aria-label={t('podLogs.containerInfo')}
+        className={cn(
+          'min-w-0 md:col-span-2 xl:col-span-3',
+          dialog
+            ? 'h-[max(18rem,calc(100dvh-13rem))]'
+            : 'h-[max(18rem,min(calc(100dvh-300px),calc(100cqh-1rem)))]'
+        )}
       >
-        {shortenImageName(selectedContainer.image)}
-      </p>
-      {appendInfos?.map((info, index) => (
-        <Fragment key={index}>
-          <div className="text-muted-foreground">{info.title}</div>
-          <div className="font-mono break-all whitespace-normal sm:col-span-2">{info.content}</div>
-        </Fragment>
-      ))}
-      {!!selectedContainer.resources && (
-        <>
-          <div className="text-muted-foreground">申请资源</div>
-          <div className="sm:col-span-2">
-            <ResourceBadges
-              namespace={namespace}
-              podName={podName}
-              resources={selectedContainer.resources}
-              showEdit={true}
-            />
+        {namespacedName && selectedContainer ? (
+          <Fragment key={`${namespace}/${podName}/${selectedContainer.name}`}>
+            {renderContainer({ namespacedName, selectedContainer })}
+          </Fragment>
+        ) : containersQuery.isLoading ? (
+          <div className="flex h-full items-center justify-center">
+            <LoadingCircleIcon />
           </div>
-        </>
-      )}
-      <div className="text-muted-foreground">重启次数</div>
-      <div className="font-mono sm:col-span-2">{selectedContainer.restartCount}</div>
-      {selectedContainer.state.terminated && (
-        <>
-          <div className="text-muted-foreground">退出代码</div>
-          <div className="font-mono sm:col-span-2">
-            {selectedContainer.state.terminated.exitCode}
-          </div>
-          <div className="text-muted-foreground">退出原因</div>
-          <div className="font-mono break-all whitespace-normal sm:col-span-2">
-            {selectedContainer.state.terminated.reason}
-          </div>
-          {!!selectedContainer.state.terminated.message && (
-            <>
-              <div className="text-muted-foreground">退出消息</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.terminated.message}
-              </div>
-            </>
-          )}
-          <div className="text-muted-foreground">开始时间</div>
-          <div className="sm:col-span-2">
-            <TimeDistance date={selectedContainer.state.terminated.startedAt} />
-          </div>
-          <div className="text-muted-foreground">结束时间</div>
-          <div className="sm:col-span-2">
-            <TimeDistance date={selectedContainer.state.terminated.finishedAt} />
-          </div>
-        </>
-      )}
-      {selectedContainer.state.waiting && (
-        <>
-          {!!selectedContainer.state.waiting.reason && (
-            <>
-              <div className="text-muted-foreground">等待原因</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.waiting.reason}
-              </div>
-            </>
-          )}
-          {!!selectedContainer.state.waiting.message && (
-            <>
-              <div className="text-muted-foreground">等待消息</div>
-              <div className="font-mono break-all whitespace-normal sm:col-span-2">
-                {selectedContainer.state.waiting.message}
-              </div>
-            </>
-          )}
-        </>
-      )}
+        ) : (
+          <p className="text-muted-foreground p-4 text-sm">
+            {containersQuery.error?.message ?? t('podLogs.noContainers')}
+          </p>
+        )}
+      </section>
+      <aside className="min-w-0 space-y-3">
+        {children}
+        {(namespacedName || selectedContainer) && (
+          <fieldset className="border-input min-w-0 space-y-3 rounded-lg border p-3 shadow-xs">
+            <legend className="-ml-1 px-2 text-sm font-medium">{t('podLogs.instanceInfo')}</legend>
+            {namespacedName && (
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium">Pod</h3>
+                <PodDetailFields
+                  fields={[
+                    [t('podLogs.name'), <CopyableRuntimeValue value={namespacedName.name} />],
+                    [t('kthena.runtime.namespace'), namespace],
+                    ...(pod
+                      ? ([
+                          [
+                            t('kthena.runtime.column.nodename'),
+                            pod.nodeName ? <NodeBadges nodes={[pod.nodeName]} /> : '—',
+                          ],
+                          [
+                            t('kthena.runtime.column.ip'),
+                            pod.ip ? <TooltipCopy name={pod.ip} className="font-mono" /> : '—',
+                          ],
+                          [
+                            t('podLogs.state'),
+                            <PodPhaseLabel
+                              podPhase={pod.phase}
+                              nodeName={pod.nodeName}
+                              terminating={pod.terminating}
+                            />,
+                          ],
+                          !!pod.terminating && [
+                            t('podLogs.podPhase'),
+                            <PodPhaseLabel podPhase={pod.phase} />,
+                          ],
+                          effectiveReady !== undefined && [
+                            t('podLogs.podReadiness'),
+                            t(effectiveReady ? 'kthena.runtime.stage.ready' : 'podLogs.notReady'),
+                          ],
+                          rawReady !== undefined &&
+                            rawReady !== effectiveReady && [
+                              t('podLogs.readyCondition'),
+                              rawReady ? 'True' : 'False',
+                            ],
+                          !!pod.stage && [
+                            t('podLogs.lifecycle'),
+                            t(`kthena.runtime.stage.${pod.stage}`, { defaultValue: pod.stage }),
+                          ],
+                          !!pod.createdAt && [
+                            t('kthena.table.createdAt'),
+                            <TimeDistance date={pod.createdAt} />,
+                          ],
+                          !sharedRequests &&
+                            podRequests.length > 0 && [
+                              t('podLogs.podRequests'),
+                              <ResourceBadges resources={pod.resources} />,
+                            ],
+                        ] satisfies (Field | false)[])
+                      : []),
+                    ...(instanceFields ?? []),
+                  ]}
+                />
+                {problem && (
+                  <p role="status" className="text-muted-foreground px-1 text-sm wrap-anywhere">
+                    {runtimeMessage(problem)}
+                  </p>
+                )}
+              </section>
+            )}
+            {selectedContainer && (
+              <section className="space-y-2 border-t pt-2">
+                <h3 className="text-sm font-medium">
+                  {t(
+                    selectedContainer.isInitContainer
+                      ? 'podLogs.initContainer'
+                      : 'podLogs.containerInfo'
+                  )}
+                </h3>
+                {(containers.length > 1 || dialog) && (
+                  <ContainerSelect
+                    currentContainer={selectedContainer}
+                    setCurrentContainer={setContainerName}
+                    containers={containers}
+                  />
+                )}
+                <TableCellForm
+                  selectedContainer={selectedContainer}
+                  sharedRequests={sharedRequests}
+                  resizeTarget={allowResourceEdit && !pod?.terminating ? namespacedName : undefined}
+                />
+              </section>
+            )}
+          </fieldset>
+        )}
+      </aside>
     </div>
   )
 }
 
-function Content({
-  namespacedName,
-  ActionComponent,
-}: {
-  namespacedName?: PodNamespacedName
-  ActionComponent: React.ComponentType<{
-    namespacedName: PodNamespacedName
-    selectedContainer: ContainerInfo
-  }>
-}) {
-  const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
-
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
-
-  return (
-    <>
-      {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-190px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
-      ) : (
-        <div className="grid h-[calc(100vh_-190px)] w-full min-w-0 gap-6 md:grid-cols-3 xl:grid-cols-4">
-          {namespacedName && selectedContainer && (
-            <ActionComponent
-              namespacedName={namespacedName}
-              selectedContainer={selectedContainer}
-            />
-          )}
-          <div className="space-y-4">
-            <ContainerSelect
-              currentContainer={selectedContainer}
-              setCurrentContainer={setSelectedContainer}
-              containers={containers}
-            />
-            <fieldset className="border-input hidden h-[calc(100vh_-264px)] max-h-full gap-6 overflow-y-auto rounded-lg border p-4 shadow-xs md:grid">
-              <legend className="-ml-1 px-2 text-sm font-medium">
-                {selectedContainer.isInitContainer ? '初始化容器' : '容器信息'}
-              </legend>
-              <TableCellForm
-                namespace={namespace}
-                podName={podName}
-                selectedContainer={selectedContainer}
-              />
-            </fieldset>
-          </div>
-        </div>
-      )}
-    </>
-  )
-}
-
 export function PodContainerDialog({
-  // props
   namespacedName,
   setNamespacedName,
+  allowResourceEdit,
   ActionComponent,
   type,
 }: PodContainerDialogProps & {
@@ -317,7 +452,7 @@ export function PodContainerDialog({
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen} modal={true}>
       <DialogContent
-        className="h-[calc(100vh_-2rem)] w-[calc(100vw_-2rem)] max-w-[calc(100vw_-2rem)] gap-5 sm:h-[calc(100vh_-104px)] sm:w-[calc(100vw_-104px)] sm:max-w-full"
+        className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] auto-rows-max gap-5 overflow-y-auto sm:h-[calc(100dvh-104px)] sm:w-[calc(100vw-104px)] sm:max-w-full"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
           // 当类型为 shell 时，阻止 ESC 关闭对话框
@@ -325,21 +460,22 @@ export function PodContainerDialog({
             e.preventDefault()
           }
         }}
-        // onPointerDownOutside={(e) => {
-        //   // 当类型为 shell 时，阻止点击外部关闭对话框
-        //   if (type === "shell") {
-        //     toast.warning("请使用右上角关闭按钮，手动关闭终端");
-        //     e.preventDefault();
-        //   }
-        // }}
       >
         <DialogHeader>
           <DialogTitle className="flex flex-row items-center gap-1.5 font-semibold">
-            <span className="font-mono">{namespacedName?.name}</span>
+            <span className="min-w-0 font-mono wrap-anywhere">{namespacedName?.name}</span>
             <TipBadge title={type} className="uppercase" />
           </DialogTitle>
         </DialogHeader>
-        <Content namespacedName={namespacedName} ActionComponent={ActionComponent} />
+        {namespacedName && (
+          <PodContainerPanel
+            key={`${namespacedName.namespace}/${namespacedName.name}`}
+            namespacedName={namespacedName}
+            allowResourceEdit={allowResourceEdit}
+            renderContainer={(props) => <ActionComponent {...props} />}
+            dialog
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

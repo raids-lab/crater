@@ -42,14 +42,8 @@ import { getNewJobLink } from '@/components/job/new-job-button'
 import { JobLockMenuItem, JobLockSheet } from '@/components/job/overview/job-lock-sheet'
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   AlertDialogTrigger,
+  ConfirmationContent,
 } from '@/components/ui-custom/alert-dialog'
 
 import { IJobInfo, JobStatus, canManageJobLock, getJobStateType } from '@/services/api/vcjob'
@@ -110,7 +104,17 @@ export const JobActionsMenu = ({
 
   // Determine detail link based on view
   const detailLinkOptions = isAdminView ? adminJobDetailLinkOptions : portalJobDetailLinkOptions
-  const shouldStop = jobInfo.status !== 'Deleted' && jobInfo.status !== 'Freed'
+  const action = isAdminView
+    ? jobInfo.status === 'Deleted' || jobInfo.status === 'Freed'
+      ? 'delete'
+      : 'stop'
+    : jobStatus === JobStatus.NotStarted
+      ? 'cancel'
+      : jobStatus === JobStatus.Running
+        ? 'stop'
+        : 'delete'
+  const prefix = isAdminView ? 'adminJobOverview' : 'jobs'
+  const triggerLabel = t(`${prefix}.actions.dropdown.${action}`)
 
   const canLockInAdminView = isAdminView && canManageJobLock(jobInfo.status)
 
@@ -188,73 +192,31 @@ export const JobActionsMenu = ({
             )}
             <AlertDialogTrigger asChild>
               <DropdownMenuItem className="group">
-                {isAdminView ? (
-                  shouldStop ? (
-                    <SquareIcon className="text-highlight-orange size-4" />
-                  ) : (
-                    <Trash2Icon className="text-destructive size-4" />
-                  )
-                ) : jobStatus === JobStatus.NotStarted ? (
+                {action === 'cancel' ? (
                   <XIcon className="text-highlight-orange size-4" />
-                ) : jobStatus === JobStatus.Running ? (
+                ) : action === 'stop' ? (
                   <SquareIcon className="text-highlight-orange size-4" />
                 ) : (
                   <Trash2Icon className="text-destructive size-4" />
                 )}
-                {isAdminView
-                  ? shouldStop
-                    ? t('adminJobOverview.actions.dropdown.stop')
-                    : t('adminJobOverview.actions.dropdown.delete')
-                  : jobStatus === JobStatus.NotStarted
-                    ? t('jobs.actions.dropdown.cancel')
-                    : jobStatus === JobStatus.Running
-                      ? t('jobs.actions.dropdown.stop')
-                      : t('jobs.actions.dropdown.delete')}
+                {triggerLabel}
               </DropdownMenuItem>
             </AlertDialogTrigger>
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {isAdminView
-                ? shouldStop
-                  ? t('adminJobOverview.dialog.stop.title')
-                  : t('adminJobOverview.dialog.delete.title')
-                : jobStatus === JobStatus.NotStarted
-                  ? t('jobs.dialog.cancel.title')
-                  : jobStatus === JobStatus.Running
-                    ? t('jobs.dialog.stop.title')
-                    : t('jobs.dialog.delete.title')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {isAdminView
-                ? shouldStop
-                  ? t('adminJobOverview.dialog.stop.description', { name: jobInfo?.name })
-                  : t('adminJobOverview.dialog.delete.description', { name: jobInfo?.name })
-                : jobStatus === JobStatus.NotStarted
-                  ? t('jobs.dialog.cancel.description', { name: jobInfo.name })
-                  : jobStatus === JobStatus.Running
-                    ? t('jobs.dialog.stop.description', { name: jobInfo.name })
-                    : t('jobs.dialog.delete.description', { name: jobInfo.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('jobs.actions.dropdown.cancel')}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => onDelete(jobInfo.jobName)}>
-              {isAdminView
-                ? shouldStop
-                  ? t('adminJobOverview.dialog.stop.action')
-                  : t('adminJobOverview.dialog.delete.action')
-                : jobStatus === JobStatus.NotStarted
-                  ? t('jobs.dialog.cancel.action')
-                  : jobStatus === JobStatus.Running
-                    ? t('jobs.actions.dropdown.stop')
-                    : t('jobs.actions.dropdown.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        <ConfirmationContent
+          title={t(`${prefix}.dialog.${action}.title`)}
+          description={t(`${prefix}.dialog.${action}.description`, { name: jobInfo.name })}
+          cancel={t('jobs.actions.dropdown.cancel')}
+          confirm={
+            isAdminView || action === 'cancel'
+              ? t(`${prefix}.dialog.${action}.action`)
+              : triggerLabel
+          }
+          destructive
+          onConfirm={() => onDelete(jobInfo.jobName)}
+        />
       </AlertDialog>
       {isAdminView && (
         <>

@@ -222,7 +222,11 @@ function WebIDE() {
         handleShowToken={() => setIsTokenOpen(true)}
         snapshotDisabled={snapshotDisabled}
       />
-      <LogDialog namespacedName={namespacedName} setNamespacedName={setNamespacedName} />
+      <LogDialog
+        namespacedName={namespacedName}
+        setNamespacedName={setNamespacedName}
+        allowResourceEdit
+      />
       <AlertDialog open={isSnapshotOpen} onOpenChange={setIsSnapshotOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

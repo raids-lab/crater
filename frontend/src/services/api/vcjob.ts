@@ -36,12 +36,14 @@ import { globalJobUrl } from '@/utils/store'
 
 import type { IFacetResponse, IPage, IResponse } from '../types'
 import { ImageInfoResponse } from './imagepack'
+import type { DeploymentRow } from './inference'
 import { TerminatedState } from './tool'
 
 const store = getDefaultStore()
 const JOB_URL = store.get(globalJobUrl)
 
 export enum JobType {
+  Inference = 'inference',
   Jupyter = 'jupyter',
   WebIDE = 'webide',
   Pytorch = 'pytorch',
@@ -70,6 +72,7 @@ export const isSingleJob = (jobType: JobType) => {
 }
 
 export interface IJobInfo {
+  deployment?: DeploymentRow
   name: string
   jobName: string
   owner: string
@@ -161,13 +164,17 @@ export const apiJobAllFacets = (params: RemoteTableParams, signal?: AbortSignal)
   })
 
 interface ActiveJobCounts {
+  deploymentsUnavailable?: boolean
   running: number
   waiting: number
   activeUsers: number
 }
 
 export const apiJobActiveCounts = (signal?: AbortSignal) =>
-  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', { signal })
+  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', {
+    searchParams: { include_deployments: 'true' },
+    signal,
+  })
 
 export enum JobPhase {
   Prequeue = 'Prequeue',
@@ -352,6 +359,9 @@ export interface PodDetail {
   port: string
   resource?: Record<string, string>
   phase: string
+  ready?: boolean
+  createdAt?: string
+  terminating?: boolean
 }
 
 // {

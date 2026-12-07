@@ -53,7 +53,10 @@ import FormImportButton from '@/components/form/form-import-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageFormField } from '@/components/form/image-form-field'
 import { OtherOptionsFormCard } from '@/components/form/other-options-form-field'
-import { ResourceFormFields } from '@/components/form/resource-form-field'
+import {
+  DistributedResourcePricePreview,
+  ResourceFormFields,
+} from '@/components/form/resource-form-field'
 import { TemplateInfo } from '@/components/form/template-info'
 import { TensorboardLogDirFormField } from '@/components/form/tensorboard-log-dir-form-field'
 import { MetadataFormTensorflow } from '@/components/form/types'
@@ -670,21 +673,7 @@ function RouteComponent() {
                     </FormItem>
                   )}
                 />
-                <ResourceFormFields
-                  form={form}
-                  cpuPath="ps.resource.cpu"
-                  memoryPath="ps.resource.memory"
-                  gpuCountPath="ps.resource.gpu.count"
-                  gpuModelPath="ps.resource.gpu.model"
-                  rdmaPath={{
-                    rdmaEnabled: 'ps.resource.network.enabled',
-                    rdmaLabel: 'ps.resource.network.model',
-                  }}
-                  vgpuPath={{
-                    vgpuEnabled: 'ps.resource.vgpu.enabled',
-                    vgpuModels: 'ps.resource.vgpu.models',
-                  }}
-                />
+                <ResourceFormFields form={form} name="ps.resource" pricePreview={false} />
                 <ImageFormField form={form} name="ps.image" />
                 <FormField
                   control={form.control}
@@ -805,21 +794,7 @@ function RouteComponent() {
                     </FormItem>
                   )}
                 />
-                <ResourceFormFields
-                  form={form}
-                  cpuPath="worker.resource.cpu"
-                  memoryPath="worker.resource.memory"
-                  gpuCountPath="worker.resource.gpu.count"
-                  gpuModelPath="worker.resource.gpu.model"
-                  rdmaPath={{
-                    rdmaEnabled: 'worker.resource.network.enabled',
-                    rdmaLabel: 'worker.resource.network.model',
-                  }}
-                  vgpuPath={{
-                    vgpuEnabled: 'worker.resource.vgpu.enabled',
-                    vgpuModels: 'worker.resource.vgpu.models',
-                  }}
-                />
+                <ResourceFormFields form={form} name="worker.resource" pricePreview={false} />
                 <ImageFormField form={form} name="worker.image" />
                 <FormField
                   control={form.control}
@@ -930,6 +905,7 @@ function RouteComponent() {
             />
           </div>
           <div className="flex flex-col gap-6">
+            <DistributedResourcePricePreview psLabel={'billing.preview.ps'} />
             <VolumeMountsCard form={form} />
             <EnvFormCard form={form} open={envOpen} setOpen={setEnvOpen} />
             <OtherOptionsFormCard

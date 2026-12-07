@@ -125,7 +125,7 @@ func TestBuildUserResourceUsageSummary(t *testing.T) {
 			{Queue: privateQueue, Status: batch.Running, Resources: datatypes.NewJSONType(quotaList(cpuName, "8"))},
 			nil,
 		}
-		summary := buildUserResourceUsageSummary(enabledQuota(map[string]string{cpuName: "4"}), jobs)
+		summary := buildUserResourceUsageSummary(enabledQuota(map[string]string{cpuName: "4"}), trainingReservations(jobs))
 		So(summary.RunningJobs, ShouldEqual, 1)
 		So(summary.PendingJobs, ShouldEqual, 1)
 		cpu := summary.Resources[cpuName]
@@ -135,7 +135,7 @@ func TestBuildUserResourceUsageSummary(t *testing.T) {
 		So(cpu.Limit, ShouldEqual, "4")
 		So(cpu.HasLimit, ShouldBeTrue)
 
-		empty := buildUserResourceUsageSummary(nil, jobs)
+		empty := buildUserResourceUsageSummary(nil, trainingReservations(jobs))
 		So(empty.RunningJobs, ShouldEqual, 0)
 		So(empty.Resources, ShouldBeEmpty)
 	})

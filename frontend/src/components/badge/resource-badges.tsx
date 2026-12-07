@@ -148,12 +148,13 @@ export default function ResourceBadges({
   const { mutate: updateResource } = useMutation<IResponse<string>, Error, UpdateResourceVars>({
     mutationFn: ({ namespace, podName, key, numericValue }) =>
       apiAdminResourceReset(namespace, podName, key, numericValue),
-    onSuccess: (_res, { podName, key, numericValue }) => {
+    onSuccess: (_res, { namespace, podName, key, numericValue }) => {
       // 刷新节点的pods列表（管理员和普通用户视图都刷新）
       if (nodeName) {
         queryClient.invalidateQueries({ queryKey: ['nodes', nodeName, 'pods'] })
       }
       queryClient.invalidateQueries({ queryKey: ['podResources', podName] })
+      queryClient.invalidateQueries({ queryKey: ['log', 'containers', namespace, podName] })
       toast.success(`${podName} ${key} updated to ${numericValue}`)
     },
     onError: (_err, { podName, key }) => {

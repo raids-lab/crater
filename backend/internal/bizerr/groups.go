@@ -82,6 +82,11 @@ type methodNotAllowedGroup struct {
 	MethodNotAllowed BizCode `code:"40501"`
 }
 
+type requestTimeoutGroup struct {
+	Base           *BizError
+	RequestTimeout BizCode `code:"40801"`
+}
+
 // conflictGroup 409xx - 业务状态冲突
 // 场景：请求参数没问题，但由于“服务器当前数据状态”导致操作无法完成。
 // 区别：400 是“你填错了”，409 是“虽然你填对了，但现在不让你这么干”。

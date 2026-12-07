@@ -2860,6 +2860,515 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/v1/admin/kthena/inference-services": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "List owned deployments in the active account, or all deployments on the administrator route.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "List inference deployments",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Get a Kthena inference service owned by the current user and account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Get inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Delete a Kthena inference service owned by the current user and account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Delete inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/events": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "List events for a model deployment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read logs for a deployment Pod container",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Container name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of recent lines",
+                        "name": "tailLines",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include timestamps",
+                        "name": "timestamps",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Read the previous container incarnation",
+                        "name": "previous",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Follow logs for a deployment Pod container",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Container name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of recent lines",
+                        "name": "tailLines",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include timestamps",
+                        "name": "timestamps",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/pods/{pod}/metrics": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read resource monitoring for a deployment Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/sharing": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Set public account call access for a deployment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Public account call access",
+                        "name": "sharing",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.KthenaSharingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/statistics": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read historical resource statistics for a completed deployment Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Completed Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or completed Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/kthena/inference-services/{id}/stop": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Stop inference and release its instances while keeping the deployment record.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Stop inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Deployment changed or cannot be stopped",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/model-download/models/downloads": {
             "get": {
                 "security": [
@@ -5030,6 +5539,74 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/system-config/kthena-inference": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "查询全局新建开关以及适用于新部署的最长运行时长。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "获取模型部署功能开关状态",
+                "responses": {
+                    "200": {
+                        "description": "开关状态",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_KthenaInferencePolicy"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Update the creation switch, the maximum runtime for future deployments, or both. Existing deployments remain accessible.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "设置模型部署功能开关",
+                "parameters": [
+                    {
+                        "description": "模型部署策略",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.SetKthenaInferenceStatusReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "设置成功",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/system-config/large-file-upload-limits": {
             "get": {
                 "security": [
@@ -5673,7 +6250,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Update user attributes and optionally grant or revoke SYS_ADMIN for subsequently created job containers.",
+                "description": "Update user attributes and optional grants for job containers and model deployment creation.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5693,7 +6270,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "User attributes and optional container permission",
+                        "description": "User attributes and optional permissions",
                         "name": "attributes",
                         "in": "body",
                         "required": true,
@@ -5940,6 +6517,14 @@ const docTemplate = `{
                     "VolcanoJob"
                 ],
                 "summary": "List current unscheduled jobs across accounts",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include waiting model deployments",
+                        "name": "include_deployments",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -9763,6 +10348,649 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/kthena/inference-services": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "List owned deployments in the active account, or all deployments on the administrator route.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "List inference deployments",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Create a Kthena ModelServing with an owned ModelServer and ModelRoute.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Create inference service",
+                "parameters": [
+                    {
+                        "description": "Create inference service request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.SingleNodeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Deployment creation grant required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Creation disabled, prerequisites unavailable, or name already in use",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Get a Kthena inference service owned by the current user and account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Get inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Delete a Kthena inference service owned by the current user and account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Delete inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/events": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "List events for a model deployment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/openai/v1/chat/completions": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Call a deployment you own in the active account or an explicitly shared deployment in the public account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Proxy OpenAI-compatible inference request",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "OpenAI-compatible request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment not found or no runtime endpoint",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Deployment route unavailable or deployment stopping",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read logs for a deployment Pod container",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Container name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of recent lines",
+                        "name": "tailLines",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include timestamps",
+                        "name": "timestamps",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Read the previous container incarnation",
+                        "name": "previous",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/pods/{pod}/containers/{container}/log/stream": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Follow logs for a deployment Pod container",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Container name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of recent lines",
+                        "name": "tailLines",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include timestamps",
+                        "name": "timestamps",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/pods/{pod}/metrics": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read resource monitoring for a deployment Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "pod",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Current Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/statistics": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Read historical resource statistics for a completed deployment Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Completed Pod UID",
+                        "name": "uid",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment or completed Pod not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/inference-services/{id}/stop": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Stop inference and release its instances while keeping the deployment record.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Stop inference service",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deployment UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    },
+                    "404": {
+                        "description": "Deployment not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Deployment changed or cannot be stopped",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/shared-services": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "List callable deployments in the public resource account",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_CallableDeployment"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/kthena/status": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "kthena"
+                ],
+                "summary": "Get serving availability and existing deployment visibility",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/model-download/models/downloads": {
             "get": {
                 "security": [
@@ -12983,6 +14211,18 @@ const docTemplate = `{
                         "description": "Node name",
                         "name": "node",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include visible model deployments",
+                        "name": "include_deployments",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include deployments still holding resources regardless of their phase",
+                        "name": "include_occupied_deployments",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -13021,6 +14261,14 @@ const docTemplate = `{
                     "VolcanoJob"
                 ],
                 "summary": "Count current running jobs, waiting jobs, and distinct submitters of running jobs",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include visible model deployments",
+                        "name": "include_deployments",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -13125,6 +14373,18 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Node name",
                         "name": "node",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include model deployments in list facets",
+                        "name": "include_deployments",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include deployments still holding resources regardless of their phase",
+                        "name": "include_occupied_deployments",
                         "in": "query"
                     }
                 ],
@@ -13360,6 +14620,12 @@ const docTemplate = `{
                         "type": "boolean",
                         "description": "Limit to the signed-in user",
                         "name": "mine",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include waiting model deployments",
+                        "name": "include_deployments",
                         "in": "query"
                     }
                 ],
@@ -15322,6 +16588,26 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_kthena.Role": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nodesPerInstance": {
+                    "type": "integer"
+                },
+                "tensorParallel": {
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_payload.CreateTensorboardReq": {
             "type": "object",
             "required": [
@@ -15855,6 +17141,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.FacetResponse": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "facets": {
                     "type": "object",
                     "additionalProperties": {
@@ -15869,6 +17158,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-github_com_raids-lab_crater_dao_model_CronJobRecord": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15889,6 +17181,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ApprovalOrderResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15909,6 +17204,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_DatasetResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15929,6 +17227,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_FileUploadTaskResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15949,6 +17250,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_JobTemplateresp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15969,6 +17273,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_ListAllResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -15989,6 +17296,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserProjectGetResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16009,6 +17319,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_UserResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16029,6 +17342,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_ImageInfo": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16049,6 +17365,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_image_KanikoInfo": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16069,6 +17388,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_operations_OperationLogResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16089,6 +17411,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_resputil.Page-internal_handler_vcjob_JobResp": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -16220,6 +17545,60 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentUIMessage"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_CallableDeployment": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.CallableDeployment"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaEvent": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaEvent"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp"
                     }
                 },
                 "msg": {
@@ -16761,6 +18140,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_KthenaInferencePolicy": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.KthenaInferencePolicy"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult": {
             "type": "object",
             "properties": {
@@ -16785,6 +18179,81 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.UserJobPermissions"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodMetrics": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPodMetrics"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaPodStatistics": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPodStatistics"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingCreation": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingCreation"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_inference_ServingStatus": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.ServingStatus"
                 },
                 "msg": {
                     "type": "string"
@@ -18081,6 +19550,17 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.KthenaInferencePolicy": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "maxRuntimeMinutes": {
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.LLMConfigSource": {
             "type": "string",
             "enum": [
@@ -18126,6 +19606,55 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.ServingBillingSummary": {
+            "type": "object",
+            "properties": {
+                "billedPoints": {
+                    "type": "number"
+                },
+                "firstPodStartedAt": {
+                    "type": "string"
+                },
+                "lastPodEndedAt": {
+                    "type": "string"
+                },
+                "lastSettledAt": {
+                    "type": "string"
+                },
+                "meteredPods": {
+                    "type": "integer"
+                },
+                "pending": {
+                    "type": "boolean"
+                },
+                "podRuns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.ServingPodRun"
+                    }
+                },
+                "podSeconds": {
+                    "type": "integer"
+                },
+                "settlementBlocked": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.ServingPodRun": {
+            "type": "object",
+            "properties": {
+                "endedAt": {
+                    "type": "string"
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.UserJobPermissions": {
             "type": "object",
             "properties": {
@@ -18133,6 +19662,444 @@ const docTemplate = `{
                     "type": "boolean"
                 }
             }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.CallableDeployment": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "servedModel": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaAccess": {
+            "type": "object",
+            "properties": {
+                "modelName": {
+                    "type": "string"
+                },
+                "proxyBaseURL": {
+                    "type": "string"
+                },
+                "routeId": {
+                    "type": "string"
+                },
+                "routeName": {
+                    "type": "string"
+                },
+                "serverName": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_kthena.Role"
+                    }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaEvent": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "involvedObject": {
+                    "$ref": "#/definitions/v1.ObjectReference"
+                },
+                "lastTimestamp": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "reportingComponent": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number"
+                },
+                "peak": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaPod": {
+            "type": "object",
+            "properties": {
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_pkg_podinfo.Container"
+                    }
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "entry": {
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "instance": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "nodeName": {
+                    "type": "string"
+                },
+                "phase": {
+                    "$ref": "#/definitions/v1.PodPhase"
+                },
+                "podReady": {
+                    "type": "boolean"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "resources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaPodMetrics": {
+            "type": "object",
+            "properties": {
+                "cpuCores": {
+                    "type": "number"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "gpuMemoryMiB": {
+                    "type": "number"
+                },
+                "gpuUtilization": {
+                    "type": "number"
+                },
+                "memoryMiB": {
+                    "type": "number"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaPodStatistics": {
+            "type": "object",
+            "properties": {
+                "cpuCores": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "gpuMemoryMiB": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary"
+                },
+                "gpuUtilization": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary"
+                },
+                "memoryMiB": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaMetricSummary"
+                },
+                "podName": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeGroup": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole"
+                    }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeRole": {
+            "type": "object",
+            "properties": {
+                "desiredInstances": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "readyInstances": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.KthenaServiceResp": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaAccess"
+                },
+                "account": {
+                    "type": "string"
+                },
+                "admitted": {
+                    "type": "boolean"
+                },
+                "allocatedResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "billing": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.ServingBillingSummary"
+                },
+                "configuration": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaConfiguration"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "desiredReplicas": {
+                    "type": "integer"
+                },
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaDiagnostic"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "instanceResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "maxRuntimeMinutes": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "platformModelId": {
+                    "type": "integer"
+                },
+                "pods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaPod"
+                    }
+                },
+                "queue": {
+                    "type": "string"
+                },
+                "quotaResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "readyReplicas": {
+                    "type": "integer"
+                },
+                "runtimeDeadline": {
+                    "type": "string"
+                },
+                "runtimeGroups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.KthenaRuntimeGroup"
+                    }
+                },
+                "runtimeStartedAt": {
+                    "type": "string"
+                },
+                "servedModel": {
+                    "type": "string"
+                },
+                "shareable": {
+                    "type": "boolean"
+                },
+                "shared": {
+                    "type": "boolean"
+                },
+                "stopActor": {
+                    "type": "string"
+                },
+                "stopReason": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_inference.StopReason"
+                },
+                "stopRequestedAt": {
+                    "type": "string"
+                },
+                "totalResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "userInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.ServingCreation": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.ServingStatus": {
+            "type": "object",
+            "properties": {
+                "canCreate": {
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "hasDeployments": {
+                    "type": "boolean"
+                },
+                "hasSharedDeployments": {
+                    "type": "boolean"
+                },
+                "maxRuntimeMinutes": {
+                    "type": "integer"
+                },
+                "supportedGpuModels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.SingleNodeInput": {
+            "type": "object",
+            "required": [
+                "gpuModel",
+                "name",
+                "platformModelId"
+            ],
+            "properties": {
+                "cpu": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gpuCount": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gpuModel": {
+                    "type": "string"
+                },
+                "memoryGiB": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "name": {
+                    "type": "string"
+                },
+                "platformModelId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service_inference.StopReason": {
+            "type": "string",
+            "enum": [
+                "owner",
+                "administrator",
+                "runtime_limit"
+            ],
+            "x-enum-varnames": [
+                "StopByOwner",
+                "StopByAdmin",
+                "StopExpired"
+            ]
         },
         "github_com_raids-lab_crater_internal_service_vcjob.ForwardType": {
             "type": "integer",
@@ -18722,6 +20689,35 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_pkg_podinfo.Container": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "isInitContainer": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "resources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "restartCount": {
+                    "type": "integer"
+                },
+                "state": {
+                    "$ref": "#/definitions/v1.ContainerState"
+                }
+            }
+        },
         "gorm.DeletedAt": {
             "type": "object",
             "properties": {
@@ -18870,6 +20866,9 @@ const docTemplate = `{
                 },
                 "identity": {
                     "type": "string"
+                },
+                "modelDeploymentEnabled": {
+                    "type": "boolean"
                 },
                 "nickname": {
                     "type": "string"
@@ -19542,6 +21541,17 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.KthenaSharingRequest": {
+            "type": "object",
+            "required": [
+                "shared"
+            ],
+            "properties": {
+                "shared": {
+                    "type": "boolean"
+                }
+            }
+        },
         "internal_handler.LLMConfigResp": {
             "type": "object",
             "properties": {
@@ -20041,6 +22051,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "type": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                },
                 "unitPrice": {
                     "type": "number",
                     "example": 2.5
@@ -20132,6 +22145,18 @@ const docTemplate = `{
             "properties": {
                 "enable": {
                     "type": "boolean"
+                }
+            }
+        },
+        "internal_handler.SetKthenaInferenceStatusReq": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "maxRuntimeMinutes": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             }
         },
@@ -20852,6 +22877,9 @@ const docTemplate = `{
                 },
                 "lastLoginAt": {
                     "type": "string"
+                },
+                "modelDeploymentEnabled": {
+                    "type": "boolean"
                 },
                 "name": {
                     "description": "用户名称",
@@ -21938,6 +23966,9 @@ const docTemplate = `{
                 "activeUsers": {
                     "type": "integer"
                 },
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "running": {
                     "type": "integer"
                 },
@@ -22149,6 +24180,26 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler_vcjob.DeploymentRow": {
+            "type": "object",
+            "properties": {
+                "allocatedResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                },
+                "canManage": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "quotaResources": {
+                    "$ref": "#/definitions/v1.ResourceList"
+                }
+            }
+        },
         "internal_handler_vcjob.Forward": {
             "type": "object",
             "properties": {
@@ -22275,6 +24326,9 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "deployment": {
+                    "$ref": "#/definitions/internal_handler_vcjob.DeploymentRow"
+                },
                 "jobName": {
                     "type": "string"
                 },
@@ -22368,6 +24422,9 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "deployment": {
+                    "$ref": "#/definitions/internal_handler_vcjob.DeploymentRow"
+                },
                 "jobName": {
                     "type": "string"
                 },
@@ -22397,6 +24454,9 @@ const docTemplate = `{
         "internal_handler_vcjob.QueueSnapshot": {
             "type": "object",
             "properties": {
+                "deploymentsUnavailable": {
+                    "type": "boolean"
+                },
                 "jobs": {
                     "type": "array",
                     "items": {
@@ -22649,6 +24709,44 @@ const docTemplate = `{
                 }
             }
         },
+        "v1.ContainerState": {
+            "type": "object",
+            "properties": {
+                "running": {
+                    "description": "Details about a running container\n+optional",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.ContainerStateRunning"
+                        }
+                    ]
+                },
+                "terminated": {
+                    "description": "Details about a terminated container\n+optional",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.ContainerStateTerminated"
+                        }
+                    ]
+                },
+                "waiting": {
+                    "description": "Details about a waiting container\n+optional",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.ContainerStateWaiting"
+                        }
+                    ]
+                }
+            }
+        },
+        "v1.ContainerStateRunning": {
+            "type": "object",
+            "properties": {
+                "startedAt": {
+                    "description": "Time at which the container was last (re-)started\n+optional",
+                    "type": "string"
+                }
+            }
+        },
         "v1.ContainerStateTerminated": {
             "type": "object",
             "properties": {
@@ -22678,6 +24776,19 @@ const docTemplate = `{
                 },
                 "startedAt": {
                     "description": "Time at which previous execution of the container started\n+optional",
+                    "type": "string"
+                }
+            }
+        },
+        "v1.ContainerStateWaiting": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Message regarding why the container is not yet running.\n+optional",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "(brief) reason the container is not yet running.\n+optional",
                     "type": "string"
                 }
             }

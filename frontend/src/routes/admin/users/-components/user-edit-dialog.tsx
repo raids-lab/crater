@@ -52,6 +52,7 @@ import { AdminUserRow } from './types'
 const userFormSchema = (t: (key: string) => string, validateEmail: boolean) =>
   z.object({
     containerSysAdminEnabled: z.boolean(),
+    modelDeploymentEnabled: z.boolean(),
     nickname: z.string().optional(),
     email: (validateEmail ? z.string().email(t('userForm.emailError')) : z.string())
       .optional()
@@ -88,6 +89,7 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
     resolver: zodResolver(userFormSchema(t, !!fields.email)),
     defaultValues: {
       containerSysAdminEnabled: false,
+      modelDeploymentEnabled: false,
       nickname: '',
       email: '',
       identity: '',
@@ -101,6 +103,7 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
     if (open && user) {
       form.reset({
         containerSysAdminEnabled: user.containerSysAdminEnabled ?? false,
+        modelDeploymentEnabled: user.modelDeploymentEnabled ?? false,
         nickname: user.attributes.nickname || '',
         email: user.attributes.email || '',
         identity: user.attributes.identity || '',
@@ -119,6 +122,9 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
       const updateData: IAdminUpdateUserAttributesReq = {
         ...(form.formState.dirtyFields.containerSysAdminEnabled
           ? { containerSysAdminEnabled: values.containerSysAdminEnabled }
+          : {}),
+        ...(form.formState.dirtyFields.modelDeploymentEnabled
+          ? { modelDeploymentEnabled: values.modelDeploymentEnabled }
           : {}),
       }
       for (const key of formFields) {
@@ -188,6 +194,22 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
                         />
                       </FormControl>
                       <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="modelDeploymentEnabled"
+                  render={({ field }) => (
+                    <FormItem className="flex items-center justify-between gap-4">
+                      <FormLabel>{t('userEditDialog.modelDeploymentEnabled')}</FormLabel>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                          disabled={isPending}
+                        />
+                      </FormControl>
                     </FormItem>
                   )}
                 />
