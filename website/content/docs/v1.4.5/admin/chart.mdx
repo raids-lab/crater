@@ -79,8 +79,8 @@ Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在�
 | `storage.create` | bool | `true` | 是否创建基础共享 PVC |
 | `storage.request` | string | `"10Gi"` | 新建 PVC 申请容量 |
 | `storage.storageClass` | string | `"nfs"` | 存储类名称，必须支持 `ReadWriteMany` |
-| `storage.pvcName` | string | `"crater-rw-storage"` | 共享存储 PVC 名称，同步作为 `backendConfig.storage.pvc.readWriteMany` |
-| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 共享读写 PVC 名称，必填 |
+| `storage.pvcName` | string | `"crater-rw-storage"` | 存储服务端挂载的共享 PVC 名称（`storage.create=true` 时也作为新建 PVC 名称）；与 `backendConfig.storage.pvc.readWriteMany` 为独立字段，默认同名，自定义时须设为同一共享 PVC |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 后端用于为作业配置共享读写 PVC 挂载的名称，必填；自定义时须与 `storage.pvcName` 设为同一共享 PVC |
 | `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | 可选只读 PVC；不强制将模型或数据集设为只读，仅在基于来源、`editable` 或访问模式先判定为只读的挂载（及 TensorBoard 面板）上选用 |
 | `backendConfig.storage.prefix.user` | string | `"users"` | 用户个人空间目录前缀，必填 |
 | `backendConfig.storage.prefix.account` | string | `"accounts"` | 账户/队列共享目录前缀，必填 |
@@ -95,6 +95,19 @@ Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在�
 | `quotaAgent.enabled` | bool | `false` | 部署专用 CephFS `crater-quota-agent`；启用时模板自动覆盖 `storage.quota.enabled=true`、`provider=storageServer` 并指向该服务 |
 | `quotaAgent.existingClaim` | string | `""` | `quotaAgent.enabled=true` 时必填，须为带 MDS `p` 权限且指向同一子卷的静态 CephFS PVC |
 | `quotaAgent.replicas` | int | `1` | `crater-quota-agent` 副本数 |
+
+若复用集群中已有的共享 PVC，该 PVC 必须已存在于 `namespaces.job` 指向的作业命名空间且支持 `ReadWriteMany` 访问模式，并同时关闭创建开关且将两处 PVC 名称设为同一值：
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
 
 存储部署前置条件详见 [存储部署指南](./deployment/storage)。
 

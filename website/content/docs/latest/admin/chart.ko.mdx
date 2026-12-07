@@ -79,8 +79,8 @@ Crater Chart 자체는 Prometheus나 Grafana를 배포하지 않으므로 클러
 | `storage.create` | bool | `true` | 기본 공유 PVC 생성 여부 |
 | `storage.request` | string | `"10Gi"` | `storage.create=true`일 때 PVC 요청 용량 |
 | `storage.storageClass` | string | `"nfs"` | `ReadWriteMany`를 지원하는 StorageClass 이름 |
-| `storage.pvcName` | string | `"crater-rw-storage"` | 공유 PVC 이름(`backendConfig.storage.pvc.readWriteMany`와 연동) |
-| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 공유 읽기/쓰기 PVC 이름(필수) |
+| `storage.pvcName` | string | `"crater-rw-storage"` | 스토리지 서버가 마운트하는 공유 PVC 이름(`storage.create=true`일 때 생성되는 PVC 이름으로도 사용). `backendConfig.storage.pvc.readWriteMany`와 별개 필드이며 기본값은 같지만 사용자 지정 시 동일한 공유 PVC 이름으로 맞춰야 합니다 |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 백엔드가 작업의 공유 읽기/쓰기 PVC 마운트를 구성할 때 사용하는 PVC 이름(필수). 사용자 지정 시 `storage.pvcName`과 동일한 공유 PVC로 설정해야 합니다 |
 | `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | 선택적 읽기 전용 PVC. 모델이나 데이터셋을 강제로 읽기 전용으로 만들지 않으며, 소스·`editable`·접근 모드에 따라 이미 읽기 전용으로 판정된 마운트(및 TensorBoard 패널)에만 사용 |
 | `backendConfig.storage.prefix.user` | string | `"users"` | 사용자 공간 경로 접두사(필수) |
 | `backendConfig.storage.prefix.account` | string | `"accounts"` | 계정/큐 공유 공간 경로 접두사(필수) |
@@ -98,6 +98,19 @@ Crater Chart 자체는 Prometheus나 Grafana를 배포하지 않으므로 클러
 | `quotaAgent.enabled` | bool | `false` | 전용 `crater-quota-agent` 배포. 활성화 시 `storage.quota.enabled=true` 및 `provider=storageServer` 자동 설정 |
 | `quotaAgent.existingClaim` | string | `""` | `quotaAgent.enabled=true` 시 필수. MDS `p` 권한이 있는 동일 서브볼륨 정적 CephFS PVC |
 | `quotaAgent.replicas` | int | `1` | `crater-quota-agent` 복제본 수 |
+
+기존 공유 PVC를 재사용할 때는 해당 PVC가 `namespaces.job`으로 지정된 작업 네임스페이스에 미리 존재하고 `ReadWriteMany` 접근 모드를 지원해야 하며, PVC 생성 옵션을 끈 상태에서 두 필드를 동일한 이름으로 지정해야 합니다:
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
 
 스토리지 사전 요구 사항은 [스토리지 배포 가이드](./deployment/storage)를 참조하십시오.
 

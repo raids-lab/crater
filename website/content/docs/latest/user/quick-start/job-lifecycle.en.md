@@ -1,12 +1,12 @@
 ---
 title: Job Lifecycle and Queue Troubleshooting
-description: Understand job admission vs. queueing, PodGroup display states, lock extensions, billing, and troubleshooting in Crater
+description: Understand job admission vs. queueing, UI lifecycle stages, lock extensions, billing, and troubleshooting in Crater
 audience: user
 keywords:
   - Job Lifecycle
   - Admission
   - Queue Board
-  - PodGroup
+  - Job Status
   - Job Lock
   - Billing
 related:
@@ -16,7 +16,7 @@ related:
   - ../file/file.md
 ---
 
-This guide explains the full lifecycle of a Crater job—from pre-submission validation and queue scheduling to PodGroup status mapping, lock extensions, billing, and troubleshooting.
+This guide explains the full lifecycle of a Crater job—from pre-submission validation and queue scheduling to UI lifecycle stages, lock extensions, billing, and troubleshooting.
 
 ## 1. Submission Checks: Rejected vs. Queued
 
@@ -24,36 +24,29 @@ When you submit a job, Crater validates the request before handing it off to the
 
 ### Rejected at Submission (No Job Created)
 
-The backend checks submissions in the following sequence:
+Common reasons a submission is rejected before entering the queue include:
 
-1. **Storage quota check**: Only runs when CephFS storage quota is enabled and the job includes at least one storage mount. If personal storage usage has reached the quota or the quota/usage lookup fails, submission is blocked (remove all storage mounts and resubmit if your job does not need shared storage).
-2. **Permission, billing, and pre-creation limits**: Verifies job submission permission; when billing is enabled and active, blocks submission if both the account's free balance and your extra balance are `<= 0`; checks interactive job count limits and account resource prerequisites.
-3. **Queue and alert preparation**: Ensures the account and user Volcano queues exist, and verifies email confirmation if notifications are enabled.
-4. **Capabilities and admission (`submitJob`)**:
-   - **Capabilities**: Validates and applies requested capabilities such as `SYS_ADMIN`.
-   - **Cluster placement admission**: Simulates placing every replica against ready/schedulable nodes, node affinity (such as node selector constraints), taints/tolerations, and per-node allocatable capacity. If no valid placement exists in the cluster, submission is rejected immediately.
-   - **Per-job queue resource limit**: Rejects the job immediately if its own request already exceeds your per-user queue quota (since waiting could never allow it to run).
-   - **Bandwidth and activation**: Applies pod bandwidth limits and creates the Volcano Job in the cluster.
+- **Storage quota exceeded or lookup failure**: Checked only when CephFS storage quota is enabled and the job includes at least one storage mount. If personal storage usage has reached the quota or the quota/usage lookup fails, submission is blocked. Check usage in **File Management** or remove all storage mounts and resubmit if shared storage is unneeded.
+- **Permission, balance, or pre-creation limits**: Submissions are blocked if you lack job submission permission, hit interactive job count limits, have unverified email when alert verification is enabled, or—when billing is enabled and active—both the account's free balance and your extra balance are `<= 0`. Check the submission error message or the balance card at the top of **Platform Overview**.
+- **No valid placement under current nodes and constraints**: Submission checks whether replicas can be placed based on current cluster node states, node affinity (such as target node control and image architecture constraints), taints/tolerations, and per-node allocatable capacity. If no valid placement is found under current nodes and constraints, creation is rejected immediately. Inspect available nodes and resources under **Overview -> Nodes** or via `crater resource ls`, then adjust resource requests or node filters.
+- **Per-job request exceeds your queue limit**: Checked **only when an administrator has enabled queue quota and configured valid limits for the current queue**. If a single job's request already exceeds your per-user limit in that queue, submission is rejected immediately. Check queue status under **Overview -> Account Queue** or confirm limits with your administrator.
 
 ### Accepted and Waiting in the Cluster
 
-If all submission checks pass, the job is created and handed to the Volcano scheduler. **Only when the cluster has deployed the Crater scheduler extender and an administrator has enabled it** do Crater's per-user queue quota and timeout-blocking rules participate in enqueue admission. When the extender is not enabled, Volcano's built-in plugins schedule the job directly without Crater's queue blocking.
+If all submission checks pass, the job is created and handed to the Volcano scheduler. **Only when the cluster has deployed the Crater scheduler extender and an administrator has enabled it** do Crater's queue quota (when active and configured for the queue) and timeout-blocking rules participate in enqueue admission. When the extender is not enabled, Volcano's built-in plugins schedule the job directly.
 
-## 2. Job Statuses and PodGroup Mapping
+## 2. UI Job Stages and Statuses
 
-While a Volcano Job is in `Pending` or `Init`, the UI combines the job status with its synced `PodGroup` phase to show distinct stages instead of a single generic waiting state:
+After submission succeeds, the UI surfaces the following user-visible stages:
 
-| UI Display Status | Underlying Job Status & PodGroup Phase | Meaning |
-| --- | --- | --- |
-| **Created** | `Init` (or empty), PodGroup empty or `Pending` | Submitted to the cluster, awaiting initial status sync |
-| **Awaiting admission** | `Pending` (including legacy `Prequeue`), PodGroup empty or `Pending` | Waiting for per-user queue quota, timeout blocking, or queue conditions before entering the queue |
-| **Queued** | `Pending` / `Init`, PodGroup `Inqueue` or `Unknown` | Admitted to the queue and waiting for cluster nodes with matching resources |
-| **Starting** | `Pending` / `Init`, PodGroup `Running` or `Completed` | Nodes allocated; pulling container images or starting containers |
-| **Running** | `Running` | Containers are running; billing and monitoring are active |
-| **Restarting / Completing / Aborting / Terminating** | `Restarting` / `Completing` / `Aborting` / `Terminating` | Job is transitioning or shutting down |
-| **Completed / Failed / Terminated / Aborted** | `Completed` / `Failed` / `Terminated` / `Aborted` | Job has finished; compute resources are released, and data written to persistent storage mounts is preserved |
-| **Stopped** | `Deleted` | Manually canceled or stopped (or cleaned up while waiting); resources released, metadata preserved |
-| **Released** | `Freed` | Automatically released by cleanup policies (e.g., runtime limit or low GPU utilization); metadata preserved |
+| UI Stage | Meaning and Notes |
+| --- | --- |
+| **Created / Awaiting admission** | Submitted to the cluster and awaiting initial status sync, or waiting for per-user queue quota, timeout blocking, or queue conditions before entering the queue |
+| **Queued** | Admitted to the queue and waiting for cluster nodes that satisfy resource and scheduling constraints |
+| **Starting** | Nodes are allocated and Pods are being created, pulling container images or starting containers |
+| **Running** | Containers are running (including transitional restart or shutdown phases); monitoring and active billing rules apply |
+| **Finished** (Completed / Failed / Terminated / Aborted) | The job process lifecycle has ended, and data written to persistent storage mounts is preserved; actual compute resource release depends on cluster Pod reclamation progress—verify on the job detail **Pod list** or platform **resource pages** |
+| **Stopped / Released** | Manually canceled or stopped, or stopped/released by automatic cleanup policies while preserving metadata for review or cloning; automatic cleanup displays **Stopped** or **Released** depending on the cleanup reason and job stage, and resource release likewise depends on cluster reclamation progress |
 
 ### Retention Boundaries for Logs, Events, and Diagnostics
 
@@ -62,15 +55,15 @@ While a Volcano Job is in `Pending` or `Init`, the UI combines the job status wi
 
 ## 3. Queue Scheduling, Per-User Quota, and Timeout Blocking
 
-When the Crater scheduler extender is deployed and enabled by an administrator, it evaluates admission for **Awaiting admission** and **Queued** jobs in each Volcano scheduling session in this order:
+When the Crater scheduler extender is deployed and enabled by an administrator, **Awaiting admission** or **Queued** jobs may be held before admission for the following common conditions and reason codes:
 
-1. **Insufficient personal quota (`QueueQuotaExceeded`)**: The job's request plus your currently admitted, unfinished jobs in the same queue exceeds your per-user queue limit.
-2. **Waiting behind a timed-out job (`BlockedByTimedOutJob`)**: An earlier job in the same queue with overlapping resource domain and node constraints has waited past its tolerance threshold, so newer jobs hold behind it to prevent starvation (timed-out jobs that are themselves blocked by personal quota or queue capacity do not block others).
-3. **Request exceeds queue capacity (`ExceedsQueueCapability`)**: The job's minimum request exceeds the capacity of the target queue or an ancestor queue.
+- **Insufficient personal quota (`QueueQuotaExceeded`)**: When queue quota is enabled by an administrator with valid limits configured for the current queue, admission holds if the candidate job's request plus your currently admitted, unfinished jobs in the same queue exceeds your per-user queue limit.
+- **Waiting behind a timed-out job (`BlockedByTimedOutJob`)**: An earlier job in the same queue with overlapping resource domain and node constraints has waited past its tolerance threshold, so newer jobs hold behind it to prevent queue-jumping (timed-out jobs that are themselves blocked by personal quota or queue capacity do not block others).
+- **Request exceeds queue capacity (`ExceedsQueueCapability`)**: The job's minimum request exceeds the capacity of the target queue or an ancestor queue.
 
 Inspect waiting jobs under **Overview -> Account Queue**:
 - Filter with **Only mine** and switch between **By stage** (**Awaiting admission** vs. **Admitted**) and **By time** (oldest submitted first).
-- The **Awaiting admission** lane displays the **latest recorded blocking reason** for each job. When a job's hold reason changes, the extender records a new Warning event immediately; while the same hold reason persists, it re-records that event every **5 minutes**.
+- The **Awaiting admission** lane displays the **latest recorded blocking reason** for each job (also visible in job **Events**). When a job's hold reason changes, the extender records a new Warning event immediately; while the same hold reason persists, it re-records that event every **5 minutes**.
 
 ## 4. High-Frequency Lifecycle Operations
 
@@ -89,7 +82,7 @@ If a **Running** job on ready nodes is at risk of automatic cleanup (for long ru
 ### Billing and Balance
 
 When billing is enabled and active:
-- **Estimation and settlement**: During job creation, the resource form displays an **hourly unit price preview** and the per-job free duration based on your requested resources and configured unit prices (resources priced at `0.00` are free). Once running, after subtracting any remaining per-job free minutes, charges accrue periodically—and settle finally upon completion, failure, cancellation, or stop—using **requested resources × unit prices × billable duration**.
+- **Preview vs. settlement**: During job creation, the resource form displays a **theoretical hourly price preview** (form unit: **points/unit/hour**, with CPU in cores, memory in GiB, and GPU in the selected resource unit) along with the per-job free duration (resources priced at `0.00` are free). This preview is a pre-submission estimate separate from final billing; **actual consumption is determined by platform settlement records**. Once running, after subtracting any per-job free duration, periodic settlement accrues **when running periodic settlement is enabled**, and final settlement is triggered when the job ends.
 - **Where to view prices, quotas, and bills**:
   - **Web UI**: Resource price preview in the job creation form, the balance summary badge in the top bar of **Platform Overview** (free balance, extra balance, and next reset time), and **Accumulated Cost** in job lists and the job detail page (plus account/member quota views for account or platform administrators).
   - **CLI**: `crater billing prices` (or `crater resource prices`) for unit prices, `crater context quota` for current account quotas, `crater billing summary` (or `crater context billing`) for balances and periodic issuance, and `crater billing jobs` / `crater billing job <name>` for job billing records.
@@ -99,8 +92,8 @@ When billing is enabled and active:
 
 ### Cancel, Stop, Delete, and Clone
 
-- **Cancel**: Available for `NotStarted` jobs (`Created`, `Awaiting admission`, `Queued`, `Starting`) to leave the queue.
-- **Stop**: Available for `Running` jobs to release compute resources; the status changes to **Stopped** (`Deleted`) while keeping metadata for review or cloning.
+- **Cancel**: Available for jobs not yet running (**Created / Awaiting admission / Queued / Starting**) to leave the queue and trigger cluster resource cleanup.
+- **Stop**: Available for **Running** jobs to terminate execution and trigger compute resource reclamation; the status changes to **Stopped** while keeping metadata for review or cloning.
 - **Delete**: Available for finished, stopped, or released jobs to remove the job record (data in persistent storage mounts is preserved).
 - **Save Image & Clone**: Clone any job to resubmit with the same settings; interactive and custom single-node jobs can also save the running container as a private image when snapshots are enabled on the node.
 
@@ -110,7 +103,7 @@ When billing is enabled and active:
 | --- | --- | --- | --- |
 | Rejected for storage quota | Personal space reached CephFS quota, or quota provider unavailable | Submission error message | Clean up personal files and retry; or remove all storage mounts if shared storage is unneeded |
 | Rejected for insufficient balance | Billing active with both free and extra balances `<= 0` | Billing block dialog | Ask an administrator to grant balance, wait for periodic reset, or switch to a funded account |
-| Rejected by admission or queue limit | No node satisfies resources/constraints, or single job exceeds queue limit | Submission error; **Overview -> Nodes** | Adjust resource requests, relax node selectors, or check queue limits |
+| Rejected by admission or queue limit | No placement found under current nodes/constraints, or single job exceeds configured queue limit | Submission error; **Overview -> Nodes** | Adjust resource requests, relax node selectors, or check queue limits |
 | Stuck in **Awaiting admission** | `QueueQuotaExceeded`, `BlockedByTimedOutJob`, or `ExceedsQueueCapability` (with Extender enabled) | **Overview -> Account Queue**; Job **Events** | Wait for active jobs/timed-out blocker to clear, or reduce requested resources |
 | Stuck in **Queued** | Admitted to queue, waiting for free cluster nodes | **Overview -> Account Queue** / **Nodes** | Check node and GPU availability; adjust GPU count/type or resubmit later |
 | Stuck in **Starting** or quick **Failed** | Image pull error, startup command failure, mount error, or OOM | Job detail **Basic Info** (Pods), **Events**, termination states | Inspect Pod status, container logs before Pod cleanup, and events; fix settings and clone to rerun |

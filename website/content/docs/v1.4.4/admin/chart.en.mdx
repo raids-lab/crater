@@ -79,8 +79,8 @@ Shared workspace storage requires a `ReadWriteMany` PVC. Optional CephFS directo
 | `storage.create` | bool | `true` | Create the base shared PVC |
 | `storage.request` | string | `"10Gi"` | PVC capacity request when `storage.create=true` |
 | `storage.storageClass` | string | `"nfs"` | StorageClass name supporting `ReadWriteMany` |
-| `storage.pvcName` | string | `"crater-rw-storage"` | Shared PVC name, anchored to `backendConfig.storage.pvc.readWriteMany` |
-| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | ReadWriteMany PVC name (Required) |
+| `storage.pvcName` | string | `"crater-rw-storage"` | Shared PVC name mounted by the storage server (and created when `storage.create=true`); independent from `backendConfig.storage.pvc.readWriteMany`, sharing the same default and needing the same value when customized |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | ReadWriteMany PVC name used by the backend to configure shared PVC mounts for jobs (Required); set to the same shared PVC name as `storage.pvcName` when customized |
 | `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | Optional ReadOnlyMany PVC; does not force models or datasets read-only—selected only when a mount is already resolved as read-only by source, `editable`, or access mode (and for TensorBoard panels) |
 | `backendConfig.storage.prefix.user` | string | `"users"` | Storage path prefix for user workspaces (Required) |
 | `backendConfig.storage.prefix.account` | string | `"accounts"` | Storage path prefix for account spaces (Required) |
@@ -91,6 +91,19 @@ Shared workspace storage requires a `ReadWriteMany` PVC. Optional CephFS directo
 | `quotaAgent.enabled` | bool | `false` | Deploy `crater-quota-agent`; templates automatically set `storage.quota.enabled=true`, `provider=storageServer`, and its Service URL |
 | `quotaAgent.existingClaim` | string | `""` | Required when `quotaAgent.enabled=true`; static CephFS PVC on the same subvolume with MDS `p` capability |
 | `quotaAgent.replicas` | int | `1` | Number of `crater-quota-agent` replicas |
+
+When reusing an existing shared PVC, the PVC must already exist in the job namespace specified by `namespaces.job`, support the `ReadWriteMany` access mode, and be configured in both fields with creation disabled:
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
 
 See [Storage Deployment](./deployment/storage) for storage backend prerequisites.
 

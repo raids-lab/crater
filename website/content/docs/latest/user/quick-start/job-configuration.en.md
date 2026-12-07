@@ -40,13 +40,13 @@ Each resource block defines the request **per Pod**. For distributed jobs, `repl
 
 ## Container Image
 
-An image link is required. Select architectures supported by the image so scheduling constrains Pods to compatible nodes. Pin an image tag or digest for reproducible runs.
+An image link is required. The **Architecture** filter in the image selector only filters the list of available images; when you select an image, the form submits the full list of architectures supported by that image, and scheduling constrains Pods to matching nodes. Choose an image that supports your target architecture; if you use a multi-architecture image and want to pin it to a specific architecture, use **Node Control** below to select nodes of that architecture. Pin an image tag or digest for reproducible runs.
 
 ## Node Control
 
 Target node control is off by default. When enabled, the include/exclude node list becomes required `kubernetes.io/hostname` `In`/`NotIn` node affinity, and the enabled node list cannot be empty.
 
-Node control does not override resource, GPU, image architecture, or account quota constraints. If submission fails pre-creation checks—such as job admission placement checks, per-job requests exceeding your queue quota limit, or storage quota checks—the backend **rejects job creation immediately** without creating a job. Jobs that pass submission checks enter the scheduling queue and remain `Pending` when cluster capacity or matching nodes are temporarily unavailable. See [Job Lifecycle](./job-lifecycle.md) for scheduling and state transitions, or inspect with `crater job ls`, `crater job queue --mine`, and `crater job events JOB`, then check image and Pod logs.
+Node control does not override resource, GPU, image architecture, or account quota constraints. If submission fails pre-creation checks—such as placement checks evaluated against current cluster nodes and constraints, per-job requests exceeding your queue limit (checked only when an administrator has enabled queue quota and configured valid limits for the current queue), or storage quota checks—the backend **rejects job creation immediately** without creating a job. Jobs that pass submission checks enter the scheduling queue and remain `Pending` when cluster capacity or matching nodes are temporarily unavailable. See [Job Lifecycle](./job-lifecycle.md) for scheduling and state transitions, or inspect with `crater job ls`, `crater job queue --mine`, and `crater job events JOB`, then check image and Pod logs.
 
 ## Account
 
