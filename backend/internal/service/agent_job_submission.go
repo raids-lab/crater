@@ -9,39 +9,41 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/service/vcjob"
 )
 
 const (
-	AgentJobSubmissionHeader   = "X-Crater-Job-Submission"
-	AgentJobRevisionAnnotation = "crater.raids-lab.github.io/agent-job-revision"
-	jobPrepared                = "prepared"
-	jobConfirmed               = "confirmed"
-	jobSubmitting              = "submitting"
-	jobSubmitted               = "submitted"
-	jobSubmissionFailed        = "failed"
-	jobSubmissionUnknown       = "unknown"
-	jobSubmissionCanceled      = "canceled"
+	AgentJobSubmissionHeader = "X-Crater-Job-Submission"
+	jobPrepared              = "prepared"
+	jobConfirmed             = "confirmed"
+	jobSubmitting            = "submitting"
+	jobSubmitted             = "submitted"
+	jobSubmissionFailed      = "failed"
+	jobSubmissionUnknown     = "unknown"
+	jobSubmissionCanceled    = "canceled"
 )
 
 // AgentJobSubmission records the consent and outcome, without the submitted configuration.
 type AgentJobSubmission struct {
-	Phase         string `json:"phase"`
-	InstanceID    string `json:"instanceId,omitempty"`
-	Revision      string `json:"revision,omitempty"`
-	SchemaVersion uint   `json:"schemaVersion,omitempty"`
-	JobName       string `json:"jobName,omitempty"`
-	ErrorCode     string `json:"errorCode,omitempty"`
-	RequestDigest string `json:"requestDigest,omitempty"`
-	PreparedAt    int64  `json:"preparedAt,omitempty"`
-	ConfirmedAt   int64  `json:"confirmedAt,omitempty"`
-	SubmittedAt   int64  `json:"submittedAt,omitempty"`
+	PreviousRevision string `json:"previousRevision,omitempty"` // Only used to replace an unconsumed preparation.
+	PatchToolCallID  string `json:"patchToolCallId,omitempty"`
+	KeepCurrent      bool   `json:"keepCurrent,omitempty"`
+	Phase            string `json:"phase"`
+	InstanceID       string `json:"instanceId,omitempty"`
+	Revision         string `json:"revision,omitempty"`
+	SchemaVersion    uint   `json:"schemaVersion,omitempty"`
+	JobName          string `json:"jobName,omitempty"`
+	ErrorCode        string `json:"errorCode,omitempty"`
+	RequestDigest    string `json:"requestDigest,omitempty"`
+	PreparedAt       int64  `json:"preparedAt,omitempty"`
+	ConfirmedAt      int64  `json:"confirmedAt,omitempty"`
+	StartedAt        int64  `json:"startedAt,omitempty"`
+	SubmittedAt      int64  `json:"submittedAt,omitempty"`
 }
 
 type AgentJobSubmissionRef struct {
@@ -86,9 +88,10 @@ func jobSubmissionChanged() error {
 }
 
 func updateAgentJobSubmission(
-	tx *gorm.DB, origin *model.AgentRun, part map[string]json.RawMessage,
+	tx *gorm.DB, origin *model.AgentRun, parts []map[string]json.RawMessage, index int,
 	input *agentActionInput, result *AgentToolOutput, next *AgentJobSubmission,
 ) error {
+	part := parts[index]
 	var output agentActionOutput
 	if json.Unmarshal(part["output"], &output) != nil || output.Status != agentActionAccepted {
 		return jobSubmissionChanged()
@@ -96,20 +99,21 @@ func updateAgentJobSubmission(
 	previous := output.Submission
 	switch next.Phase {
 	case jobPrepared, jobConfirmed:
-		if err := acceptJobSubmissionForm(&output, input, result, next); err != nil {
+		if err := acceptJobSubmissionForm(parts, &output, input, result, next); err != nil {
 			return err
 		}
 	case jobSubmissionCanceled:
-		if previous != nil && (previous.Phase != jobPrepared || previous.Revision != next.Revision) {
+		if previous != nil && !matchesUnconsumedRevision(previous, next.Revision) {
 			return jobSubmissionChanged()
 		}
 		output.AssistanceStatus = agentActionSkipped
-		output.Submission = &AgentJobSubmission{Phase: jobSubmissionCanceled}
-		if previous != nil {
-			output.Submission.PreparedAt = previous.PreparedAt
+		if previous == nil {
+			previous = &AgentJobSubmission{}
 		}
-	case jobSubmissionFailed, jobSubmissionUnknown:
-		if err := recordJobSubmissionFailure(previous, next); err != nil {
+		previous.Phase, previous.RequestDigest = jobSubmissionCanceled, ""
+		output.Submission = previous
+		updateAgentActionDependencies(parts, agentToolNavigate, input, &output, result.ToolCallID)
+		if err := cancelAgentActionRun(tx, origin.AccountID, origin.ConversationID, result.MessageID, result.ToolCallID); err != nil {
 			return err
 		}
 	case "reconcile":
@@ -122,26 +126,65 @@ func updateAgentJobSubmission(
 	return recordAgentActionOutput(part, &output)
 }
 
-func acceptJobSubmissionForm(output *agentActionOutput, input *agentActionInput, result *AgentToolOutput, next *AgentJobSubmission) error {
-	page := result.PageContext
-	if page == nil || page.Form == nil || page.Route != input.Path ||
-		page.Form.CapabilityID != input.CapabilityID || page.Form.InstanceID != next.InstanceID ||
-		page.Form.SchemaVersion != next.SchemaVersion || uuid.Validate(next.Revision) != nil {
+func matchesUnconsumedRevision(previous *AgentJobSubmission, revision string) bool {
+	return previous.Revision == revision && (previous.Phase == jobPrepared || previous.Phase == jobConfirmed)
+}
+
+func acceptJobSubmissionForm(parts []map[string]json.RawMessage, output *agentActionOutput,
+	input *agentActionInput, result *AgentToolOutput, next *AgentJobSubmission,
+) error {
+	if output.AssistanceStatus == agentActionSkipped || output.AssistanceStatus == AgentRunStatusRunning ||
+		!matchesJobSubmissionForm(input, result.PageContext, next) {
 		return jobSubmissionChanged()
 	}
 	previous := output.Submission
-	if next.Phase == jobPrepared {
-		if previous != nil && previous.Phase != jobPrepared {
+	if next.Phase == jobConfirmed {
+		if previous == nil || !jobSubmissionPatchReady(parts, output, input, result.ToolCallID, previous) {
 			return jobSubmissionChanged()
 		}
-		output.AssistanceStatus = AgentRunStatusCompleted
-		output.Submission = &AgentJobSubmission{
-			Phase: jobPrepared, InstanceID: next.InstanceID, Revision: next.Revision, SchemaVersion: next.SchemaVersion,
-			PreparedAt: time.Now().UnixMilli(),
-		}
-		return nil
+		return confirmJobSubmission(previous, next, result, input.CapabilityID)
 	}
-	return confirmJobSubmission(previous, next, result, input.CapabilityID)
+	if (previous == nil && next.PreviousRevision != "") ||
+		(previous != nil && (!matchesUnconsumedRevision(previous, next.PreviousRevision) || previous.Revision == next.Revision)) ||
+		!jobSubmissionPatchReady(parts, output, input, result.ToolCallID, next) {
+		return jobSubmissionChanged()
+	}
+	if next.KeepCurrent {
+		cancelAgentFormPatches(parts, result.ToolCallID)
+	}
+	output.AssistanceStatus = AgentRunStatusCompleted
+	output.Submission = &AgentJobSubmission{
+		Phase: jobPrepared, InstanceID: next.InstanceID, Revision: next.Revision, SchemaVersion: next.SchemaVersion,
+		PatchToolCallID: next.PatchToolCallID, KeepCurrent: next.KeepCurrent, PreparedAt: time.Now().UnixMilli(),
+	}
+	return nil
+}
+
+func matchesJobSubmissionForm(input *agentActionInput, page *AgentPageContext, submission *AgentJobSubmission) bool {
+	return page != nil && page.Form != nil && page.Route == input.Path &&
+		page.Form.CapabilityID == input.CapabilityID && page.Form.InstanceID == submission.InstanceID &&
+		page.Form.SchemaVersion == submission.SchemaVersion && uuid.Validate(submission.Revision) == nil
+}
+
+func jobSubmissionPatchReady(parts []map[string]json.RawMessage, navigation *agentActionOutput,
+	input *agentActionInput, navigationID string, submission *AgentJobSubmission,
+) bool {
+	if !input.CloneEdit || submission.KeepCurrent {
+		return true
+	}
+	index := agentActionIndex(parts, submission.PatchToolCallID)
+	if submission.PatchToolCallID == "" || index < 0 || navigation.RunID == "" {
+		return false
+	}
+	patch := parts[index]
+	var patchInput agentActionInput
+	var patchOutput agentActionOutput
+	return agentPartString(patch, "type") == agentToolFormPatch &&
+		agentPartString(patch, agentProposalRunIDKey) == navigation.RunID &&
+		json.Unmarshal(patch["input"], &patchInput) == nil && json.Unmarshal(patch["output"], &patchOutput) == nil &&
+		patchInput.SourceToolCallID == navigationID && patchInput.InstanceID == submission.InstanceID &&
+		patchInput.CapabilityID == input.CapabilityID && patchInput.SchemaVersion == submission.SchemaVersion &&
+		patchOutput.Status == agentActionAccepted && patchOutput.Application == agentPatchApplied
 }
 
 func confirmJobSubmission(previous, next *AgentJobSubmission, result *AgentToolOutput, capability string) error {
@@ -159,27 +202,14 @@ func confirmJobSubmission(previous, next *AgentJobSubmission, result *AgentToolO
 	return nil
 }
 
-func recordJobSubmissionFailure(previous, next *AgentJobSubmission) error {
-	if previous == nil || previous.Revision != next.Revision ||
-		(previous.Phase != jobConfirmed && previous.Phase != jobSubmitting) {
-		return jobSubmissionChanged()
-	}
-	previous.Phase, previous.RequestDigest = next.Phase, ""
-	switch next.ErrorCode {
-	case "billing_blocked", "admission_failed", "permission_denied", "invalid_request", "request_failed":
-		previous.ErrorCode = next.ErrorCode
-	}
-	return nil
-}
-
 func reconcileJobSubmission(tx *gorm.DB, origin *model.AgentRun, previous *AgentJobSubmission, revision string) error {
 	if previous == nil || previous.Revision != revision || previous.JobName == "" {
 		return jobSubmissionChanged()
 	}
-	if previous.Phase == jobSubmitted {
+	if previous.Phase == jobSubmitted || previous.Phase == jobConfirmed || previous.Phase == jobSubmissionFailed {
 		return nil
 	}
-	if previous.Phase != jobConfirmed && previous.Phase != jobSubmitting && previous.Phase != jobSubmissionUnknown {
+	if previous.Phase != jobSubmitting && previous.Phase != jobSubmissionUnknown {
 		return jobSubmissionChanged()
 	}
 	var job model.Job
@@ -188,8 +218,11 @@ func reconcileJobSubmission(tx *gorm.DB, origin *model.AgentRun, previous *Agent
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return bizerr.Internal.DatabaseError.Wrap(err, "cannot verify Agent job submission")
 	}
-	if actual := job.Attributes.Data(); actual != nil && actual.Annotations[AgentJobRevisionAnnotation] == revision {
+	if actual := job.Attributes.Data(); actual != nil && actual.Annotations[vcjob.AnnotationKeyAgentJobCompleted] == revision {
 		markJobSubmitted(previous)
+	} else if previous.StartedAt == 0 || time.Since(time.UnixMilli(previous.StartedAt)) > time.Minute {
+		// A positive receipt may still arrive later. Absence cannot prove failure.
+		previous.Phase = jobSubmissionUnknown
 	}
 	return nil
 }
@@ -219,18 +252,44 @@ func (s *AgentConversationService) TakeJobSubmission(
 		}
 		claim.JobName, claim.SourceJob = submission.JobName, input.CloneJobName
 		submission.Phase, submission.RequestDigest = jobSubmitting, ""
+		submission.StartedAt = time.Now().UnixMilli()
 		return nil
 	})
 	return claim, err
 }
 
 func (s *AgentConversationService) FinishJobSubmission(ctx context.Context, claim *AgentJobSubmissionClaim) error {
+	return s.recordJobSubmission(ctx, claim, func(submission *AgentJobSubmission) {
+		markJobSubmitted(submission)
+	})
+}
+
+// RecordJobSubmissionFailure is only called from the backend create path.
+func (s *AgentConversationService) RecordJobSubmissionFailure(
+	ctx context.Context, claim *AgentJobSubmissionClaim, uncertain bool, code string,
+) error {
+	return s.recordJobSubmission(ctx, claim, func(submission *AgentJobSubmission) {
+		submission.Phase, submission.ErrorCode = jobSubmissionFailed, code
+		if uncertain {
+			submission.Phase = jobSubmissionUnknown
+		}
+	})
+}
+
+func (s *AgentConversationService) recordJobSubmission(
+	ctx context.Context, claim *AgentJobSubmissionClaim, record func(*AgentJobSubmission),
+) error {
 	return s.updateJobSubmission(ctx, claim, false, func(_ *agentActionInput, submission *AgentJobSubmission) error {
-		if claim.JobName != submission.JobName ||
-			(submission.Phase != jobSubmitting && submission.Phase != jobSubmissionUnknown) {
+		if claim.JobName != submission.JobName {
 			return jobSubmissionChanged()
 		}
-		markJobSubmitted(submission)
+		if submission.Phase == jobSubmitted {
+			return nil
+		}
+		if submission.Phase != jobSubmitting && submission.Phase != jobSubmissionUnknown {
+			return jobSubmissionChanged()
+		}
+		record(submission)
 		return nil
 	})
 }
@@ -240,22 +299,12 @@ func (s *AgentConversationService) updateJobSubmission(
 	update func(*agentActionInput, *AgentJobSubmission) error,
 ) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := ensureOwnedAgentConversation(ctx, tx, claim.UserID, AgentIdentityUser, claim.ConversationID); err != nil {
+		record, err := lockAgentActionMessage(ctx, tx, claim.UserID, AgentIdentityUser, claim.ConversationID, claim.MessageID, activeOnly)
+		if err != nil {
 			return err
 		}
-		var message model.AgentMessage
-		query := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-			Where("id = ? AND conversation_id = ? AND role = ?", claim.MessageID, claim.ConversationID, agentRoleAssistant)
-		if activeOnly {
-			query = query.Where("superseded_at IS NULL")
-		}
-		if err := query.First(&message).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return jobSubmissionChanged()
-			}
-			return bizerr.Internal.DatabaseError.Wrap(err, "cannot read Agent job confirmation")
-		}
-		if err := ensureAgentActionAccount(tx, &message, claim.AccountID); err != nil {
+		message := &record.AgentMessage
+		if err := ensureAgentActionAccount(tx, message, claim.AccountID); err != nil {
 			return err
 		}
 		parts, err := decodeAgentActions(message.Parts)
@@ -273,10 +322,7 @@ func (s *AgentConversationService) updateJobSubmission(
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(&message).Update("parts", datatypes.JSON(encoded)).Error; err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "cannot save Agent job submission")
-		}
-		return nil
+		return saveAgentActionParts(tx, message, encoded)
 	})
 }
 

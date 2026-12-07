@@ -410,6 +410,27 @@ export const convertToResourceList = (resource: ResourceSchema): V1ResourceList 
   return k8sResource
 }
 
+export function convertToTaskRequest(task: TaskSchema) {
+  const { taskName, replicas, resource, image, command, workingDir, ports } = task
+  return {
+    name: taskName,
+    replicas,
+    resource: convertToResourceList(resource),
+    image,
+    command,
+    workingDir,
+    ports,
+  }
+}
+
+// Selecting a different accelerator also clears options tied to the old model.
+export const gpuDependentDefaults = {
+  'network.enabled': false,
+  'network.model': '',
+  'vgpu.enabled': false,
+  'vgpu.models': [],
+} as const
+
 const multiplyQuantity = (val: string, factor: number): string => {
   const match = val.match(/^([0-9]*\.?[0-9]+)(.*)$/)
   if (!match) return val

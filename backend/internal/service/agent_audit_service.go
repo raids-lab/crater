@@ -88,6 +88,7 @@ type auditMessagePart struct {
 
 // auditToolOutput keeps status fields and the classification of legacy truncated evidence.
 type auditToolOutput struct {
+	Application           string              `json:"application"`
 	Status                string              `json:"status"`
 	Succeeded             int                 `json:"succeeded"`
 	AssistanceStatus      string              `json:"assistanceStatus"`
@@ -297,21 +298,8 @@ func applyAuditJobSubmission(tool *AdminAgentAuditTool, part *auditMessagePart) 
 		}
 		return
 	}
-	switch submission.Phase {
-	case jobPrepared:
-		tool.Status = auditAwaitingAction
-	case jobConfirmed, jobSubmitting:
-		tool.Status = agentActionWaiting
-	case jobSubmitted:
-		tool.Status, tool.SubmittedJobName = auditToolSuccess, submission.JobName
-	case jobSubmissionFailed:
-		tool.Status = auditToolError
-	case jobSubmissionUnknown:
-		tool.Status = auditUnavailable
-	case jobSubmissionCanceled:
-		tool.Status = AgentRunStatusCanceled
-	default:
-		return
+	if submission.Phase == jobSubmitted {
+		tool.SubmittedJobName = submission.JobName
 	}
 	tool.SubmissionStatus = submission.Phase
 	tool.SubmissionErrorCode = submission.ErrorCode
@@ -438,7 +426,40 @@ func auditToolStatus(kind, state string, output *auditToolOutput) string {
 	}
 }
 
+func auditActionStatus(output *auditToolOutput) string {
+	if output.Submission != nil {
+		switch output.Submission.Phase {
+		case jobPrepared:
+			return auditAwaitingAction
+		case jobConfirmed, jobSubmitting:
+			return agentActionWaiting
+		case jobSubmitted:
+			return auditToolSuccess
+		case jobSubmissionFailed:
+			return auditToolError
+		case jobSubmissionUnknown:
+			return auditUnavailable
+		case jobSubmissionCanceled:
+			return AgentRunStatusCanceled
+		}
+	}
+	switch output.Application {
+	case agentPatchPending:
+		return agentActionWaiting
+	case agentPatchApplied:
+		return auditToolSuccess
+	case agentPatchFailed:
+		return auditToolError
+	case agentPatchCanceled:
+		return AgentRunStatusCanceled
+	}
+	return ""
+}
+
 func auditAvailableToolStatus(output *auditToolOutput) string {
+	if status := auditActionStatus(output); status != "" {
+		return status
+	}
 	switch output.Status {
 	case auditToolError:
 		return auditToolError

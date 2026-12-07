@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 import { useMutation } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
+import { useAtomValue, useStore } from 'jotai'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FieldValues, UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -24,7 +24,7 @@ import { PublishSearch } from '@/components/job/publish'
 
 import { apiUserGetImageTemplate } from '@/services/api/imagepack'
 import { getJobTemplate } from '@/services/api/jobtemplate'
-import { JobTemplate } from '@/services/api/jobtemplate'
+import type { JobTemplate } from '@/services/api/jobtemplate'
 import { apiJobTemplate } from '@/services/api/vcjob'
 
 import { importFromJsonString } from '@/utils/form'
@@ -53,7 +53,6 @@ interface TemplateLoaderOptions<T extends FieldValues> {
   dataProcessor?: (data: T) => T
   /** Search Params */
   searchParams: PublishSearch
-  onCloneLoad?: (jobName: string, status: 'loading' | 'ready' | 'error') => void
 }
 
 interface ImageTemplateLoaderOptions<T extends FieldValues> {
@@ -73,137 +72,115 @@ interface ImageTemplateLoaderOptions<T extends FieldValues> {
   dataProcessor?: (data: T) => T
 }
 
-/**
- * Custom hook for loading job templates from URL params
- * @example
- * const { fromJob, fromTemplate, templateData } = useTemplateLoader({
- *   form,
- *   metadata: MetadataFormJupyter,
- *   uiStateUpdaters: [
- *     { condition: data => data.envs.length > 0, setter: setEnvOpen, value: "环境变量" },
- *     { condition: data => data.nodeSelector.enable, setter: setOtherOpen, value: "其他设置" },
- *   ]
- * });
- */
-export function useTemplateLoader<T extends FieldValues>({
-  form,
-  metadata,
-  uiStateUpdaters = [],
-  onSuccess,
-  onCloneLoad,
-  dataProcessor,
-  searchParams: { fromJob, fromTemplate },
-}: TemplateLoaderOptions<T>) {
-  const user = useAtomValue(atomUserInfo)
+interface TemplateRequest {
+  id: string
+  fromJob?: string
+  fromTemplate?: number
+  username?: string
+  userId?: number
+  account?: string
+}
+
+interface LoadedTemplate<T> {
+  request: TemplateRequest
+  values?: T
+  templateData?: JobTemplate
+  status: 'ready' | 'error'
+}
+
+export function useTemplateLoader<T extends FieldValues>(options: TemplateLoaderOptions<T>) {
+  const {
+    form,
+    searchParams: { fromJob, fromTemplate },
+  } = options
+  const username = useAtomValue(atomUserInfo)?.name
+  const userId = useAtomValue(atomUserInfo)?.id
   const account = useAtomValue(atomUserContext)?.queue
-  const cloneScope = fromJob ? `${user?.id}:${account}` : ''
-  const activeClone = useRef({ fromJob, cloneScope })
-  activeClone.current = { fromJob, cloneScope }
-  const [templateData, setTemplateData] = useState<JobTemplate | null>(null)
-  const isCurrentClone = (request: { jobName: string; scope: string }) =>
-    activeClone.current.fromJob === request.jobName &&
-    activeClone.current.cloneScope === request.scope
+  const store = useStore()
+  const [attempt, setAttempt] = useState(0)
+  const request = useMemo<TemplateRequest>(
+    () => ({ id: crypto.randomUUID(), fromJob, fromTemplate, username, userId, account, attempt }),
+    [fromJob, fromTemplate, username, userId, account, attempt]
+  )
+  const active = useRef(request)
+  active.current = request
+  const loader = useRef(options)
+  loader.current = options
+  const initialValues = useRef(form.getValues())
+  const previouslyLoadedSource = useRef(false)
+  const result = useRef<LoadedTemplate<T> | undefined>(undefined)
+  const [state, setState] = useState<LoadedTemplate<T>>()
+  const hasSource = Boolean(fromJob || fromTemplate)
+  const sameScope = () =>
+    active.current === request &&
+    store.get(atomUserInfo)?.id === request.userId &&
+    store.get(atomUserContext)?.queue === request.account
 
-  const { mutate: loadJobTemplate } = useMutation({
-    mutationFn: ({ jobName }: { jobName: string; scope: string }) => apiJobTemplate(jobName),
-    onSuccess: (response, request) => {
-      if (!isCurrentClone(request)) return
-      try {
-        // replace /home/${CRATER_USERNAME} with /home/${username}
-        // Import the template data
-        let jobInfo = importFromJsonString<T>(metadata, response.data)
-
-        // Apply optional data processing
-        if (dataProcessor) {
-          jobInfo = dataProcessor(jobInfo)
-        }
-
-        // Reset the form with the loaded data
-        form.reset(jobInfo)
-
-        // Update UI states based on the loaded data
-        uiStateUpdaters.forEach(({ condition, setter, value }) => {
-          if (condition(jobInfo)) {
-            setter(value)
-          }
-        })
-
-        // Call the success callback
-        if (onSuccess) {
-          onSuccess(jobInfo)
-        }
-
-        onCloneLoad?.(request.jobName, 'ready')
-        toast.success(`已加载作业 ${request.jobName} 的模板配置`)
-      } catch (error) {
-        onCloneLoad?.(request.jobName, 'error')
-        showErrorToast(error)
-      }
-    },
-    onError: (_, request) => {
-      if (!isCurrentClone(request)) return
-      onCloneLoad?.(request.jobName, 'error')
-      toast.error('获取作业模板失败')
-    },
-  })
-
-  const { mutate: loadTemplate } = useMutation({
-    mutationFn: (templateId: number) => getJobTemplate(templateId),
-    onSuccess: (response) => {
-      try {
-        const template = response.data.template.replace(
-          /\/home\/\${CRATER_USERNAME}/g,
-          `/home/${user?.name}`
-        )
-        // Import the template data
-        let templateInfo = importFromJsonString<T>(metadata, template)
-
-        // Store template data for display
-        setTemplateData(response.data)
-
-        // Apply optional data processing
-        if (dataProcessor) {
-          templateInfo = dataProcessor(templateInfo)
-        }
-
-        // Reset the form with the loaded data
-        form.reset(templateInfo)
-
-        // Update UI states based on the loaded data
-        uiStateUpdaters.forEach(({ condition, setter, value }) => {
-          if (condition(templateInfo)) {
-            setter(value)
-          }
-        })
-
-        // Call the success callback
-        if (onSuccess) {
-          onSuccess(templateInfo)
-        }
-
-        //toast.success(`已加载模板 ${fromTemplate} 的配置`);
-      } catch (error) {
-        showErrorToast(error)
-      }
-    },
-    onError: () => {
-      toast.error('获取模板失败')
-    },
-  })
-
-  // Load template when fromJob or fromTemplate changes
-  const reportCloneLoad = useRef(onCloneLoad)
-  reportCloneLoad.current = onCloneLoad
   useEffect(() => {
-    if (fromJob) {
-      reportCloneLoad.current?.(fromJob, 'loading')
-      loadJobTemplate({ jobName: fromJob, scope: cloneScope })
-    } else if (fromTemplate) {
-      loadTemplate(Number(fromTemplate))
+    if (!hasSource) {
+      if (previouslyLoadedSource.current) form.reset(initialValues.current)
+      previouslyLoadedSource.current = false
+      return
     }
-  }, [loadJobTemplate, loadTemplate, fromJob, fromTemplate, cloneScope])
+    previouslyLoadedSource.current = true
+    let current = true
+    const isCurrent = () =>
+      current &&
+      active.current === request &&
+      store.get(atomUserInfo)?.id === request.userId &&
+      store.get(atomUserContext)?.queue === request.account
+    const complete = (load: LoadedTemplate<T>) => {
+      result.current = load
+      setState(load)
+    }
+    const load = async () => {
+      try {
+        let templateData: JobTemplate | undefined
+        let json: string
+        if (request.fromJob) {
+          json = (await apiJobTemplate(request.fromJob)).data
+        } else {
+          templateData = (await getJobTemplate(Number(request.fromTemplate))).data
+          json = templateData.template
+            .split('/home/${CRATER_USERNAME}')
+            .join(`/home/${request.username}`)
+        }
+        if (!isCurrent()) return
+        const { metadata, dataProcessor, uiStateUpdaters, onSuccess } = loader.current
+        const data = importFromJsonString<T>(metadata, json)
+        const values = dataProcessor ? dataProcessor(data) : data
+        form.reset(values)
+        uiStateUpdaters?.forEach(({ condition, setter, value }) => {
+          if (condition(values)) setter(value)
+        })
+        onSuccess?.(values)
+        complete({ request, values, templateData, status: 'ready' })
+      } catch (error) {
+        if (!isCurrent()) return
+        complete({ request, status: 'error' })
+        showErrorToast(error)
+      }
+    }
+    void load()
+    return () => {
+      current = false
+    }
+  }, [form, hasSource, request, store])
 
-  return { fromJob, fromTemplate, templateData }
+  return {
+    fromJob,
+    fromTemplate,
+    requestId: request.id,
+    status: !hasSource ? 'ready' : state?.request === request ? state.status : 'loading',
+    templateData: hasSource && state?.request === request ? state.templateData : undefined,
+    isReady: () =>
+      sameScope() &&
+      (hasSource
+        ? result.current?.request === request && result.current.status === 'ready'
+        : !previouslyLoadedSource.current),
+    baseline: () => (result.current?.request === request ? result.current.values : undefined),
+    retry: () => setAttempt((value) => value + 1),
+  } as const
 }
 
 export function useImageTemplateLoader<T extends FieldValues>({

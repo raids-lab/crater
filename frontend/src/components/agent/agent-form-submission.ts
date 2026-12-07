@@ -3,40 +3,14 @@ import type { FieldValues, UseFormReturn } from 'react-hook-form'
 import type { ConfirmJobSubmission, IJobCreateResult } from '@/services/api/vcjob'
 import type { IResponse } from '@/services/types'
 
-import type { ResourceSchema, TaskSchema } from '@/utils/form'
-
-export type AgentSubmissionPhase =
-  | 'prepared'
-  | 'confirmed'
-  | 'submitting'
-  | 'submitted'
-  | 'failed'
-  | 'unknown'
-  | 'canceled'
-
-export interface AgentSubmissionRecord {
-  phase: AgentSubmissionPhase
-  revision?: string
-  instanceId?: string
-  schemaVersion?: number
-  jobName?: string
-  errorCode?: string
-}
-
-export function readAgentSubmission(output: unknown): AgentSubmissionRecord | undefined {
-  if (!output || typeof output !== 'object' || !('submission' in output)) return
-  const record = output.submission
-  if (
-    !record ||
-    typeof record !== 'object' ||
-    !('phase' in record) ||
-    !['prepared', 'confirmed', 'submitting', 'submitted', 'failed', 'unknown', 'canceled'].includes(
-      String(record.phase)
-    )
-  )
-    return
-  return record as AgentSubmissionRecord
-}
+import {
+  type ResourceSchema,
+  type TaskSchema,
+  aggregateResourceLists,
+  buildNodeSelectors,
+  convertToResourceList,
+  convertToTaskRequest,
+} from '@/utils/form'
 
 export interface AgentJobSummary {
   name: string
@@ -46,12 +20,16 @@ export interface AgentJobSummary {
     image: string
     cpu: number
     memory: number
-    gpu: ResourceSchema['gpu']
-    vgpu: ResourceSchema['vgpu']['models']
-    shell?: string
-    hasCommand: boolean
+    gpu?: ResourceSchema['gpu']
+    vgpu?: ResourceSchema['vgpu']['models']
+    rdma?: string
+    workingDir?: string
+    changes: string[]
   }[]
+  totals: Record<string, string>
   mounts: string[]
+  selectors: string[]
+  changes: string[]
 }
 
 export interface PreparedAgentSubmission {
@@ -61,7 +39,11 @@ export interface PreparedAgentSubmission {
 
 export interface AgentFormSubmissionAdapter<T extends FieldValues> {
   sourceJob: string
-  loadStatus: () => 'loading' | 'ready' | 'error'
+  loadId: string
+  status: 'loading' | 'ready' | 'error'
+  isReady: () => boolean
+  baseline: () => T | undefined
+  retry: () => void
   validate?: (values: T) => boolean
   submit: (
     values: T,
@@ -71,7 +53,8 @@ export interface AgentFormSubmissionAdapter<T extends FieldValues> {
 
 export interface AgentFormSubmissionRuntime {
   sourceJob: string
-  loadStatus: AgentFormSubmissionAdapter<FieldValues>['loadStatus']
+  loadStatus: () => AgentFormSubmissionAdapter<FieldValues>['status']
+  retryLoad: () => void
   prepare: () => Promise<PreparedAgentSubmission | undefined>
   matches: (revision: string) => boolean
   submit: (
@@ -82,40 +65,95 @@ export interface AgentFormSubmissionRuntime {
   invalidate: () => void
 }
 
-export function agentJobSummary(values: FieldValues): AgentJobSummary {
-  // Only this allowlist reaches the local card. Commands, environments and
-  // serialized templates stay in the real form and never enter Agent history.
-  const tasks = (values.task ? [values.task] : [values.ps, values.worker]) as TaskSchema[]
-  return {
-    name: String(values.jobName),
-    tasks: tasks.filter(Boolean).map((task) => ({
-      name: task.taskName,
+function differentFields(before: Record<string, unknown>, after: Record<string, unknown>) {
+  return Object.keys(after).filter(
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])
+  )
+}
+
+export function agentJobSummary(values: FieldValues, baseline?: FieldValues): AgentJobSummary {
+  // Use the same roles, replica counts and resources as the create request.
+  const roles = values.task ? ['task'] : ['ps', 'worker']
+  const totals: Parameters<typeof aggregateResourceLists>[0] = []
+  const tasks = roles.map((role) => {
+    const task = values[role] as TaskSchema
+    const previous = baseline?.[role] as TaskSchema | undefined
+    const { resource } = task
+    const request = values.task
+      ? { name: task.taskName, replicas: 1, resource: convertToResourceList(resource) }
+      : convertToTaskRequest(task)
+    totals.push({ resources: request.resource, replicas: request.replicas })
+    const comparable = (task: TaskSchema) => ({
       replicas: task.replicas,
-      image: task.image.imageLink.replace(/(\/\/[^/\s]*@)|[?#].*$/g, ''),
       cpu: task.resource.cpu,
       memory: task.resource.memory,
       gpu: task.resource.gpu,
-      vgpu: task.resource.vgpu?.enabled ? task.resource.vgpu.models : undefined,
-      shell: 'shell' in task && typeof task.shell === 'string' ? task.shell : undefined,
-      hasCommand: Boolean(task.command),
-    })),
+      rdma: task.resource.network,
+      vgpu: task.resource.vgpu,
+      image: task.image,
+      workingDir: task.workingDir ?? '',
+      command: task.command ?? '',
+      shell: task.shell ?? '',
+      ports: task.ports,
+    })
+    // Sensitive configuration appears only as a changed or inherited label.
+    const changes = previous ? differentFields(comparable(previous), comparable(task)) : []
+    return {
+      name: request.name,
+      replicas: request.replicas,
+      image: task.image.imageLink.replace(/(\/\/[^/\s]*@)|[?#].*$/g, ''),
+      cpu: resource.cpu,
+      memory: resource.memory,
+      gpu: resource.gpu.count > 0 ? resource.gpu : undefined,
+      vgpu: resource.gpu.count > 0 && resource.vgpu.enabled ? resource.vgpu.models : undefined,
+      rdma: resource.gpu.count > 0 && resource.network.enabled ? resource.network.model : undefined,
+      workingDir: task.workingDir,
+      changes,
+    }
+  })
+  const normalize = (form: FieldValues) => ({
+    name: form.jobName,
+    mounts: form.volumeMounts ?? [],
+    environment: form.envs ?? [],
+    selectors: form.nodeSelector,
+    forwards: form.forwards ?? [],
+    tensorboard: form.tensorboardLogDir?.trim() ?? '',
+    alerts: Boolean(form.alertEnabled),
+    privileges: Boolean(form.sysAdminEnabled),
+    cpuPinning: Boolean(form.cpuPinningEnabled),
+  })
+  return {
+    name: String(values.jobName),
+    tasks,
+    totals: aggregateResourceLists(totals),
     mounts: Array.isArray(values.volumeMounts)
       ? values.volumeMounts.map(({ mountPath }) => String(mountPath))
       : [],
+    selectors: values.nodeSelector
+      ? (buildNodeSelectors(values.nodeSelector)?.map(
+          ({ operator, values }) => `${operator}: ${values?.join(', ') ?? ''}`
+        ) ?? [])
+      : [],
+    changes: baseline ? differentFields(normalize(baseline), normalize(values)) : [],
   }
 }
 
 export function bindAgentFormSubmission<T extends FieldValues>(
   form: UseFormReturn<T>,
   sourceJob: string,
+  loadId: string,
   adapter: () => AgentFormSubmissionAdapter<T> | undefined
 ): AgentFormSubmissionRuntime {
   let prepared: { revision: string; values: string; validated: string } | undefined
   const currentAdapter = () => {
     const current = adapter()
-    return current?.sourceJob === sourceJob ? current : undefined
+    return current?.sourceJob === sourceJob && current.loadId === loadId ? current : undefined
   }
-  const loadStatus = () => currentAdapter()?.loadStatus() ?? 'loading'
+  const loadStatus = () => {
+    const current = currentAdapter()
+    if (!current) return 'loading'
+    return current.status === 'ready' && !current.isReady() ? 'loading' : current.status
+  }
   const matches = (revision: string) =>
     prepared?.revision === revision &&
     loadStatus() === 'ready' &&
@@ -123,6 +161,7 @@ export function bindAgentFormSubmission<T extends FieldValues>(
   return {
     sourceJob,
     loadStatus,
+    retryLoad: () => currentAdapter()?.retry(),
     matches,
     invalidate: () => {
       if (prepared && !matches(prepared.revision)) prepared = undefined
@@ -140,7 +179,7 @@ export function bindAgentFormSubmission<T extends FieldValues>(
           return
         const revision = crypto.randomUUID()
         prepared = { revision, values: valuesBeforeValidation, validated: JSON.stringify(values) }
-        plan = { revision, summary: agentJobSummary(values) }
+        plan = { revision, summary: agentJobSummary(values, currentAdapter()?.baseline()) }
       })()
       return plan
     },

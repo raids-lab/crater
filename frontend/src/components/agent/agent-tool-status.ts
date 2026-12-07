@@ -15,6 +15,39 @@
  */
 import type { AgentToolStatus } from '@/services/api/agent'
 
+export type AgentSubmissionPhase =
+  | 'prepared'
+  | 'confirmed'
+  | 'submitting'
+  | 'submitted'
+  | 'failed'
+  | 'unknown'
+  | 'canceled'
+
+export interface AgentSubmissionRecord {
+  phase: AgentSubmissionPhase
+  revision?: string
+  instanceId?: string
+  schemaVersion?: number
+  jobName?: string
+  errorCode?: string
+}
+
+export function readAgentSubmission(output: unknown): AgentSubmissionRecord | undefined {
+  if (!output || typeof output !== 'object' || !('submission' in output)) return
+  const record = output.submission
+  if (
+    !record ||
+    typeof record !== 'object' ||
+    !('phase' in record) ||
+    !['prepared', 'confirmed', 'submitting', 'submitted', 'failed', 'unknown', 'canceled'].includes(
+      String(record.phase)
+    )
+  )
+    return
+  return record as AgentSubmissionRecord
+}
+
 export function resolveToolStatus(
   state: string,
   output: unknown,
@@ -22,7 +55,9 @@ export function resolveToolStatus(
 ): AgentToolStatus {
   if (actionError || state === 'output-error') return 'error'
   if (state === 'output-denied') return 'canceled'
-  if (isRecord(output)) {
+  if (state === 'output-available' && isRecord(output)) {
+    const actionStatus = resolveActionStatus(output)
+    if (actionStatus) return actionStatus
     const assistanceStatus = output.assistanceStatus
     if (assistanceStatus === 'failed' || assistanceStatus === 'options-error') return 'error'
     if (assistanceStatus === 'canceled') return 'canceled'
@@ -50,6 +85,8 @@ export function resolveAvailableToolStatus(output: unknown): AgentToolStatus {
   if (output == null) return 'unavailable'
   if (!isRecord(output)) return 'success'
 
+  const actionStatus = resolveActionStatus(output)
+  if (actionStatus) return actionStatus
   if (output.status === 'error') return 'error'
   if (output.status === 'partial-error') {
     const succeeded = output.succeeded
@@ -74,6 +111,34 @@ export function resolveAvailableToolStatus(output: unknown): AgentToolStatus {
 
   if (output.status === 'partial' || output.status === 'unavailable') return output.status
   return output.truncated === true ? resolveLegacyTruncationStatus(output) : 'success'
+}
+
+function resolveActionStatus(output: Record<string, unknown>): AgentToolStatus | undefined {
+  switch (readAgentSubmission(output)?.phase) {
+    case 'prepared':
+      return 'awaitingConfirmation'
+    case 'confirmed':
+    case 'submitting':
+      return 'waiting'
+    case 'submitted':
+      return 'success'
+    case 'failed':
+      return 'error'
+    case 'unknown':
+      return 'unavailable'
+    case 'canceled':
+      return 'canceled'
+  }
+  switch (output.application) {
+    case 'pending':
+      return 'waiting'
+    case 'applied':
+      return 'success'
+    case 'failed':
+      return 'error'
+    case 'canceled':
+      return 'canceled'
+  }
 }
 
 type TruncationStatus = 'partial' | 'unavailable' | 'unknown'

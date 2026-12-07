@@ -162,7 +162,7 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/crater/main.go
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-agent-tools test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+pre-commit-check: lint docs test-agent-tools test-agent-job-submission test-llm-config-audit test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
 
 .PHONY: test-cron-cleanup
 test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.
@@ -194,10 +194,15 @@ test-agent-tools: ## Test Agent services without loading cluster configuration.
 	go test ./pkg/monitor -run '^Test(JobMetricTrends|NodeNetworkTrend)'
 	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
 
+.PHONY: test-agent-job-submission
+test-agent-job-submission: ## Exercise Agent confirmation through the regular create handlers.
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -gcflags="all=-N -l" ./internal/handler/vcjob -run '^TestAgentConfirmationThroughCreateHandler$$' -count=1
+
 .PHONY: test-agent-audit-postgres
 test-agent-audit-postgres: ## Test Agent audit snapshots and form retries against an isolated PostgreSQL database.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL test database" >&2; exit 1)
-	go test -count=1 -v -run '^TestAdminAgentAuditPostgres' \
+	go test -count=1 -v -run '^Test(AdminAgentAuditPostgres|AgentClonePostgres)' \
 		$(AGENT_SERVICE_TEST_FILES) internal/service/agent_audit_postgres_test.go
 
 .PHONY: test-tensorboard-launcher

@@ -49,11 +49,6 @@ import type {
   AgentPageContext,
   AgentResourceContext,
 } from '@/components/agent/agent-context'
-import { getAgentSubmissionFeedback } from '@/components/agent/agent-form-feedback'
-import {
-  type AgentSubmissionRecord,
-  readAgentSubmission,
-} from '@/components/agent/agent-form-submission'
 import {
   AgentAssistantContent,
   AgentMarkdown,
@@ -69,7 +64,6 @@ import {
   getWaitingPlatformModelMessage,
 } from '@/components/agent/agent-response-progress'
 import {
-  type AgentCloneCardActions,
   AgentRecordedToolCard,
   AgentToolCard,
   type AgentToolPart,
@@ -77,6 +71,7 @@ import {
   isAgentConfirmationTool,
   parsePatches,
 } from '@/components/agent/agent-tool-card'
+import { readAgentSubmission } from '@/components/agent/agent-tool-status'
 import { AgentWelcome } from '@/components/agent/agent-welcome'
 import { ConversationSidebar } from '@/components/agent/conversation-sidebar'
 import {
@@ -86,7 +81,11 @@ import {
   isAgentNavigationUnfinished,
   needsAgentFormOptions,
 } from '@/components/agent/form-capabilities'
-import { getNewJobLink } from '@/components/job/new-job-button'
+import {
+  type AgentCloneCardActions,
+  cloneTarget,
+  useAgentJobClone,
+} from '@/components/agent/use-agent-job-clone'
 import { UserAvatar } from '@/components/user/user-avatar'
 
 import {
@@ -102,13 +101,13 @@ import {
   apiRenameAgentConversation,
   apiSaveAgentToolOutput,
 } from '@/services/api/agent'
-import { JobType, apiJobGetDetail } from '@/services/api/vcjob'
 import { apiFetch } from '@/services/client'
 
 import {
   atomAgentActionContext,
   atomAgentConversationScope,
   atomAgentCreatedJob,
+  atomAgentFormRevision,
   atomAgentFormRuntime,
   atomAgentPageResourceContext,
   atomAgentPanelOpen,
@@ -144,13 +143,6 @@ type PendingFormAction = {
   notified: boolean
 }
 
-type CloneDraft = NonNullable<AgentCloneCardActions['draft']> & {
-  messageID: string
-  toolCallID: string
-  instanceId: string
-  userId: number
-}
-
 type AgentRequestContext = {
   conversationID: string
   userMessageID: string
@@ -169,7 +161,7 @@ type SynchronizationExpectation = {
 type SynchronizeConversation = (
   conversationID: string,
   expectation?: SynchronizationExpectation
-) => Promise<void>
+) => Promise<AgentChatMessage[] | undefined>
 
 const synchronizationRetryDelays = [0, 100, 250, 500, 1_000, 1_500]
 const cancellationRetryDelays = [0, 100, 250, 500]
@@ -550,12 +542,14 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   const continuationRef = useRef<string | undefined>(undefined)
   const pendingFormActionRef = useRef<PendingFormAction | undefined>(undefined)
   const liveCloneMessageRef = useRef<string | undefined>(undefined)
-  const [cloneDraft, setCloneDraft] = useState<CloneDraft>()
-  const pollFormActionRef = useRef<() => void>(() => {})
+  const checkFormActionRef = useRef<() => void>(() => {})
+  const formActionTimer = useRef<number | undefined>(undefined)
+  const [formActionVersion, setFormActionVersion] = useState(0)
+  const formRevision = useAtomValue(atomAgentFormRevision)
   const interactionLockedRef = useRef(false)
   const navigationSequenceRef = useRef(0)
   const synchronizationSequenceRef = useRef(0)
-  const synchronizeConversationRef = useRef<SynchronizeConversation>(async () => {})
+  const synchronizeConversationRef = useRef<SynchronizeConversation>(async () => undefined)
   const activeConversationIDRef = useRef(activeConversationID)
   activeConversationIDRef.current = activeConversationID
   const formRuntimeRef = useRef(formRuntime)
@@ -764,7 +758,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                 .some((candidate) => candidate.role === 'assistant')))
         if (responseSaved) {
           if (activeConversationIDRef.current === conversationID) setMessages(latestMessages)
-          return
+          return latestMessages
         }
       }
       if (activeConversationIDRef.current === conversationID) setMessages(latestMessages)
@@ -968,7 +962,8 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     activeRequestRef.current = undefined
     pendingFormActionRef.current = undefined
     liveCloneMessageRef.current = undefined
-    setCloneDraft(undefined)
+    jobClone.clear()
+    window.clearTimeout(formActionTimer.current)
     continuationRef.current = undefined
     continuedNavigationRef.current.clear()
     interactionLockedRef.current = false
@@ -1134,13 +1129,19 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     part: AgentToolPart,
     output: Record<string, unknown>
   ) => {
-    const response = await apiSaveAgentToolOutput(identity, activeConversationID, {
-      messageId: messageID,
-      toolCallId: part.toolCallId,
-      state: 'output-available',
-      output,
-      pageContext: currentPageContextRef.current(),
-    })
+    const response = await apiSaveAgentToolOutput(
+      identity,
+      activeConversationID,
+      {
+        messageId: messageID,
+        toolCallId: part.toolCallId,
+        state: 'output-available',
+        output,
+        pageContext: currentPageContextRef.current(),
+      },
+      // Allow the clone operation to receive its durable receipt after a slow commit.
+      cloneTarget(part) || 'application' in output ? 30_000 : undefined
+    )
     if (activeConversationIDRef.current !== activeConversationID) return
     if (typeof response.data === 'object' && response.data.message) {
       const saved = response.data.message
@@ -1182,70 +1183,61 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     }
   }
 
+  const currentScope = () => {
+    const userId = userIdRef.current
+    const account = queueRef.current
+    return userId && account
+      ? { userId, account, conversationId: activeConversationIDRef.current }
+      : undefined
+  }
+
+  const queueFormAction = (
+    messageID: string,
+    toolCallID: string,
+    path: string,
+    capabilityID: string
+  ) => {
+    pendingFormActionRef.current = {
+      messageID,
+      toolCallID,
+      path,
+      capabilityID,
+      automatic: true,
+      startedAt: Date.now(),
+      notified: false,
+    }
+    actionContextRef.current = undefined
+    clearActionContext(undefined)
+    setFormActionVersion((value) => value + 1)
+  }
+
+  const jobClone = useAgentJobClone({
+    identity,
+    messages,
+    scope: currentScope,
+    form: () => formRuntimeRef.current,
+    pathname: () => pathnameRef.current,
+    navigate,
+    ensureNavigationOrder,
+    save: saveToolOutput,
+    runAction: withToolAction,
+    synchronize: (id) => synchronizeConversationRef.current(id),
+    queueEdits: queueFormAction,
+    clearPending: (toolCallId) => {
+      if (pendingFormActionRef.current?.toolCallID === toolCallId)
+        pendingFormActionRef.current.automatic = false
+    },
+    hidePanel: () => setOpen(false),
+    track: (jobName) => sendPrompt(t('craterAgent.followUp.jobStatusPrompt', { jobName })),
+  })
+
   const navigateFromTool = async (messageID: string, part: AgentToolPart, path: string) => {
+    const target = cloneTarget(part)
+    if (target) return jobClone.openForm(messageID, part, target)
     return withToolAction(async () => {
       ensureNavigationOrder(messageID, part)
       if (!isAgentNavigationDestination(identity, path)) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
-      }
-      const source = isRecord(part.input) ? part.input.cloneJobName : undefined
-      if (typeof source === 'string') {
-        const capabilityID = agentNavigationFormTarget(part.input, path)
-        const scopedQueue = queueRef.current
-        const scopedUser = userIdRef.current
-        if (
-          identity !== 'user' ||
-          !capabilityID?.startsWith('job.') ||
-          source.length > 253 ||
-          !/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(source)
-        )
-          throw new Error(t('craterAgent.navigationNotAllowed'))
-        const { data: job } = await apiJobGetDetail(source)
-        const dest = getNewJobLink(job.jobType)
-        if (
-          job.jobName !== source ||
-          dest.to !== path ||
-          ![
-            JobType.Custom,
-            JobType.Jupyter,
-            JobType.WebIDE,
-            JobType.Pytorch,
-            JobType.Tensorflow,
-          ].includes(job.jobType) ||
-          queueRef.current !== scopedQueue ||
-          userIdRef.current !== scopedUser ||
-          activeConversationIDRef.current !== activeConversationID
-        )
-          throw new Error(t('craterAgent.formChanged'))
-        if (part.state === 'input-available') {
-          const saved = await saveToolOutput(messageID, part, {
-            status: 'accepted',
-            path,
-            capabilityId: capabilityID,
-            assistanceStatus: 'waiting',
-          })
-          if (
-            saved?.status !== 'accepted' ||
-            queueRef.current !== scopedQueue ||
-            userIdRef.current !== scopedUser ||
-            activeConversationIDRef.current !== activeConversationID
-          ) {
-            throw new Error(t('craterAgent.formChanged'))
-          }
-        }
-        await navigate({ ...dest, search: { fromJob: source } })
-        pendingFormActionRef.current = {
-          messageID,
-          toolCallID: part.toolCallId,
-          path,
-          capabilityID,
-          automatic: true,
-          startedAt: Date.now(),
-          notified: false,
-        }
-        actionContextRef.current = undefined
-        clearActionContext(undefined)
-        return
       }
       const orderInput = part.input as { approvalOrderId?: unknown; editApprovalOrder?: unknown }
       const boardID = (part.input as { tensorboardId?: unknown }).tensorboardId
@@ -1296,17 +1288,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
           capabilityId: target,
           assistanceStatus: 'waiting',
         })
-        pendingFormActionRef.current = {
-          messageID,
-          toolCallID: part.toolCallId,
-          path,
-          capabilityID: target,
-          automatic: true,
-          startedAt: Date.now(),
-          notified: false,
-        }
-        actionContextRef.current = undefined
-        clearActionContext(undefined)
+        queueFormAction(messageID, part.toolCallId, path, target)
         return
       }
       await saveToolOutput(messageID, part, { status: 'accepted', path })
@@ -1349,221 +1331,71 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
         throw new Error(t('craterAgent.formChanged'))
       }
       const runtime = formRuntime
-      const originatingQueue = queueRef.current
-      const changedPaths = await runtime.apply(patches, async (paths) => {
-        const saved = await saveToolOutput(messageID, part, {
-          status: 'accepted',
-          changedPaths: paths,
-        })
-        if (
-          saved?.status !== 'accepted' ||
-          queueRef.current !== originatingQueue ||
-          formRuntimeRef.current?.instanceId !== runtime.instanceId
-        ) {
-          throw new Error(t('craterAgent.formChanged'))
-        }
-      })
-      if (changedPaths.length === 0) throw new Error(t('craterAgent.formChanged'))
-      toast.success(t('craterAgent.formApplied'))
-      return changedPaths
-    })
-  }
-
-  const prepareCurrentClone = async (messageID: string, part: AgentToolPart) => {
-    await withToolAction(async () => {
-      const runtime = formRuntimeRef.current
-      const source = isRecord(part.input) ? part.input.cloneJobName : undefined
-      const scopedUser = userIdRef.current
-      const scopedAccount = queueRef.current
-      if (
-        !runtime?.submission ||
-        !scopedUser ||
-        !scopedAccount ||
-        runtime.account !== scopedAccount ||
-        runtime.submission.sourceJob !== source ||
-        runtime.capability.route !== pathnameRef.current
-      ) {
-        throw new Error(t('craterAgent.formChanged'))
-      }
-      const prepared = await runtime.submission.prepare()
-      if (!prepared) throw new Error(t('craterAgent.clone.validation'))
-      if (
-        formRuntimeRef.current !== runtime ||
-        userIdRef.current !== scopedUser ||
-        queueRef.current !== scopedAccount ||
-        activeConversationIDRef.current !== activeConversationID
-      ) {
-        throw new Error(t('craterAgent.formChanged'))
-      }
-      const saved = await saveToolOutput(messageID, part, {
-        status: 'accepted',
-        submission: {
-          phase: 'prepared',
-          revision: prepared.revision,
-          instanceId: runtime.instanceId,
-          schemaVersion: runtime.capability.schemaVersion,
-        },
-      })
-      if (readAgentSubmission(saved)?.revision !== prepared.revision)
-        throw new Error(t('craterAgent.formChanged'))
-      setCloneDraft({
-        ...prepared,
-        messageID,
-        toolCallID: part.toolCallId,
-        instanceId: runtime.instanceId,
-        account: scopedAccount,
-        userId: scopedUser,
-        jobType: runtime.capability.title,
-      })
-    })
-  }
-
-  const confirmClone = async (messageID: string, part: AgentToolPart, draft: CloneDraft) => {
-    const runtime = formRuntimeRef.current
-    const sameDraftScope = () =>
-      runtime &&
-      formRuntimeRef.current === runtime &&
-      runtime.instanceId === draft.instanceId &&
-      activeConversationIDRef.current === activeConversationID &&
-      queueRef.current === draft.account &&
-      userIdRef.current === draft.userId
-    if (!sameDraftScope() || !runtime?.submission?.matches(draft.revision)) {
-      setCloneDraft(undefined)
-      throw new Error(t('craterAgent.formChanged'))
-    }
-    await withToolAction(async () => {
-      let claimed: AgentSubmissionRecord | undefined
-      let phase: 'failed' | 'unknown' | undefined
-      let errorCode: string | undefined
+      const source = isRecord(part.input) ? part.input.sourceToolCallId : undefined
+      const clone = messages
+        .find(({ id }) => id === messageID)
+        ?.parts.some(
+          (candidate) =>
+            'toolCallId' in candidate && candidate.toolCallId === source && cloneTarget(candidate)
+        )
+      const scope = currentScope()
+      const sameForm = () =>
+        formRuntimeRef.current?.instanceId === runtime.instanceId &&
+        userIdRef.current === scope?.userId &&
+        queueRef.current === scope?.account &&
+        activeConversationIDRef.current === scope?.conversationId
+      let consented = false
       try {
-        const stale = () => new Error(t('craterAgent.formChanged'))
-        const created = await runtime.submission?.submit(
-          draft.revision,
-          async (requestDigest) => {
-            if (!sameDraftScope()) throw stale()
+        const changedPaths = await runtime.apply(
+          patches,
+          async (paths) => {
             const saved = await saveToolOutput(messageID, part, {
               status: 'accepted',
-              submission: {
-                phase: 'confirmed',
-                revision: draft.revision,
-                instanceId: runtime.instanceId,
-                schemaVersion: runtime.capability.schemaVersion,
-                requestDigest,
-              },
+              changedPaths: paths,
+              application: clone ? 'pending' : undefined,
             })
-            const record = readAgentSubmission(saved)
-            if (saved?.claimed !== true || record?.phase !== 'confirmed') throw stale()
-            claimed = record
-            if (!sameDraftScope()) throw stale()
-            return {
-              conversationId: activeConversationID,
-              messageId: messageID,
-              toolCallId: part.toolCallId,
-              revision: draft.revision,
+            consented = saved?.application === 'pending'
+            if (saved?.status !== 'accepted' || (clone && !consented) || !sameForm()) {
+              throw new Error(t('craterAgent.formChanged'))
             }
           },
-          stale
+          clone ? part.toolCallId : undefined
         )
-        if (!claimed) throw new Error(t('craterAgent.formChanged'))
-        if (created?.metadata.name !== claimed.jobName) phase = 'unknown'
-      } catch (failure) {
-        if (!claimed) {
-          await synchronizeConversationRef.current(activeConversationID)
-          throw failure
-        }
-        const status = isRecord(failure) ? failure.httpStatus : undefined
-        phase =
-          typeof status === 'number' && status >= 400 && status < 500 && status !== 408
-            ? 'failed'
-            : 'unknown'
-        errorCode = getAgentSubmissionFeedback({ status: 'error', error: failure })?.code
-      } finally {
-        setCloneDraft(undefined)
-      }
-      if (phase && queueRef.current === draft.account && userIdRef.current === draft.userId) {
-        await saveToolOutput(messageID, part, {
-          status: 'accepted',
-          submission: { phase, revision: draft.revision, errorCode },
-        }).catch(() => undefined)
-      }
-      await synchronizeConversationRef.current(activeConversationID)
-    })
-  }
-
-  const cloneActions = (
-    messageID: string,
-    part: AgentToolPart
-  ): AgentCloneCardActions | undefined => {
-    if (
-      identity !== 'user' ||
-      part.type !== 'tool-navigate_to_page' ||
-      !isRecord(part.input) ||
-      typeof part.input.cloneJobName !== 'string' ||
-      typeof part.input.path !== 'string'
-    )
-      return undefined
-    const { path, cloneJobName } = part.input
-    const matchingForm = () =>
-      pathnameRef.current === path &&
-      formRuntimeRef.current?.account === queueRef.current &&
-      formRuntimeRef.current?.submission?.sourceJob === cloneJobName
-    const draft =
-      cloneDraft?.messageID === messageID &&
-      cloneDraft.toolCallID === part.toolCallId &&
-      cloneDraft.userId === userID &&
-      cloneDraft.account === queue &&
-      formRuntime?.instanceId === cloneDraft.instanceId &&
-      formRuntime.submission?.matches(cloneDraft.revision)
-        ? cloneDraft
-        : undefined
-    return {
-      draft,
-      prepare: () =>
-        part.state === 'output-available' &&
-        matchingForm() &&
-        formRuntimeRef.current?.submission?.loadStatus() === 'ready'
-          ? prepareCurrentClone(messageID, part)
-          : navigateFromTool(messageID, part, path),
-      submit: () => (draft ? confirmClone(messageID, part, draft) : Promise.resolve()),
-      edit: () => {
-        if (matchingForm()) setOpen(false)
-        else
-          void navigateFromTool(messageID, part, path)
-            .then(() => setOpen(false))
-            .catch((failure: Error) => toast.error(failure.message))
-      },
-      reconcile: () =>
-        withToolAction(async () => {
-          const record = readAgentSubmission(part.output)
-          if (!record?.revision) return
-          const saved = await saveToolOutput(messageID, part, {
-            status: 'accepted',
-            submission: { phase: 'reconcile', revision: record.revision },
-          })
-          if (readAgentSubmission(saved)?.phase !== 'submitted') {
-            toast.info(t('craterAgent.clone.unknown'))
+        if (!changedPaths.length || !sameForm()) throw new Error(t('craterAgent.formChanged'))
+        if (clone) {
+          const recordApplication = () =>
+            saveToolOutput(messageID, part, { status: 'accepted', application: 'applied' })
+          let saved
+          try {
+            saved = await recordApplication()
+          } catch (error) {
+            if (!sameForm() || !runtime.hasAppliedPatch(part.toolCallId)) throw error
+            // Repeating the application receipt never changes the form.
+            saved = await recordApplication()
           }
-        }),
-      view: (jobName) => {
-        void navigate({ to: '/portal/jobs/detail/$name', params: { name: jobName } })
-      },
-      track: (jobName) => sendPrompt(t('craterAgent.followUp.jobStatusPrompt', { jobName })),
-    }
+          if (saved?.application !== 'applied') throw new Error(t('craterAgent.formChanged'))
+        }
+        toast.success(t('craterAgent.formApplied'))
+        return changedPaths
+      } catch (error) {
+        if (consented && sameForm()) {
+          if (runtime.hasAppliedPatch(part.toolCallId)) {
+            await synchronizeConversationRef.current(activeConversationID)
+          } else {
+            await saveToolOutput(messageID, part, {
+              status: 'accepted',
+              application: 'failed',
+            }).catch(() => {})
+          }
+        }
+        throw error
+      }
+    })
   }
 
   const rejectTool = async (messageID: string, part: AgentToolPart) => {
-    if (
-      part.state === 'output-available' &&
-      isRecord(part.input) &&
-      typeof part.input.cloneJobName === 'string'
-    ) {
-      return withToolAction(async () => {
-        await saveToolOutput(messageID, part, {
-          status: 'accepted',
-          submission: { phase: 'canceled', revision: readAgentSubmission(part.output)?.revision },
-        })
-        setCloneDraft(undefined)
-      })
+    if (cloneTarget(part) && part.state === 'output-available') {
+      return jobClone.cancel(messageID, part)
     }
     await withToolAction(() =>
       saveToolOutput(
@@ -1592,92 +1424,45 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
     const path = String(navigation.input.path)
     const capabilityID = agentNavigationFormTarget(navigation.input, path)
     if (!capabilityID) throw new Error(t('craterAgent.formChanged'))
-    if (typeof navigation.input.cloneJobName === 'string') {
-      return navigateFromTool(messageID, navigation, path)
-    }
+    const clone = jobClone.actions(messageID, navigation)
+    if (clone) return clone.retryEdits()
     await withToolAction(async () => {
       ensureNavigationOrder(messageID, navigation)
       await navigate({ to: path })
       await formRuntimeRef.current?.retryOptions?.()
       continuedNavigationRef.current.clear()
-      pendingFormActionRef.current = {
-        messageID,
-        toolCallID: source,
-        path,
-        capabilityID,
-        automatic: true,
-        startedAt: Date.now(),
-        notified: false,
-      }
+      queueFormAction(messageID, source, path, capabilityID)
     })
   }
 
   // Candidate queries may finish after the navigation or its initial wait timed out.
   // Resume only this action; never wait for or execute a later navigation card.
-  pollFormActionRef.current = () => {
+  checkFormActionRef.current = () => {
     if (!open || busy || interactionLockedRef.current || toolExecutingRef.current) return
     const last = messages.at(-1)
     if (last?.role !== 'assistant' || last.run?.status === 'canceled') return
-    const clone = last.parts.find(
-      (part) =>
-        part.type === 'tool-navigate_to_page' &&
-        'input' in part &&
-        isRecord(part.input) &&
-        typeof part.input.cloneJobName === 'string'
-    ) as AgentToolPart | undefined
     if (
-      clone &&
-      identity === 'user' &&
-      isRecord(clone.input) &&
-      typeof clone.input.path === 'string'
-    ) {
-      const key = `clone:${last.id}:${clone.toolCallId}`
-      const runOnce = (stage: string, action: () => Promise<unknown>) => {
-        const keyForStage = `${key}:${stage}`
-        if (continuedNavigationRef.current.has(keyForStage)) return
-        continuedNavigationRef.current.add(keyForStage)
-        void action().catch((failure: Error) => toast.error(failure.message))
-      }
-      if (clone.state === 'input-available' && liveCloneMessageRef.current === last.id) {
-        const clonePath = clone.input.path
-        runOnce('open', () => navigateFromTool(last.id, clone, clonePath))
-        return
-      }
-      const runtime = formRuntimeRef.current
+      jobClone.advance(last, liveCloneMessageRef.current === last.id, (patch) =>
+        applyFormPatch(
+          last.id,
+          patch,
+          parsePatches(isRecord(patch.input) ? patch.input.patches : undefined)
+        )
+      )
+    )
+      return
+    const pendingRequest = pendingFormActionRef.current
+    const navigation = last.parts.find((part) => {
+      if (!('toolCallId' in part) || part.state !== 'output-available') return false
+      const target = cloneTarget(part)
       if (
-        isRecord(clone.output) &&
-        clone.output.status === 'accepted' &&
-        !readAgentSubmission(clone.output) &&
-        runtime?.submission?.sourceJob === clone.input.cloneJobName &&
-        runtime?.submission?.loadStatus() === 'ready' &&
-        runtime.account === queueRef.current &&
-        pathnameRef.current === clone.input.path
-      ) {
-        const proposal = last.parts.find(
-          (part) =>
-            part.type === 'tool-propose_form_patch' &&
-            'input' in part &&
-            isRecord(part.input) &&
-            part.input.sourceToolCallId === clone.toolCallId
-        ) as AgentToolPart | undefined
-        if (
-          clone.input.cloneEdit !== true ||
-          (isRecord(proposal?.output) && proposal.output.status === 'accepted')
-        ) {
-          runOnce(`prepare:${runtime.instanceId}`, () => prepareCurrentClone(last.id, clone))
-          return
-        }
-        if (proposal?.state === 'input-available' && isRecord(proposal.input)) {
-          const patches = parsePatches(proposal.input.patches)
-          runOnce(`apply:${proposal.toolCallId}`, () => applyFormPatch(last.id, proposal, patches))
-          return
-        }
-      }
-    }
-    const navigation = last.parts.find(
-      (part) =>
-        isAgentNavigationUnfinished(part) && 'state' in part && part.state === 'output-available'
-    ) as AgentToolPart | undefined
+        pendingRequest?.automatic &&
+        pendingRequest.messageID === last.id &&
+        pendingRequest.toolCallID === part.toolCallId
+      )
+        return true
+      return (!target || target.edit) && isAgentNavigationUnfinished(part)
+    }) as AgentToolPart | undefined
     if (!navigation || !isRecord(navigation.input) || !isRecord(navigation.output)) return
     const path = String(navigation.input.path)
     const capabilityID = agentNavigationFormTarget(navigation.input, path)
@@ -1698,10 +1483,11 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
       pendingFormActionRef.current = pending
     }
     if (!pending.automatic) return
+    const phase = readAgentSubmission(navigation.output)?.phase
+    if (phase && phase !== 'prepared') return
     const runtime = formRuntimeRef.current
     const matches = pathnameRef.current === path && runtime?.capability.id === capabilityID
-    const cloneSource =
-      typeof navigation.input.cloneJobName === 'string' ? navigation.input.cloneJobName : undefined
+    const cloneSource = cloneTarget(navigation)?.source
     const cloneStatus =
       cloneSource && runtime?.submission?.sourceJob === cloneSource
         ? runtime.submission.loadStatus()
@@ -1723,9 +1509,17 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
           })
         ).catch((failure: Error) => toast.error(failure.message))
       }
+      window.clearTimeout(formActionTimer.current)
+      if (!pending.notified) {
+        formActionTimer.current = window.setTimeout(
+          () => checkFormActionRef.current(),
+          Math.max(1, 8_001 - (Date.now() - pending.startedAt))
+        )
+      }
       return
     }
-    const key = `${last.id}:${navigation.toolCallId}:${runtime.instanceId}`
+    window.clearTimeout(formActionTimer.current)
+    const key = `${last.id}:${navigation.toolCallId}:${runtime.instanceId}:${pending.startedAt}`
     if (continuedNavigationRef.current.has(key)) return
     continuedNavigationRef.current.add(key)
     pending.automatic = false
@@ -1739,9 +1533,9 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
   }
 
   useEffect(() => {
-    const timer = window.setInterval(() => pollFormActionRef.current(), 250)
-    return () => window.clearInterval(timer)
-  }, [])
+    checkFormActionRef.current()
+    return () => window.clearTimeout(formActionTimer.current)
+  }, [open, busy, messages, formRuntime, formRevision, formActionVersion, location.pathname])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -1952,7 +1746,7 @@ export function CraterAgentPanel({ identity }: CraterAgentPanelProps) {
                         onApply={applyFormPatch}
                         onReject={rejectTool}
                         onContinue={continueFormAction}
-                        cloneActions={cloneActions}
+                        cloneActions={jobClone.actions}
                       />
                       {message.role === 'user' && savedProgress && (
                         <AgentTurnProgress progress={savedProgress} />

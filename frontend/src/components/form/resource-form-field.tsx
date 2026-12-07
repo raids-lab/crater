@@ -51,6 +51,7 @@ import {
   apiResourceVGPUList,
 } from '@/services/api/resource'
 
+import { gpuDependentDefaults } from '@/utils/form'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
 
 import { Card, CardContent, CardHeader } from '../ui/card'
@@ -246,14 +247,22 @@ export function ResourceFormFields<T extends FieldValues>({
                 )}
                 current={field.value ?? ''}
                 handleSelect={(value) => {
+                  if (field.value === value) return
                   field.onChange(value)
-                  if (rdmaPath) {
-                    form.resetField(rdmaPath.rdmaEnabled)
-                    form.resetField(rdmaPath.rdmaLabel)
+                  const paths = {
+                    'network.enabled': rdmaPath?.rdmaEnabled,
+                    'network.model': rdmaPath?.rdmaLabel,
+                    'vgpu.enabled': vgpuPath?.vgpuEnabled,
+                    'vgpu.models': vgpuPath?.vgpuModels,
                   }
-                  if (vgpuPath) {
-                    form.resetField(vgpuPath.vgpuEnabled)
-                    form.resetField(vgpuPath.vgpuModels)
+                  for (const key of Object.keys(gpuDependentDefaults) as (keyof typeof paths)[]) {
+                    const path = paths[key]
+                    if (path) {
+                      form.setValue(path, gpuDependentDefaults[key] as PathValue<T, typeof path>, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
                   }
                 }}
                 formTitle={t('resourceForm.gpuComboboxTitle')}

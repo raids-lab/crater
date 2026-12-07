@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
@@ -77,6 +77,7 @@ import PageTitle from '@/components/layout/page-title'
 import { type ConfirmJobSubmission, apiTrainingCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
@@ -95,7 +96,6 @@ import {
 } from '@/utils/form'
 import { atomUserInfo } from '@/utils/store'
 import { getDefaultTensorboardLogDir, withTensorboardLogDirEnv } from '@/utils/tensorboard'
-import { showErrorToast } from '@/utils/toast'
 
 export const Route = createFileRoute('/portal/jobs/new/single-job')({
   validateSearch: publishValidateSearch,
@@ -170,19 +170,20 @@ function RouteComponent() {
   const [envOpen, setEnvOpen] = useState<boolean>(false)
   const [otherOpen, setOtherOpen] = useState<boolean>(true)
   const navigate = Route.useNavigate()
-  const queryClient = useQueryClient()
   const user = useAtomValue(atomUserInfo)
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
-  const jobSubmission = useAgentJobSubmission()
-  const { captureJobSubmissionScope, attachCreatedJob } = jobSubmission
+  const jobSubmission = useAgentJobSubmission({
+    handleJobCreateError,
+    afterCreate: () => navigate({ to: '/portal/jobs/custom' }),
+  })
   const {
     mutateAsync: createTask,
     isPending,
     status,
     error,
   } = useMutation({
-    onMutate: captureJobSubmissionScope,
+    ...jobSubmission.callbacks,
     mutationFn: ({
       values,
       confirmation,
@@ -212,23 +213,6 @@ function RouteComponent() {
         },
         confirmation
       )
-    },
-    onSuccess: async (response, { values: { jobName } }, submissionScope) => {
-      attachCreatedJob(response, submissionScope)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['job'] }),
-        queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
-      ])
-      toast.success(`作业 ${jobName} 创建成功`)
-      navigate({
-        to: '/portal/jobs/custom',
-      })
-    },
-    onError: (error) => {
-      if (handleJobCreateError(error)) {
-        return
-      }
-      showErrorToast(error)
     },
   })
 
@@ -270,6 +254,17 @@ function RouteComponent() {
     },
   })
 
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormCustom,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || data.alertEnabled) setOtherOpen(true)
+    },
+  })
+
   useAgentFormCapability({
     capability: agentFormCapabilities.singleJob,
     fields: agentFields,
@@ -278,7 +273,11 @@ function RouteComponent() {
     submitAdapter: searchParams.fromJob
       ? {
           sourceJob: searchParams.fromJob,
-          loadStatus: () => jobSubmission.cloneLoadStatus(searchParams.fromJob!),
+          loadId: template.requestId,
+          status: template.status,
+          isReady: template.isReady,
+          baseline: template.baseline,
+          retry: template.retry,
           submit: (values, confirmation) => onSubmit(values, confirmation),
         }
       : undefined,
@@ -296,6 +295,7 @@ function RouteComponent() {
   })
 
   const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (!template.isReady()) return
     if (isPending) {
       toast.info('请勿重复提交')
       return
@@ -351,7 +351,7 @@ function RouteComponent() {
                 configform={form}
                 fromTemplate={searchParams.fromTemplate}
               />
-              <JobSubmitButton isLoading={isPending} />
+              <JobSubmitButton isLoading={isPending} disabled={template.status !== 'ready'} />
             </div>
           </PageTitle>
           <div className="flex flex-col gap-4 md:gap-6 lg:col-span-2">
@@ -487,26 +487,7 @@ conda activate base;
                 />
               </CardContent>
             </Card>
-            <TemplateInfo
-              form={form}
-              metadata={MetadataFormCustom}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || data.alertEnabled,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              searchParams={searchParams}
-              onCloneLoad={jobSubmission.reportCloneLoad}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={markdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={markdown} />
           </div>
           <div className="flex flex-col gap-4 md:gap-6">
             <VolumeMountsCard form={form} />

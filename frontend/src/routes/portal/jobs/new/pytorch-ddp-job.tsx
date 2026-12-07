@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
 import { t } from 'i18next'
@@ -67,12 +67,13 @@ import PageTitle from '@/components/layout/page-title'
 import { type ConfirmJobSubmission, apiPytorchCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
   VolumeMountType,
   buildNodeSelectors,
-  convertToResourceList,
+  convertToTaskRequest,
   defaultResource,
   ensureImageCompatibility,
   envsSchema,
@@ -85,7 +86,6 @@ import {
 } from '@/utils/form'
 import { atomUserInfo } from '@/utils/store'
 import { getDefaultTensorboardLogDir, withTensorboardLogDirEnv } from '@/utils/tensorboard'
-import { showErrorToast } from '@/utils/toast'
 
 export const Route = createFileRoute('/portal/jobs/new/pytorch-ddp-job')({
   validateSearch: publishValidateSearch,
@@ -235,20 +235,21 @@ function RouteComponent() {
   const [envOpen, setEnvOpen] = useState<boolean>(false)
   const [otherOpen, setOtherOpen] = useState<boolean>(true)
   const router = useRouter()
-  const queryClient = useQueryClient()
   const user = useAtomValue(atomUserInfo)
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const jobSubmission = useAgentJobSubmission()
-  const { captureJobSubmissionScope, attachCreatedJob } = jobSubmission
+  const jobSubmission = useAgentJobSubmission({
+    handleJobCreateError,
+    afterCreate: () => router.history.back(),
+  })
   const {
     mutateAsync: createTask,
     isPending,
     status,
     error,
   } = useMutation({
-    onMutate: captureJobSubmissionScope,
+    ...jobSubmission.callbacks,
     mutationFn: ({
       values,
       confirmation,
@@ -263,26 +264,7 @@ function RouteComponent() {
         {
           name: values.jobName,
           sysAdminEnabled: values.sysAdminEnabled,
-          tasks: [
-            {
-              name: values.ps.taskName,
-              replicas: values.ps.replicas,
-              resource: convertToResourceList(values.ps.resource),
-              image: values.ps.image,
-              command: values.ps.command,
-              workingDir: values.ps.workingDir,
-              ports: values.ps.ports,
-            },
-            {
-              name: values.worker.taskName,
-              replicas: values.worker.replicas,
-              resource: convertToResourceList(values.worker.resource),
-              image: values.worker.image,
-              command: values.worker.command,
-              workingDir: values.worker.workingDir,
-              ports: values.worker.ports,
-            },
-          ],
+          tasks: [convertToTaskRequest(values.ps), convertToTaskRequest(values.worker)],
           volumeMounts: values.volumeMounts,
           envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
           alertEnabled: values.alertEnabled,
@@ -292,21 +274,6 @@ function RouteComponent() {
         },
         confirmation
       )
-    },
-    onSuccess: async (response, { values: { jobName: taskname } }, submissionScope) => {
-      attachCreatedJob(response, submissionScope)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['job'] }),
-        queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
-      ])
-      toast.success(`作业 ${taskname} 创建成功`)
-      router.history.back()
-    },
-    onError: (error) => {
-      if (handleJobCreateError(error)) {
-        return
-      }
-      showErrorToast(error)
     },
   })
 
@@ -373,6 +340,17 @@ function RouteComponent() {
     control: form.control,
   })
 
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormPytorch,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || data.alertEnabled) setOtherOpen(true)
+    },
+  })
+
   useAgentFormCapability({
     capability: agentFormCapabilities.pytorchJob,
     fields: agentFields,
@@ -381,7 +359,11 @@ function RouteComponent() {
     submitAdapter: searchParams.fromJob
       ? {
           sourceJob: searchParams.fromJob,
-          loadStatus: () => jobSubmission.cloneLoadStatus(searchParams.fromJob!),
+          loadId: template.requestId,
+          status: template.status,
+          isReady: template.isReady,
+          baseline: template.baseline,
+          retry: template.retry,
           validate: (values) => validateJobSubmit(values),
           submit: (values, confirmation) => onSubmit(values, confirmation),
         }
@@ -409,6 +391,7 @@ function RouteComponent() {
   }
 
   const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (!template.isReady()) return
     if (isPending) {
       toast.info('请勿重复提交')
       return
@@ -469,7 +452,7 @@ function RouteComponent() {
                 configform={form}
                 fromTemplate={searchParams.fromTemplate}
               />
-              <JobSubmitButton isLoading={isPending} />
+              <JobSubmitButton isLoading={isPending} disabled={template.status !== 'ready'} />
             </div>
           </PageTitle>
 
@@ -774,26 +757,7 @@ function RouteComponent() {
               </CardContent>
             </Card>
 
-            <TemplateInfo
-              form={form}
-              metadata={MetadataFormPytorch}
-              searchParams={searchParams}
-              onCloneLoad={jobSubmission.reportCloneLoad}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || data.alertEnabled,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={markdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={markdown} />
           </div>
 
           <div className="flex flex-col gap-4 md:gap-6">

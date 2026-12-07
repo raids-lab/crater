@@ -63,6 +63,7 @@ import PageTitle from '@/components/layout/page-title'
 import { ITrainingCreate, apiTrainingCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
@@ -228,7 +229,19 @@ function RouteComponent() {
   })
 
   // 使用通用模板加载器
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormSingle,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || !data.alertEnabled) setOtherOpen(true)
+    },
+  })
+
   const onSubmit = (values: FormSchema) => {
+    if (!template.isReady()) return
     if (isPending) {
       toast.info('请勿重复提交')
       return
@@ -374,25 +387,7 @@ function RouteComponent() {
               </CardContent>
             </Card>
 
-            <TemplateInfo
-              form={form}
-              metadata={MetadataFormSingle}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || !data.alertEnabled,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              searchParams={searchParams}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={markdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={markdown} />
           </div>
 
           <div className="flex flex-col gap-4 md:gap-6">

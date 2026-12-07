@@ -143,17 +143,22 @@ test('a job response attaches only the backend identifier to its originating cha
       jotai: { useStore: () => state },
       react: { useRef: (current) => ({ current }) },
       '@/utils/store': atoms,
+      '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
+      sonner: { toast: { success: () => {} } },
+      '@/utils/toast': { showErrorToast: () => {} },
     }
   )
-  const tracker = useAgentJobSubmission()
-  const captured = tracker.captureJobSubmissionScope()
+  const { callbacks: tracker } = useAgentJobSubmission({ afterCreate: () => {} })
+  const values = { jobName: 'display-only' }
+  const captured = tracker.onMutate({ values })
   assert.ok(captured.submittedAt > 0)
+  assert.equal(tracker.onMutate({ values, confirmation: () => {} }), undefined)
   assert.equal(createdAgentJob(captured, { name: 'display-only' }), undefined)
   state.set(atoms.atomAgentConversationScope, { ...origin, conversationId: 'conversation-B' })
   const response = {
     data: { metadata: { name: 'sg-server-generated-17' }, spec: { command: 'hidden' } },
   }
-  tracker.attachCreatedJob(response, captured)
+  await tracker.onSuccess(response, { values }, captured)
   assert.deepEqual(JSON.parse(JSON.stringify(state.get(atoms.atomAgentCreatedJob))), {
     ...origin,
     submittedAt: captured.submittedAt,
@@ -162,7 +167,7 @@ test('a job response attaches only the backend identifier to its originating cha
   })
   state.delete(atoms.atomAgentCreatedJob)
   state.set(atoms.atomUserContext, { queue: 'other' })
-  tracker.attachCreatedJob(response, captured)
+  await tracker.onSuccess(response, { values }, captured)
   assert.equal(state.has(atoms.atomAgentCreatedJob), false)
 })
 
@@ -196,7 +201,7 @@ test('frontend and Agent accept the same field value examples', async () => {
     )
 })
 
-test('GPU proposals disclose resets and apply explicit settings after resetField', async () => {
+test('GPU proposals clear inherited RDMA and vGPU after durable consent', async () => {
   const source = await readFile(
     new URL('../src/components/agent/use-agent-form-capability.ts', import.meta.url),
     'utf8'
@@ -215,11 +220,11 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
   const defaults = {
     [network]: true,
     'task.resource.network.model': 'default-network',
-    'task.resource.vgpu.enabled': false,
-    'task.resource.vgpu.models': undefined,
+    'task.resource.vgpu.enabled': true,
+    'task.resource.vgpu.models': [{ label: 'old-vgpu', value: 2 }],
   }
-  const values = { ...defaults, [gpu]: 'old', 'task.resource.vgpu.enabled': true }
-  const resets = []
+  const values = { ...defaults, [gpu]: 'old' }
+  let subscription
   let runtime
   const compiled = ts.transpileModule(`const register = ${register.getText(ast)}; register();`, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
@@ -235,10 +240,11 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     crypto: { randomUUID: () => 'instance' },
     t: (key) => key,
     form: {
-      getValues: (path) => values[path],
-      resetField: (path) => {
-        resets.push(path)
-        values[path] = defaults[path]
+      getValues: (path) =>
+        Array.isArray(path) ? path.map((field) => values[field]) : values[path],
+      subscribe: ({ callback }) => {
+        subscription = callback
+        return () => {}
       },
       setValue: (path, value) => {
         values[path] = value
@@ -253,13 +259,23 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     resourceErrorRef: { current: false },
     imageErrorRef: { current: false },
     adapterRef: { current: undefined },
-    submissionSource: undefined,
+    submissionSource: 'sg-source',
+    submissionLoadId: 'load',
+    submitAdapterRef: { current: { loadId: 'load', isReady: () => true } },
+    bindAgentFormSubmission: () => ({ invalidate: () => {} }),
+    changeRevision: () => {},
+    gpuDependentDefaults: {
+      'network.enabled': false,
+      'network.model': '',
+      'vgpu.enabled': false,
+      'vgpu.models': [],
+    },
     matchesValueType,
     resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
   })
   const patches = [
     { path: gpu, value: 'new', reason: 'Requested' },
-    { path: network, value: false, reason: 'Requested' },
+    { path: network, value: true, reason: 'Requested' },
   ]
   assert.equal(runtime.preview(patches)[0], 'craterAgent.gpuDependenciesReset')
   const before = JSON.stringify(values)
@@ -270,24 +286,32 @@ test('GPU proposals disclose resets and apply explicit settings after resetField
     /503/
   )
   assert.equal(JSON.stringify(values), before)
-  assert.equal(resets.length, 0, 'failed confirmation must not reset RDMA or vGPU')
   let confirm
   const waiting = runtime.apply(
     patches,
     () =>
       new Promise((resolve) => {
         confirm = resolve
-      })
+      }),
+    'patch-id'
   )
   assert.equal(JSON.stringify(values), before, 'pending confirmation must not mutate values')
-  assert.equal(resets.length, 0)
   confirm()
   await waiting
-  assert.equal(resets.length, 4)
   assert.equal(values[gpu], 'new')
-  assert.equal(values[network], false)
-  assert.equal(values['task.resource.network.model'], 'default-network')
+  assert.equal(values[network], true, 'an explicit dependent field takes precedence')
+  assert.equal(values['task.resource.network.model'], '')
   assert.equal(values['task.resource.vgpu.enabled'], false)
+  assert.deepEqual(JSON.parse(JSON.stringify(values['task.resource.vgpu.models'])), [])
+  assert.equal(runtime.hasAppliedPatch('patch-id'), true)
+  values[gpu] = 'another'
+  subscription()
+  values[gpu] = 'new'
+  assert.equal(
+    runtime.hasAppliedPatch('patch-id'),
+    false,
+    'editing a proven value invalidates its application'
+  )
   assert.equal(runtime.preview(patches).length, 0)
 })
 
@@ -645,3 +669,172 @@ for (const language of ['zhCN', 'enUS', 'ja', 'ko']) {
       assert.ok(instance.exists(key), key)
   })
 }
+
+test('manual and automatic clone preparation require a patch proved on the current form', async () => {
+  const { readAgentSubmission } = await import(
+    `data:text/javascript;base64,${Buffer.from(statusOutput).toString('base64')}`
+  )
+  const { useAgentJobClone } = await loadAgentModule('use-agent-job-clone', {
+    react: { useRef: (current) => ({ current }), useState: () => [undefined, () => {}] },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    sonner: { toast: { info: () => {}, error: (message) => assert.fail(message) } },
+    '@/components/job/new-job-button': {},
+    '@/services/api/vcjob': {},
+    './agent-tool-status': { readAgentSubmission },
+    './form-capabilities': { agentNavigationFormTarget: () => 'job.single' },
+  })
+  const path = '/portal/jobs/new/single-job'
+  const source = 'sg-clone-source'
+  const part = {
+    type: 'tool-navigate_to_page',
+    toolCallId: 'clone',
+    state: 'output-available',
+    input: { path, cloneJobName: source, cloneEdit: true },
+    output: { status: 'accepted' },
+  }
+  const patch = {
+    type: 'tool-propose_form_patch',
+    toolCallId: 'patch',
+    state: 'output-available',
+    input: { sourceToolCallId: part.toolCallId, instanceId: 'prior' },
+    output: { status: 'accepted', application: 'pending' },
+  }
+  const message = { id: 'answer', parts: [part, patch] }
+  const writes = []
+  let proved = false
+  let prepared = 0
+  let retryLoads = 0
+  let loadStatus = 'ready'
+  const runtime = {
+    instanceId: 'current',
+    account: 'public',
+    capability: { id: 'job.single', route: path, schemaVersion: 1 },
+    submission: {
+      sourceJob: source,
+      loadStatus: () => loadStatus,
+      retryLoad: () => retryLoads++,
+      prepare: async () => ({ revision: `rev-${++prepared}`, summary: { name: 'clone' } }),
+      matches: () => true,
+    },
+    hasAppliedPatch: (id) => proved && id === 'patch',
+  }
+  const clone = useAgentJobClone({
+    identity: 'user',
+    messages: [message],
+    scope: () => ({ conversationId: 'test', userId: 1, account: 'public' }),
+    pathname: () => path,
+    form: () => runtime,
+    runAction: (action) => action(),
+    clearPending: () => {},
+    save: async (_messageId, _part, output) => {
+      writes.push(output)
+      return output
+    },
+  })
+  const ensureBlocked = async () => {
+    assert.equal(
+      clone.advance(message, false, () => assert.fail('unexpected application')),
+      false
+    )
+    assert.equal(clone.actions(message.id, part).readiness, 'waiting-edit')
+    await assert.rejects(clone.actions(message.id, part).prepare(), /waitingEdit/)
+  }
+  await ensureBlocked()
+  patch.output.application = 'applied'
+  await ensureBlocked()
+  patch.input.instanceId = runtime.instanceId
+  await ensureBlocked()
+  assert.equal(prepared, 0)
+  loadStatus = 'error'
+  await clone.actions(message.id, part).prepare()
+  assert.equal(retryLoads, 1)
+  assert.equal(prepared, 0)
+  loadStatus = 'ready'
+  proved = true
+  await clone.actions(message.id, part).prepare()
+  assert.equal(writes[0].submission.patchToolCallId, 'patch')
+  assert.equal(writes[0].submission.instanceId, runtime.instanceId)
+  proved = false
+  await clone.actions(message.id, part).prepare(true)
+  assert.equal(writes[1].submission.keepCurrent, true)
+  assert.equal(writes[1].submission.patchToolCallId, undefined)
+})
+
+test('a lost confirmation can be recovered only for the same current draft', async () => {
+  const { readAgentSubmission } = await import(
+    `data:text/javascript;base64,${Buffer.from(statusOutput).toString('base64')}`
+  )
+  for (const changesWhileConfirming of [false, true]) {
+    let draft
+    const { useAgentJobClone } = await loadAgentModule('use-agent-job-clone', {
+      react: {
+        useRef: (current) => ({ current }),
+        useState: () => [
+          draft,
+          (value) => {
+            draft = value
+          },
+        ],
+      },
+      'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+      sonner: { toast: { info: () => {} } },
+      '@/components/job/new-job-button': {},
+      '@/services/api/vcjob': {},
+      './agent-tool-status': { readAgentSubmission },
+      './form-capabilities': { agentNavigationFormTarget: () => 'job.single' },
+    })
+    const path = '/portal/jobs/new/single-job'
+    const source = 'sg-clone-source'
+    const revision = 'prepared-revision'
+    const part = {
+      type: 'tool-navigate_to_page',
+      toolCallId: 'clone',
+      state: 'output-available',
+      input: { path, cloneJobName: source },
+      output: { status: 'accepted' },
+    }
+    const message = { id: 'answer', parts: [part] }
+    let createRequests = 0
+    let currentFormMatches = true
+    const runtime = {
+      instanceId: 'form',
+      account: 'public',
+      capability: { id: 'job.single', route: path, schemaVersion: 1 },
+      submission: {
+        sourceJob: source,
+        loadStatus: () => 'ready',
+        prepare: async () => ({ revision, summary: { name: 'clone' } }),
+        matches: () => currentFormMatches,
+        submit: async (_, confirm) => {
+          const ref = await confirm('verified-digest')
+          assert.equal(ref.revision, revision)
+          createRequests++
+          return { metadata: { name: 'sg-created-job' } }
+        },
+      },
+    }
+    const options = {
+      identity: 'user',
+      messages: [message],
+      scope: () => ({ conversationId: 'chat', account: 'public', userId: 1 }),
+      pathname: () => path,
+      form: () => runtime,
+      runAction: (action) => action(),
+      clearPending: () => {},
+      save: async (_, current, output) => {
+        current.output = output
+        if (output.submission.phase === 'confirmed') {
+          currentFormMatches = !changesWhileConfirming
+          throw new Error('confirmation response did not arrive')
+        }
+        return output
+      },
+      synchronize: async () => [message],
+    }
+    await useAgentJobClone(options).actions('answer', part).prepare()
+    const submit = useAgentJobClone(options).actions('answer', part).submit()
+    if (changesWhileConfirming) await assert.rejects(submit, /formChanged/)
+    else await submit
+    assert.equal(createRequests, changesWhileConfirming ? 0 : 1)
+  }
+})

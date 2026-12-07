@@ -115,9 +115,11 @@ export interface AgentFormRuntime {
   options: () => Record<string, AgentFormOptionSet>
   preview?: (patches: readonly AgentFormPatch[]) => readonly string[]
   submission?: AgentFormSubmissionRuntime
+  hasAppliedPatch: (toolCallId: string) => boolean
   apply: (
     patches: readonly AgentFormPatch[],
-    beforeApply?: (changedPaths: readonly string[]) => Promise<void>
+    beforeApply?: (changedPaths: readonly string[]) => Promise<void>,
+    applicationId?: string
   ) => Promise<string[]>
 }
 

@@ -17,10 +17,15 @@ const agentRequest = <T>(
   method: 'delete' | 'get' | 'post' | 'put',
   url: string,
   identity: AgentIdentity,
-  json?: unknown
+  json?: unknown,
+  timeout?: number
 ) =>
   apiRequest(() =>
-    apiClient[method](`v1/${url}`, { ...identityOptions(identity), json }).json<IResponse<T>>()
+    apiClient[method](`v1/${url}`, {
+      ...identityOptions(identity),
+      json,
+      ...(timeout === undefined ? {} : { timeout }),
+    }).json<IResponse<T>>()
   )
 
 export interface PersonalLLMConfigStatus {
@@ -158,13 +163,15 @@ export interface AgentToolOutputResult extends AgentToolOutputInput {
 export const apiSaveAgentToolOutput = (
   identity: AgentIdentity,
   conversationID: string,
-  input: AgentToolOutputInput
+  input: AgentToolOutputInput,
+  timeout?: number
 ) =>
   agentRequest<AgentToolOutputResult | string>(
     'post',
     `agent/conversations/${conversationID}/tool-output`,
     identity,
-    input
+    input,
+    timeout
   )
 
 export const apiRenameAgentConversation = (
@@ -219,7 +226,7 @@ export interface AdminAgentAuditTool {
   status: AgentToolStatus
   reused?: boolean
   assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
-  submissionStatus?: import('@/components/agent/agent-form-submission').AgentSubmissionPhase
+  submissionStatus?: import('@/components/agent/agent-tool-status').AgentSubmissionPhase
   cloneSourceJobName?: string
   submittedJobName?: string
   submissionErrorCode?: string

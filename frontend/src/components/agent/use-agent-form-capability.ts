@@ -23,7 +23,13 @@ import type {
 import { type Resource, apiResourceList } from '@/services/api/resource'
 import { queryBaseImages } from '@/services/query/image'
 
-import { atomAgentFormRuntime, atomUserContext, atomUserInfo } from '@/utils/store'
+import { gpuDependentDefaults } from '@/utils/form'
+import {
+  atomAgentFormRevision,
+  atomAgentFormRuntime,
+  atomUserContext,
+  atomUserInfo,
+} from '@/utils/store'
 
 import {
   type AgentSubmissionState,
@@ -73,6 +79,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   submitAdapter,
 }: UseAgentFormCapabilityOptions<TValues>) {
   const setRuntime = useSetAtom(atomAgentFormRuntime)
+  const changeRevision = useSetAtom(atomAgentFormRevision)
   const { t } = useTranslation()
   const pathname = useLocation({ select: (location) => location.pathname })
   const account = useAtomValue(atomUserContext)?.queue
@@ -85,6 +92,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   const submitAdapterRef = useRef(submitAdapter)
   submitAdapterRef.current = submitAdapter
   const submissionSource = submitAdapter?.sourceJob
+  const submissionLoadId = submitAdapter?.loadId
   const {
     data: resourceResponse,
     isError: resourceError,
@@ -112,6 +120,19 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   imageErrorRef.current = imageError
 
   useEffect(() => {
+    changeRevision((value) => value + 1)
+  }, [
+    changeRevision,
+    adapter?.optionsLoading,
+    adapter?.optionsError,
+    images,
+    imageError,
+    resourceResponse?.data,
+    resourceError,
+    submitAdapter?.status,
+  ])
+
+  useEffect(() => {
     const allowedFields = new Map(fields.map((field) => [field.path, field]))
     const gpuFields = fields.filter((field) => field.path.endsWith('.resource.gpu.model'))
     const imageFields = fields.filter((field) => field.path.endsWith('.image.imageLink'))
@@ -130,6 +151,9 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         return 'loading'
       return 'ready'
     }
+    let active = true
+    let appliedPatch: { id: string; paths: FieldPath<TValues>[]; values: string } | undefined
+    const readFields = (paths: FieldPath<TValues>[]) => JSON.stringify(form.getValues(paths))
     const runtime: AgentFormRuntime = {
       instanceId: crypto.randomUUID(),
       account,
@@ -150,9 +174,17 @@ export function useAgentFormCapability<TValues extends FieldValues>({
             }
           : undefined,
       })),
-      submission: submissionSource
-        ? bindAgentFormSubmission(form, submissionSource, () => submitAdapterRef.current)
-        : undefined,
+      submission:
+        submissionSource && submissionLoadId
+          ? bindAgentFormSubmission(
+              form,
+              submissionSource,
+              submissionLoadId,
+              () => submitAdapterRef.current
+            )
+          : undefined,
+      hasAppliedPatch: (id) =>
+        active && appliedPatch?.id === id && readFields(appliedPatch.paths) === appliedPatch.values,
       snapshot: () => {
         const values = Object.fromEntries(
           fields
@@ -244,7 +276,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         }
         return options
       },
-      apply: async (patches, beforeApply) => {
+      apply: async (patches, beforeApply, applicationId) => {
         if (
           patches.some((patch) => {
             const field = allowedFields.get(patch.path)
@@ -291,25 +323,41 @@ export function useAgentFormCapability<TValues extends FieldValues>({
         const dependencies = changes.flatMap(({ path, value }) => {
           if (!path.endsWith('.resource.gpu.model') || form.getValues(path) === value) return []
           const resourcePath = path.slice(0, -'.gpu.model'.length)
-          return ['network.enabled', 'network.model', 'vgpu.enabled', 'vgpu.models'].map(
-            (dependency) => `${resourcePath}.${dependency}` as FieldPath<TValues>
-          )
+          return Object.entries(gpuDependentDefaults).map(([field, reset]) => ({
+            path: `${resourcePath}.${field}` as FieldPath<TValues>,
+            value: reset,
+          }))
         })
-        const changedPaths = [...new Set([...dependencies, ...changes.map(({ path }) => path)])]
-        if (changedPaths.length === 0) return []
-        // Persist the confirmation before any values or dependent field state are changed.
+        const updates = new Map(
+          [...dependencies, ...changes].map(({ path, value }) => [path, value])
+        )
+        const changedPaths = [...updates.keys()]
+        if (!changedPaths.length) return []
+        // Consent must be recorded before changing the current form.
+        const before = readFields(changedPaths)
         if (beforeApply) await beforeApply(changedPaths)
-        const setField = (path: FieldPath<TValues>, value: unknown) => {
+        if (
+          !active ||
+          readFields(changedPaths) !== before ||
+          (submissionLoadId && !submitAdapterRef.current?.isReady()) ||
+          submissionLoadId !== submitAdapterRef.current?.loadId
+        ) {
+          throw new Error(t('craterAgent.formChanged'))
+        }
+        const expected = JSON.stringify([...updates.values()])
+        for (const [path, value] of updates) {
           form.setValue(path, value as FieldPathValue<TValues, typeof path>, {
             shouldDirty: true,
             shouldTouch: true,
           })
         }
-        for (const path of dependencies) form.resetField(path)
-        for (const { path, value } of changes) {
-          setField(path, value)
+        const valid = await form.trigger(changedPaths)
+        if (applicationId) {
+          if (!valid || !active || readFields(changedPaths) !== expected) {
+            throw new Error(t('craterAgent.clone.validation'))
+          }
+          appliedPatch = { id: applicationId, paths: changedPaths, values: expected }
         }
-        if (changedPaths.length > 0) await form.trigger([...new Set(changedPaths)])
         return changedPaths
       },
     }
@@ -317,10 +365,17 @@ export function useAgentFormCapability<TValues extends FieldValues>({
       runtime.submission &&
       form.subscribe({
         formState: { values: true },
-        callback: runtime.submission.invalidate,
+        callback: () => {
+          runtime.submission?.invalidate()
+          if (appliedPatch && readFields(appliedPatch.paths) !== appliedPatch.values) {
+            appliedPatch = undefined
+          }
+          changeRevision((value) => value + 1)
+        },
       })
     setRuntime(runtime)
     return () => {
+      active = false
       unsubscribe?.()
       setRuntime((current) => (current === runtime ? undefined : current))
     }
@@ -334,6 +389,8 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     account,
     userId,
     submissionSource,
+    submissionLoadId,
+    changeRevision,
     refetchResources,
     refetchImages,
   ])

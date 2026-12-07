@@ -92,6 +92,7 @@ function navigationHarness(parts, ready = true) {
     needsAgentFormOptions,
     agentNavigationFormTarget,
     identity: 'user',
+    cloneTarget: () => undefined,
     isRecord: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
     formRuntimeRef: { current: undefined },
     actionContextRef: { current: undefined },
@@ -111,6 +112,15 @@ function navigationHarness(parts, ready = true) {
       part.state = 'output-available'
       part.output = output
     },
+  }
+  dependencies.queueFormAction = (messageID, toolCallID, path, capabilityID) => {
+    dependencies.pendingFormActionRef.current = {
+      messageID,
+      toolCallID,
+      path,
+      capabilityID,
+      automatic: true,
+    }
   }
   dependencies.ensureNavigationOrder = panelHandler('ensureNavigationOrder', dependencies)
   return { events, notices, dependencies, navigate: panelHandler('navigateFromTool', dependencies) }
@@ -193,6 +203,13 @@ function pollHarness(status = 'waiting') {
     busy: false,
     messages: [{ id: 'answer', role: 'assistant', parts: [first, second] }],
     interactionLockedRef: { current: false },
+    jobClone: { advance: () => false, actions: () => undefined },
+    liveCloneMessageRef: { current: undefined },
+    cloneTarget: () => undefined,
+    readAgentSubmission: () => undefined,
+    formActionTimer: { current: undefined },
+    checkFormActionRef: { current: () => {} },
+    window: { clearTimeout: () => {}, setTimeout: () => 1 },
     toolExecutingRef: { current: false },
     isAgentNavigationUnfinished,
     isRecord: (value) => typeof value === 'object' && value !== null,
@@ -224,7 +241,7 @@ function pollHarness(status = 'waiting') {
   }
   let assignment
   function visit(node) {
-    if (ts.isBinaryExpression(node) && node.left.getText(panelAST) === 'pollFormActionRef.current')
+    if (ts.isBinaryExpression(node) && node.left.getText(panelAST) === 'checkFormActionRef.current')
       assignment = node.right
     ts.forEachChild(node, visit)
   }
@@ -286,6 +303,15 @@ test('candidate query errors keep a continue entry and do not generate with miss
   h.dependencies.withToolAction = (action) => action()
   h.dependencies.ensureNavigationOrder = () => {}
   h.dependencies.navigate = async () => {}
+  h.dependencies.queueFormAction = (_, toolCallID, path, capabilityID) => {
+    h.dependencies.pendingFormActionRef.current = {
+      messageID: 'answer',
+      toolCallID,
+      path,
+      capabilityID,
+      automatic: true,
+    }
+  }
   const retry = panelHandler('continueFormAction', h.dependencies)
   await retry('answer', h.first)
   assert.equal(refetches, 1)
@@ -332,6 +358,11 @@ test('form application waits for durable confirmation and leaves all values unto
   const apply = panelHandler('applyFormPatch', {
     formRuntime: runtime,
     formRuntimeRef: { current: runtime },
+    messages: [],
+    isRecord: (value) => !!value && typeof value === 'object',
+    currentScope: () => ({ userId: 1, account: queueRef.current, conversationId: 'conversation' }),
+    userIdRef: { current: 1 },
+    activeConversationIDRef: { current: 'conversation' },
     queueRef,
     withToolAction: (action) => action(),
     t: (key) => key,

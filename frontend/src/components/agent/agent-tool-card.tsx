@@ -1,16 +1,4 @@
-import {
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CircleEllipsisIcon,
-  CircleXIcon,
-  ExternalLinkIcon,
-  LoaderCircleIcon,
-  type LucideIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,10 +16,17 @@ import type { AgentIdentity, AgentToolStatus } from '@/services/api/agent'
 
 import { cn } from '@/lib/utils'
 
-import { type PreparedAgentSubmission, readAgentSubmission } from './agent-form-submission'
+import {
+  ConfirmationToolCard,
+  ToolActions,
+  ToolStatusIcon,
+  toolStatusTone,
+} from './agent-action-card'
+import { AgentCloneCard } from './agent-clone-card'
 import { toolDisplayName, toolStatusLabel } from './agent-tool-label'
-import { resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
+import { readAgentSubmission, resolveToolGroupStatus, resolveToolStatus } from './agent-tool-status'
 import { formatAgentFormPatchPreview } from './form-patch-values'
+import type { AgentCloneCardActions } from './use-agent-job-clone'
 
 export interface AgentToolPart {
   type: string
@@ -83,16 +78,6 @@ function acceptedReceipt(type: string) {
   return 'craterAgent.toolAccepted'
 }
 
-export interface AgentCloneCardActions {
-  draft?: PreparedAgentSubmission & { account: string; jobType: string }
-  prepare: () => Promise<void>
-  submit: () => Promise<void>
-  edit: () => void
-  reconcile: () => Promise<void>
-  view: (jobName: string) => void
-  track: (jobName: string) => void
-}
-
 interface AgentToolCardProps {
   identity: AgentIdentity
   part: AgentToolPart
@@ -105,19 +90,6 @@ interface AgentToolCardProps {
   onReject: () => Promise<void>
   onContinue?: () => Promise<void>
   clone?: AgentCloneCardActions
-}
-
-const toolStatusTone: Record<AgentToolStatus, string> = {
-  waiting: 'text-primary',
-  awaitingConfirmation: 'text-primary',
-  skipped: 'text-muted-foreground',
-  success: 'text-emerald-700 dark:text-emerald-300',
-  partial: 'text-amber-700 dark:text-amber-300',
-  error: 'text-destructive',
-  canceled: 'text-muted-foreground',
-  superseded: 'text-muted-foreground',
-  unavailable: 'text-muted-foreground',
-  unknown: 'text-muted-foreground',
 }
 
 export function AgentToolCard({
@@ -140,9 +112,17 @@ export function AgentToolCard({
   const resolved = part.state === 'output-available' || part.state === 'output-error'
   const output = isRecord(part.output) ? part.output : {}
   // A tool error has no user decision to show.
+  const applicationLabel =
+    typeof output.application === 'string'
+      ? t(`craterAgent.formApplication.${output.application}`)
+      : undefined
   const confirmationResult =
     part.state === 'output-available' ? (
-      <ToolResult accepted={output.status === 'accepted'} type={part.type} />
+      <ToolResult
+        accepted={output.status === 'accepted'}
+        type={part.type}
+        label={applicationLabel}
+      />
     ) : null
   const toolName = part.type.replace(/^tool-/, '')
   const title = toolDisplayName(toolName, t)
@@ -169,110 +149,18 @@ export function AgentToolCard({
     const path = typeof input.path === 'string' ? input.path : ''
     const allowed = isAgentNavigationDestination(identity, path)
     if (typeof input.cloneJobName === 'string' && clone) {
-      const receipt = readAgentSubmission(output)
-      const phase = receipt?.phase ?? (output.status === 'rejected' ? 'canceled' : undefined)
-      const draft =
-        phase === 'prepared' && clone.draft?.revision === receipt?.revision
-          ? clone.draft
-          : undefined
-      const uncertain = phase === 'confirmed' || phase === 'submitting' || phase === 'unknown'
-      const activeSubmit = working && (Boolean(draft) || uncertain)
-      const terminal =
-        uncertain || phase === 'submitted' || phase === 'failed' || phase === 'canceled'
-      const jobName = receipt?.jobName ?? ''
       return (
-        <ConfirmationToolCard
-          title={t('craterAgent.clone.title')}
-          status={
-            working
-              ? 'waiting'
-              : phase === 'submitted'
-                ? 'success'
-                : phase === 'failed'
-                  ? 'error'
-                  : phase === 'canceled'
-                    ? 'canceled'
-                    : uncertain
-                      ? 'unavailable'
-                      : 'awaitingConfirmation'
-          }
-          pending={Boolean(draft)}
+        <AgentCloneCard
+          source={input.cloneJobName}
+          output={part.output}
+          actions={clone}
+          status={status}
+          blocked={busy || navigationBlocked || !allowed}
+          working={working}
           errorText={errorText}
-        >
-          <p className="text-sm wrap-anywhere">
-            {t('craterAgent.clone.source', { name: input.cloneJobName })}
-          </p>
-          <p className="text-muted-foreground text-xs">
-            {t(
-              `craterAgent.clone.${activeSubmit ? 'submitting' : uncertain ? 'unknown' : (phase ?? 'preparing')}`
-            )}
-          </p>
-          {draft && <CloneJobConfiguration draft={draft} />}
-          {phase === 'failed' && receipt?.errorCode && (
-            <p className="text-destructive text-xs">
-              {t(`craterAgent.clone.error.${receipt.errorCode}`)}
-            </p>
-          )}
-          {phase === 'submitted' && isAgentJobName(jobName) ? (
-            <>
-              <p className="text-sm font-medium wrap-anywhere">{jobName}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => clone.view(jobName)}
-                >
-                  {t('craterAgent.createdJob.view')}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => clone.track(jobName)}
-                >
-                  {t('craterAgent.followUp.jobStatus')}
-                </Button>
-              </div>
-            </>
-          ) : uncertain ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy || working}
-              onClick={() => void run(clone.reconcile)}
-            >
-              {t('craterAgent.clone.reconcile')}
-            </Button>
-          ) : (
-            !terminal && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {resolved && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || working}
-                    onClick={clone.edit}
-                  >
-                    {t('craterAgent.clone.edit')}
-                  </Button>
-                )}
-                <ToolActions
-                  disabled={busy || working || navigationBlocked}
-                  confirmDisabled={!allowed}
-                  working={working}
-                  confirmIcon={draft ? CheckIcon : undefined}
-                  confirmLabel={t(draft ? 'craterAgent.clone.submit' : 'craterAgent.clone.prepare')}
-                  onConfirm={() => void run(draft ? clone.submit : clone.prepare)}
-                  onReject={() => void run(onReject)}
-                />
-              </div>
-            )
-          )}
-        </ConfirmationToolCard>
+          run={run}
+          cancel={onReject}
+        />
       )
     }
     const assistance =
@@ -496,41 +384,6 @@ export function AgentToolGroup({
   )
 }
 
-function ConfirmationToolCard({
-  title,
-  status,
-  pending,
-  errorText,
-  children,
-}: {
-  title: string
-  status: AgentToolStatus
-  pending: boolean
-  errorText?: string
-  children: React.ReactNode
-}) {
-  const { t } = useTranslation()
-  const statusLabel = pending
-    ? t('craterAgent.toolStatus.awaitingConfirmation')
-    : toolStatusLabel(status, t)
-
-  return (
-    <div className="bg-muted/25 max-w-full min-w-0 rounded-lg border p-3">
-      <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
-        {pending ? (
-          <CircleEllipsisIcon className="text-primary size-4 shrink-0" />
-        ) : (
-          <ToolStatusIcon status={status} />
-        )}
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className={cn('shrink-0', toolStatusTone[status])}>{statusLabel}</span>
-      </div>
-      <div className="text-foreground mt-2.5 space-y-2.5">{children}</div>
-      {errorText && <p className="text-destructive mt-2 text-xs wrap-anywhere">{errorText}</p>}
-    </div>
-  )
-}
-
 function ToolFrame({
   toolName,
   title,
@@ -612,29 +465,6 @@ function ToolFrame({
   )
 }
 
-function ToolStatusIcon({ status }: { status: AgentToolStatus }) {
-  const Icon =
-    status === 'waiting'
-      ? LoaderCircleIcon
-      : status === 'success'
-        ? CheckCircle2Icon
-        : status === 'partial'
-          ? TriangleAlertIcon
-          : status === 'error' || status === 'canceled'
-            ? CircleXIcon
-            : CircleEllipsisIcon
-  return (
-    <Icon
-      aria-hidden="true"
-      className={cn(
-        'size-3.5 shrink-0',
-        toolStatusTone[status],
-        status === 'waiting' && 'motion-safe:animate-spin'
-      )}
-    />
-  )
-}
-
 function ToolDetail({
   label,
   value,
@@ -659,87 +489,21 @@ function ToolDetail({
   )
 }
 
-function ToolActions({
-  disabled,
-  confirmDisabled,
-  working,
-  confirmIcon: ConfirmIcon = ExternalLinkIcon,
-  confirmLabel,
-  onConfirm,
-  onReject,
+function ToolResult({
+  accepted,
+  type,
+  label,
 }: {
-  disabled: boolean
-  confirmDisabled: boolean
-  working: boolean
-  confirmIcon?: LucideIcon
-  confirmLabel: string
-  onConfirm: () => void
-  onReject: () => void
+  accepted: boolean
+  type: string
+  label?: string
 }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex flex-wrap justify-end gap-2">
-      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onReject}>
-        <XIcon />
-        {t('craterAgent.reject')}
-      </Button>
-      <Button type="button" size="sm" disabled={disabled || confirmDisabled} onClick={onConfirm}>
-        {working ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <ConfirmIcon />}
-        {confirmLabel}
-      </Button>
-    </div>
-  )
-}
-
-function ToolResult({ accepted, type }: { accepted: boolean; type: string }) {
   const { t } = useTranslation()
   return (
     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
       {accepted ? <CheckIcon className="text-success size-4" /> : <XIcon className="size-4" />}
-      {accepted ? t(acceptedReceipt(type)) : t('craterAgent.toolRejected')}
+      {label ?? (accepted ? t(acceptedReceipt(type)) : t('craterAgent.toolRejected'))}
     </p>
-  )
-}
-
-function CloneJobConfiguration({
-  draft,
-}: {
-  draft: PreparedAgentSubmission & { account: string; jobType: string }
-}) {
-  const { t } = useTranslation()
-  return (
-    <div className="bg-muted/40 space-y-2 rounded-md border p-2.5 text-xs wrap-anywhere">
-      <p className="text-foreground text-sm font-medium">{draft.summary.name}</p>
-      <p className="text-muted-foreground">
-        {draft.jobType} · {t('craterAgent.clone.account', { account: draft.account })}
-      </p>
-      <ul className="divide-y">
-        {draft.summary.tasks.map((task, index) => (
-          <li key={index} className="space-y-1 py-1.5">
-            <p className="font-medium">
-              {t('craterAgent.clone.task', { name: task.name, count: task.replicas })}
-            </p>
-            <p>{task.image}</p>
-            <p>
-              {task.cpu} CPU · {task.memory} GiB · GPU {task.gpu.count}
-              {task.gpu.count > 0 && task.gpu.model ? ` (${task.gpu.model})` : ''}
-              {task.vgpu?.map(({ label, value }) => ` · ${value} ${label}`)}
-            </p>
-            {task.hasCommand && (
-              <p className="text-muted-foreground">
-                {t('craterAgent.clone.commandConfigured')}
-                {task.shell ? ` · ${task.shell}` : ''}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
-      {draft.summary.mounts.length > 0 && (
-        <p className="text-muted-foreground">
-          {t('craterAgent.clone.mounts', { mounts: draft.summary.mounts.join(', ') })}
-        </p>
-      )}
-    </div>
   )
 }
 
