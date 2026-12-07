@@ -178,6 +178,6 @@ func newAgentAuditPostgresDB(t testing.TB) (db *gorm.DB, schema string) {
 		}
 	})
 	mustAgentTestNoError(t, db.Exec("SET search_path TO "+schema).Error)
-	mustAgentTestNoError(t, db.AutoMigrate(&model.AgentConversation{}, &model.AgentRun{}, &model.AgentMessage{}))
+	mustAgentTestNoError(t, db.AutoMigrate(&model.AgentConversation{}, &model.AgentRun{}, &model.AgentMessage{}, &model.Account{}))
 	return db, schema
 }

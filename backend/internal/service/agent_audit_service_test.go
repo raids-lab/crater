@@ -8,9 +8,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
 )
+
+func newAgentAuditTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := newAgentConversationTestDB(t)
+	mustAgentTestNoError(t, db.AutoMigrate(&model.Account{}))
+	return db
+}
 
 func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 	t.Parallel()
@@ -26,7 +34,12 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 		{"type":"tool-list_models","state":"output-available","output":{"executionStatus":"reused","dataAvailability":"complete"}},
 		{"type":"tool-list_datasets","state":"output-available","output":{"executionStatus":"reused","dataAvailability":"unavailable"}},
 		{"type":"tool-list_nodes","state":"output-available","output":[]},
-		{"type":"tool-get_node_capacity","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"test-secret"}}
+		{"type":"tool-get_node_capacity","state":"output-available","output":{"executionStatus":"executed","dataAvailability":"test-secret"}},
+		{"type":"tool-get_job_diagnostic_snapshots","state":"output-available","output":{"status":"partial-error","succeeded":1,"failed":1}},
+		{"type":"tool-get_job_diagnostic_snapshots","state":"output-available","output":{"status":"partial-error","succeeded":0,"failed":2}},
+		{"type":"tool-list_nodes","state":"output-available"},
+		{"type":"tool-list_nodes","state":"output-available","output":null},
+		{"type":"tool-list_nodes","state":"output-available","output":{"truncated":true,"notice":"test-secret"}}
 	]`)}
 	audit := summarizeAuditMessage(&message, nil, nil, nil, nil)
 	want := []AdminAgentAuditTool{
@@ -41,6 +54,11 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 		{Name: "list_datasets", Status: "unavailable", Reused: true},
 		{Name: "list_nodes", Status: "success"},
 		{Name: "get_node_capacity", Status: auditUnknown},
+		{Name: "get_job_diagnostic_snapshots", Status: "partial"},
+		{Name: "get_job_diagnostic_snapshots", Status: auditToolError},
+		{Name: "list_nodes", Status: "unavailable"},
+		{Name: "list_nodes", Status: "unavailable"},
+		{Name: "list_nodes", Status: "unavailable"},
 	}
 	mustAgentTestLength(t, len(audit.Tools), len(want))
 	for i := range want {
@@ -55,22 +73,30 @@ func TestAdminAgentAuditMeasuresEvidenceRatherThanSDKOutputState(t *testing.T) {
 
 func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 	t.Parallel()
-	db := newAgentConversationTestDB(t)
+	db := newAgentAuditTestDB(t)
 	s := NewAgentConversationService(db)
 	ctx := context.Background()
 	now := time.Now().Truncate(time.Millisecond)
 	conversationID, otherID := uuid.NewString(), uuid.NewString()
+	accounts := []model.Account{
+		{Name: "first-account", Nickname: "First account", Space: "/first"},
+		{Name: "second-account", Nickname: "Second account", Space: "/second"},
+		{Name: "deleted-account", Nickname: "Deleted account", Space: "/deleted"},
+	}
+	mustAgentTestNoError(t, db.Create(&accounts).Error)
+	mustAgentTestNoError(t, db.Delete(&accounts[2]).Error)
 	mustAgentTestNoError(t, db.Create(&[]model.AgentConversation{
 		{ID: conversationID, UserID: 1, IdentityScope: string(AgentIdentityUser)},
 		{ID: otherID, UserID: 2, IdentityScope: string(AgentIdentityUser)},
 	}).Error)
 	runs := []model.AgentRun{
 		{ID: "failed", ConversationID: conversationID, TriggerMessageID: "question", Status: AgentRunStatusFailed,
-			StartedAt: now, FinishedAt: &now, ErrorMessage: "context deadline exceeded for https://runtime.internal.invalid Bearer test-secret"},
+			AccountID: accounts[0].ID, StartedAt: now, FinishedAt: &now,
+			ErrorMessage: "context deadline exceeded for https://runtime.internal.invalid Bearer test-secret"},
 		{ID: "completed", ConversationID: conversationID, TriggerMessageID: "question", Status: AgentRunStatusCompleted,
-			StartedAt: now.Add(time.Second), Context: []byte(`{"internal":"test-secret"}`)},
+			AccountID: accounts[1].ID, StartedAt: now.Add(time.Second), Context: []byte(`{"internal":"test-secret"}`)},
 		{ID: "canceled", ConversationID: conversationID, TriggerMessageID: "old-question", Status: AgentRunStatusCanceled,
-			StartedAt: now.Add(2 * time.Second), ErrorMessage: "test-secret"},
+			AccountID: accounts[2].ID, StartedAt: now.Add(2 * time.Second), ErrorMessage: "test-secret"},
 		{ID: "running", ConversationID: conversationID, TriggerMessageID: "next-question", Status: AgentRunStatusRunning,
 			StartedAt: now.Add(3 * time.Second)},
 		{ID: "other", ConversationID: otherID, TriggerMessageID: "question", Status: AgentRunStatusFailed, StartedAt: now},
@@ -91,6 +117,8 @@ func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 		{ID: "legacy", ConversationID: conversationID, Sequence: 4, Role: agentRoleAssistant,
 			Parts: []byte(`[{"type":"tool-navigate_to_page","state":"input-available"},{"type":"text","text":"历史消息"}]`)},
 		{ID: "next-question", ConversationID: conversationID, Sequence: 5, Role: agentRoleUser, Parts: []byte(`[]`)},
+		{ID: "legacy-internal-message", ConversationID: conversationID, Sequence: 6, Role: "system",
+			Parts: []byte(`[{"type":"text","text":"internal-system-instruction"}]`)},
 		{ID: "other-message", ConversationID: otherID, Sequence: 1, Role: agentRoleAssistant,
 			Parts: []byte(`[{"type":"text","text":"other-conversation-data"}]`)},
 	}).Error)
@@ -100,6 +128,7 @@ func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 	mustAgentTestLength(t, len(detail.Runs), 4)
 	mustAgentTestLength(t, len(detail.Messages), 4)
 	mustAgentTestEqual(t, detail.Runs[0].Status, AgentRunStatusFailed)
+	mustAgentTestEqual(t, detail.Runs[0].AccountNickname, accounts[0].Nickname)
 	mustAgentTestEqual(t, detail.Runs[0].FailureReason, "timeout")
 	if run := detail.Runs[0]; run.StartedAt != now.UnixMilli() || run.FinishedAt == nil || *run.FinishedAt != now.UnixMilli() {
 		t.Fatalf("failed run lost its timestamps: %+v", run)
@@ -107,19 +136,31 @@ func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 	mustAgentTestLength(t, len(detail.Runs[0].Tools), 0)
 	mustAgentTestEqual(t, detail.Runs[0].TriggerMessageID, detail.Runs[1].TriggerMessageID)
 	mustAgentTestEqual(t, detail.Runs[1].Status, AgentRunStatusCompleted)
+	mustAgentTestEqual(t, detail.Runs[1].AccountName, accounts[1].Name)
 	mustAgentTestLength(t, len(detail.Runs[1].Tools), 3)
 	assertAdminAuditTool(t, detail.Runs[1].Tools[0], AdminAgentAuditTool{Name: "list_nodes", Status: "success"})
 	assertAdminAuditTool(t, detail.Runs[1].Tools[1], AdminAgentAuditTool{Name: "get_cluster_capacity", Status: auditToolError})
 	assertAdminAuditTool(t, detail.Runs[1].Tools[2], AdminAgentAuditTool{Name: "unknown", Status: auditToolError})
 	mustAgentTestEqual(t, detail.Runs[2].Status, AgentRunStatusCanceled)
 	mustAgentTestEqual(t, detail.Runs[2].TriggerMessageID, "old-question")
+	mustAgentTestEqual(t, detail.Runs[2].AccountName, "")
 	mustAgentTestEqual(t, detail.Runs[2].FailureReason, "")
 	mustAgentTestEqual(t, detail.Runs[3].Status, AgentRunStatusRunning)
+	for index, want := range []uint{accounts[0].ID, accounts[1].ID, accounts[2].ID, 0} {
+		if got := detail.Runs[index].AccountID; got != want {
+			t.Errorf("run %d account ID = %d, want %d", index, got, want)
+		}
+	}
+	if !detail.Runs[2].Superseded {
+		t.Error("execution triggered by an edited question was not marked superseded")
+	}
 	if detail.Runs[3].FinishedAt != nil {
 		t.Fatalf("running execution has finish time: %+v", detail.Runs[3])
 	}
 	mustAgentTestEqual(t, detail.Messages[1].Text, "查询完成。")
+	mustAgentTestEqual(t, detail.Messages[1].RunID, detail.Runs[1].ID)
 	mustAgentTestEqual(t, detail.Messages[2].Text, "历史消息")
+	mustAgentTestEqual(t, detail.Messages[2].RunID, "")
 	mustAgentTestLength(t, len(detail.Messages[2].Tools), 1)
 	assertAdminAuditTool(t, detail.Messages[2].Tools[0], AdminAgentAuditTool{Name: "navigate_to_page", Status: "awaitingConfirmation"})
 
@@ -127,6 +168,7 @@ func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 	mustAgentTestNoError(t, err)
 	for _, unwanted := range []string{
 		"runtime.internal.invalid", "test-secret", "private-tool-name", "superseded-text", "other-conversation-data",
+		"internal-system-instruction",
 	} {
 		if strings.Contains(string(body), unwanted) {
 			t.Errorf("audit response leaked %q", unwanted)
@@ -140,9 +182,9 @@ func TestAdminAgentAuditPreservesRunsAndRedactsDiagnostics(t *testing.T) {
 
 func TestAdminAgentAuditLeavesLegacyProposalsUnattributed(t *testing.T) {
 	t.Parallel()
-	runs := []model.AgentRun{
-		{ID: "chat", Status: AgentRunStatusCompleted, TriggerMessageID: "question"},
-		{ID: "retry", Status: AgentRunStatusCompleted, TriggerMessageID: "answer", TriggerToolCallID: "navigate"},
+	runs := []auditRunRecord{
+		{AgentRun: model.AgentRun{ID: "chat", Status: AgentRunStatusCompleted, TriggerMessageID: "question"}},
+		{AgentRun: model.AgentRun{ID: "retry", Status: AgentRunStatusCompleted, TriggerMessageID: "answer", TriggerToolCallID: "navigate"}},
 	}
 	now := time.Now()
 	messages := []model.AgentMessage{
@@ -179,7 +221,8 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 		{name: "replaced", expectedState: auditToolSuperseded, reopen: true},
 	} {
 		t.Run(priorProposal.name, func(t *testing.T) {
-			s, id, scope := newAgentActionFixture(t)
+			s := NewAgentConversationService(newAgentAuditTestDB(t))
+			id, scope := prepareAgentActionFixture(t, s)
 			ctx := t.Context()
 			answer := saveAgentActionTest(t, s, id, "first", scope,
 				`{"status":"accepted","path":"/portal/jobs/new/jupyter-job","assistanceStatus":"options-error"}`)
@@ -232,7 +275,7 @@ func TestAdminAgentAuditKeepsProposalRunsAcrossRetries(t *testing.T) {
 
 func TestAdminAgentAuditFormPreparationRetries(t *testing.T) {
 	testAdminAgentAuditFormPreparationRetries(t, func(t *testing.T) *AgentConversationService {
-		return NewAgentConversationService(newAgentConversationTestDB(t))
+		return NewAgentConversationService(newAgentAuditTestDB(t))
 	})
 }
 
@@ -324,12 +367,12 @@ func TestAdminAgentAuditPreRunAssistanceUsesAllowlistAndTrigger(t *testing.T) {
 			assistForm: true, triggerMessage: "answer", triggerTool: "navigate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			runs := []model.AgentRun{{ID: "chat", Status: AgentRunStatusCompleted, TriggerMessageID: "question"}}
+			runs := []auditRunRecord{{AgentRun: model.AgentRun{ID: "chat", Status: AgentRunStatusCompleted, TriggerMessageID: "question"}}}
 			if tc.triggerTool != "" {
-				runs = append(runs, model.AgentRun{
+				runs = append(runs, auditRunRecord{AgentRun: model.AgentRun{
 					ID: "continuation", Status: AgentRunStatusCompleted,
 					TriggerMessageID: tc.triggerMessage, TriggerToolCallID: tc.triggerTool,
-				})
+				}})
 			}
 			parts, err := json.Marshal([]map[string]any{{
 				"type": agentToolNavigate, "toolCallId": "navigate", "state": agentToolStateAvailable,
@@ -410,7 +453,7 @@ func assertAuditNavigationSucceeded(t *testing.T, run *AdminAgentAuditRun, assis
 
 func TestAdminAgentAuditShowsOverdueRunWithoutCompletingIt(t *testing.T) {
 	t.Parallel()
-	db := newAgentConversationTestDB(t)
+	db := newAgentAuditTestDB(t)
 	s := NewAgentConversationService(db)
 	ctx := t.Context()
 	id := uuid.NewString()

@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next'
 
+import type { AgentToolStatus } from '@/services/api/agent'
+
 const toolNameKeys: Record<string, string> = {
   list_jobs: 'craterAgent.toolName.listJobs',
   get_job_diagnostic_snapshot: 'craterAgent.toolName.jobDiagnostic',
@@ -51,6 +53,13 @@ const toolNameKeys: Record<string, string> = {
 }
 
 export function toolDisplayName(toolName: string, t: TFunction) {
-  const key = toolNameKeys[toolName]
-  return key ? t(key, { defaultValue: toolName }) : toolName
+  const key = Object.prototype.hasOwnProperty.call(toolNameKeys, toolName)
+    ? toolNameKeys[toolName]
+    : undefined
+  return t(key ?? 'craterAgent.toolName.unknown')
+}
+
+export function toolStatusLabel(status: AgentToolStatus, t: TFunction, reused = false) {
+  const label = t(`craterAgent.toolStatus.${status}`)
+  return reused ? `${t('craterAgent.toolStatus.reused')} · ${label}` : label
 }

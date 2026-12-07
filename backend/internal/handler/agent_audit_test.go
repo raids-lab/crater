@@ -30,7 +30,7 @@ func TestAdminAgentAuditRequiresPlatformAdministrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	if err := db.AutoMigrate(&model.AgentConversation{}, &model.AgentRun{}, &model.AgentMessage{}); err != nil {
+	if err := db.AutoMigrate(&model.AgentConversation{}, &model.AgentRun{}, &model.AgentMessage{}, &model.Account{}); err != nil {
 		t.Fatal(err)
 	}
 	conversation := model.AgentConversation{ID: uuid.NewString(), UserID: 2, IdentityScope: string(service.AgentIdentityUser)}
@@ -67,6 +67,12 @@ func TestAdminAgentAuditRequiresPlatformAdministrator(t *testing.T) {
 				var detail resputil.Response[service.AdminAgentAuditDetail]
 				if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || detail.Data.Messages == nil || detail.Data.Runs == nil {
 					t.Fatalf("expected empty audit arrays, got %s: %v", response.Body.String(), err)
+				}
+				legacyResponse := httptest.NewRecorder()
+				legacyPath := tc.prefix + "/conversations/" + conversation.ID + "/messages"
+				router.ServeHTTP(legacyResponse, httptest.NewRequest(http.MethodGet, legacyPath, http.NoBody))
+				if legacyResponse.Code != http.StatusNotFound {
+					t.Fatalf("raw admin message route returned HTTP %d, want 404", legacyResponse.Code)
 				}
 			}
 		})

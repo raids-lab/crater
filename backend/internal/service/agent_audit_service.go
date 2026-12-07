@@ -18,6 +18,7 @@ const (
 	auditToolError      = "error"
 	auditToolSuperseded = "superseded"
 	auditRunUnconfirmed = "unconfirmed"
+	auditUnavailable    = "unavailable"
 )
 
 type AdminAgentAuditDetail struct {
@@ -31,6 +32,7 @@ type AdminAgentAuditMessage struct {
 	ID    string                `json:"id"`
 	Role  string                `json:"role"`
 	Text  string                `json:"text"`
+	RunID string                `json:"runId,omitempty"`
 	Tools []AdminAgentAuditTool `json:"tools,omitempty"`
 }
 
@@ -38,8 +40,12 @@ type AdminAgentAuditRun struct {
 	ID               string                `json:"id"`
 	TriggerMessageID string                `json:"triggerMessageId"`
 	FormAssistance   bool                  `json:"formAssistance,omitempty"`
+	Superseded       bool                  `json:"superseded,omitempty"`
+	AccountID        uint                  `json:"accountId,omitempty"`
+	AccountName      string                `json:"accountName,omitempty"`
+	AccountNickname  string                `json:"accountNickname,omitempty"`
 	Status           string                `json:"status"`
-	StartedAt        int64                 `json:"startedAt"`
+	StartedAt        int64                 `json:"startedAt,omitempty"`
 	FinishedAt       *int64                `json:"finishedAt,omitempty"`
 	FailureReason    string                `json:"failureReason,omitempty"`
 	Tools            []AdminAgentAuditTool `json:"tools,omitempty"`
@@ -66,15 +72,18 @@ type auditMessagePart struct {
 // auditToolOutput reads only status fields from object results.
 type auditToolOutput struct {
 	Status                string `json:"status"`
+	Succeeded             int    `json:"succeeded"`
 	AssistanceStatus      string `json:"assistanceStatus"`
 	PreparationAfterRunID string `json:"preparationAfterRunId"`
 	ExecutionStatus       string `json:"executionStatus"`
 	DataAvailability      string `json:"dataAvailability"`
+	Truncated             bool   `json:"truncated"`
+	hasResult             bool
 }
 
 func (output *auditToolOutput) UnmarshalJSON(raw []byte) error {
 	type fields auditToolOutput
-	*output = auditToolOutput{}
+	*output = auditToolOutput{hasResult: string(raw) != "null"}
 	if len(raw) > 0 && raw[0] == '{' {
 		_ = json.Unmarshal(raw, (*fields)(output))
 	}
@@ -86,23 +95,31 @@ type auditActionKey struct {
 	toolCallID string
 }
 
+type auditRunRecord struct {
+	model.AgentRun
+	AccountName     string
+	AccountNickname string
+}
+
 func (s *AgentConversationService) GetAuditForAdmin(ctx context.Context, conversationID string) (*AdminAgentAuditDetail, error) {
-	var runs []model.AgentRun
+	var runs []auditRunRecord
 	var messages []model.AgentMessage
 	// A completion changes the message and run together. Read both from one snapshot.
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := ensureAdminAgentConversation(tx, conversationID); err != nil {
 			return err
 		}
-		if err := tx.Select(
-			"id", "trigger_message_id", "trigger_tool_call_id", "status", "started_at", "finished_at", "error_message",
-		).
-			Where("conversation_id = ?", conversationID).Order("started_at ASC, id ASC").Find(&runs).Error; err != nil {
+		if err := tx.Model(&model.AgentRun{}).Select(
+			"agent_runs.id", "trigger_message_id", "trigger_tool_call_id", "status", "started_at", "finished_at",
+			"error_message", "account_id", "accounts.name AS account_name", "accounts.nickname AS account_nickname",
+		).Joins("LEFT JOIN accounts ON accounts.id = agent_runs.account_id AND accounts.deleted_at IS NULL").
+			Where("conversation_id = ?", conversationID).Order("started_at ASC, agent_runs.id ASC").Find(&runs).Error; err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent runs")
 		}
 		// Keep tool results for replaced turns, while the transcript remains the active branch.
 		if err := tx.Select("id", "run_id", "role", "parts", "superseded_at").
-			Where("conversation_id = ?", conversationID).Order("sequence ASC").Find(&messages).Error; err != nil {
+			Where("conversation_id = ? AND role IN ?", conversationID, []string{agentRoleUser, agentRoleAssistant}).
+			Order("sequence ASC").Find(&messages).Error; err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent audit messages")
 		}
 		return nil
@@ -113,23 +130,36 @@ func (s *AgentConversationService) GetAuditForAdmin(ctx context.Context, convers
 	return buildAdminAgentAudit(runs, messages, time.Now()), nil
 }
 
-func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, now time.Time) *AdminAgentAuditDetail {
+func buildAdminAgentAudit(runs []auditRunRecord, messages []model.AgentMessage, now time.Time) *AdminAgentAuditDetail {
 	detail := &AdminAgentAuditDetail{
 		Runs:     make([]AdminAgentAuditRun, len(runs)),
 		Messages: make([]AdminAgentAuditMessage, 0, len(messages)),
 	}
 	runIndexes := make(map[string]int, len(runs))
 	actionRuns := make(map[auditActionKey]*model.AgentRun)
+	superseded := make(map[string]bool)
+	for index := range messages {
+		if messages[index].SupersededAt != nil {
+			superseded[messages[index].ID] = true
+		}
+	}
 	for index := range runs {
-		run := &runs[index]
+		record := &runs[index]
+		run := &record.AgentRun
 		auditRun := AdminAgentAuditRun{
 			ID:               run.ID,
 			TriggerMessageID: run.TriggerMessageID,
 			FormAssistance:   run.TriggerToolCallID != "",
+			Superseded:       superseded[run.TriggerMessageID],
+			AccountID:        run.AccountID,
+			AccountName:      record.AccountName,
+			AccountNickname:  record.AccountNickname,
 			Status:           auditRunStatus(run, now),
-			StartedAt:        run.StartedAt.UnixMilli(),
 		}
-		if run.FinishedAt != nil {
+		if !run.StartedAt.IsZero() {
+			auditRun.StartedAt = run.StartedAt.UnixMilli()
+		}
+		if run.FinishedAt != nil && !run.FinishedAt.IsZero() {
 			finishedAt := run.FinishedAt.UnixMilli()
 			auditRun.FinishedAt = &finishedAt
 		}
@@ -159,10 +189,15 @@ func buildAdminAgentAudit(runs []model.AgentRun, messages []model.AgentMessage, 
 }
 
 func summarizeAuditMessage(
-	message *model.AgentMessage, runs []model.AgentRun, auditRuns []AdminAgentAuditRun,
+	message *model.AgentMessage, runs []auditRunRecord, auditRuns []AdminAgentAuditRun,
 	runIndexes map[string]int, actionRuns map[auditActionKey]*model.AgentRun,
 ) AdminAgentAuditMessage {
 	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role}
+	if message.Role == agentRoleAssistant && message.RunID != nil {
+		if _, ok := runIndexes[*message.RunID]; ok {
+			auditMessage.RunID = *message.RunID
+		}
+	}
 	var parts []auditMessagePart
 	_ = json.Unmarshal(message.Parts, &parts)
 	var text strings.Builder
@@ -213,7 +248,7 @@ func auditFormAssistanceStatus(part *auditMessagePart, messageID string, actionR
 }
 
 func auditToolRunIndex(
-	part *auditMessagePart, message *model.AgentMessage, runs []model.AgentRun, runIndexes map[string]int,
+	part *auditMessagePart, message *model.AgentMessage, runs []auditRunRecord, runIndexes map[string]int,
 ) (int, bool) {
 	if part.Kind == agentToolFormPatch {
 		var input *agentActionInput
@@ -240,7 +275,7 @@ func auditToolRunIndex(
 func auditRunStatus(run *model.AgentRun, now time.Time) string {
 	switch run.Status {
 	case AgentRunStatusRunning:
-		if run.StartedAt.Before(now.Add(-agentContextLifetime)) {
+		if !run.StartedAt.IsZero() && run.StartedAt.Before(now.Add(-agentContextLifetime)) {
 			return auditRunUnconfirmed
 		}
 		return AgentRunStatusRunning
@@ -264,7 +299,7 @@ func auditFailureReason(errorMessage string) string {
 	case strings.Contains(text, "回答保存失败"), strings.Contains(text, "failed to save agent response"):
 		return "saveFailed"
 	case strings.Contains(text, "ai 服务或平台数据暂不可用"), strings.Contains(text, "failed to request agent runtime"):
-		return "unavailable"
+		return auditUnavailable
 	default:
 		return auditUnknown
 	}
@@ -292,13 +327,10 @@ func auditToolName(kind string) string {
 }
 
 func auditToolStatus(kind, state string, output *auditToolOutput) string {
-	outputStatus := output.Status
 	switch {
-	case state == agentToolStateError, outputStatus == auditToolError, outputStatus == "partial-error":
+	case state == agentToolStateError:
 		return auditToolError
-	case outputStatus == auditToolSuperseded:
-		return auditToolSuperseded
-	case state == "output-denied", outputStatus == agentActionRejected:
+	case state == "output-denied":
 		return AgentRunStatusCanceled
 	case state == "approval-requested", state == agentToolStatePending &&
 		(kind == agentToolNavigate || kind == agentToolNavigateJob || kind == agentToolFormPatch):
@@ -313,6 +345,20 @@ func auditToolStatus(kind, state string, output *auditToolOutput) string {
 }
 
 func auditAvailableToolStatus(output *auditToolOutput) string {
+	switch output.Status {
+	case auditToolError:
+		return auditToolError
+	case "partial-error":
+		// The diagnostic batch can report partial-error even when every job failed.
+		if output.Succeeded > 0 {
+			return "partial"
+		}
+		return auditToolError
+	case auditToolSuperseded:
+		return auditToolSuperseded
+	case agentActionRejected:
+		return AgentRunStatusCanceled
+	}
 	switch output.ExecutionStatus {
 	case "failed":
 		return auditToolError
@@ -325,10 +371,13 @@ func auditAvailableToolStatus(output *auditToolOutput) string {
 	switch output.DataAvailability {
 	case "complete":
 		return "success"
-	case "partial", "unavailable":
+	case "partial", auditUnavailable:
 		return output.DataAvailability
 	case "":
 		if output.ExecutionStatus == "" {
+			if !output.hasResult || output.Truncated {
+				return auditUnavailable
+			}
 			return "success" // Legacy tools and confirmed actions have no execution envelope.
 		}
 	}

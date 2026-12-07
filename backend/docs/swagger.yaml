@@ -2254,6 +2254,8 @@ definitions:
         type: string
       role:
         type: string
+      runId:
+        type: string
       text:
         type: string
       tools:
@@ -2263,6 +2265,12 @@ definitions:
     type: object
   github_com_raids-lab_crater_internal_service.AdminAgentAuditRun:
     properties:
+      accountId:
+        type: integer
+      accountName:
+        type: string
+      accountNickname:
+        type: string
       failureReason:
         type: string
       finishedAt:
@@ -2275,6 +2283,8 @@ definitions:
         type: integer
       status:
         type: string
+      superseded:
+        type: boolean
       tools:
         items:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AdminAgentAuditTool'
@@ -7021,28 +7031,6 @@ paths:
       summary: Get Agent conversation execution audit as an administrator
       tags:
       - Agent Admin
-  /v1/admin/agent/conversations/{id}/messages:
-    get:
-      description: Legacy platform-admin access to active messages with full parts.
-        The audit UI uses /audit.
-      parameters:
-      - description: Conversation ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_AgentUIMessage'
-      security:
-      - Bearer: []
-      summary: Get Agent conversation messages as an administrator
-      tags:
-      - Agent Admin
   /v1/admin/agent/subjects:
     get:
       parameters:
@@ -11729,7 +11717,8 @@ paths:
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "409":
-          description: Dataset registration conflicts with storage reclaim or a concurrent update
+          description: Dataset registration conflicts with storage reclaim or a concurrent
+            update
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":

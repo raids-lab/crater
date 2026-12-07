@@ -367,16 +367,6 @@ func (s *AgentConversationService) GetMessages(
 	return activeAgentHistory(ctx, s.db, conversationID)
 }
 
-func (s *AgentConversationService) GetMessagesForAdmin(
-	ctx context.Context,
-	conversationID string,
-) ([]AgentUIMessage, error) {
-	if err := ensureAdminAgentConversation(s.db.WithContext(ctx), conversationID); err != nil {
-		return nil, err
-	}
-	return activeAgentHistory(ctx, s.db, conversationID)
-}
-
 func ensureAdminAgentConversation(db *gorm.DB, conversationID string) error {
 	if err := validateConversationID(conversationID); err != nil {
 		return err

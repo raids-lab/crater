@@ -1246,40 +1246,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/admin/agent/conversations/{id}/messages": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "description": "Legacy platform-admin access to active messages with full parts. The audit UI uses /audit.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Agent Admin"
-                ],
-                "summary": "Get Agent conversation messages as an administrator",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Conversation ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_AgentUIMessage"
-                        }
-                    }
-                }
-            }
-        },
         "/v1/admin/agent/subjects": {
             "get": {
                 "security": [
@@ -17698,6 +17664,9 @@ const docTemplate = `{
                 "role": {
                     "type": "string"
                 },
+                "runId": {
+                    "type": "string"
+                },
                 "text": {
                     "type": "string"
                 },
@@ -17712,6 +17681,15 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AdminAgentAuditRun": {
             "type": "object",
             "properties": {
+                "accountId": {
+                    "type": "integer"
+                },
+                "accountName": {
+                    "type": "string"
+                },
+                "accountNickname": {
+                    "type": "string"
+                },
                 "failureReason": {
                     "type": "string"
                 },
@@ -17729,6 +17707,9 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "superseded": {
+                    "type": "boolean"
                 },
                 "tools": {
                     "type": "array",
