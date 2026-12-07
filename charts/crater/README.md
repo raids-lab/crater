@@ -16,6 +16,16 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 * <https://github.com/raids-lab/crater/tree/main/charts/crater>
 
+## Device Observer
+
+The optional `crater-device-observer` DaemonSet provides accelerator identities,
+health evidence and occupancy from kubelet, containers and host processes.
+`deviceObserver.enabled` also enables device reads in the main backend; namespaced
+Observer resources use the release namespace. Reservation control is a separate
+opt-in and creates holder Pods in that namespace. See the
+[administrator guide](https://raids-lab.github.io/crater/en/docs/latest/admin/deployment/device-observer)
+for prerequisites, permissions, verification and removal.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -179,6 +189,21 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | dbBackup.schedule | string | `"0 2 * * *"` | Cron schedule for running the backup job Default: runs daily at 02:00 AM (Shanghai time) |
 | dbBackup.successfulJobsHistoryLimit | int | `3` | Number of successful jobs to retain in history |
 | dbBackup.timeZone | string | `"Asia/Shanghai"` | Time zone used for cron scheduling |
+| deviceObserver.enabled | bool | `false` | Deploy the Observer and enable the main backend's device API reader |
+| deviceObserver.image.repository | string | `"ghcr.io/raids-lab/crater-device-observer"` | Observer image repository; use an already published image matching the source version |
+| deviceObserver.image.tag | string | `"v1.3.2"` | Observer version, independent of the shared Chart version |
+| deviceObserver.image.pullPolicy | string | `"IfNotPresent"` | Observer image pull policy |
+| deviceObserver.interval | string | `"30s"` | Full observation and health collection interval |
+| deviceObserver.reservations.enabled | bool | `false` | Enable external occupancy and supported fault reservations; adds Pod write and Node patch RBAC |
+| deviceObserver.reservations.image | string | `"registry.aliyuncs.com/google_containers/pause:3.10"` | Public holder image, pre-cached using `/pause -v` |
+| deviceObserver.reservations.interval | string | `"2s"` | Reservation reconciliation interval |
+| deviceObserver.reservations.settle | string | `"5s"` | Stable allocation window before acquiring holders |
+| deviceObserver.reservations.timeout | string | `"2m"` | Maximum reservation batch duration before cleanup and explicit retry |
+| deviceObserver.exporters | object | `{}` | Per-vendor exporter discovery overrides |
+| deviceObserver.nodeSelector | object | `{"kubernetes.io/os":"linux"}` | Select nodes for the DaemonSet |
+| deviceObserver.affinity | object | `{}` | Additional DaemonSet node affinity |
+| deviceObserver.tolerations | list | `[]` | Tolerations for custom node taints; the reservation taint is added automatically |
+| deviceObserver.resources | object | `{"requests":{"cpu":"20m","memory":"32Mi"},"limits":{"cpu":"200m","memory":"128Mi"}}` | Observer resource requests and limits |
 | firstUser | object | `{"password":"Masked@Password","username":"crater-admin"}` | First user configuration When connecting to the database for the first time, creates the first user account with administrator privileges |
 | firstUser.password | string | `"Masked@Password"` | Password for the first administrator user (Please reset this password, can not be only number) |
 | firstUser.username | string | `"crater-admin"` | Username for the first administrator user |

@@ -1,0 +1,63 @@
+{{- if .Values.deviceObserver.enabled }}
+{{- $role := printf "%s-%s-device-observer" .Release.Namespace .Release.Name | trunc 63 | trimSuffix "-" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crater-device-observer
+  namespace: {{ .Release.Namespace }}
+---
+# Discovery queries configured namespaces with label and node selectors. A
+# ClusterRole avoids making optional exporter namespaces installation prerequisites.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  {{- if .Values.deviceObserver.reservations.enabled }}
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, patch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $role }}
+subjects:
+  - kind: ServiceAccount
+    name: crater-device-observer
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+{{- if .Values.deviceObserver.reservations.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crater-device-reservations
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crater-device-reservations
+  namespace: {{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: crater-device-observer
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crater-device-reservations
+{{- end }}
+{{- end }}

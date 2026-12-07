@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1020" role="img" aria-labelledby="title desc">
+<title id="title">デバイス認識 · 実 ID による予約</title><desc id="desc">例：8 台中の 4、5 を外部で使用。既存の Kubernetes 割り当てなし</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#64748b"/></marker><marker id="teal" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#0f766e"/></marker><pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="10" stroke="#a16207" stroke-width="2" opacity=".22"/></pattern></defs>
+<g font-family="Noto Sans CJK SC, Noto Sans CJK JP, Noto Sans CJK KR, sans-serif">
+<rect x="0" y="0" width="1440" height="1020" rx="0" fill="#f7f9fc" stroke="#f7f9fc"/>
+<text x="52" y="49" font-size="18" fill="#475569" font-weight="600" text-anchor="start">CRATER  /  DEVICE AWARENESS</text>
+<text x="52" y="103" font-size="39" fill="#0f172a" font-weight="700" text-anchor="start">デバイス認識 · 実 ID による予約</text>
+<text x="52" y="142" font-size="21" fill="#1e293b" font-weight="400" text-anchor="start">例：8 台中の 4、5 を外部で使用。既存の Kubernetes 割り当てなし</text>
+<rect x="52" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
+<text x="70" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">01  対象を確認</text>
+<text x="70" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">外部利用：デバイス 4、5</text>
+<path d="M382 228H398" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<rect x="402" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
+<text x="420" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">02  一時的なバリア</text>
+<text x="420" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">NoSchedule + 安定化待機</text>
+<path d="M732 228H748" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<rect x="752" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
+<text x="770" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">03  全候補を同時予約</text>
+<text x="770" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">8 Pod が 1 台ずつ要求</text>
+<path d="M1082 228H1098" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<rect x="1102" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
+<text x="1120" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">04  実 ID で保持</text>
+<text x="1120" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">4、5 を保持し、残り 6 台を解放</text>
+<text x="52" y="372" font-size="25" fill="#64748b" font-weight="650" text-anchor="start">01</text>
+<rect x="130" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="200" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">0</text>
+<text x="200" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<rect x="285" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="355" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">1</text>
+<text x="355" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<rect x="440" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="510" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">2</text>
+<text x="510" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<rect x="595" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="665" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">3</text>
+<text x="665" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<rect x="750" y="310" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="750" y="310" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="820" y="355" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">4</text>
+<text x="820" y="393" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">外部利用</text>
+<rect x="905" y="310" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="905" y="310" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="975" y="355" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">5</text>
+<text x="975" y="393" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">外部利用</text>
+<rect x="1060" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="1130" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">6</text>
+<text x="1130" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<rect x="1215" y="310" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="1285" y="355" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">7</text>
+<text x="1285" y="393" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">割当可能</text>
+<text x="52" y="562" font-size="25" fill="#64748b" font-weight="650" text-anchor="start">03</text>
+<rect x="130" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="200" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">0</text>
+<text x="200" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="285" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="355" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">1</text>
+<text x="355" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="440" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="510" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">2</text>
+<text x="510" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="595" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="665" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">3</text>
+<text x="665" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="750" y="500" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="750" y="500" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="820" y="545" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">4</text>
+<text x="820" y="583" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="905" y="500" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="905" y="500" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="975" y="545" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">5</text>
+<text x="975" y="583" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="1060" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="1130" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">6</text>
+<text x="1130" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<rect x="1215" y="500" width="140" height="112" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="1285" y="545" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">7</text>
+<text x="1285" y="583" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">一時予約</text>
+<text x="52" y="816" font-size="25" fill="#64748b" font-weight="650" text-anchor="start">04</text>
+<rect x="130" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="200" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">0</text>
+<text x="200" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<rect x="285" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="355" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">1</text>
+<text x="355" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<rect x="440" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="510" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">2</text>
+<text x="510" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<rect x="595" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="665" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">3</text>
+<text x="665" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<rect x="750" y="754" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="750" y="754" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="820" y="799" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">4</text>
+<text x="820" y="837" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">予約保持</text>
+<rect x="905" y="754" width="140" height="112" rx="14" fill="#fff7ed" stroke="#d97706"/>
+<rect x="905" y="754" width="140" height="112" rx="14" fill="url(#hatch)" stroke="none"/>
+<text x="975" y="799" font-size="32" fill="#92400e" font-weight="650" text-anchor="middle">5</text>
+<text x="975" y="837" font-size="19" fill="#92400e" font-weight="400" text-anchor="middle">予約保持</text>
+<rect x="1060" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="1130" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">6</text>
+<text x="1130" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<rect x="1215" y="754" width="140" height="112" rx="14" fill="#fff" stroke="#d9e1ec"/>
+<text x="1285" y="799" font-size="32" fill="#1e293b" font-weight="650" text-anchor="middle">7</text>
+<text x="1285" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">解放済み</text>
+<path d="M730 429V480" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<rect x="130" y="648" width="1225" height="60" rx="12" fill="#e0f2fe" stroke="#bae6fd"/>
+<text x="742" y="687" font-size="24" fill="#075985" font-weight="500" text-anchor="middle">PodResources で各 holder に実際に割り当てられた ID を確認</text>
+<path d="M730 620V642" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<path d="M730 715V741" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<text x="742" y="907" font-size="25" fill="#0f766e" font-weight="600" text-anchor="middle">解放の収束後にバリアを解除 → スケジューリング再開</text>
+<text x="742" y="946" font-size="23" fill="#334155" font-weight="500" text-anchor="middle">Capacity 8   /   Allocatable 8   /   holder requests 2</text>
+<text x="52" y="990" font-size="20" fill="#475569" font-weight="400" text-anchor="start">意図しない共用の回避を優先し、短い待機を許容。観測と進行中のバインドには時間差が残る。</text>
+</g></svg>

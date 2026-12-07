@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1020" role="img" aria-labelledby="title desc">
+<title id="title">デバイス認識 · 5 層の可視性</title>
+<desc id="desc">実デバイス ID で利用関係を結び、上位へ集約し、ホストへ割り当てを公開. 階層 / 検知する情報 / 取得方法</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#64748b"/></marker><marker id="teal" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#0f766e"/></marker></defs>
+<g font-family="Noto Sans CJK SC, Noto Sans CJK JP, Noto Sans CJK KR, sans-serif">
+<rect x="0" y="0" width="1440" height="1020" rx="0" fill="#f7f9fc" stroke="#f7f9fc"/>
+<text x="52" y="49" font-size="18" fill="#475569" font-weight="600" text-anchor="start">CRATER / DEVICE AWARENESS</text>
+<text x="52" y="103" font-size="39" fill="#0f172a" font-weight="700" text-anchor="start">デバイス認識 · 5 層の可視性</text>
+<text x="52" y="142" font-size="21" fill="#1e293b" font-weight="400" text-anchor="start">実デバイス ID で利用関係を結び、上位へ集約し、ホストへ割り当てを公開</text>
+<text x="90" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">階層</text>
+<text x="410" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">検知する情報</text>
+<text x="920" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">取得方法</text>
+<rect x="60" y="215" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
+<rect x="60" y="215" width="7" height="98" rx="3" fill="#7c3aed" stroke="#7c3aed"/>
+<text x="85" y="270" font-size="23" fill="#7c3aed" font-weight="700" text-anchor="start">L5</text>
+<text x="137" y="254" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">Crater</text>
+<text x="137" y="286" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">プラットフォーム層</text>
+<text x="410" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">ジョブ・ユーザー・アカウント</text>
+<text x="920" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Crater データベース</text>
+<text x="410" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">ジョブのデバイス利用関係</text>
+<text x="920" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Kubernetes owner で照合・検証</text>
+<path d="M385 235V293" stroke="#e2e8f0" stroke-width="1"/>
+<path d="M885 235V293" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="60" y="327" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
+<rect x="60" y="327" width="7" height="98" rx="3" fill="#2563eb" stroke="#2563eb"/>
+<text x="85" y="382" font-size="23" fill="#2563eb" font-weight="700" text-anchor="start">L4</text>
+<text x="137" y="383" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">Kubernetes 層</text>
+<text x="410" y="367" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Pod・コンテナのデバイス割当</text>
+<text x="920" y="367" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Kubernetes API</text>
+<text x="410" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">実際に割り当てたカード</text>
+<text x="920" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">kubelet PodResources</text>
+<path d="M385 347V405" stroke="#e2e8f0" stroke-width="1"/>
+<path d="M885 347V405" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="60" y="439" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
+<rect x="60" y="439" width="7" height="98" rx="3" fill="#0891b2" stroke="#0891b2"/>
+<text x="85" y="494" font-size="23" fill="#0891b2" font-weight="700" text-anchor="start">L3</text>
+<text x="137" y="495" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">ホストコンテナ層</text>
+<text x="410" y="479" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">カード直利用 Docker/Podman コンテナ</text>
+<text x="920" y="479" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Docker / Podman API</text>
+<text x="410" y="513" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">コンテナと加速カードの紐付け</text>
+<text x="920" y="513" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">List + Inspect</text>
+<path d="M385 459V517" stroke="#e2e8f0" stroke-width="1"/>
+<path d="M885 459V517" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="60" y="551" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
+<rect x="60" y="551" width="7" height="98" rx="3" fill="#0f766e" stroke="#0f766e"/>
+<text x="85" y="606" font-size="23" fill="#0f766e" font-weight="700" text-anchor="start">L2</text>
+<text x="137" y="590" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">ベアメタルプロセス</text>
+<text x="137" y="622" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">層</text>
+<text x="410" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">加速カード使用プロセスの情報</text>
+<text x="920" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">/proc/PID/fd</text>
+<text x="410" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">PID・ユーザーと対応デバイス</text>
+<text x="920" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">cgroup + mount namespace</text>
+<path d="M385 571V629" stroke="#e2e8f0" stroke-width="1"/>
+<path d="M885 571V629" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="60" y="663" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
+<rect x="60" y="663" width="7" height="98" rx="3" fill="#64748b" stroke="#64748b"/>
+<text x="85" y="718" font-size="23" fill="#64748b" font-weight="700" text-anchor="start">L1</text>
+<text x="137" y="702" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">デバイスハードウェ</text>
+<text x="137" y="734" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">ア層</text>
+<text x="410" y="703" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">デバイスの識別情報と存在確認</text>
+<text x="920" y="703" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">ベンダー Exporter</text>
+<text x="410" y="737" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">健全性・障害ステータス</text>
+<text x="920" y="737" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">sysfs + ドライバ情報</text>
+<path d="M385 683V741" stroke="#e2e8f0" stroke-width="1"/>
+<path d="M885 683V741" stroke="#e2e8f0" stroke-width="1"/>
+<rect x="60" y="825" width="430" height="118" rx="15" fill="#f5f3ff" stroke="#ddd6fe"/>
+<text x="85" y="866" font-size="25" fill="#5b21b6" font-weight="600" text-anchor="start">Crater プラットフォーム層</text>
+<text x="85" y="905" font-size="21" fill="#5b21b6" font-weight="400" text-anchor="start">スナップショット → 所属を検証</text>
+<rect x="550" y="825" width="340" height="118" rx="15" fill="#eff6ff" stroke="#93c5fd"/>
+<text x="720" y="866" font-size="25" fill="#1e3a8a" font-weight="600" text-anchor="middle">L1–L4 → Observer</text>
+<text x="720" y="905" font-size="22" fill="#1e3a8a" font-weight="400" text-anchor="middle">識別情報と利用関係を結合</text>
+<path d="M548 884H500" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
+<rect x="950" y="825" width="430" height="118" rx="15" fill="#ecfdf5" stroke="#6ee7b7"/>
+<text x="975" y="862" font-size="24" fill="#115e59" font-weight="600" text-anchor="start">ホストの割り当て概要</text>
+<text x="975" y="897" font-size="21" fill="#115e59" font-weight="400" text-anchor="start">実デバイス ID · K8s / Crater ジョブ</text>
+<text x="975" y="926" font-size="19" fill="#115e59" font-weight="400" text-anchor="start">allocations.txt · 0644</text>
+<path d="M892 884H940" fill="none" stroke="#0f766e" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#teal)"/>
+<text x="720" y="986" font-size="21" fill="#0f766e" font-weight="500" text-anchor="middle">SSH ユーザーへ割り当て情報を返す</text>
+</g></svg>

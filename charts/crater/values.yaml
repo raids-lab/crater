@@ -758,3 +758,37 @@ tls:
     cert: "<MASKED>"
     # -- Forward certificate private key (masked)
     key: "<MASKED>"
+
+# Node-local device discovery and optional exporter health enrichment.
+deviceObserver:
+  enabled: false
+  image:
+    repository: ghcr.io/raids-lab/crater-device-observer
+    tag: v1.3.4
+    pullPolicy: IfNotPresent
+  interval: 30s
+  reservations:
+    enabled: false
+    image: registry.aliyuncs.com/google_containers/pause:3.10
+    interval: 2s
+    settle: 5s
+    timeout: 2m
+  # Shared per-vendor overrides. Omitted fields use observer defaults.
+  # nvidia:
+  #   namespace: nvidia-gpu-operator
+  #   selector: app=nvidia-dcgm-exporter
+  #   port: 9400
+  # ascend:
+  #   disabled: true
+  exporters: {}
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity: {}
+  tolerations: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
