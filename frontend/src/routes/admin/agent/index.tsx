@@ -42,8 +42,8 @@ const auditTableClassName =
 const countColumn = {
   className: 'w-16 px-2 text-center whitespace-normal tabular-nums @lg/audit:w-22',
 }
-const updatedColumn = {
-  className: 'text-muted-foreground w-24 px-2 text-right tabular-nums @lg/audit:w-32',
+const subjectCountColumn = {
+  className: 'w-[14%] px-2 text-center whitespace-normal tabular-nums',
 }
 
 function IdentityBadge({ identity }: { identity: AgentIdentity }) {
@@ -77,29 +77,30 @@ function SubjectList({ onSelect }: { onSelect: (subject: AdminAgentSubject) => v
       id: 'user',
       accessorKey: 'username',
       header: t('agentAudit.user'),
+      meta: { className: 'w-[24%]' },
       cell: ({ row }) => <UserLabel info={row.original} detailed />,
     },
     {
       id: 'identity',
       accessorKey: 'identityScope',
       header: t('agentAudit.identity'),
-      meta: { className: 'w-28 px-2' },
+      meta: { className: 'w-[16%] px-2' },
       cell: ({ row }) => <IdentityBadge identity={row.original.identityScope} />,
     },
     {
       accessorKey: 'conversationCount',
       header: t('agentAudit.conversationCount'),
-      meta: countColumn,
+      meta: subjectCountColumn,
     },
     {
       accessorKey: 'messageCount',
       header: t('agentAudit.messageCount'),
-      meta: countColumn,
+      meta: subjectCountColumn,
     },
     {
       accessorKey: 'updatedAt',
       header: t('agentAudit.updatedAt'),
-      meta: updatedColumn,
+      meta: { className: 'text-muted-foreground w-[24%] px-2 text-right tabular-nums' },
       cell: ({ row }) => <TimeDistance date={new Date(row.original.updatedAt).toISOString()} />,
     },
     {
@@ -108,7 +109,7 @@ function SubjectList({ onSelect }: { onSelect: (subject: AdminAgentSubject) => v
       enableHiding: false,
       meta: {
         className:
-          'w-11 px-1 text-right @lg/audit:w-24 @lg/audit:text-start @max-lg/audit:sticky @max-lg/audit:right-0 @max-lg/audit:border-s @max-lg/audit:bg-background',
+          'w-[8%] px-1 text-right @lg/audit:text-start @max-lg/audit:sticky @max-lg/audit:right-0 @max-lg/audit:border-s @max-lg/audit:bg-background',
       },
       cell: ({ row }) => (
         <TooltipButton
@@ -127,7 +128,7 @@ function SubjectList({ onSelect }: { onSelect: (subject: AdminAgentSubject) => v
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-6xl space-y-4">
       <PageTitle title={t('navigation.agentConversations')} className="sm:h-auto" />
       <RemoteDataTable
         query={query}

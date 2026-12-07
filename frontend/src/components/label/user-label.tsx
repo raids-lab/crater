@@ -67,7 +67,7 @@ const UserLabel = ({
     <TooltipLink
       {...(isAdminMode ? adminUserLinkOptions : portalUserLinkOptions)}
       params={{ name: info.username }}
-      className={detailed ? 'flex min-w-0 items-center gap-2.5' : undefined}
+      className={detailed ? 'inline-flex max-w-full min-w-0 items-center gap-2.5' : undefined}
       name={
         detailed ? (
           <>
