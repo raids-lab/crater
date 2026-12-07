@@ -3,6 +3,7 @@ package inference
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/raids-lab/crater/internal/serving"
 
@@ -123,10 +124,8 @@ func blockedContainer(statuses []corev1.ContainerStatus) (reason, message string
 }
 
 func applyServingObservation(response *KthenaServiceResp) {
-	groups, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods)
-	if response.Pods != nil {
-		response.RuntimeGroups = groups
-	}
+	groups, ready, active := servingRuntimeGroups(response.Roles, response.RuntimePods, response.Pods != nil)
+	response.RuntimeGroups = groups
 	if response.Phase == kthenaPhaseSuspended && len(response.RuntimePods) != 0 {
 		response.Phase = kthenaPhaseStopping
 	}
@@ -179,7 +178,7 @@ func currentServingStartupPhase(phase string, pods []KthenaRuntimePod) string {
 
 type runtimeRolePods map[string][]*KthenaRuntimePod // instance name to Pods
 
-func servingRuntimeGroups(roles []serving.RoleSpec, pods []KthenaRuntimePod) (groups []KthenaRuntimeGroup, ready, active int64) {
+func servingRuntimeGroups(roles []serving.RoleSpec, pods []KthenaRuntimePod, includeGroups bool) (groups []KthenaRuntimeGroup, ready, active int64) {
 	groupPods := make(map[string]map[string]runtimeRolePods)
 	for i := range pods {
 		pod := &pods[i]
@@ -193,21 +192,23 @@ func servingRuntimeGroups(roles []serving.RoleSpec, pods []KthenaRuntimePod) (gr
 		instances[pod.Instance] = append(instances[pod.Instance], pod)
 	}
 
-	groups = make([]KthenaRuntimeGroup, 0, len(groupPods))
-	for _, name := range slices.Sorted(maps.Keys(groupPods)) {
-		group, hasActivePods := runtimeGroup(name, roles, groupPods[name])
+	for name, pods := range groupPods {
+		group, hasActivePods := runtimeGroup(name, roles, pods, includeGroups)
 		if group.Ready {
 			ready++
 		}
 		if hasActivePods {
 			active++
 		}
-		groups = append(groups, group)
+		if includeGroups {
+			groups = append(groups, group)
+		}
 	}
+	slices.SortFunc(groups, func(a, b KthenaRuntimeGroup) int { return strings.Compare(a.Name, b.Name) })
 	return groups, ready, active
 }
 
-func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtimeRolePods) (KthenaRuntimeGroup, bool) {
+func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtimeRolePods, includeRoles bool) (KthenaRuntimeGroup, bool) {
 	group := KthenaRuntimeGroup{Name: name, Ready: name != "" && len(roles) > 0}
 	var active bool
 	for i := range roles {
@@ -215,7 +216,9 @@ func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtime
 		status, activeInstances := runtimeRole(role.Name, role.Instances, role.NodesPerInstance, pods[role.Name])
 		group.Ready = group.Ready && status.ReadyInstances == role.Instances && activeInstances == role.Instances
 		active = active || activeInstances > 0
-		group.Roles = append(group.Roles, status)
+		if includeRoles {
+			group.Roles = append(group.Roles, status)
+		}
 		delete(pods, role.Name)
 	}
 	// Pods from a retired role can still be terminating after an update.
@@ -223,31 +226,30 @@ func runtimeGroup(name string, roles []serving.RoleSpec, pods map[string]runtime
 		status, activeInstances := runtimeRole(role, 0, 0, pods[role])
 		group.Ready = group.Ready && activeInstances == 0
 		active = active || activeInstances > 0
-		group.Roles = append(group.Roles, status)
+		if includeRoles {
+			group.Roles = append(group.Roles, status)
+		}
 	}
 	return group, active
 }
 
 func runtimeRole(name string, desired, nodes int64, pods runtimeRolePods) (role KthenaRuntimeRole, active int64) {
-	role = KthenaRuntimeRole{Name: name, DesiredInstances: desired, Instances: make([]KthenaRuntimeInstance, 0, len(pods))}
-	for _, name := range slices.Sorted(maps.Keys(pods)) {
-		instance, hasActivePods := runtimeInstance(name, nodes, pods[name])
-		if instance.Ready {
+	role = KthenaRuntimeRole{Name: name, DesiredInstances: desired}
+	for name, instance := range pods {
+		ready, hasActivePods := runtimeInstance(name, nodes, instance)
+		if ready {
 			role.ReadyInstances++
 		}
 		if hasActivePods {
 			active++
 		}
-		role.Instances = append(role.Instances, instance)
 	}
 	return role, active
 }
 
-func runtimeInstance(name string, nodes int64, pods []*KthenaRuntimePod) (KthenaRuntimeInstance, bool) {
-	instance := KthenaRuntimeInstance{Name: name, PodNames: make([]string, 0, len(pods))}
+func runtimeInstance(name string, nodes int64, pods []*KthenaRuntimePod) (bool, bool) {
 	var active, ready, entries int64
 	for _, pod := range pods {
-		instance.PodNames = append(instance.PodNames, pod.Name)
 		if pod.Stage == runtimePodTerminating {
 			continue
 		}
@@ -259,6 +261,5 @@ func runtimeInstance(name string, nodes int64, pods []*KthenaRuntimePod) (Kthena
 			ready++
 		}
 	}
-	instance.Ready = name != "" && nodes > 0 && entries == 1 && active == nodes && ready == nodes
-	return instance, active > 0
+	return name != "" && nodes > 0 && entries == 1 && active == nodes && ready == nodes, active > 0
 }

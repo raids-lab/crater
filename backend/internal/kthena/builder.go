@@ -149,11 +149,11 @@ func buildKthenaModelStorage(req *domain.DeploymentSpec) (volume, mount map[stri
 		return nil, nil, bizerr.BadRequest.ParameterError.New("authorized model storage is required")
 	}
 	return map[string]any{
-			"name":                  "model-cache",
-			"persistentVolumeClaim": map[string]any{"claimName": req.ModelPVC, "readOnly": true},
-		}, map[string]any{
-			"name": "model-cache", "mountPath": ModelMountPath, "subPath": req.ModelSubPath, "readOnly": true,
-		}, nil
+		"name":                  "model-cache",
+		"persistentVolumeClaim": map[string]any{"claimName": req.ModelPVC, "readOnly": true},
+	}, map[string]any{
+		"name": "model-cache", "mountPath": ModelMountPath, "subPath": req.ModelSubPath, "readOnly": true,
+	}, nil
 }
 
 const (
@@ -185,7 +185,7 @@ func inferenceMetadata(req *domain.DeploymentSpec, token *Placement, namespace s
 	return obj
 }
 
-func buildWorkerAffinity(selectors []corev1.NodeSelectorRequirement) map[string]any {
+func buildServingAffinity(selectors []corev1.NodeSelectorRequirement) map[string]any {
 	if len(selectors) == 0 {
 		return nil
 	}

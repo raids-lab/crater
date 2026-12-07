@@ -11,15 +11,13 @@ import (
 )
 
 const EngineVLLM = "vLLM"
-const Combined = "combined"
-const Single = "single"
 
 type DeploymentSpec struct {
 	Name                                         string
 	PlatformModelID                              uint
 	ModelSource, ModelURI, CacheURI, ServedModel string
 	ModelSubPath, ModelPVC                       string
-	BackendType, Layout                          string
+	BackendType                                  string
 	Port                                         int64
 	BillingGate                                  bool
 	Topology                                     ServingTopology
@@ -33,34 +31,24 @@ type ServingTopology struct {
 // RoleSpec describes one independently replicated stage. Entry counts as a node.
 // Pod profiles contain only fields Crater owns; callers cannot inject PodSpecs.
 type RoleSpec struct {
-	Name             string            `json:"name"`
-	Instances        int64             `json:"instances"`
-	Execution        string            `json:"execution"`
-	NodesPerInstance int64             `json:"nodesPerInstance"`
-	Entry            PodProfile        `json:"entry"`
-	Worker           *PodProfile       `json:"worker,omitempty"`
-	TensorParallel   int64             `json:"tensorParallel"`
-	PipelineParallel int64             `json:"pipelineParallel"`
-	EngineOptions    map[string]string `json:"engineOptions"`
-}
+	Name      string `json:"name"`
+	Instances int64  `json:"instances"`
 
-type SecretKeyRef struct {
-	Name string `json:"name"`
-	Key  string `json:"key"`
+	NodesPerInstance int64      `json:"nodesPerInstance"`
+	Entry            PodProfile `json:"entry"`
+
+	TensorParallel int64 `json:"tensorParallel"`
 }
 
 type PodProfile struct {
-	SecretEnv         map[string]SecretKeyRef          `json:"secretEnv,omitempty"`
-	Image             string                           `json:"image"`
-	CPU               string                           `json:"cpu"`
-	Memory            string                           `json:"memory"`
-	GPU               string                           `json:"gpu"`
-	GPUModel          string                           `json:"gpuModel"`
-	ExtendedResources map[string]string                `json:"extendedResources,omitempty"`
-	Env               map[string]string                `json:"env,omitempty"`
-	ImageArchs        []string                         `json:"imageArchs,omitempty"`
-	Selectors         []corev1.NodeSelectorRequirement `json:"selectors,omitempty"`
-	Tolerations       []corev1.Toleration              `json:"tolerations,omitempty"`
+	Image    string `json:"image"`
+	CPU      string `json:"cpu"`
+	Memory   string `json:"memory"`
+	GPU      string `json:"gpu"`
+	GPUModel string `json:"gpuModel"`
+
+	Selectors   []corev1.NodeSelectorRequirement `json:"selectors,omitempty"`
+	Tolerations []corev1.Toleration              `json:"tolerations,omitempty"`
 }
 
 func (p *PodProfile) Requests() (corev1.ResourceList, error) {
@@ -80,18 +68,17 @@ func (p *PodProfile) Requests() (corev1.ResourceList, error) {
 
 // Validate the only available topology before generating native objects. The CUDA image uses NVIDIA device-plugin resources.
 func (s *DeploymentSpec) Validate() error {
-	if s.BackendType != EngineVLLM || s.Layout != Combined || s.Topology.Replicas != 1 || len(s.Topology.Roles) != 1 {
+	if s.BackendType != EngineVLLM || s.Topology.Replicas != 1 || len(s.Topology.Roles) != 1 {
 		return fmt.Errorf("only a single combined vLLM replica is supported")
 	}
 	return validateSingleNodeRole(&s.Topology.Roles[0])
 }
 func validateSingleNodeRole(r *RoleSpec) error {
-	if r.Name != "server" || r.Execution != Single || r.Instances != 1 || r.NodesPerInstance != 1 || r.Worker != nil ||
-		r.PipelineParallel != 1 || r.TensorParallel <= 0 {
+	if r.Name != "server" || r.Instances != 1 || r.NodesPerInstance != 1 || r.TensorParallel <= 0 {
 		return fmt.Errorf("unsupported single-node vLLM role")
 	}
-	if !supportedProfile(r) {
-		return fmt.Errorf("unsupported vLLM hardware, image or engine options")
+	if !SupportedGPU(r.Entry.GPUModel) || !PinnedImage(r.Entry.Image) {
+		return fmt.Errorf("unsupported vLLM hardware or image")
 	}
 	resources, err := r.Entry.Requests()
 	if err != nil {
@@ -138,9 +125,4 @@ func PinnedImage(image string) bool {
 	leaf := image[strings.LastIndex(image, "/")+1:]
 	_, tag, ok := strings.Cut(leaf, ":")
 	return ok && len(leaf) > len(tag)+1 && tag != "" && tag != "latest"
-}
-
-func supportedProfile(r *RoleSpec) bool {
-	return SupportedGPU(r.Entry.GPUModel) && PinnedImage(r.Entry.Image) &&
-		len(r.EngineOptions)+len(r.Entry.ExtendedResources)+len(r.Entry.Env)+len(r.Entry.SecretEnv) == 0
 }

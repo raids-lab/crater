@@ -120,17 +120,9 @@ type KthenaRuntimeGroup struct {
 
 // KthenaRuntimeRole compares the current instances to the role specification.
 type KthenaRuntimeRole struct {
-	Name             string                  `json:"name"`
-	DesiredInstances int64                   `json:"desiredInstances"`
-	ReadyInstances   int64                   `json:"readyInstances"`
-	Instances        []KthenaRuntimeInstance `json:"instances"`
-}
-
-// KthenaRuntimeInstance points to the entry and worker Pods that form an instance.
-type KthenaRuntimeInstance struct {
-	Name     string   `json:"name"`
-	Ready    bool     `json:"ready"`
-	PodNames []string `json:"podNames"`
+	Name             string `json:"name"`
+	DesiredInstances int64  `json:"desiredInstances"`
+	ReadyInstances   int64  `json:"readyInstances"`
 }
 
 type KthenaAccess struct {

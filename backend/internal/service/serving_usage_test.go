@@ -88,15 +88,14 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 		name        string
 		root        bool
 		replicas    int64
-		exclude     bool
-		replacement string
+		terminating bool
 		want        string
 	}{
-		{"suspended", true, 0, false, "0", "3"},
-		{"scaled down", true, 1, false, "0", "5"},
-		{"deleted root", false, 0, false, "0", "3"},
-		{"replacement overlap", true, 1, true, "2", "3"},
-		{"replacement covers live", true, 1, true, "4", "3"},
+		{"suspended", true, 0, true, "3"},
+		{"admitted while old Pod terminates", true, 1, true, "5"},
+		{"deleted root", false, 0, true, "3"},
+		{"admitted and allocated without double counting", true, 1, false, "3"},
+		{"allocated before admission observation", true, 0, false, "3"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
@@ -116,11 +115,9 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 			}
 			pod := &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:              "old",
-					Namespace:         "jobs",
-					Labels:            labels,
-					Finalizers:        []string{"test/hold"},
-					DeletionTimestamp: ptr.To(metav1.Now()),
+					Name:      "old",
+					Namespace: "jobs",
+					Labels:    labels,
 				},
 				Spec: corev1.PodSpec{
 					NodeName: "allocated-node",
@@ -133,6 +130,10 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 						},
 					},
 				},
+			}
+			if test.terminating {
+				pod.Finalizers = []string{"test/hold"}
+				pod.DeletionTimestamp = ptr.To(metav1.Now())
 			}
 			done := pod.DeepCopy()
 			done.Name = "done"
@@ -179,14 +180,7 @@ func TestServingUsageRetainsDrainingAndOrphanPods(t *testing.T) {
 			}
 			svc := &QueueQuotaService{}
 			svc.SetServingClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(), "jobs")
-			ctx := t.Context()
-			if test.exclude {
-				ctx = WithServingReplacementResources(
-					ExcludeServingReservation(ctx, "root-uid"),
-					corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(test.replacement)},
-				)
-			}
-			jobs, err := svc.servingUsage(ctx, 1, 2)
+			jobs, err := svc.servingUsage(t.Context(), 1, 2)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -78,16 +78,16 @@ func (mgr *Service) singleNodeServingSpec(
 		}
 	}
 	role := serving.RoleSpec{
-		Name:             "server",
-		Execution:        kthena.ExecutionSingle,
+		Name: "server",
+
 		Instances:        1,
 		NodesPerInstance: 1,
 		TensorParallel:   input.GPUCount,
-		PipelineParallel: 1,
-		Entry:            profile,
+
+		Entry: profile,
 	}
 	spec := &serving.DeploymentSpec{Name: input.Name, PlatformModelID: input.PlatformModelID, ModelSource: inferenceModelSourcePlatform,
-		BackendType: kthena.EngineVLLM, Layout: kthena.LayoutCombined, Port: kthena.EnginePort,
+		BackendType: kthena.EngineVLLM, Port: kthena.EnginePort,
 		Topology: serving.ServingTopology{Replicas: 1, Roles: []serving.RoleSpec{role}},
 	}
 	if err := spec.Validate(); err != nil {

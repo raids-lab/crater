@@ -82,10 +82,10 @@ func ListDeployments(
 // Deployment reads actual native templates; runtime annotations contain only
 // engine options not represented by Kubernetes fields.
 type Deployment struct {
-	ModelURI, ModelRevision, CacheURI, Scheduler, Engine, Layout, ServedModel string
-	Replicas, Port                                                            int64
-	Roles                                                                     []domain.RoleSpec
-	Pods                                                                      []RolePods
+	Engine, ServedModel string
+	Replicas, Port      int64
+	Roles               []domain.RoleSpec
+	Pods                []RolePods
 }
 
 type RolePods struct {
@@ -105,15 +105,10 @@ func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
 	}
 	a := obj.GetAnnotations()
 	d := &Deployment{
-		ModelURI:      a[ModelURIAnnotation],
-		ModelRevision: a["crater.raids.io/model-revision"],
-		CacheURI:      a[CacheURIAnnotation],
-		Engine:        a[EngineAnnotation],
-		Layout:        a[LayoutAnnotation],
-		ServedModel:   a[ModelAnnotation],
+		Engine:      a[EngineAnnotation],
+		ServedModel: a[ModelAnnotation],
 	}
 	d.Replicas, _, _ = unstructured.NestedInt64(obj.Object, "spec", "replicas")
-	d.Scheduler, _, _ = unstructured.NestedString(obj.Object, "spec", "schedulerName")
 	for _, raw := range roles {
 		r, ok := raw.(map[string]any)
 		if !ok {
@@ -132,11 +127,10 @@ func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
 		}
 		pods := RolePods{Instances: count, Workers: workers, Entry: pod}
 		if workers > 0 {
-			wp, w, _, _, err := readPodProfile(r, "workerTemplate")
+			wp, _, _, _, err := readPodProfile(r, "workerTemplate")
 			if err != nil {
 				return nil, err
 			}
-			role.Worker = &w
 			pods.Worker = wp
 		}
 		if d.Port != 0 && d.Port != port {
@@ -150,11 +144,6 @@ func ReadDeployment(obj *unstructured.Unstructured) (*Deployment, error) {
 }
 
 func readPodProfile(role map[string]any, key string) (pod corev1.PodSpec, profile domain.PodProfile, meta string, port int64, err error) {
-	profile = domain.PodProfile{
-		SecretEnv:         map[string]domain.SecretKeyRef{},
-		Env:               map[string]string{},
-		ExtendedResources: map[string]string{},
-	}
 	raw, _, err := unstructured.NestedMap(role, key, "spec")
 	if err != nil {
 		return pod, profile, "", 0, err
@@ -182,9 +171,6 @@ func readPodProfile(role map[string]any, key string) (pod corev1.PodSpec, profil
 	}
 	if !found {
 		return pod, profile, "", 0, fmt.Errorf("engine container missing")
-	}
-	if err := readProfileScheduling(&pod, &profile); err != nil {
-		return pod, profile, "", 0, err
 	}
 	return pod, profile, meta, port, nil
 }
@@ -305,16 +291,7 @@ func readEngineProfile(c *corev1.Container, profile *domain.PodProfile) int64 {
 		default:
 			if string(k) == profile.GPUModel {
 				profile.GPU = v.String()
-			} else {
-				profile.ExtendedResources[string(k)] = v.String()
 			}
-		}
-	}
-	for _, e := range c.Env {
-		if e.ValueFrom == nil {
-			profile.Env[e.Name] = e.Value
-		} else if ref := e.ValueFrom.SecretKeyRef; ref != nil {
-			profile.SecretEnv[e.Name] = domain.SecretKeyRef{Name: ref.Name, Key: ref.Key}
 		}
 	}
 	for _, p := range c.Ports {
@@ -323,26 +300,4 @@ func readEngineProfile(c *corev1.Container, profile *domain.PodProfile) int64 {
 		}
 	}
 	return port
-}
-func readProfileScheduling(pod *corev1.PodSpec, profile *domain.PodProfile) error {
-	for _, t := range pod.Tolerations {
-		if t.Key != "crater.raids.io/account" {
-			profile.Tolerations = append(profile.Tolerations, t)
-		}
-	}
-	if pod.Affinity != nil && pod.Affinity.NodeAffinity != nil &&
-		pod.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution != nil {
-		terms := pod.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
-		if len(terms) != 1 {
-			return fmt.Errorf("unsupported node affinity")
-		}
-		for _, s := range terms[0].MatchExpressions {
-			if s.Key == "kubernetes.io/arch" {
-				profile.ImageArchs = s.Values
-			} else {
-				profile.Selectors = append(profile.Selectors, s)
-			}
-		}
-	}
-	return nil
 }

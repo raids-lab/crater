@@ -25,18 +25,16 @@ func Request(t *testing.T) *serving.DeploymentSpec {
 		ModelPVC:     "models",
 		ModelSubPath: "users/user/qwen",
 		BackendType:  "vLLM",
-		Layout:       "combined",
 
 		Port: 9000,
 		Topology: serving.ServingTopology{Replicas: 1, Roles: []serving.RoleSpec{
 			{
-				Name:             "server",
-				Instances:        1,
-				Execution:        "single",
+				Name:      "server",
+				Instances: 1,
+
 				NodesPerInstance: 1,
 				TensorParallel:   1,
-				PipelineParallel: 1,
-				EngineOptions:    map[string]string{},
+
 				Entry: serving.PodProfile{
 					Image:    "example.com/vllm:v0.10.0",
 					CPU:      "2",

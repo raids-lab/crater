@@ -38,10 +38,8 @@ func buildServingPod(
 	}
 	applyServingScheduling(spec, req, profile, token)
 	runtimeConfig, _ := json.Marshal(map[string]any{
-		"execution":        role.Execution,
-		"tensorParallel":   role.TensorParallel,
-		"pipelineParallel": role.PipelineParallel,
-		"gpuModel":         profile.GPUModel,
+		"tensorParallel": role.TensorParallel,
+		"gpuModel":       profile.GPUModel,
 	})
 	return map[string]any{
 		"metadata": map[string]any{
@@ -66,7 +64,7 @@ func applyServingScheduling(
 	profile *serving.PodProfile,
 	token *Placement,
 ) {
-	affinity := buildWorkerAffinity(profile.Selectors)
+	affinity := buildServingAffinity(profile.Selectors)
 	if affinity != nil {
 		spec["affinity"] = affinity
 	}

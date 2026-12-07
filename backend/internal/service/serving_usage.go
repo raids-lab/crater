@@ -31,12 +31,11 @@ func (s *QueueQuotaService) servingSubmissionCount(ctx context.Context, userID, 
 	if err != nil && !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
 		return 0, err
 	}
-	excluded, _ := ctx.Value(servingExclusionKey{}).(string)
 	var count int64
 	for i := range objects {
 		obj := &objects[i]
 		replicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
-		if obj.GetDeletionTimestamp().IsZero() && (excluded == "" || string(obj.GetUID()) != excluded) &&
+		if obj.GetDeletionTimestamp().IsZero() &&
 			(replicas > 0 || obj.GetAnnotations()[kthena.QueuedReplicasAnnotation] != "") {
 			count++
 		}
@@ -49,7 +48,7 @@ type servingPodUsage struct {
 }
 
 type servingReservation struct {
-	uid, queue        string
+	queue             string
 	userID, accountID uint
 	resources         corev1.ResourceList
 }
@@ -79,11 +78,11 @@ func (s *QueueQuotaService) servingUsage(ctx context.Context, userID, accountID 
 	if err := s.servingClient.List(ctx, groups, client.InNamespace(s.servingNamespace)); err != nil {
 		return nil, err
 	}
-	return BuildServingQuotaReservations(ctx, objects, pods, groups)
+	return BuildServingQuotaReservations(objects, pods, groups)
 }
 
 // BuildServingQuotaReservations merges admitted serving groups and allocated Pods without double counting.
-func BuildServingQuotaReservations(ctx context.Context, objects []unstructured.Unstructured, pods *corev1.PodList,
+func BuildServingQuotaReservations(objects []unstructured.Unstructured, pods *corev1.PodList,
 	groups *scheduling.PodGroupList) ([]WorkloadReservation, error) {
 	reservations, live := liveServingReservations(pods)
 	for i := range objects {
@@ -105,13 +104,12 @@ func BuildServingQuotaReservations(ctx context.Context, objects []unstructured.U
 		userID, _ := strconv.ParseUint(obj.GetLabels()["crater.raids.io/user-id"], 10, 64)
 		accountID, _ := strconv.ParseUint(obj.GetLabels()["crater.raids.io/account-id"], 10, 64)
 		reservations[key] = &servingReservation{
-			uid:    string(obj.GetUID()),
 			queue:  obj.GetAnnotations()[scheduling.QueueNameAnnotationKey],
 			userID: uint(userID), accountID: uint(accountID),
 			resources: desired,
 		}
 	}
-	return mergeServingReservations(ctx, reservations, live), nil
+	return mergeServingReservations(reservations, live), nil
 }
 
 func servingReservationKey(namespace string, labels map[string]string, fallback string) string {
@@ -148,23 +146,20 @@ func liveServingReservations(pods *corev1.PodList) (reservations map[string]*ser
 		}
 		userID, _ := strconv.ParseUint(p.Labels["crater.raids.io/user-id"], 10, 64)
 		accountID, _ := strconv.ParseUint(p.Labels["crater.raids.io/account-id"], 10, 64)
-		reservations[key] = &servingReservation{uid: "pods/" + key, queue: p.Annotations[scheduling.QueueNameAnnotationKey],
+		reservations[key] = &servingReservation{queue: p.Annotations[scheduling.QueueNameAnnotationKey],
 			userID: uint(userID), accountID: uint(accountID)}
 	}
 	return reservations, live
 }
 
 func mergeServingReservations(
-	ctx context.Context,
 	reservations map[string]*servingReservation,
 	live map[string]*servingPodUsage,
 ) []WorkloadReservation {
-	excluded, _ := ctx.Value(servingExclusionKey{}).(string)
-	requested, _ := ctx.Value(servingReplacementKey{}).(corev1.ResourceList)
 	jobs := make([]WorkloadReservation, 0, len(reservations))
 	for key, reservation := range reservations {
 		resources := reservation.resources
-		if resources == nil || (excluded != "" && reservation.uid == excluded) {
+		if resources == nil {
 			resources = corev1.ResourceList{}
 		}
 		pods := live[key]
@@ -172,9 +167,6 @@ func mergeServingReservations(
 			pods = &servingPodUsage{}
 		}
 		for k, q := range pods.active {
-			if excluded != "" && reservation.uid == excluded {
-				q.Sub(requested[k])
-			}
 			if value := resources[k]; q.Cmp(value) > 0 {
 				resources[k] = q
 			}
@@ -203,15 +195,4 @@ func hasServingResources(resources corev1.ResourceList) bool {
 		}
 	}
 	return false
-}
-
-type servingExclusionKey struct{}
-type servingReplacementKey struct{}
-
-// Exclude the desired reservation, while retaining live excess over its replacement.
-func ExcludeServingReservation(ctx context.Context, uid string) context.Context {
-	return context.WithValue(ctx, servingExclusionKey{}, uid)
-}
-func WithServingReplacementResources(ctx context.Context, resources corev1.ResourceList) context.Context {
-	return context.WithValue(ctx, servingReplacementKey{}, resources)
 }

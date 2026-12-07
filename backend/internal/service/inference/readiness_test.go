@@ -53,7 +53,7 @@ func TestServingReadinessRequiresCompleteTopology(t *testing.T) {
 		})
 	}
 	complete[2].Ready = false
-	groups, ready, _ := servingRuntimeGroups(roles, complete)
+	groups, ready, _ := servingRuntimeGroups(roles, complete, true)
 	if ready != 0 || groups[0].Roles[0].ReadyInstances != 1 || groups[0].Roles[1].ReadyInstances != 0 {
 		t.Fatalf("unready decode was counted as available: %+v", groups)
 	}

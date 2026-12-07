@@ -13,7 +13,7 @@ func TestServingTopologyRejections(t *testing.T) {
 		"replicas":          func(s *serving.DeploymentSpec) { s.Topology.Replicas = 2 },
 		"missing role":      func(s *serving.DeploymentSpec) { s.Topology.Roles = nil },
 		"worker":            func(s *serving.DeploymentSpec) { s.Topology.Roles[0].NodesPerInstance = 2 },
-		"pipeline":          func(s *serving.DeploymentSpec) { s.Topology.Roles[0].PipelineParallel = 2 },
+		"multiple roles":    func(s *serving.DeploymentSpec) { s.Topology.Roles = append(s.Topology.Roles, s.Topology.Roles[0]) },
 		"gpu count":         func(s *serving.DeploymentSpec) { s.Topology.Roles[0].Entry.GPU = "2" },
 		"Pascal":            func(s *serving.DeploymentSpec) { s.Topology.Roles[0].Entry.GPUModel = "nvidia.com/p100" },
 		"other runtime":     func(s *serving.DeploymentSpec) { s.BackendType = "SGLang" },

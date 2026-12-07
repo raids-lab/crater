@@ -51,7 +51,6 @@ func (mgr *Service) reconcileKthenaNetworking(ctx context.Context, serving *unst
 	}
 	req := &domain.DeploymentSpec{
 		BackendType: deployment.Engine,
-		Layout:      deployment.Layout,
 		Port:        deployment.Port,
 		ServedModel: deployment.ServedModel,
 	}

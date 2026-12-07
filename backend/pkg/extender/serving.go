@@ -84,7 +84,7 @@ func (s *Server) addServingViews(ctx context.Context, snap *snapshot, groups *sc
 		}
 	}
 	valid := snap.addServingGroups(servings, groups)
-	reservations, err := service.BuildServingQuotaReservations(ctx, valid, pods, groups)
+	reservations, err := service.BuildServingQuotaReservations(valid, pods, groups)
 	if err != nil {
 		snap.servingUsageUnavailable = true
 		klog.Warningf("inference quota reservation unavailable: %v", err)

@@ -87,7 +87,6 @@ export interface KthenaRuntimeGroup {
     name: string
     desiredInstances: number
     readyInstances: number
-    instances: { name: string; ready: boolean; podNames: string[] }[]
   }[]
 }
 

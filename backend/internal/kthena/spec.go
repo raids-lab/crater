@@ -3,8 +3,6 @@ package kthena
 const (
 	EngineVLLM           = "vLLM"
 	LayoutCombined       = "combined"
-	LayoutPD             = "disaggregated"
-	ExecutionSingle      = "single"
 	EntryValue           = "true"
 	EngineAnnotation     = "crater.raids.io/engine"
 	LayoutAnnotation     = "crater.raids.io/layout"
