@@ -514,6 +514,7 @@
   "craterAgent.clone.prepared": "配置已准备，请确认提交。",
   "craterAgent.clone.preparing": "正在准备克隆配置。",
   "craterAgent.clone.reconcile": "核对创建结果",
+  "craterAgent.clone.regeneratePrompt": "请基于作业 {{jobName}} 重新准备克隆，按下面原请求的修改要求为当前表单生成新建议，并给出配置供我确认。\n\n{{request}}",
   "craterAgent.clone.reprepare": "重新核对",
   "craterAgent.clone.reservedJob": "预留作业标识 {{jobName}}",
   "craterAgent.clone.resumeTracking": "继续核对",

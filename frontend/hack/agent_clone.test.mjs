@@ -16,6 +16,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { Chat } from '@ai-sdk/react'
+import { DefaultChatTransport } from 'ai'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -24,6 +26,13 @@ import { loadAgentModule } from './agent_test_module.mjs'
 
 const cloneDependencies = {
   './agent-context': await loadAgentModule('agent-context'),
+  './agent-message-content': await loadAgentModule('agent-message-content', {
+    'react/jsx-runtime': jsxRuntime,
+    '@/components/form/markdown-renderer': {},
+    '@/lib/utils': {},
+    './agent-reasoning': {},
+    './agent-tool-card': {},
+  }, 'tsx'),
   './agent-page-context': await loadAgentModule('agent-page-context'),
   './agent-tool-status': await loadAgentModule('agent-tool-status'),
 }
@@ -113,6 +122,184 @@ test('manual and automatic clone preparation require a patch proved on the curre
   await clone.actions(message.id, part).prepare(true)
   assert.equal(writes[1].submission.keepCurrent, true)
   assert.equal(writes[1].submission.patchToolCallId, undefined)
+})
+
+test('a stale clone regenerates as a new turn after another question, while the latest clone continues', async () => {
+  const path = '/portal/jobs/new/single-job'
+  const source = 'sg-clone-source'
+  const intent = 'Clone the last training job with two GPUs'
+  const original = { id: 'original', role: 'user', parts: [{ type: 'text', text: intent }] }
+  const navigation = {
+    type: 'tool-navigate_to_page',
+    toolCallId: 'clone',
+    state: 'output-available',
+    input: { path, assistForm: true, cloneJobName: source, cloneEdit: true },
+    output: { status: 'accepted' },
+  }
+  const patch = {
+    type: 'tool-propose_form_patch',
+    toolCallId: 'patch',
+    state: 'output-available',
+    input: { sourceToolCallId: navigation.toolCallId, instanceId: 'original-form' },
+    output: { status: 'accepted', application: 'applied' },
+  }
+  const answer = { id: 'clone-answer', role: 'assistant', parts: [navigation, patch] }
+  const queued = []
+  const requests = []
+  const scope = { conversationId: 'conversation', userId: 1, account: 'public' }
+  const catalog = JSON.parse(
+    await readFile(new URL('../src/components/agent/form-capabilities.json', import.meta.url))
+  )
+  const capabilities = await loadAgentModule('form-capabilities', {
+    './agent-tool-status': cloneDependencies['./agent-tool-status'],
+    './form-capabilities.json': { default: catalog },
+  })
+  const english = JSON.parse(
+    await readFile(new URL('../src/i18n/locales/enUS/translation.json', import.meta.url))
+  )
+  const react = {
+    useRef: (current) => ({ current }),
+    useState: () => [undefined, () => {}],
+    useEffect: () => {},
+    useMemo: (construct) => construct(),
+  }
+  const shared = {
+    react,
+    'react-i18next': {
+      useTranslation: () => ({
+        t: (key, values) =>
+          (english[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]),
+      }),
+    },
+    sonner: { toast: { error: (message) => assert.fail(message) } },
+    './agent-message-content': cloneDependencies['./agent-message-content'],
+    './form-capabilities': capabilities,
+  }
+  const { useAgentJobClone } = await loadAgentModule('use-agent-job-clone', {
+    ...cloneDependencies,
+    ...shared,
+    '@/components/job/new-job-button': {},
+    '@/services/api/vcjob': {},
+  })
+  let sdk
+  let history = [original, answer]
+  const { useAgentChat } = await loadAgentModule('use-agent-chat', {
+    ...shared,
+    '@ai-sdk/react': { useChat: (options) => (sdk = new Chat({ ...options, messages: history })) },
+    ai: { DefaultChatTransport },
+    './agent-response-progress': { getAgentResponseProgress: () => undefined },
+    '@/services/api/agent': {
+      agentChatEndpoint: '/api/v1/agent/chat',
+      fetchAgentStream: async (_url, init) => {
+        requests.push(JSON.parse(init.body))
+        const events = [
+          { type: 'start', messageId: 'response-' + requests.length },
+          { type: 'text-start', id: 'text' },
+          { type: 'text-delta', id: 'text', delta: 'Reply' },
+          { type: 'text-end', id: 'text' },
+          { type: 'finish' },
+        ]
+        return new Response(
+          events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('') +
+            'data: [DONE]\n\n'
+        )
+      },
+    },
+  })
+  const conversation = {
+    currentID: () => scope.conversationId,
+    isCurrent: () => true,
+    viewCurrent: true,
+    beginTurn: () => {},
+    synchronize: async () => {},
+    finishTitle: () => {},
+  }
+  const runtime = {
+    instanceId: 'original-form',
+    account: scope.account,
+    capability: { id: 'job.single', route: path, schemaVersion: 1 },
+    submission: {
+      sourceJob: source,
+      loadStatus: () => 'ready',
+      prepare: async () => ({ revision: 'draft', summary: { name: 'new-job' } }),
+      matches: () => true,
+    },
+    hasAppliedPatch: (id) => id === patch.toolCallId,
+  }
+  function render(form) {
+    const chat = useAgentChat({
+      identity: 'user',
+      conversation,
+      account: () => scope.account,
+      pageContext: () => ({ route: path, form: { instanceId: form.instanceId } }),
+    })
+    const clone = useAgentJobClone({
+      identity: 'user',
+      messages: chat.messages,
+      scope: () => scope,
+      pathname: () => path,
+      form: () => form,
+      sendPrompt: chat.sendPrompt,
+      async runAction(action) {
+        const release = chat.lock()
+        assert.ok(release)
+        try {
+          return await action()
+        } finally {
+          release()
+        }
+      },
+      save: async (_id, part, output) => (part.output = output),
+      clearPending: () => {},
+      queueEdits: (messageId, toolCallId) => queued.push([messageId, toolCallId]),
+    })
+    return { chat, actions: clone.actions(answer.id, navigation) }
+  }
+
+  const initial = render(runtime)
+  await initial.actions.prepare()
+  assert.equal(navigation.output.submission.phase, 'prepared')
+  assert.equal(initial.chat.sendPrompt('Show me my running jobs'), true)
+  await new Promise((resolve) => setImmediate(resolve))
+  history = sdk.messages
+  assert.equal(history.at(-1).id, 'response-1')
+
+  let optionRefreshes = 0
+  const reopened = {
+    ...runtime,
+    instanceId: 'reopened-form',
+    retryOptions: async () => {
+      optionRefreshes += 1
+    },
+  }
+  const historical = render(reopened)
+  assert.equal(historical.actions.readiness, 'waiting-edit')
+  await historical.actions.retryEdits()
+  assert.equal(optionRefreshes, 1)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(queued, [])
+  assert.equal(requests.length, 2)
+  const retry = requests[1]
+  assert.equal(retry.conversationId, scope.conversationId)
+  assert.equal(retry.mode, 'append')
+  assert.equal(retry.parentMessageId, 'response-1')
+  assert.equal(retry.continuationToolCallId, undefined)
+  assert.equal(retry.message.role, 'user')
+  assert.match(retry.message.parts[0].text, /sg-clone-source/)
+  assert.ok(retry.message.parts[0].text.includes(intent))
+  assert.ok(!retry.message.parts[0].text.includes('Show me my running jobs'))
+  assert.equal(retry.pageContext.form.instanceId, reopened.instanceId)
+
+  history = [original, answer]
+  const latest = render(reopened)
+  await latest.actions.retryEdits()
+  assert.deepEqual(queued, [[answer.id, navigation.toolCallId]])
+  assert.equal(requests.length, 2)
+  assert.equal(latest.chat.continueForm(navigation.toolCallId), true)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(requests[2].mode, 'continue')
+  assert.equal(requests[2].parentMessageId, answer.id)
+  assert.equal(requests[2].continuationToolCallId, navigation.toolCallId)
 })
 
 test('a lost confirmation can be recovered only for the same current draft', async () => {

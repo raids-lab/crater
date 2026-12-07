@@ -153,6 +153,7 @@ export function useAgentActions({
     runAction: withToolAction,
     synchronize: chat.synchronize,
     queueEdits: queueFormAction,
+    sendPrompt: chat.sendPrompt,
     clearPending: (toolCallId) => {
       if (pendingFormActionRef.current?.toolCallID === toolCallId)
         pendingFormActionRef.current.automatic = false

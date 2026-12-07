@@ -514,6 +514,7 @@
   "craterAgent.clone.prepared": "Configuration ready for confirmation.",
   "craterAgent.clone.preparing": "Preparing the clone configuration.",
   "craterAgent.clone.reconcile": "Check creation result",
+  "craterAgent.clone.regeneratePrompt": "Prepare another clone of job {{jobName}} with the changes from my original request below. Generate fresh suggestions for the current form and show the configuration for confirmation.\n\n{{request}}",
   "craterAgent.clone.reprepare": "Review again",
   "craterAgent.clone.reservedJob": "Reserved job ID {{jobName}}",
   "craterAgent.clone.resumeTracking": "Resume verification",

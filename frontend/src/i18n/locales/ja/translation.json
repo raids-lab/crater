@@ -514,6 +514,7 @@
   "craterAgent.clone.prepared": "設定を準備しました。送信を確認してください。",
   "craterAgent.clone.preparing": "クローン設定を準備しています。",
   "craterAgent.clone.reconcile": "作成結果を確認",
+  "craterAgent.clone.regeneratePrompt": "ジョブ {{jobName}} のクローンを、以下の元の依頼に記載した変更内容で準備し直してください。現在のフォームに合わせて提案を再生成し、確認用に設定を提示してください。\n\n{{request}}",
   "craterAgent.clone.reprepare": "設定を再確認",
   "craterAgent.clone.reservedJob": "予約済みジョブ ID {{jobName}}",
   "craterAgent.clone.resumeTracking": "照合を再開",

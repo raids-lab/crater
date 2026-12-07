@@ -61,3 +61,52 @@ test('saved histories cannot replace a newer selection or an already-started tur
   assert.equal(await saved, undefined)
   assert.deepEqual(selected, ['empty', 'message-b', 'empty'])
 })
+
+test('a later turn cannot request the first title again while it is being generated', async () => {
+  const requests = []
+  let resolveTitle
+  let conversations
+  const { useAgentConversation } = await loadAgentModule(
+    'use-agent-conversation',
+    {
+      react: {
+        useRef: (current) => ({ current }),
+        useState: (initial) => {
+          let value = typeof initial === 'function' ? initial() : initial
+          return [
+            value,
+            (next) => {
+              value = typeof next === 'function' ? next(value) : next
+              if (Array.isArray(value)) conversations = value
+            },
+          ]
+        },
+        useEffect: () => {},
+      },
+      'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+      sonner: { toast: { error: (message) => assert.fail(message) } },
+      '@/services/api/agent': {
+        apiGenerateAgentConversationTitle: (...args) => {
+          requests.push(args)
+          return new Promise((resolve) => {
+            resolveTitle = resolve
+          })
+        },
+      },
+    },
+    'ts',
+    { crypto: webcrypto }
+  )
+  const conversation = useAgentConversation({ identity: 'user', userId: 1 })
+  const id = conversation.currentID()
+  conversation.beginTurn('first request')
+  conversation.finishTitle(id, true)
+  conversation.beginTurn()
+  conversation.finishTitle(id, true)
+  assert.deepEqual(requests, [['user', id, 'first request']])
+  assert.equal(conversations[0].title, '')
+
+  resolveTitle({ data: { title: 'Generated title' } })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(conversations[0].title, 'Generated title')
+})

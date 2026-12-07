@@ -25,6 +25,7 @@ import { JobType, apiJobGetDetail } from '@/services/api/vcjob'
 
 import { type AgentConversationScope, type AgentFormRuntime, sameAgentScope } from './agent-context'
 import type { PreparedAgentSubmission } from './agent-form-submission'
+import { agentMessageText } from './agent-message-content'
 import { matchesAgentForm } from './agent-page-context'
 import type { AgentToolPart } from './agent-tool-card'
 import { readAgentSubmission } from './agent-tool-status'
@@ -81,6 +82,7 @@ interface CloneOptions {
   runAction: <T>(action: () => Promise<T>) => Promise<T>
   synchronize: (conversationId: string) => Promise<AgentChatMessage[] | undefined>
   queueEdits: (messageId: string, toolCallId: string) => void
+  sendPrompt: (prompt: string) => boolean
   clearPending: (toolCallId: string) => void
   hidePanel: () => void
   track: (jobName: string) => void
@@ -361,19 +363,39 @@ export function useAgentJobClone(options: CloneOptions) {
         return prepare(messageId, part, target, keepCurrent)
       },
       retryEdits: async () => {
-        if (!form) return openForm(messageId, part, target)
-        return options.runAction(async () => {
-          const scope = options.scope()
-          await form.runtime.retryOptions?.()
-          if (
-            !scope ||
-            !sameAgentScope(scope, options.scope()) ||
-            matchingForm(target)?.runtime !== form.runtime
-          ) {
-            throw stale()
-          }
-          options.queueEdits(messageId, part.toolCallId)
-        })
+        const isLatest = options.messages.at(-1)?.id === messageId
+        if (!form && isLatest) return openForm(messageId, part, target)
+        const scope = options.scope()
+        if (!scope) throw stale()
+        if (form) {
+          await options.runAction(async () => {
+            await form.runtime.retryOptions?.()
+            if (
+              !sameAgentScope(scope, options.scope()) ||
+              matchingForm(target)?.runtime !== form.runtime
+            ) {
+              throw stale()
+            }
+            if (isLatest) options.queueEdits(messageId, part.toolCallId)
+          })
+        } else {
+          await openForm(messageId, part, target, false)
+        }
+        if (isLatest) return
+
+        // Only the latest assistant message can continue a tool action.
+        // Start a new turn after the form action releases the chat lock.
+        if (!sameAgentScope(scope, options.scope())) throw stale()
+        const index = options.messages.findIndex(({ id }) => id === messageId)
+        if (index < 0) throw stale()
+        const original = options.messages
+          .slice(0, index)
+          .reverse()
+          .find(({ role }) => role === 'user')
+        const request = original && agentMessageText(original).trim()
+        if (!request) throw stale()
+        const prompt = t('craterAgent.clone.regeneratePrompt', { jobName: target.source, request })
+        if (!options.sendPrompt(prompt)) throw new Error(t('craterAgent.toolFailed'))
       },
       submit: () => (current ? confirm(messageId, part, target, current) : Promise.reject(stale())),
       edit: async () => {

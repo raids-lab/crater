@@ -42,7 +42,9 @@ export function useAgentConversation(options: ConversationOptions) {
   const view = useRef({ id, identityKey })
   const navRequest = useRef(0)
   const syncRequest = useRef(0)
-  const pendingTitle = useRef<{ id: string; text: string } | undefined>(undefined)
+  const pendingTitle = useRef<{ id: string; text: string; requested: boolean } | undefined>(
+    undefined
+  )
   const latest = useRef(options)
   latest.current = options
 
@@ -165,16 +167,17 @@ export function useAgentConversation(options: ConversationOptions) {
       )
     })
     if (firstMessage !== undefined)
-      pendingTitle.current = { id: conversationID, text: firstMessage }
+      pendingTitle.current = { id: conversationID, text: firstMessage, requested: false }
   }
 
   function finishTitle(conversationID: string, success: boolean) {
     const pending = pendingTitle.current
-    if (!pending || pending.id !== conversationID) return
+    if (!pending || pending.id !== conversationID || pending.requested) return
     if (!success) {
       pendingTitle.current = undefined
       return
     }
+    pending.requested = true
     void apiGenerateAgentConversationTitle(identity, pending.id, pending.text)
       .then(({ data }) => {
         const title = data?.title?.trim()
