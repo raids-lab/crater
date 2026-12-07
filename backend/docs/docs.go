@@ -5547,7 +5547,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Set the creation switch and optional maximum runtime for future deployments. Existing deployments remain accessible.",
+                "description": "Update the creation switch, the maximum runtime for future deployments, or both. Existing deployments remain accessible.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5560,7 +5560,7 @@ const docTemplate = `{
                 "summary": "设置模型部署功能开关",
                 "parameters": [
                     {
-                        "description": "开关设置",
+                        "description": "模型部署策略",
                         "name": "data",
                         "in": "body",
                         "required": true,
@@ -22043,9 +22043,6 @@ const docTemplate = `{
         },
         "internal_handler.SetKthenaInferenceStatusReq": {
             "type": "object",
-            "required": [
-                "enabled"
-            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"

@@ -87,7 +87,14 @@ export function KthenaInferenceSettings() {
           <Alert variant="destructive">
             <AlertDescription className="wrap-anywhere">
               {update.error instanceof Error ? update.error.message : t('common.error')}
-              <Button variant="outline" size="sm" onClick={() => update.mutate(update.variables)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  update.reset()
+                  void status.refetch()
+                }}
+              >
                 {t('common.refresh')}
               </Button>
             </AlertDescription>
@@ -170,14 +177,11 @@ export function KthenaInferenceSettings() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={update.isPending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={update.isPending || runtimeConfirmation === undefined || !status.data}
+              disabled={update.isPending || runtimeConfirmation === undefined}
               onClick={(event) => {
                 event.preventDefault()
-                if (runtimeConfirmation !== undefined && status.data) {
-                  update.mutate({
-                    enabled: status.data.enabled,
-                    maxRuntimeMinutes: runtimeConfirmation,
-                  })
+                if (runtimeConfirmation !== undefined) {
+                  update.mutate({ maxRuntimeMinutes: runtimeConfirmation })
                 }
               }}
             >

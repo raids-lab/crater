@@ -163,6 +163,7 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 	const adminStatus = "/v1/admin/system-config/kthena-inference"
 	const portalStatus = "/v1/kthena/status"
 	setKthenaInferenceStatus(t, router, true, http.StatusForbidden)
+	putKthenaInferencePolicy(t, router, `{"maxRuntimeMinutes":45}`, http.StatusForbidden)
 	assertKthenaInferenceStatus(t, router, portalStatus, false)
 	assertKthenaInferenceCreationGate(t, router, http.StatusConflict)
 
@@ -188,8 +189,19 @@ func TestKthenaInferenceStatusRoutes(t *testing.T) {
 
 	role = model.RoleAdmin
 	mgr.kubeClient = fake.NewClientset()
+	putKthenaInferencePolicy(t, router, `{}`, http.StatusBadRequest)
+	putKthenaInferencePolicy(t, router, `{"maxRuntimeMinutes":45}`, http.StatusOK)
+	if policy := assertKthenaInferenceStatus(t, router, adminStatus, true); policy.MaxRuntimeMinutes != 45 {
+		t.Fatalf("maximum runtime = %d, want 45", policy.MaxRuntimeMinutes)
+	}
 	setKthenaInferenceStatus(t, router, false, http.StatusOK)
-	assertKthenaInferenceStatus(t, router, adminStatus, false)
+	if policy := assertKthenaInferenceStatus(t, router, adminStatus, false); policy.MaxRuntimeMinutes != 45 {
+		t.Fatalf("pausing creation changed maximum runtime to %d", policy.MaxRuntimeMinutes)
+	}
+	putKthenaInferencePolicy(t, router, `{"maxRuntimeMinutes":0}`, http.StatusOK)
+	if policy := assertKthenaInferenceStatus(t, router, adminStatus, false); policy.MaxRuntimeMinutes != 0 {
+		t.Fatalf("maximum runtime = %d, want 0", policy.MaxRuntimeMinutes)
+	}
 	role = model.RoleUser
 	assertKthenaInferenceStatus(t, router, portalStatus, false)
 	assertKthenaInferenceCreationGate(t, router, http.StatusConflict)
@@ -237,7 +249,7 @@ func servingRouterFixture() *corev1.Service {
 	}
 }
 
-func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string, wantEnabled bool) {
+func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string, wantEnabled bool) service.KthenaInferencePolicy {
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, path, http.NoBody)
@@ -255,6 +267,7 @@ func assertKthenaInferenceStatus(t *testing.T, router http.Handler, path string,
 	if response.Data.Enabled != wantEnabled {
 		t.Fatalf("GET %s enabled = %t, want %t", path, response.Data.Enabled, wantEnabled)
 	}
+	return response.Data
 }
 
 func assertKthenaInferenceCreationGate(t *testing.T, router http.Handler, wantStatus int) {
@@ -271,11 +284,16 @@ func assertKthenaInferenceCreationGate(t *testing.T, router http.Handler, wantSt
 
 func setKthenaInferenceStatus(t *testing.T, router http.Handler, enabled bool, wantStatus int) {
 	t.Helper()
-	recorder := httptest.NewRecorder()
 	body := `{"enabled":false}`
 	if enabled {
 		body = `{"enabled":true}`
 	}
+	putKthenaInferencePolicy(t, router, body, wantStatus)
+}
+
+func putKthenaInferencePolicy(t *testing.T, router http.Handler, body string, wantStatus int) {
+	t.Helper()
+	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(
 		http.MethodPut,
 		"/v1/admin/system-config/kthena-inference",

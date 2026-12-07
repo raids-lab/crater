@@ -4342,8 +4342,6 @@ definitions:
       maxRuntimeMinutes:
         minimum: 0
         type: integer
-    required:
-    - enabled
     type: object
   internal_handler.SetUserSpaceQuotaRequest:
     properties:
@@ -10329,10 +10327,10 @@ paths:
     put:
       consumes:
       - application/json
-      description: Set the creation switch and optional maximum runtime for future
-        deployments. Existing deployments remain accessible.
+      description: Update the creation switch, the maximum runtime for future deployments,
+        or both. Existing deployments remain accessible.
       parameters:
-      - description: 开关设置
+      - description: 模型部署策略
         in: body
         name: data
         required: true

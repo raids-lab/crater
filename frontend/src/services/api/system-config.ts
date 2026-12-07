@@ -176,9 +176,9 @@ export const apiGetKthenaInferenceStatus = () =>
 export const apiAdminGetKthenaInferenceStatus = () =>
   apiV1Get<IResponse<IKthenaInferenceStatus>>('admin/system-config/kthena-inference')
 
-/** 管理员设置模型部署开关状态 */
+/** 管理员更新指定的模型部署策略字段 */
 export const apiAdminSetKthenaInferenceStatus = (policy: {
-  enabled: boolean
+  enabled?: boolean
   maxRuntimeMinutes?: number
 }) => apiV1Put<IResponse<string>>('admin/system-config/kthena-inference', policy)
 

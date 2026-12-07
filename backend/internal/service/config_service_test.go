@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"k8s.io/utils/ptr"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -135,13 +136,13 @@ func TestKthenaInferenceEnabledDefaultsOffAndUpdates(t *testing.T) {
 	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {
 		t.Fatal("Kthena inference feature should default to disabled")
 	}
-	if err := service.SetKthenaInferencePolicy(t.Context(), true, nil); err != nil {
+	if err := service.SetKthenaInferencePolicy(t.Context(), ptr.To(true), nil); err != nil {
 		t.Fatal(err)
 	}
 	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || !policy.Enabled {
 		t.Fatal("Kthena inference feature should be enabled after update")
 	}
-	if err := service.SetKthenaInferencePolicy(t.Context(), false, nil); err != nil {
+	if err := service.SetKthenaInferencePolicy(t.Context(), ptr.To(false), nil); err != nil {
 		t.Fatal(err)
 	}
 	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {

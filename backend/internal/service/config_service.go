@@ -466,9 +466,12 @@ func (s *ConfigService) GetKthenaInferencePolicy(ctx context.Context) (KthenaInf
 	return policy, nil
 }
 
-// SetKthenaInferencePolicy updates the creation policy atomically.
-func (s *ConfigService) SetKthenaInferencePolicy(ctx context.Context, enabled bool, maximum *int64) error {
-	updates := map[string]string{model.ConfigKeyEnableKthenaInference: strconv.FormatBool(enabled)}
+// SetKthenaInferencePolicy updates the supplied policy fields atomically.
+func (s *ConfigService) SetKthenaInferencePolicy(ctx context.Context, enabled *bool, maximum *int64) error {
+	updates := make(map[string]string, 2)
+	if enabled != nil {
+		updates[model.ConfigKeyEnableKthenaInference] = strconv.FormatBool(*enabled)
+	}
 	if maximum != nil {
 		updates[model.ConfigKeyServingMaxRuntimeMinutes] = strconv.FormatInt(*maximum, 10)
 	}

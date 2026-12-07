@@ -118,7 +118,7 @@ type SetGpuAnalysisStatusReq struct {
 
 type SetKthenaInferenceStatusReq struct {
 	MaxRuntimeMinutes *int64 `json:"maxRuntimeMinutes,omitempty" binding:"omitempty,min=0"`
-	Enabled           *bool  `json:"enabled" binding:"required"`
+	Enabled           *bool  `json:"enabled,omitempty"`
 }
 
 type SchedulerExtenderConfigResp struct {
@@ -374,12 +374,12 @@ func (mgr *SystemConfigMgr) GetKthenaInferenceStatus(c *gin.Context) {
 
 // SetKthenaInferenceStatus godoc
 // @Summary		设置模型部署功能开关
-// @Description	Set the creation switch and optional maximum runtime for future deployments. Existing deployments remain accessible.
+// @Description	Update the creation switch, the maximum runtime for future deployments, or both. Existing deployments remain accessible.
 // @Tags			SystemConfig
 // @Accept			json
 // @Produce		json
 // @Security		Bearer
-// @Param			data	body		SetKthenaInferenceStatusReq	true	"开关设置"
+// @Param			data	body		SetKthenaInferenceStatusReq	true	"模型部署策略"
 // @Success		200		{object}	resputil.Response[string]	"设置成功"
 // @Failure		400		{object}	resputil.Response[any]	"请求参数错误"
 // @Router			/v1/admin/system-config/kthena-inference [put]
@@ -389,22 +389,30 @@ func (mgr *SystemConfigMgr) SetKthenaInferenceStatus(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid Kthena inference feature config"))
 		return
 	}
+	if req.Enabled == nil && req.MaxRuntimeMinutes == nil {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("provide a creation switch or a maximum runtime"))
+		return
+	}
 	ctx := c.Request.Context()
 	if req.MaxRuntimeMinutes != nil && *req.MaxRuntimeMinutes > service.MaxServingRuntimeMinutes {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("maximum runtime is out of range"))
 		return
 	}
-	if *req.Enabled {
+	if req.Enabled != nil && *req.Enabled {
 		if err := inference.CheckAPIs(ctx, mgr.client, mgr.kubeClient, config.GetConfig().Namespaces.Job); err != nil {
 			resputil.HandleError(c, err)
 			return
 		}
 	}
-	if err := mgr.service.SetKthenaInferencePolicy(ctx, *req.Enabled, req.MaxRuntimeMinutes); err != nil {
+	if err := mgr.service.SetKthenaInferencePolicy(ctx, req.Enabled, req.MaxRuntimeMinutes); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "update Kthena inference feature config failed"))
 		return
 	}
 
+	if req.Enabled == nil {
+		resputil.Success(c, "Maximum model deployment runtime updated")
+		return
+	}
 	if *req.Enabled {
 		resputil.Success(c, "Kthena inference feature enabled")
 		return

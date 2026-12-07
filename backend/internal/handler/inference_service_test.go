@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	kubetest "k8s.io/client-go/testing"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -175,7 +176,7 @@ func TestKthenaSingleNodeCreationReturnsStableAcknowledgement(t *testing.T) {
 	must(db.Exec("CREATE TABLE jobs (id integer primary key, user_id integer, account_id integer, status text, deleted_at datetime)").Error)
 	must(db.Create(&model.User{Name: "owner", Space: "/owner", Role: model.RoleUser, Status: model.StatusActive, ModelDeploymentEnabled: true}).Error)
 	configService := service.NewConfigService(query.Use(db))
-	must(configService.SetKthenaInferencePolicy(t.Context(), true, nil))
+	must(configService.SetKthenaInferencePolicy(t.Context(), ptr.To(true), nil))
 	modelEntry := &model.Dataset{Name: "Qwen demo", Type: model.DataTypeModel, URL: "users/alice/demo", UserID: 99}
 	gpuType := model.ResourceTypeGPU
 	for _, item := range []any{modelEntry, &model.Resource{
