@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -279,7 +278,7 @@ func (mgr *ImagePackMgr) getKanikoByImagePackName(c *gin.Context, admin bool) {
 		response.Dockerfile = *kaniko.Dockerfile
 	}
 	if canManage {
-		response.PodName, response.PodNameSpace, response.NodeName = mgr.getBuildPodName(c, kaniko.ImagePackName)
+		response.PodName, response.PodNameSpace, response.NodeName = mgr.getBuildPodName(c, kaniko)
 	}
 	resputil.Success(c, response)
 }
@@ -320,16 +319,17 @@ func (mgr *ImagePackMgr) GetKanikoTemplateByImagePackName(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			id	query	uint	true	"镜像构建任务ID"
+//	@Success		200	{object}	resputil.Response[GetKanikoPodResponse]
+//	@Failure		400,403,500	{object}	resputil.Response[any]
 //	@Router			/v1/images/podname [GET]
 func (mgr *ImagePackMgr) GetImagepackPodName(c *gin.Context) {
 	var req GetKanikoPodRequest
-	var err error
-	if err = c.ShouldBindQuery(&req); err != nil {
-		msg := fmt.Sprintf("validate image get parameters failed, err %v", err)
-		resputil.BadRequestError(c, msg)
+	if err := c.ShouldBindQuery(&req); err != nil {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "Provide an image build ID"))
 		return
 	}
-	if _, err = mgr.findCurrentUserKaniko(c, "", req.ID); err != nil {
+	kaniko, err := mgr.findCurrentUserKaniko(c, "", req.ID)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("permission denied to view this image build"))
 			return
@@ -338,7 +338,7 @@ func (mgr *ImagePackMgr) GetImagepackPodName(c *gin.Context) {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "fetch kaniko pod failed"))
 		return
 	}
-	podName, podNameSpace, nodeName := mgr.getPodName(c, req.ID)
+	podName, podNameSpace, nodeName := mgr.getBuildPodName(c, kaniko)
 	resp := GetKanikoPodResponse{
 		PodName:      podName,
 		PodNameSpace: podNameSpace,
@@ -358,30 +358,19 @@ func (mgr *ImagePackMgr) findCurrentUserKaniko(c *gin.Context, imagePackName str
 	return q.First()
 }
 
-func (mgr *ImagePackMgr) getPodName(c *gin.Context, kanikoID uint) (name, ns, nodeName string) {
-	var kaniko *model.Kaniko
-	var err error
-	kanikoQuery := query.Kaniko
-	if kaniko, err = kanikoQuery.WithContext(c).
-		Where(kanikoQuery.ID.Eq(kanikoID)).
-		First(); err != nil {
-		msg := fmt.Sprintf("fetch kaniko record by id failed, err %v", err)
-		resputil.BadRequestError(c, msg)
-		return "", UserNameSpace, ""
+func (mgr *ImagePackMgr) getBuildPodName(c *gin.Context, build *model.Kaniko) (name, ns, nodeName string) {
+	namespace := build.NameSpace
+	if namespace == "" {
+		namespace = UserNameSpace
 	}
-	return mgr.getBuildPodName(c, kaniko.ImagePackName)
-}
-
-func (mgr *ImagePackMgr) getBuildPodName(c *gin.Context, imagePackName string) (name, ns, nodeName string) {
-	if imagePackName == "" {
-		return "", UserNameSpace, ""
+	if build.ImagePackName == "" {
+		return "", namespace, ""
 	}
-	var pod *corev1.Pod
-	pod, err := mgr.imagepackClient.GetImagePackPod(c, imagePackName, UserNameSpace)
+	pod, err := mgr.imagepackClient.GetImagePackPod(c, build.ImagePackName, namespace)
 	if err != nil || pod == nil {
-		return "", UserNameSpace, ""
+		return "", namespace, ""
 	}
-	return pod.Name, UserNameSpace, pod.Spec.NodeName
+	return pod.Name, pod.Namespace, pod.Spec.NodeName
 }
 
 func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoInfo {

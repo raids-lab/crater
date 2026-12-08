@@ -83,15 +83,15 @@ import {
   JobType,
   apiJobDelete,
   apiJobDeleteForAdmin,
-  apiJobGetDetail,
   apiJobGetEvent,
   apiJobGetYaml,
   apiJobSnapshot,
   getJobStateType,
   isSingleJob,
 } from '@/services/api/vcjob'
-import { queryJobApprovalOrders, queryJobPods } from '@/services/query/job'
+import { queryJobApprovalOrders, queryJobDetail, queryJobPods } from '@/services/query/job'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useIsAdmin from '@/hooks/use-admin'
 import useFixedLayout from '@/hooks/use-fixed-layout'
 import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
@@ -122,12 +122,8 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false)
 
   // 获取作业详情
-  const { data, isLoading } = useQuery({
-    queryKey: ['job', 'detail', jobName],
-    queryFn: () => apiJobGetDetail(jobName),
-    select: (res) => res.data,
-    refetchInterval: REFETCH_INTERVAL,
-  })
+  const account = useAccountListScope()
+  const { data, isLoading } = useQuery(queryJobDetail(jobName))
   const { data: billingDetail } = useQuery({
     queryKey: ['job', 'detail', jobName, 'billing'],
     queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
@@ -141,7 +137,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   })
 
   const jobStatus = data ? getJobStateType(data.status) : JobStatus.Unknown
-  const podQuery = useQuery(queryJobPods(jobName, jobStatus))
+  const podQuery = useQuery(queryJobPods(jobName, jobStatus, account))
 
   // 使用 useMemo 缓存 namespace 和 podName，避免每次渲染都重新取值
   const [namespace, podName] = useMemo(() => {
@@ -457,7 +453,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
               query={podQuery}
               userName={data.username}
               jobType={data.jobType}
-              watchStartup={jobStatus === JobStatus.NotStarted || jobStatus === JobStatus.Running}
+              terminal={jobStatus === JobStatus.Terminated || jobStatus === JobStatus.MetadataOnly}
             />
           ),
           scrollable: true,

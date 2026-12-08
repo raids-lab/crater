@@ -210,8 +210,11 @@ test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard
 	python3 -B -m unittest discover -s internal/service/tensorboard -p 'launcher_test.py' -v
 
 .PHONY: test-job-sessions
-test-job-sessions: ## Test job sessions and browser/native request compatibility without infrastructure.
+test-job-sessions: ## Test job sessions, Pod access and browser/native request compatibility without infrastructure.
 	go test -race ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -race ./internal/handler/tool ./internal/service \
+		-run '^Test(LocatePod|LogHandlers|LogFrameWriter|PodContainerStatuses|AuthorizePod|PodReadError)'
 	# Test credential parsing and access logs without service initialization.
 	go test -race \
 		./internal/middleware/jwt_request.go ./internal/middleware/jwt_request_test.go \

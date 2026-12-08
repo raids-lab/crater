@@ -38,7 +38,7 @@ import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
-import { PodDetail } from '@/services/api/vcjob'
+import { type JobType, type PodDetail, isSingleJob } from '@/services/api/vcjob'
 import { getApiErrorData } from '@/services/client'
 
 import { configGrafanaJobAtom } from '@/utils/store/config'
@@ -48,8 +48,8 @@ import PodIngressDialog from './ingress'
 interface PodTableProps {
   query: UseQueryResult<PodDetail[]>
   userName: string
-  jobType?: string
-  watchStartup: boolean
+  jobType?: JobType
+  terminal: boolean
 }
 
 const isPodFinished = (pod?: PodDetail) => pod?.phase === 'Succeeded' || pod?.phase === 'Failed'
@@ -98,12 +98,12 @@ const PodInfo = ({
   pod,
   setShowTerminal,
   setShowIngress,
-  watchStartup,
+  terminal,
 }: {
   pod: PodDetail
   setShowTerminal: (namespacedName: NamespacedName) => void
   setShowIngress: (namespacedName: NamespacedName) => void
-  watchStartup: boolean
+  terminal: boolean
 }) => {
   return (
     <DetailPageLog
@@ -111,7 +111,7 @@ const PodInfo = ({
         name: pod.name,
         namespace: pod.namespace,
       }}
-      watchStartup={watchStartup}
+      terminal={terminal}
       appendInfos={[
         {
           title: '内网 IP',
@@ -160,7 +160,7 @@ const PodInfo = ({
   )
 }
 
-export const PodTable = ({ query, userName, jobType, watchStartup }: PodTableProps) => {
+export const PodTable = ({ query, userName, jobType, terminal }: PodTableProps) => {
   const { t } = useTranslation()
   const [showLog, setShowLog] = useState<NamespacedName>()
   const [showTerminal, setShowTerminal] = useState<NamespacedName>()
@@ -305,10 +305,6 @@ export const PodTable = ({ query, userName, jobType, watchStartup }: PodTablePro
     [grafanaJob.pod]
   )
 
-  if (query.isLoading) {
-    return <></>
-  }
-
   const errorMessage = getApiErrorData(query.error)?.msg
   const loadError = query.isError && (
     <div className="text-muted-foreground flex flex-col items-center justify-center gap-3 p-4 text-sm">
@@ -327,22 +323,24 @@ export const PodTable = ({ query, userName, jobType, watchStartup }: PodTablePro
     </div>
   )
 
-  if (!query.data?.length) return loadError || <Nothing title="暂无作业信息，可查看作业事件" />
-
+  const pods = query.data ?? []
   const logPod =
-    showLog &&
-    query.data.find((pod) => pod.name === showLog.name && pod.namespace === showLog.namespace)
+    showLog && pods.find((pod) => pod.name === showLog.name && pod.namespace === showLog.namespace)
 
   return (
     <>
-      {query.data.length === 1 ? (
+      {pods.length === 0 ? (
+        query.isLoading ? null : (
+          loadError || <Nothing title="暂无作业信息，可查看作业事件" />
+        )
+      ) : jobType && isSingleJob(jobType) && pods.length === 1 ? (
         <>
           {loadError}
           <PodInfo
-            pod={query.data[0]}
+            pod={pods[0]}
             setShowTerminal={setShowTerminal}
             setShowIngress={setShowIngress}
-            watchStartup={watchStartup && !isPodFinished(query.data[0])}
+            terminal={terminal || isPodFinished(pods[0])}
           />
         </>
       ) : (
@@ -356,7 +354,7 @@ export const PodTable = ({ query, userName, jobType, watchStartup }: PodTablePro
       <LogDialog
         namespacedName={showLog}
         setNamespacedName={setShowLog}
-        watchStartup={watchStartup && !isPodFinished(logPod)}
+        terminal={terminal || isPodFinished(logPod)}
       />
       <TerminalDialog namespacedName={showTerminal} setNamespacedName={setShowTerminal} />
       <PodIngressDialog

@@ -173,8 +173,10 @@ for (const change of ['switch', 'logout', 'access-only switch', 'close']) {
 }
 
 function mountTerminal(h) {
-  let cleanup,
-    ref = 0
+  let cleanup
+  let dependencies
+  let resize
+  let resizeCallback
   const element = { querySelector: () => ({ classList: { add() {} } }) }
   const modules = {
     '@xterm/addon-fit': {
@@ -197,13 +199,26 @@ function mountTerminal(h) {
     '@xterm/xterm/css/xterm.css': {},
     jotai: { useAtomValue: () => '' },
     react: {
-      useRef: (current) => ({ current: ref++ === 1 ? element : current }),
-      useEffect: (effect) => {
+      useRef: () => ({ current: element }),
+      useEffect: (effect, nextDependencies) => {
+        if (dependencies?.every((value, index) => Object.is(value, nextDependencies[index]))) {
+          return
+        }
+        cleanup?.()
         cleanup = effect()
+        dependencies = nextDependencies
       },
     },
     'react/jsx-runtime': { jsx: (_, props) => props },
-    'usehooks-ts': { useDebounceCallback: (fn) => Object.assign(fn, { cancel() {} }) },
+    'usehooks-ts': {
+      useDebounceCallback: (fn) => {
+        if (fn !== resize) {
+          resize = fn
+          resizeCallback = Object.assign((...args) => fn(...args), { cancel() {} })
+        }
+        return resizeCallback
+      },
+    },
     '@/components/ui/card': {},
     '@/services/client': { apiClient: h.client },
     '@/services/auth-errors': { getAuthErrorMessage: () => 'authentication failed' },
@@ -236,21 +251,28 @@ function mountTerminal(h) {
     },
   })
   const props = exports.default({})
-  props.ActionComponent({
-    namespacedName: { namespace: 'workspace', name: 'job-0' },
-    selectedContainer: { name: 'main', state: { running: {} } },
-  })
-  return () => cleanup()
+  const render = () =>
+    props.ActionComponent({
+      account: { scope: 'fixture-session' },
+      namespacedName: { namespace: 'workspace', name: 'job-0' },
+      selectedContainer: { name: 'main', state: { running: {} } },
+    })
+  render()
+  return { render, unmount: () => cleanup() }
 }
 
 test('actual terminal component opens with access credentials and closes its socket on unmount', async () => {
   const h = harness(async () => checked())
-  const unmount = mountTerminal(h)
+  const { render, unmount } = mountTerminal(h)
   for (let turn = 0; !h.sockets.length; turn++) {
     assert.ok(turn < 1000, 'terminal did not open its socket')
     await new Promise(setImmediate)
   }
   assert.equal(new URL(h.sockets[0].url).searchParams.get('token'), 'access+&value')
+  render()
+  await new Promise(setImmediate)
+  assert.equal(h.sockets.length, 1)
+  assert.equal(h.sockets[0].closed, false)
   unmount()
   assert.equal(h.sockets[0].closed, true)
 })
@@ -263,7 +285,7 @@ test('closing the actual terminal component cancels its pending authentication c
     await gate.promise
     return checked()
   })
-  const unmount = mountTerminal(h)
+  const { unmount } = mountTerminal(h)
   await started.promise
   unmount()
   gate.resolve()

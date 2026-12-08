@@ -49,6 +49,7 @@ test('image detail caches keep account and admin permissions separate', async ()
     '@tanstack/react-query': reactQuery,
     jotai: { getDefaultStore: () => ({ get: () => context }) },
     '@/utils/store': { atomUserContext: Symbol() },
+    './pod': { podReadPollInterval: () => 10_000 },
     '@/services/api/imagepack': {
       apiUserGetKaniko: async (name) => {
         calls.push([context.queue, name])
@@ -124,4 +125,24 @@ test('detail error shows 404 only for missing resources and preserves API error 
     assert.match(html, /imageBuild.detail.retry/)
     assert.doesNotMatch(html, /NOT_FOUND/)
   }
+})
+
+test('image build detail discovers a terminal lifecycle while logs are open', async () => {
+  const { queryBuildDetail } = await compile('../src/services/query/image.ts', {
+    '@tanstack/react-query': reactQuery,
+    '@/utils/store': {},
+    '@/services/api/imagepack': {},
+    '@/services/api/admin/imagepack': {},
+    '@/services/api/vcjob': {},
+    './pod': { podReadPollInterval: () => 10_000 },
+  })
+  const { refetchInterval } = queryBuildDetail('build', false, 'account')
+  const interval = (status, canViewBuildLogs = true) =>
+    refetchInterval({ state: { data: { data: { status, canViewBuildLogs } } } })
+  assert.equal(interval('Running'), 10_000)
+  assert.equal(interval('Pending'), 10_000)
+  for (const status of ['Finished', 'Failed', 'Canceled']) {
+    assert.equal(interval(status), false)
+  }
+  assert.equal(interval('Running', false), false)
 })

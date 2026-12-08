@@ -11,7 +11,8 @@ import {
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-import { canRetryPodRead } from './pod'
+import { accountListQueryOptions } from './account-list-scope'
+import { type PodQueryScope, podReadPollInterval } from './pod'
 
 const RUNNING_POD_REFRESH_INTERVAL = 3 * REFETCH_INTERVAL
 
@@ -39,23 +40,28 @@ export const queryJobDetail = (jobName: string) =>
     refetchInterval: REFETCH_INTERVAL,
   })
 
-export function queryJobPods(jobName: string, status: JobStatus) {
+export function queryJobPods(jobName: string, status: JobStatus, account?: PodQueryScope) {
   const watchStartup = status === JobStatus.NotStarted || status === JobStatus.Running
   const terminal = status === JobStatus.Terminated || status === JobStatus.MetadataOnly
-  const key = ['job', 'detail', jobName, 'pods'] as const
+  const key = ['job', 'detail', jobName, 'pods', account?.scope] as const
 
   return queryOptions({
     // An in-flight startup request can finish with an older snapshot than the terminal job status.
-    queryKey: terminal ? ([...key, 'terminal'] as const) : key,
-    queryFn: ({ queryKey: [, , name], signal }) => apiJobGetPods(name, signal, 'caller'),
+    ...accountListQueryOptions(
+      terminal ? [...key, 'terminal'] : key,
+      account?.isCurrentScope ?? (() => true),
+      (signal) => apiJobGetPods(jobName, signal, 'caller')
+    ),
     select: (response) => [...response.data].sort((a, b) => a.name.localeCompare(b.name)),
-    enabled: !!jobName,
+    enabled: !!jobName && (!account || !!account.scope),
     retry: false,
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === jobName ? previous : undefined,
+      previousQuery?.queryKey[2] === jobName && previousQuery.queryKey[4] === account?.scope
+        ? previous
+        : undefined,
     refetchInterval: (query) => {
       if (!watchStartup) return false
-      if (query.state.status === 'error' && !canRetryPodRead(query.state.error)) return false
+      if (query.state.status === 'error') return podReadPollInterval(query.state)
 
       const pods = query.state.data?.data
       // An observed running Pod does not tell us whether all replicas have been created.

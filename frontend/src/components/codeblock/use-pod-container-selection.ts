@@ -17,11 +17,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ContainerInfo } from '@/services/api/tool'
-import { canRetryPodRead } from '@/services/query/pod'
+import {
+  type PodQueryScope,
+  podContainersQueryOptions,
+  podReadPollInterval,
+} from '@/services/query/pod'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
-
-import { podContainersQueryOptions } from './pod-log-query'
 
 function findSelectedContainer(
   containers: ContainerInfo[] | undefined,
@@ -41,18 +43,23 @@ export function usePodContainerSelection(
   {
     watchStartup = true,
     allowInitFallback = true,
+    account,
   }: {
     watchStartup?: boolean
     allowInitFallback?: boolean
+    account?: PodQueryScope
   } = {}
 ) {
   const [selection, setSelection] = useState<{
     namespace?: string
     podName?: string
     name: string
+    scope?: string
   }>()
   const name =
-    selection?.namespace === namespace && selection?.podName === podName
+    selection?.namespace === namespace &&
+    selection?.podName === podName &&
+    selection?.scope === account?.scope
       ? selection?.name
       : undefined
 
@@ -62,13 +69,13 @@ export function usePodContainerSelection(
     isFetching,
     refetch,
   } = useQuery({
-    ...podContainersQueryOptions(namespace, podName),
+    ...podContainersQueryOptions(namespace, podName, account),
     select: (response) => response.data.containers.filter((container) => container.name),
-    enabled: !!namespace && !!podName,
+    enabled: !!namespace && !!podName && (!account || !!account.scope),
     refetchInterval: (query) => {
       if (!watchStartup) return false
       if (query.state.status === 'error') {
-        return canRetryPodRead(query.state.error) ? REFETCH_INTERVAL : false
+        return podReadPollInterval(query.state)
       }
       // Even a completed Init Container needs discovery to continue until an app container appears.
       const container = findSelectedContainer(query.state.data?.data.containers, name, false)
@@ -88,6 +95,6 @@ export function usePodContainerSelection(
     refetch,
     selectedContainer: findSelectedContainer(containers, name, allowInitFallback),
     setSelectedContainer: (container: ContainerInfo) =>
-      setSelection({ namespace, podName, name: container.name }),
+      setSelection({ namespace, podName, name: container.name, scope: account?.scope }),
   }
 }

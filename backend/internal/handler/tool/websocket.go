@@ -13,8 +13,10 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/pkg/config"
@@ -49,15 +51,6 @@ func (mgr *WebsocketMgr) RegisterAdmin(_ *gin.RouterGroup)  {}
 func (mgr *WebsocketMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("namespaces/:namespace/pods/:name/containers/:container/terminal", mgr.GetPodContainerTerminal)
 }
-
-type (
-	PodContainerTerminalReq struct {
-		// from uri
-		Namespace     string `uri:"namespace" binding:"required"`
-		PodName       string `uri:"name" binding:"required"`
-		ContainerName string `uri:"container" binding:"required"`
-	}
-)
 
 const (
 	// WriteTimeout specifies the maximum duration for completing a write operation.
@@ -130,11 +123,29 @@ func (h *streamHandler) Read(p []byte) (int, error) {
 	return copy(p, message), nil
 }
 
-// TODO: 通过 Pod Labels，检查当前访问的 Pod 是否属于当前用户
+// GetPodContainerTerminal opens the browser terminal after authorizing the workload.
+// @Summary Open a terminal to an authorized job Pod
+// @Tags Pod
+// @Security Bearer
+// @Param namespace path string true "Pod namespace"
+// @Param name path string true "Pod name"
+// @Param container path string true "Container name"
+// @Success 101 {string} string "WebSocket upgrade"
+// @Failure 400,403,404,429,500,503,504 {object} resputil.Response[any]
+// @Router /v1/websocket/namespaces/{namespace}/pods/{name}/containers/{container}/terminal [get]
 func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
-	var req PodContainerTerminalReq
+	var req podContainerURI
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide a namespace, Pod and container"))
+		return
+	}
+	pod, err := readAuthorizedPod(c, mgr.client, mgr.kubeClient, req.Namespace, req.PodName, true)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	if !podHasContainer(pod, req.ContainerName) {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Select a container in this Pod"))
 		return
 	}
 	var upgrade = websocket.Upgrader{
@@ -152,9 +163,9 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
-	defer ws.Close()
+	defer func() { _ = ws.Close() }()
 
-	ctx, cancel := context.WithCancel(c)
+	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 
 	stream := &streamHandler{
@@ -167,8 +178,8 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 	// Reference: https://github.com/juicedata/juicefs-csi-driver/pull/1053
 	request := mgr.kubeClient.CoreV1().RESTClient().Post().
 		Resource("pods").
-		Name(req.PodName).
-		Namespace(req.Namespace).
+		Name(pod.Name).
+		Namespace(pod.Namespace).
 		SubResource("exec")
 	request.VersionedParams(&v1.PodExecOptions{
 		Command:   []string{"sh", "-c", "bash || sh"},
@@ -181,7 +192,7 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 
 	executor, err := remotecommand.NewSPDYExecutor(mgr.config, "POST", request.URL())
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		klog.ErrorS(err, "Browser terminal failed")
 		return
 	}
 	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
@@ -192,7 +203,7 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		TerminalSizeQueue: stream,
 	})
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		klog.ErrorS(err, "Browser terminal failed")
 		return
 	}
 }
