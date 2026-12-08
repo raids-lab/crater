@@ -97,12 +97,12 @@ Linux 노드, 클러스터에 접근 가능한 `kubectl`, Helm 및 DaemonSet, RB
 아래 내용을 `observer-values.yaml`로 저장하고, 이미지 저장소와 태그를 이미 배포되어 pull 가능한 버전으로 교체하세요. 본 문서는 Observer `v1.3.6` 기능을 기준으로 하며, Observer 버전과 Crater Chart 버전은 별도로 관리됩니다. 소스 코드에 버전 번호가 존재한다고 해서 해당 이미지가 선택한 저장소에 배포되어 있음을 의미하지는 않습니다.
 
 ```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
 deviceObserver:
   enabled: true
-  image:
-    repository: <observer-image-repository>
-    tag: <observer-image-tag>
-    pullPolicy: IfNotPresent
   interval: 30s
   reservations:
     enabled: false

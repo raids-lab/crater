@@ -46,6 +46,11 @@ images:
     repository: "ghcr.io/raids-lab/crater-frontend"
     # -- Frontend service image tag
     tag: "latest"
+  deviceObserver:
+    # -- Observer image repository
+    repository: "ghcr.io/raids-lab/crater-device-observer"
+    # -- Observer image tag
+    tag: "latest"
   storage:
     # -- Storage server image repository
     repository: "ghcr.io/raids-lab/storage-server"
@@ -762,10 +767,6 @@ tls:
 # Node-local device discovery and optional exporter health enrichment.
 deviceObserver:
   enabled: false
-  image:
-    repository: ghcr.io/raids-lab/crater-device-observer
-    tag: v1.3.6
-    pullPolicy: IfNotPresent
   interval: 30s
   reservations:
     enabled: false

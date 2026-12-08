@@ -190,9 +190,6 @@ for prerequisites, permissions, verification and removal.
 | dbBackup.successfulJobsHistoryLimit | int | `3` | Number of successful jobs to retain in history |
 | dbBackup.timeZone | string | `"Asia/Shanghai"` | Time zone used for cron scheduling |
 | deviceObserver.enabled | bool | `false` | Deploy the Observer and enable the main backend's device API reader |
-| deviceObserver.image.repository | string | `"ghcr.io/raids-lab/crater-device-observer"` | Observer image repository; use an already published image matching the source version |
-| deviceObserver.image.tag | string | `"v1.3.2"` | Observer version, independent of the shared Chart version |
-| deviceObserver.image.pullPolicy | string | `"IfNotPresent"` | Observer image pull policy |
 | deviceObserver.interval | string | `"30s"` | Full observation and health collection interval |
 | deviceObserver.reservations.enabled | bool | `false` | Enable external occupancy and supported fault reservations; adds Pod write and Node patch RBAC |
 | deviceObserver.reservations.image | string | `"registry.aliyuncs.com/google_containers/pause:3.10"` | Public holder image, pre-cached using `/pause -v` |
@@ -229,7 +226,7 @@ for prerequisites, permissions, verification and removal.
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |
 | imagePullPolicy | string | `"Always"` | Image pull policy for chart workloads and dynamically created TensorBoard panels Allowed values: "Always", "IfNotPresent", or "Never" |
 | imagePullSecrets | list | `[]` | Image pull secrets for chart workloads and dynamically created TensorBoard panels TensorBoard secrets must also exist in namespaces.job |
-| images | object | `{"agent":{"repository":"ghcr.io/raids-lab/crater-agent","tag":"latest"},"backend":{"repository":"ghcr.io/raids-lab/crater-backend","tag":"latest"},"buildkit":{"repository":"docker.io/moby/buildkit","tag":"v0.23.1"},"buildx":{"repository":"ghcr.io/raids-lab/buildx-client","tag":"latest"},"cronjob":{"repository":"docker.io/badouralix/curl-jq","tag":"latest"},"dbBackup":{"repository":"docker.io/library/postgres","tag":"16.4"},"envd":{"repository":"ghcr.io/raids-lab/envd-client","tag":"latest"},"frontend":{"repository":"ghcr.io/raids-lab/crater-frontend","tag":"latest"},"grafanaProxy":{"repository":"docker.io/library/nginx","tag":"1.27.3-bookworm"},"nerdctl":{"repository":"ghcr.io/raids-lab/nerdctl-client","tag":"latest"},"storage":{"repository":"ghcr.io/raids-lab/storage-server","tag":"latest"},"tensorboard":{"repository":"docker.io/tensorflow/tensorflow","tag":"2.20.0"}}` | Container images configuration |
+| images | object | `{"agent":{"repository":"ghcr.io/raids-lab/crater-agent","tag":"latest"},"backend":{"repository":"ghcr.io/raids-lab/crater-backend","tag":"latest"},"buildkit":{"repository":"docker.io/moby/buildkit","tag":"v0.23.1"},"buildx":{"repository":"ghcr.io/raids-lab/buildx-client","tag":"latest"},"cronjob":{"repository":"docker.io/badouralix/curl-jq","tag":"latest"},"dbBackup":{"repository":"docker.io/library/postgres","tag":"16.4"},"deviceObserver":{"repository":"ghcr.io/raids-lab/crater-device-observer","tag":"latest"},"envd":{"repository":"ghcr.io/raids-lab/envd-client","tag":"latest"},"frontend":{"repository":"ghcr.io/raids-lab/crater-frontend","tag":"latest"},"grafanaProxy":{"repository":"docker.io/library/nginx","tag":"1.27.3-bookworm"},"nerdctl":{"repository":"ghcr.io/raids-lab/nerdctl-client","tag":"latest"},"storage":{"repository":"ghcr.io/raids-lab/storage-server","tag":"latest"},"tensorboard":{"repository":"docker.io/tensorflow/tensorflow","tag":"2.20.0"}}` | Container images configuration |
 | images.agent.repository | string | `"ghcr.io/raids-lab/crater-agent"` | Crater-Agent AI SDK runtime image repository |
 | images.agent.tag | string | `"latest"` | Crater-Agent image tag |
 | images.backend.repository | string | `"ghcr.io/raids-lab/crater-backend"` | Backend service image repository |
@@ -242,6 +239,8 @@ for prerequisites, permissions, verification and removal.
 | images.cronjob.tag | string | `"latest"` | Cronjob image tag |
 | images.dbBackup.repository | string | `"docker.io/library/postgres"` | DBBackup image repository |
 | images.dbBackup.tag | string | `"16.4"` | DBBackup image tag |
+| images.deviceObserver.repository | string | `"ghcr.io/raids-lab/crater-device-observer"` | Observer image repository |
+| images.deviceObserver.tag | string | `"latest"` | Observer image tag |
 | images.envd.repository | string | `"ghcr.io/raids-lab/envd-client"` | Envd image repository for environment-based development builds |
 | images.envd.tag | string | `"latest"` | Envd image tag |
 | images.frontend.repository | string | `"ghcr.io/raids-lab/crater-frontend"` | Frontend service image repository |

@@ -97,12 +97,12 @@ Linux ノード、クラスターへアクセス可能な `kubectl`、Helm、お
 以下の内容を `observer-values.yaml` として保存し、イメージリポジトリとタグを公開済みでプル可能なバージョンに置き換えてください。本ガイドは Observer `v1.3.6` の機能に対応しています。Observer のバージョンと Crater Chart のバージョンは別々に管理されており、ソースコード内にバージョン番号が存在していても、選択したリポジトリにそのイメージが公開済みであるとは限りません。
 
 ```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
 deviceObserver:
   enabled: true
-  image:
-    repository: <observer-image-repository>
-    tag: <observer-image-tag>
-    pullPolicy: IfNotPresent
   interval: 30s
   reservations:
     enabled: false

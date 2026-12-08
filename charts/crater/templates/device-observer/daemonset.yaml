@@ -69,8 +69,8 @@ spec:
       {{- end }}
       containers:
         - name: device-observer
-          image: "{{ .Values.deviceObserver.image.repository }}:{{ .Values.deviceObserver.image.tag }}"
-          imagePullPolicy: {{ .Values.deviceObserver.image.pullPolicy }}
+          image: "{{ .Values.images.deviceObserver.repository }}:{{ .Values.images.deviceObserver.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           args:
             - --config=/etc/device-observer/config.json
             - --interval={{ .Values.deviceObserver.interval }}
