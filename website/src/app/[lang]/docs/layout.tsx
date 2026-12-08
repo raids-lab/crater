@@ -16,7 +16,7 @@
 
 import type { ReactNode } from "react";
 import { source } from "@/lib/source";
-import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import { VersionLayout } from '@/components/docs/version-layout';
 import { baseOptions } from "@/app/layout.config";
 import {getTranslations, setRequestLocale} from 'next-intl/server';
 import { locales } from '@/i18n/config';
@@ -37,8 +37,8 @@ export default async function Layout({
   const t = await getTranslations('Links');
 
   return (
-    <DocsLayout {...baseOptions(lang, t)} tree={source.pageTree[lang]}>
+    <VersionLayout lang={lang} {...baseOptions(lang, t)} tree={source.pageTree[lang]}>
       {children}
-    </DocsLayout>
+    </VersionLayout>
   );
 }

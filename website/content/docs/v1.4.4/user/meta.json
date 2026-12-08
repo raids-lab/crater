@@ -1,0 +1,17 @@
+{
+  "pages": [
+    "index",
+    "---作业与服务---",
+    "quick-start",
+    "---镜像与数据---",
+    "image",
+    "...file",
+    "---更多---",
+    "crater-agent",
+    "toolbox",
+    "problems"
+  ],
+  "title": "用户指南",
+  "icon": "UserRound",
+  "root": true
+}

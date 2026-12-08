@@ -254,7 +254,19 @@
     "fallback": "버전 번호를 자동으로 가져올 수 없습니다. 버전 일치를 확인하려면 <link>Chart.yaml</link>을 참조하십시오."
   },
   "EmbeddedDocsNotice": {
-    "description": "이 문서는 현재 시스템과 함께 배포됩니다. 최신 온라인 문서에는 업데이트된 내용이 포함될 수 있지만 현재 시스템 버전과 다를 수 있습니다.",
-    "viewLatest": "최신 온라인 문서 보기"
+    "description": "온라인 문서는 현재 배포된 소프트웨어 버전과 다를 수 있습니다.",
+    "viewLatest": "최신 온라인 문서 보기",
+    "buildVersion": "소프트웨어: {version}, 포함된 문서: {docs}.",
+    "missingSnapshot": "소프트웨어 {version}의 별도 문서 스냅샷이 없어 이 이미지 소스에 포함된 {fallback} 문서를 표시합니다."
+  },
+  "DocsVersion": {
+    "stable": "안정 버전",
+    "archived": "이전 버전",
+    "development": "개발 버전",
+    "developmentNotice": "개발 버전 문서는 main 브랜치를 따라 업데이트되며 아직 출시되지 않은 기능이 포함될 수 있습니다.",
+    "releaseNotice": "이 문서는 Crater {version}에 적용됩니다.",
+    "missingPage": "선택한 버전에 해당 페이지가 없어 해당 버전의 문서 홈을 열었습니다.",
+    "latest": "최신 정식 버전 보기",
+    "searchScope": "{version} 문서 검색"
   }
 }
