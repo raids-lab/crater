@@ -4,7 +4,7 @@ WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY tsconfig.json eslint.config.js ./
+COPY tsconfig.json ./
 COPY src ./src
 RUN pnpm build
 
