@@ -10,9 +10,10 @@ type SystemConfig struct {
 
 const (
 	// LLM 相关配置键
-	ConfigKeyLLMBaseURL   = "LLM_API_BASE_URL" // 例如: https://api.openai.com/v1
-	ConfigKeyLLMAPIKey    = "LLM_API_KEY"      // #nosec G101
-	ConfigKeyLLMModelName = "LLM_MODEL_NAME"
+	ConfigKeyLLMBaseURL           = "LLM_API_BASE_URL" // 例如: https://api.openai.com/v1
+	ConfigKeyLLMAPIKey            = "LLM_API_KEY"      // #nosec G101
+	ConfigKeyLLMModelName         = "LLM_MODEL_NAME"
+	ConfigKeyAgentExecutionPolicy = "AGENT_EXECUTION_POLICY"
 
 	// 功能开关配置键
 	ConfigKeyEnableGpuAnalysis = "ENABLE_GPU_ANALYSIS" // 值: "true" or "false"

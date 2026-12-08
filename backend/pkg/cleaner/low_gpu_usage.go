@@ -19,7 +19,7 @@ type CleanLowGPUUsageRequest struct {
 	Util      int `json:"util" form:"util"`
 }
 
-func (req *CleanLowGPUUsageRequest) validate() error {
+func (req *CleanLowGPUUsageRequest) Validate() error {
 	if req == nil {
 		return errors.New("invalid request")
 	}
@@ -35,12 +35,17 @@ func (req *CleanLowGPUUsageRequest) validate() error {
 	return nil
 }
 
+// DeletionLookbackMinutes includes monitoring and the wait after a reminder.
+func (req *CleanLowGPUUsageRequest) DeletionLookbackMinutes() int {
+	return req.TimeRange + req.WaitTime
+}
+
 // CleanLowGPUUsageJobs applies the persisted GPU cleanup and reminder windows.
 func CleanLowGPUUsageJobs(
 	ctx context.Context, clients *Clients, req *CleanLowGPUUsageRequest, paused bool,
 ) (CleanupResult, error) {
 	var result CleanupResult
-	if err := req.validate(); err != nil {
+	if err := req.Validate(); err != nil {
 		return result, err
 	}
 	candidates, err := classifyLowGPUUsageJobs(ctx, clients, req)

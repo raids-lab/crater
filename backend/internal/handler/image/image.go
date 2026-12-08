@@ -1,13 +1,11 @@
 package image
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
-	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
@@ -17,6 +15,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -1037,27 +1036,6 @@ func bindImageListPageQuery(c *gin.Context) (imageListPageQuery, []string, error
 	return request, shareStatuses, nil
 }
 
-func imageVisibilityExpression(ctx context.Context, userID, accountID uint, isAdmin bool) clause.Expr {
-	i, ia, iu := query.Image, query.ImageAccount, query.ImageUser
-	accountImages := func(account uint) field.Expr {
-		subquery := ia.WithContext(ctx).Select(ia.ImageID).Where(ia.AccountID.Eq(account)).UnderlyingDB()
-		return field.ContainsSubQuery([]field.Expr{i.ID}, subquery)
-	}
-	public := field.Or(i.IsPublic.Is(true), accountImages(model.DefaultAccountID))
-	if isAdmin {
-		return clause.Expr{SQL: "CASE WHEN ? THEN ? ELSE ? END", Vars: []any{public.RawExpr(), string(model.Public), string(model.Private)}}
-	}
-	userImages := iu.WithContext(ctx).Select(iu.ImageID).Where(iu.UserID.Eq(userID)).UnderlyingDB()
-	// Only the derived visibility label needs CASE. All IDs, labels and association
-	// subqueries are bound by GORM; there is no formatted or concatenated SQL.
-	return clause.Expr{
-		SQL: "CASE WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? ELSE NULL END",
-		Vars: []any{public.RawExpr(), string(model.Public), accountImages(accountID).RawExpr(), string(model.AccountShare),
-			i.UserID.Eq(userID).RawExpr(), string(model.Private),
-			field.ContainsSubQuery([]field.Expr{i.ID}, userImages).RawExpr(), string(model.UserShare)},
-	}
-}
-
 type visibleImageRow struct {
 	ID               uint                 `gorm:"column:id"`
 	ImageShareStatus model.ImageShareType `gorm:"column:image_share_status"`
@@ -1215,20 +1193,7 @@ func (mgr *ImagePackMgr) AdminListImage(c *gin.Context) {
 	mgr.listImagePage(c, true)
 }
 
-// visibleImageQuery is shared by management tables and the complete job-image selector.
 func visibleImageQuery(c *gin.Context, isAdmin bool, search string) (*gorm.DB, clause.Expr) {
-	i, u := query.Image, query.User
 	token := util.GetToken(c)
-	visibility := imageVisibilityExpression(c.Request.Context(), token.UserID, token.AccountID, isAdmin)
-	db := i.WithContext(c.Request.Context()).LeftJoin(u, i.UserID.EqCol(u.ID)).Where(i.ImageLink.Neq(""))
-	if search != "" {
-		pattern := util.ContainsPattern(search)
-		db = db.Where(field.Or(i.ImageLink.Lower().Like(pattern), i.Description.Lower().Like(pattern),
-			i.ImagePackName.Lower().Like(pattern), u.Name.Lower().Like(pattern), u.Nickname.Lower().Like(pattern)))
-	}
-	result := db.UnderlyingDB()
-	if !isAdmin {
-		result = result.Where(clause.Expr{SQL: "(?) IS NOT NULL", Vars: []any{visibility}})
-	}
-	return result, visibility
+	return imageservice.VisibleQuery(c.Request.Context(), query.Q, token.UserID, token.AccountID, isAdmin, search)
 }

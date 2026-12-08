@@ -12,6 +12,7 @@ const toolNameKeys: Record<string, string> = {
   get_cluster_capacity: 'craterAgent.toolName.clusterCapacity',
   get_gpu_utilization: 'craterAgent.toolName.gpuUtilization',
   get_job_resource_metrics: 'craterAgent.toolName.jobResourceMetrics',
+  get_node_network_metrics: 'craterAgent.toolName.nodeNetworkMetrics',
   get_job_logs: 'craterAgent.toolName.jobLogs',
   get_account_queue: 'craterAgent.toolName.accountQueue',
   get_resource_quota: 'craterAgent.toolName.resourceQuota',
@@ -48,6 +49,7 @@ const toolNameKeys: Record<string, string> = {
   list_tensorboards: 'craterAgent.toolName.tensorboards',
   get_tensorboard_source_config: 'craterAgent.toolName.tensorboardSource',
   navigate_to_page: 'craterAgent.toolName.navigate',
+  prepare_job_clone: 'craterAgent.clone.title',
   navigate_to_job_detail: 'craterAgent.toolName.navigateJobDetail',
   propose_form_patch: 'craterAgent.toolName.formPatch',
 }

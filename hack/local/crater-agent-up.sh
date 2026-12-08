@@ -10,6 +10,9 @@ set -euo pipefail
 export PATH="${HOME}/.local/bin:${PATH}"
 
 readonly ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../build-dev-images.sh
+source "$ROOT_DIR/hack/build-dev-images.sh"
+
 readonly COMPOSE_FILE="$ROOT_DIR/hack/local/compose.yaml"
 readonly RUNTIME_DIR="${TMPDIR:-/tmp}/crater-agent-local-${UID}"
 readonly RUNTIME_ENV="$RUNTIME_DIR/compose.env"
@@ -22,18 +25,8 @@ require_command() {
   fi
 }
 
-detect_go_arch() {
-  case "$(uname -m)" in
-    arm64 | aarch64) printf 'arm64\n' ;;
-    x86_64 | amd64) printf 'amd64\n' ;;
-    *)
-      printf 'Unsupported host architecture: %s\n' "$(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
 prepare_runtime_config() {
+  umask 077
   local source_kubeconfig="${KUBECONFIG:-}"
   local backend_config="${CRATER_LOCAL_BACKEND_CONFIG:-$ROOT_DIR/backend/etc/debug-config.yaml}"
 
@@ -87,41 +80,6 @@ prepare_runtime_config() {
   chmod 600 "$RUNTIME_ENV"
 }
 
-build_agent_image() {
-  pnpm --dir "$ROOT_DIR/crater-agent" install --frozen-lockfile
-  pnpm --dir "$ROOT_DIR/crater-agent" build
-  docker build --tag crater-agent:local "$ROOT_DIR/crater-agent"
-}
-
-build_backend_image() {
-  local go_arch="$1"
-  local target_platform="linux/${go_arch}"
-  local binary_dir="$ROOT_DIR/backend/bin/local/bin-linux_${go_arch}"
-
-  mkdir -p "$binary_dir"
-  (
-    cd "$ROOT_DIR/backend"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/migrate" cmd/gorm-gen/models/migrate.go
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/controller" cmd/crater/main.go
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/model-metadata-refresh" cmd/model-metadata-refresh/main.go
-  )
-  docker buildx build --load \
-    --platform "$target_platform" \
-    --build-arg TARGETARCH="$go_arch" \
-    --build-arg BIN_DIR=bin/local \
-    --tag crater-backend:local \
-    "$ROOT_DIR/backend"
-}
-
-build_frontend_image() {
-  pnpm --dir "$ROOT_DIR/frontend" install --frozen-lockfile
-  pnpm --dir "$ROOT_DIR/frontend" build
-  docker build --tag crater-frontend:local "$ROOT_DIR/frontend"
-}
-
 run_database_migrations() {
   if [[ "${CRATER_LOCAL_RUN_MIGRATIONS:-false}" != "true" ]]; then
     return
@@ -144,11 +102,10 @@ main() {
 
   prepare_runtime_config
 
-  local go_arch
-  go_arch="$(detect_go_arch)"
-  build_agent_image
-  build_backend_image "$go_arch"
-  build_frontend_image
+  local version_env
+  version_env="$(cd "$ROOT_DIR" && bash hack/set-build-version.sh --local-env)"
+  eval "$version_env"
+  build_dev_images local
   run_database_migrations
 
   docker compose --env-file "$RUNTIME_ENV" --file "$COMPOSE_FILE" \

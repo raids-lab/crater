@@ -36,8 +36,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 
 import LoadableButton from '@/components/button/loadable-button'
 import Combobox from '@/components/form/combobox'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormExportButton, FormImportButton } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
 import { MetadataFormEnvdAdvanced } from '@/components/form/types'

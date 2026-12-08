@@ -1,13 +1,44 @@
 import type { UIMessage } from 'ai'
+import { HTTPError } from 'ky'
 
-import { apiClient, apiRequest, apiV1Get } from '@/services/client'
+import { apiClient, apiFetch, apiRequest, apiV1Get } from '@/services/client'
 
-import { IResponse } from '../types'
+import { IPage, IResponse } from '../types'
 
 export type LLMConfigSource = 'personal' | 'platform' | ''
 export type AgentIdentity = 'user' | 'admin'
 
 export const agentIdentityHeader = 'X-Crater-Agent-Identity'
+export const agentChatEndpoint = '/api/v1/agent/chat'
+
+export class AgentRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+    this.name = 'AgentRequestError'
+  }
+}
+
+export async function fetchAgentStream(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await apiFetch(input, init).catch((error: unknown) => {
+    if (error instanceof HTTPError) return error.response
+    throw error
+  })
+  if (response.ok) return response
+  const payload = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as {
+    msg?: string
+    error?: string
+  } | null
+  throw new AgentRequestError(
+    payload?.msg || payload?.error || 'AI service returned status ' + response.status,
+    response.status
+  )
+}
 
 const identityOptions = (identity: AgentIdentity) => ({
   headers: { [agentIdentityHeader]: identity },
@@ -17,10 +48,15 @@ const agentRequest = <T>(
   method: 'delete' | 'get' | 'post' | 'put',
   url: string,
   identity: AgentIdentity,
-  json?: unknown
+  json?: unknown,
+  timeout?: number
 ) =>
   apiRequest(() =>
-    apiClient[method](`v1/${url}`, { ...identityOptions(identity), json }).json<IResponse<T>>()
+    apiClient[method](`v1/${url}`, {
+      ...identityOptions(identity),
+      json,
+      ...(timeout === undefined ? {} : { timeout }),
+    }).json<IResponse<T>>()
   )
 
 export interface PersonalLLMConfigStatus {
@@ -35,6 +71,25 @@ export interface PersonalLLMConfigStatus {
 export interface AgentAvailability {
   enabled: boolean
 }
+
+export interface AgentCapability {
+  id: string
+  title: string
+  description: string
+  example: string
+}
+
+export const apiGetAgentCapabilities = (
+  identity: AgentIdentity,
+  locale: string,
+  pageContext?: unknown,
+  pageRoute?: string
+) =>
+  agentRequest<AgentCapability[]>('post', 'agent/capabilities', identity, {
+    locale,
+    pageContext,
+    pageRoute,
+  })
 
 export interface PersonalLLMConfigInput {
   baseUrl: string
@@ -52,7 +107,7 @@ export interface AgentConversation {
 }
 
 export type AgentChatMessage = UIMessage & {
-  run?: { id: string; status: 'completed' | 'failed' | 'canceled'; error?: string }
+  run?: { id: string; status: 'running' | 'completed' | 'failed' | 'canceled'; error?: string }
 }
 
 export interface AdminAgentConversation extends AgentConversation {
@@ -61,13 +116,6 @@ export interface AdminAgentConversation extends AgentConversation {
   nickname: string
   identityScope: AgentIdentity
   messageCount: number
-}
-
-export interface AdminAgentConversationPage {
-  items: AdminAgentConversation[]
-  total: number
-  page: number
-  pageSize: number
 }
 
 export interface AdminAgentSubject {
@@ -80,21 +128,14 @@ export interface AdminAgentSubject {
   updatedAt: number
 }
 
-export interface AdminAgentSubjectPage {
-  items: AdminAgentSubject[]
+interface AgentAuditPage<T> {
+  items: T[]
   total: number
   page: number
   pageSize: number
 }
 
-export interface AdminAgentSubjectQuery {
-  page: number
-  pageSize: number
-  search?: string
-  identityScope?: AgentIdentity
-}
-
-export interface AdminAgentConversationQuery {
+interface AgentAuditQuery {
   page: number
   pageSize: number
   search?: string
@@ -127,6 +168,16 @@ export const apiGetAgentConversationMessages = (identity: AgentIdentity, convers
     identity
   )
 
+export const apiGenerateAgentConversationTitle = (
+  identity: AgentIdentity,
+  conversationId: string,
+  firstMessage: string
+) =>
+  agentRequest<{ title?: string }>('post', 'agent/title', identity, {
+    conversationId,
+    firstMessage,
+  })
+
 export const apiCancelAgentConversationRun = (
   identity: AgentIdentity,
   conversationID: string,
@@ -147,18 +198,21 @@ export interface AgentToolOutputInput {
 
 export interface AgentToolOutputResult extends AgentToolOutputInput {
   message?: AgentChatMessage
+  claimed?: boolean
 }
 
 export const apiSaveAgentToolOutput = (
   identity: AgentIdentity,
   conversationID: string,
-  input: AgentToolOutputInput
+  input: AgentToolOutputInput,
+  timeout?: number
 ) =>
   agentRequest<AgentToolOutputResult | string>(
     'post',
     `agent/conversations/${conversationID}/tool-output`,
     identity,
-    input
+    input,
+    timeout
   )
 
 export const apiRenameAgentConversation = (
@@ -170,10 +224,11 @@ export const apiRenameAgentConversation = (
 export const apiDeleteAgentConversation = (identity: AgentIdentity, conversationID: string) =>
   agentRequest<string>('delete', `agent/conversations/${conversationID}`, identity)
 
-export const apiAdminGetAgentConversations = (
-  params: AdminAgentConversationQuery,
+async function apiAdminGetAgentPage<T>(
+  resource: 'subjects' | 'conversations',
+  params: AgentAuditQuery,
   signal?: AbortSignal
-) => {
+): Promise<IPage<T>> {
   const searchParams: Record<string, string | number> = {
     page: params.page,
     pageSize: params.pageSize,
@@ -181,24 +236,19 @@ export const apiAdminGetAgentConversations = (
   if (params.search) searchParams.search = params.search
   if (params.identityScope) searchParams.identityScope = params.identityScope
   if (params.userId) searchParams.userId = params.userId
-  return apiV1Get<IResponse<AdminAgentConversationPage>>('admin/agent/conversations', {
+
+  const { data } = await apiV1Get<IResponse<AgentAuditPage<T>>>('admin/agent/' + resource, {
     searchParams,
     signal,
   })
+  return { items: data.items, total: data.total, page: data.page, page_size: data.pageSize }
 }
 
-export const apiAdminGetAgentSubjects = (params: AdminAgentSubjectQuery, signal?: AbortSignal) => {
-  const searchParams: Record<string, string | number> = {
-    page: params.page,
-    pageSize: params.pageSize,
-  }
-  if (params.search) searchParams.search = params.search
-  if (params.identityScope) searchParams.identityScope = params.identityScope
-  return apiV1Get<IResponse<AdminAgentSubjectPage>>('admin/agent/subjects', {
-    searchParams,
-    signal,
-  })
-}
+export const apiAdminGetAgentConversations = (params: AgentAuditQuery, signal?: AbortSignal) =>
+  apiAdminGetAgentPage<AdminAgentConversation>('conversations', params, signal)
+
+export const apiAdminGetAgentSubjects = (params: AgentAuditQuery, signal?: AbortSignal) =>
+  apiAdminGetAgentPage<AdminAgentSubject>('subjects', params, signal)
 
 export type AgentToolStatus =
   | 'waiting'
@@ -217,12 +267,20 @@ export interface AdminAgentAuditTool {
   status: AgentToolStatus
   reused?: boolean
   assistanceStatus?: 'waiting' | 'options-error' | 'skipped'
+  submissionStatus?: import('@/components/agent/agent-tool-status').AgentSubmissionPhase
+  cloneSourceJobName?: string
+  submittedJobName?: string
+  submissionErrorCode?: string
+  preparedAt?: number
+  confirmedAt?: number
+  submittedAt?: number
 }
 
 export interface AdminAgentAuditMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+  actionSummary?: string
   runId?: string
   tools?: AdminAgentAuditTool[]
 }

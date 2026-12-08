@@ -391,24 +391,50 @@ export const ensureImageCompatibility = (
   return imageField
 }
 
-export const convertToResourceList = (resource: ResourceSchema): V1ResourceList => {
-  const k8sResource: V1ResourceList = {
+export function requestedAccelerators(resource: ResourceSchema) {
+  const { gpu, network, vgpu } = resource
+  const hasGPU = Boolean(gpu.model) && gpu.count > 0
+  return {
+    gpu: hasGPU ? gpu : undefined,
+    rdma: hasGPU && network.enabled ? network.model || undefined : undefined,
+    vgpu: hasGPU && vgpu.enabled && vgpu.models?.length ? vgpu.models : undefined,
+  }
+}
+
+export const convertToResourceList = (resource: ResourceSchema): Record<string, string> => {
+  const { gpu, rdma, vgpu } = requestedAccelerators(resource)
+  const k8sResource: Record<string, string> = {
     cpu: `${resource.cpu}`,
     memory: `${resource.memory}Gi`,
   }
-  if (resource.gpu.model && resource.gpu.count > 0) {
-    if (resource.network.enabled && resource.network.model) {
-      k8sResource[resource.network.model] = '1'
-    }
-    if (resource.vgpu.enabled && resource.vgpu.models && resource.vgpu.models?.length > 0) {
-      resource.vgpu.models.forEach((model) => {
-        k8sResource[model.label] = `${model.value}`
-      })
-    }
-    k8sResource[resource.gpu.model] = `${resource.gpu.count}`
-  }
+  if (rdma) k8sResource[rdma] = '1'
+  vgpu?.forEach(({ label, value }) => {
+    k8sResource[label] = `${value}`
+  })
+  if (gpu?.model) k8sResource[gpu.model] = `${gpu.count}`
   return k8sResource
 }
+
+export function convertToTaskRequest(task: TaskSchema) {
+  const { taskName, replicas, resource, image, command, workingDir, ports } = task
+  return {
+    name: taskName,
+    replicas,
+    resource: convertToResourceList(resource),
+    image,
+    command,
+    workingDir,
+    ports,
+  }
+}
+
+// Selecting a different accelerator also clears options tied to the old model.
+export const gpuDependentDefaults = {
+  'network.enabled': false,
+  'network.model': '',
+  'vgpu.enabled': false,
+  'vgpu.models': [],
+} as const
 
 const multiplyQuantity = (val: string, factor: number): string => {
   const match = val.match(/^([0-9]*\.?[0-9]+)(.*)$/)

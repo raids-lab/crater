@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ const (
 	agentMaximumMessagePartsBytes = 256 << 10
 	agentMaximumErrorLength       = 2048
 	agentRunFailureTimeout        = 5 * time.Second
+	agentRunExpiredMessage        = "Agent run expired before completion"
 
 	AgentRunStatusRunning   = "running"
 	AgentRunStatusCompleted = "completed"
@@ -113,7 +115,7 @@ type AgentUIMessage struct {
 	Run      *AgentMessageRun `json:"run,omitempty"`
 }
 
-// AgentMessageRun describes the persisted outcome of a saved assistant reply.
+// AgentMessageRun describes a reply or the run for an unanswered user message.
 type AgentMessageRun struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
@@ -593,13 +595,11 @@ func (s *AgentConversationService) CompleteRun(
 	if !isTerminalRunStatus(completion.Status) {
 		return bizerr.BadRequest.ParameterError.New("run status is invalid")
 	}
-	if completion.Message != nil && hasAgentMessageParts(completion.Message.Parts) {
-		if err := validateAgentUIMessage(completion.Message, agentRoleAssistant); err != nil {
-			return err
-		}
-	} else {
-		completion.Message = nil
+	message, err := publicAgentReply(completion.Message)
+	if err != nil {
+		return err
 	}
+	completion.Message = message
 	if completion.Status == AgentRunStatusCompleted && completion.Message == nil {
 		return bizerr.BadRequest.MissingParameter.New("completed Agent run requires an assistant message")
 	}
@@ -610,6 +610,9 @@ func (s *AgentConversationService) CompleteRun(
 			return err
 		}
 		if isTerminalRunStatus(run.Status) {
+			if run.Status == AgentRunStatusCanceled && completion.Status == AgentRunStatusCanceled && completion.Message != nil {
+				return saveLateCanceledAssistantMessage(ctx, tx, &run, completion.Message)
+			}
 			return nil
 		}
 
@@ -892,7 +895,7 @@ func ensureNoRunningAgentRun(ctx context.Context, tx *gorm.DB, conversationID st
 		Updates(map[string]any{
 			"status":        AgentRunStatusFailed,
 			"finished_at":   now,
-			"error_message": "Agent run expired before completion",
+			"error_message": agentRunExpiredMessage,
 		}).Error; err != nil {
 		return bizerr.Internal.DatabaseError.Wrap(err, "failed to expire stale Agent runs")
 	}
@@ -955,14 +958,22 @@ func activeAgentMessages(ctx context.Context, db *gorm.DB, conversationID string
 
 type agentMessageWithRun struct {
 	model.AgentMessage
-	RunStatus string
-	RunError  string
+	HistoryRunID *string
+	RunStartedAt *time.Time
+	RunStatus    string
+	RunError     string
 }
 
 func agentMessageWithRunQuery(query *gorm.DB) *gorm.DB {
-	return query.
-		Select("agent_messages.*, agent_runs.status AS run_status, agent_runs.error_message AS run_error").
-		Joins("LEFT JOIN agent_runs ON agent_runs.id = agent_messages.run_id AND agent_runs.conversation_id = agent_messages.conversation_id")
+	return query.Select(`agent_messages.*, agent_runs.id AS history_run_id, agent_runs.started_at AS run_started_at,
+		agent_runs.status AS run_status, agent_runs.error_message AS run_error`).
+		Joins(`LEFT JOIN agent_runs ON agent_runs.conversation_id = agent_messages.conversation_id
+		AND agent_runs.id = COALESCE(agent_messages.run_id, (
+			SELECT initiating_run.id FROM agent_runs AS initiating_run
+			WHERE agent_messages.role = 'user' AND initiating_run.conversation_id = agent_messages.conversation_id
+			AND initiating_run.trigger_message_id = agent_messages.id
+			ORDER BY initiating_run.created_at DESC, initiating_run.id DESC LIMIT 1
+		))`)
 }
 
 func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string) ([]AgentUIMessage, error) {
@@ -972,8 +983,21 @@ func activeAgentHistory(ctx context.Context, db *gorm.DB, conversationID string)
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent history")
 	}
 	messages := make([]AgentUIMessage, 0, len(records))
+	replied := make(map[string]struct{})
 	for index := range records {
-		messages = append(messages, records[index].toDTO())
+		message := records[index].toDTO()
+		if message.Role == agentRoleAssistant && message.Run != nil {
+			replied[message.Run.ID] = struct{}{}
+		}
+		messages = append(messages, message)
+	}
+	for index := range messages {
+		message := &messages[index]
+		if message.Role == agentRoleUser && message.Run != nil {
+			if _, hasReply := replied[message.Run.ID]; hasReply {
+				message.Run = nil
+			}
+		}
 	}
 	return messages, nil
 }
@@ -1047,6 +1071,22 @@ func nextMessageSequence(ctx context.Context, tx *gorm.DB, conversationID string
 		return 0, bizerr.Internal.DatabaseError.Wrap(err, "failed to allocate Agent message sequence")
 	}
 	return result.Maximum + 1, nil
+}
+
+// Cancel marks the run terminal before Runtime delivers the partial reply. Save
+// that reply once, while its user message is still the latest active turn.
+func saveLateCanceledAssistantMessage(ctx context.Context, tx *gorm.DB, run *model.AgentRun, message *AgentUIMessage) error {
+	var latest model.AgentMessage
+	result := tx.WithContext(ctx).Select("id", "role").
+		Where("conversation_id = ? AND superseded_at IS NULL", run.ConversationID).
+		Order("sequence DESC").Limit(1).Find(&latest)
+	if result.Error != nil {
+		return bizerr.Internal.DatabaseError.Wrap(result.Error, "failed to load Agent message for interrupted run")
+	}
+	if latest.ID != run.TriggerMessageID || latest.Role != agentRoleUser {
+		return nil
+	}
+	return saveAssistantMessage(ctx, tx, run, message, AgentRunStatusCanceled)
 }
 
 func saveAssistantMessage(
@@ -1171,8 +1211,9 @@ func validateAgentMessageParts(parts []agentMessagePart, expectedRole string) er
 }
 
 func hasAgentMessageParts(parts json.RawMessage) bool {
-	var values []json.RawMessage
-	return json.Unmarshal(parts, &values) == nil && len(values) > 0
+	var values []agentMessagePart
+	return json.Unmarshal(parts, &values) == nil &&
+		slices.ContainsFunc(values, func(part agentMessagePart) bool { return part.Type != "step-start" })
 }
 
 func validateConversationID(conversationID string) error {
@@ -1212,21 +1253,80 @@ func messageRecordsToDTO(records []model.AgentMessage) []AgentUIMessage {
 }
 
 func messageRecordToDTO(record *model.AgentMessage) AgentUIMessage {
+	parts := cloneJSON(record.Parts)
+	if record.Role == agentRoleAssistant {
+		parts = publicAgentMessageParts(parts)
+	}
 	return AgentUIMessage{
 		ID:       record.ID,
 		Role:     record.Role,
-		Parts:    cloneJSON(record.Parts),
+		Parts:    parts,
 		Metadata: cloneJSON(record.Metadata),
 	}
 }
 
+func publicAgentReply(message *AgentUIMessage) (*AgentUIMessage, error) {
+	if message == nil || !hasAgentMessageParts(message.Parts) {
+		return nil, nil
+	}
+	if err := validateAgentUIMessage(message, agentRoleAssistant); err != nil {
+		return nil, err
+	}
+	public := *message
+	public.Parts = publicAgentMessageParts(message.Parts)
+	if !hasAgentMessageParts(public.Parts) {
+		return nil, nil
+	}
+	return &public, nil
+}
+
+// Legacy SDK responses can contain unmarked provider reasoning in saved history.
+// Only Runtime's display projection is allowed across the user-facing boundary.
+func publicAgentMessageParts(parts json.RawMessage) json.RawMessage {
+	var records []json.RawMessage
+	if err := json.Unmarshal(parts, &records); err != nil {
+		return json.RawMessage("[]")
+	}
+	public := records[:0]
+	for _, raw := range records {
+		var part struct {
+			Type             string          `json:"type"`
+			ProviderMetadata json.RawMessage `json:"providerMetadata"`
+		}
+		if json.Unmarshal(raw, &part) != nil || part.Type == "reasoning-file" {
+			continue
+		}
+		if part.Type == "reasoning" {
+			var metadata struct {
+				Crater struct {
+					ReasoningDisplay bool `json:"reasoningDisplay"`
+				} `json:"crater"`
+			}
+			if json.Unmarshal(part.ProviderMetadata, &metadata) != nil || !metadata.Crater.ReasoningDisplay {
+				continue
+			}
+		}
+		public = append(public, raw)
+	}
+	if len(public) == len(records) {
+		return parts
+	}
+	encoded, _ := json.Marshal(public)
+	return encoded
+}
+
 func (record *agentMessageWithRun) toDTO() AgentUIMessage {
 	message := messageRecordToDTO(&record.AgentMessage)
-	if record.Role == agentRoleAssistant && record.RunID != nil && isTerminalRunStatus(record.RunStatus) {
-		message.Run = &AgentMessageRun{ID: *record.RunID, Status: record.RunStatus}
-		if record.RunStatus == AgentRunStatusFailed {
-			message.Run.Error = record.RunError
-		}
+	if record.HistoryRunID == nil || (record.Role == agentRoleUser && record.RunStatus == AgentRunStatusCompleted) {
+		return message
+	}
+	status, reason := record.RunStatus, record.RunError
+	if status == AgentRunStatusRunning && record.RunStartedAt != nil && time.Since(*record.RunStartedAt) > agentContextLifetime {
+		status, reason = AgentRunStatusFailed, agentRunExpiredMessage
+	}
+	message.Run = &AgentMessageRun{ID: *record.HistoryRunID, Status: status}
+	if status == AgentRunStatusFailed {
+		message.Run.Error = reason
 	}
 	return message
 }

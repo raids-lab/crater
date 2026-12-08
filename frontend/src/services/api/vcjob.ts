@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex } from '@noble/hashes/utils'
 import { getDefaultStore } from 'jotai'
 import { Event as KubernetesEvent } from 'kubernetes-types/core/v1'
 
@@ -604,23 +606,55 @@ export interface ITensorflowCreate {
   forwards: Forward[]
 }
 
-export const apiJupyterCreate = (task: IJupyterCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/jupyter`, task)
+export interface IJobCreateResult {
+  metadata: { name: string; creationTimestamp?: string }
+}
 
-export const apiWebIDECreate = (task: IJupyterCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/webide`, task)
+export interface JobSubmissionRef {
+  conversationId: string
+  messageId: string
+  toolCallId: string
+  revision: string
+}
 
-export const apiTrainingCreate = (task: ITrainingCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task)
+export type ConfirmJobSubmission = (requestDigest: string) => Promise<JobSubmissionRef>
+
+const createJob = async (
+  route: string,
+  task: IJupyterCreate | ITensorflowCreate,
+  confirm?: ConfirmJobSubmission
+) => {
+  const url = `${JOB_URL}/${route}`
+  if (!confirm) return apiV1Post<IResponse<IJobCreateResult>>(url, task)
+
+  const body = JSON.stringify(task)
+  const reference = await confirm(bytesToHex(sha256(body)))
+  return apiV1Post<IResponse<IJobCreateResult>>(url, undefined, {
+    body,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Crater-Job-Submission': JSON.stringify(reference),
+    },
+  })
+}
+
+export const apiJupyterCreate = (task: IJupyterCreate, confirmation?: ConfirmJobSubmission) =>
+  createJob('jupyter', task, confirmation)
+
+export const apiWebIDECreate = (task: IJupyterCreate, confirmation?: ConfirmJobSubmission) =>
+  createJob('webide', task, confirmation)
+
+export const apiTrainingCreate = (task: ITrainingCreate, confirmation?: ConfirmJobSubmission) =>
+  createJob('training', task, confirmation)
 
 export const apiSparseCreate = (task: ISparseCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/training`, task)
+  apiV1Post<IResponse<IJobCreateResult>>(`${JOB_URL}/training`, task)
 
-export const apiTensorflowCreate = (task: ITensorflowCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/tensorflow`, task)
+export const apiTensorflowCreate = (task: ITensorflowCreate, confirmation?: ConfirmJobSubmission) =>
+  createJob('tensorflow', task, confirmation)
 
-export const apiPytorchCreate = (task: ITensorflowCreate) =>
-  apiV1Post<IResponse<string>>(`${JOB_URL}/pytorch`, task)
+export const apiPytorchCreate = (task: ITensorflowCreate, confirmation?: ConfirmJobSubmission) =>
+  createJob('pytorch', task, confirmation)
 
 export const apiJobDelete = (jobName: string) =>
   apiV1Delete<IResponse<string>>(`${JOB_URL}/${jobName}`)

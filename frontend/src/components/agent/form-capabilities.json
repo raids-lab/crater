@@ -1,0 +1,103 @@
+{
+  "forms": {
+    "approvalJobRequest": {
+      "id": "approval.job-request",
+      "route": "/portal/more/orders",
+      "title": "Job approval request"
+    },
+    "approvalOrderEdit": {
+      "id": "approval.order-edit",
+      "route": "/portal/more/orders/$id",
+      "title": "Approval order edit",
+      "inPlaceOnly": true
+    },
+    "jupyterJob": {
+      "id": "job.jupyter",
+      "route": "/portal/jobs/new/jupyter-job",
+      "title": "Jupyter Lab"
+    },
+    "webIDEJob": {
+      "id": "job.webide",
+      "route": "/portal/jobs/new/webide-job",
+      "title": "Web IDE"
+    },
+    "singleJob": {
+      "id": "job.single",
+      "route": "/portal/jobs/new/single-job",
+      "title": "Single Job"
+    },
+    "pytorchJob": {
+      "id": "job.pytorch-ddp",
+      "route": "/portal/jobs/new/pytorch-ddp-job",
+      "title": "PyTorch DDP"
+    },
+    "tensorflowJob": {
+      "id": "job.tensorflow-ps",
+      "route": "/portal/jobs/new/tensorflow-ps-job",
+      "title": "TensorFlow PS"
+    },
+    "imageImport": {
+      "id": "image.import",
+      "route": "/portal/env/images",
+      "title": "Image Import"
+    },
+    "datasetCreate": {
+      "id": "data.dataset-create",
+      "route": "/portal/data/datasets",
+      "title": "Dataset"
+    },
+    "modelCreate": {
+      "id": "data.model-create",
+      "route": "/portal/data/models",
+      "title": "Model"
+    },
+    "sharedFileCreate": {
+      "id": "data.shared-file-create",
+      "route": "/portal/data/blocks",
+      "title": "Shared File"
+    },
+    "modelDownload": {
+      "id": "data.model-download",
+      "route": "/portal/data/models",
+      "title": "Model Download"
+    },
+    "datasetDownload": {
+      "id": "data.dataset-download",
+      "route": "/portal/data/datasets",
+      "title": "Dataset Download"
+    },
+    "tensorboard": {
+      "id": "tensorboard.create",
+      "route": "/portal/jobs/new/tensorboard",
+      "title": "TensorBoard"
+    }
+  },
+  "navigation": {
+    "user": [
+      "/portal/overview",
+      "/portal/monitor/gpu",
+      "/portal/monitor/idle",
+      "/portal/monitor/network",
+      "/portal/jobs/inter",
+      "/portal/jobs/custom",
+      "/portal/templates",
+      "/portal/env/registry",
+      "/portal/files",
+      "/portal/more/user",
+      "/portal/jobs/tensorboard"
+    ],
+    "admin": [
+      "/admin/jobs",
+      "/admin/more/orders",
+      "/admin/cluster/nodes",
+      "/admin/cluster/resources",
+      "/admin/monitor/gpu",
+      "/admin/monitor/idle",
+      "/admin/monitor/network",
+      "/admin/env/registry",
+      "/admin/data",
+      "/admin/agent",
+      "/admin/more"
+    ]
+  }
+}

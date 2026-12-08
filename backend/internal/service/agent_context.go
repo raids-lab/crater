@@ -26,10 +26,15 @@ type AgentContextClaims struct {
 	UserID        uint          `json:"userId"`
 	AccountID     uint          `json:"accountId"`
 	IdentityScope AgentIdentity `json:"identityScope"`
+	ModelBinding  string        `json:"modelBinding,omitempty"`
 	jwt.RegisteredClaims
 }
 
 func SignAgentContext(userID, accountID uint, identity AgentIdentity, secret string) (string, error) {
+	return SignAgentModelContext(userID, accountID, identity, secret, "")
+}
+
+func SignAgentModelContext(userID, accountID uint, identity AgentIdentity, secret, modelBinding string) (string, error) {
 	secret = strings.TrimSpace(secret)
 	if err := validateAgentSecret(secret, AgentContextSigningKeyEnv); err != nil {
 		return "", err
@@ -39,6 +44,7 @@ func SignAgentContext(userID, accountID uint, identity AgentIdentity, secret str
 		UserID:        userID,
 		AccountID:     accountID,
 		IdentityScope: identity,
+		ModelBinding:  modelBinding,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    "crater-backend",
 			Audience:  jwt.ClaimStrings{"crater-agent"},
