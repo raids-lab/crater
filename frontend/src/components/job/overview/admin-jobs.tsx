@@ -233,7 +233,7 @@ const AdminJobOverview = ({ hideHeading = false }: { hideHeading?: boolean } = {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal} />,
             } as ColumnDef<JobTableRow>,
           ]
         : []),

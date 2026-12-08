@@ -116,16 +116,10 @@ type UserDetailResp struct {
 }
 
 type UserBillingAccountResp struct {
-	AccountID                   uint       `json:"accountId"`
-	AccountName                 string     `json:"accountName"`
-	AccountNickname             string     `json:"accountNickname"`
-	PeriodFreeBalance           float64    `json:"periodFreeBalance"`
-	ExtraBalance                float64    `json:"extraBalance"`
-	TotalAvailable              float64    `json:"totalAvailable"`
-	LastIssuedAt                *time.Time `json:"lastIssuedAt"`
-	NextIssueAt                 *time.Time `json:"nextIssueAt"`
-	EffectiveIssueAmount        float64    `json:"effectiveIssueAmount"`
-	EffectiveIssuePeriodMinutes int        `json:"effectiveIssuePeriodMinutes"`
+	AccountID       uint   `json:"accountId"`
+	AccountName     string `json:"accountName"`
+	AccountNickname string `json:"accountNickname"`
+	service.BillingSummary
 }
 
 type UserBillingSummaryResp struct {
@@ -416,17 +410,18 @@ func (mgr *UserMgr) ListUserBillingSummary(c *gin.Context) {
 		}
 	}
 
+	issueConfig, err := mgr.billingService.LoadIssueConfig(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
 	periodFreeByUserID := make(map[uint]int64, len(userAccounts))
 	totalIssueByUserID := make(map[uint]int64, len(userAccounts))
 	for i := range userAccounts {
 		userAccount := userAccounts[i]
 		periodFreeByUserID[userAccount.UserID] += userAccount.PeriodFreeBalance
 		if account := accountsByID[userAccount.AccountID]; account != nil {
-			issueAmount, _ := mgr.billingService.ResolveEffectiveIssueConfigForUserAccount(
-				c.Request.Context(),
-				userAccount,
-				account,
-			)
+			issueAmount, _ := issueConfig.ResolveForUserAccount(userAccount, account)
 			totalIssueByUserID[userAccount.UserID] += issueAmount
 		}
 	}
@@ -827,6 +822,12 @@ func (mgr *UserMgr) GetUserBillingAccounts(c *gin.Context) {
 		}
 	}
 
+	issueConfig, err := mgr.billingService.LoadIssueConfig(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	now := time.Now()
 	resp := make([]UserBillingAccountResp, 0, len(userAccounts))
 	for i := range userAccounts {
 		row := userAccounts[i]
@@ -834,23 +835,11 @@ func (mgr *UserMgr) GetUserBillingAccounts(c *gin.Context) {
 		if account == nil {
 			continue
 		}
-		issueAmount, issuePeriod := mgr.billingService.ResolveEffectiveIssueConfigForUserAccount(
-			c.Request.Context(),
-			row,
-			account,
-		)
-		nextIssueAt := mgr.billingService.ComputeNextIssueAt(account.BillingLastIssuedAt, issuePeriod, time.Now())
 		resp = append(resp, UserBillingAccountResp{
-			AccountID:                   account.ID,
-			AccountName:                 account.Name,
-			AccountNickname:             account.Nickname,
-			PeriodFreeBalance:           service.ToDisplayPoints(row.PeriodFreeBalance),
-			ExtraBalance:                service.ToDisplayPoints(user.ExtraBalance),
-			TotalAvailable:              service.ToDisplayPoints(row.PeriodFreeBalance + user.ExtraBalance),
-			LastIssuedAt:                account.BillingLastIssuedAt,
-			NextIssueAt:                 nextIssueAt,
-			EffectiveIssueAmount:        service.ToDisplayPoints(issueAmount),
-			EffectiveIssuePeriodMinutes: issuePeriod,
+			AccountID:       account.ID,
+			AccountName:     account.Name,
+			AccountNickname: account.Nickname,
+			BillingSummary:  issueConfig.Summary(row, account, user, now),
 		})
 	}
 

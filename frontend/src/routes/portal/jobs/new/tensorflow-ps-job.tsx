@@ -49,6 +49,7 @@ import {
 } from '@/components/agent/use-agent-form-capability'
 import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
+import { DistributedJobBillingPreview } from '@/components/form/distributed-job-billing-preview'
 import { EnvFormCard } from '@/components/form/env-form-field'
 import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
@@ -517,6 +518,8 @@ function RouteComponent() {
             </div>
           </PageTitle>
 
+          <DistributedJobBillingPreview leadRole="ps" />
+
           <div className="flex flex-col gap-6 lg:col-span-2">
             <Card>
               <CardHeader>
@@ -583,6 +586,7 @@ function RouteComponent() {
                   )}
                 />
                 <ResourceFormFields
+                  showBilling={false}
                   form={form}
                   cpuPath="ps.resource.cpu"
                   memoryPath="ps.resource.memory"
@@ -718,6 +722,7 @@ function RouteComponent() {
                   )}
                 />
                 <ResourceFormFields
+                  showBilling={false}
                   form={form}
                   cpuPath="worker.resource.cpu"
                   memoryPath="worker.resource.memory"
