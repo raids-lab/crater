@@ -61,8 +61,10 @@ import {
 } from '@/components/query-table/remote-state'
 import { UserBanAlert } from '@/components/user/user-ban-alert'
 
+import { addOccupancy, emptyOccupancy } from '@/services/accelerator-occupancy'
 import { Role } from '@/services/api/auth'
 import { apiContextBillingSummary } from '@/services/api/context'
+import { useDeviceView } from '@/services/api/devices'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
@@ -112,6 +114,7 @@ function Overview() {
   const [overviewDays, setOverviewDays] = useState(7)
   const account = useAtomValue(atomUserContext)
   const nodeScope = useAccountListScope()
+  const occupancyQuery = useDeviceView()
   const username = useAtomValue(atomUserInfo)?.name
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -369,17 +372,22 @@ function Overview() {
   const accelerators = useMemo(
     () =>
       hasAccountScheduling
-        ? getAcceleratorAllocations(nodeQuery.data ?? [], resourcesQuery.data ?? [])
+        ? getAcceleratorAllocations(
+            nodeQuery.data ?? [],
+            resourcesQuery.data ?? [],
+            occupancyQuery.data
+          )
         : [],
-    [hasAccountScheduling, nodeQuery.data, resourcesQuery.data]
+    [hasAccountScheduling, nodeQuery.data, resourcesQuery.data, occupancyQuery.data]
   )
   const acceleratorSummary = accelerators.reduce(
-    (sum, row) => ({
-      total: sum.total + row.total,
-      schedulable: sum.schedulable + row.schedulable,
-      used: sum.used + row.used,
-    }),
-    { total: 0, schedulable: 0, used: 0 }
+    (sum, row) => {
+      sum.total += row.total
+      sum.schedulable += row.schedulable
+      addOccupancy(sum, row)
+      return sum
+    },
+    { total: 0, schedulable: 0, ...emptyOccupancy() }
   )
   const allocation = acceleratorSummary.schedulable
     ? Math.round((acceleratorSummary.used / acceleratorSummary.schedulable) * 100)
@@ -496,7 +504,7 @@ function Overview() {
           <AcceleratorPanel
             rows={accelerators}
             summary={acceleratorSummary}
-            loading={nodeQuery.isPending || resourcesQuery.isPending}
+            loading={nodeQuery.isPending || resourcesQuery.isPending || occupancyQuery.isPending}
             error={nodeQuery.isError || resourcesQuery.isError || hasAccountScheduling === false}
             onOpen={() => setTab('nodes')}
           />
@@ -557,7 +565,8 @@ function Overview() {
             getNicknameByName,
             resourcesQuery.data?.map((r) => r.name),
             false,
-            getDateLocale()
+            getDateLocale(),
+            occupancyQuery.data
           )}
           toolbarConfig={nodesToolbarConfig}
         />

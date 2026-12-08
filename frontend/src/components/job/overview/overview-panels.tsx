@@ -18,7 +18,15 @@ import { JobNameCell } from '@/components/label/job-name-label'
 import { SegmentedBar, hatchStyle } from '@/components/metrics/segmented-bar'
 import { StatList } from '@/components/metrics/stat-list'
 
+import {
+  type OccupancyBreakdown,
+  type OccupancyKind,
+  addOccupancy,
+  emptyOccupancy,
+  nodeResourceOccupancy,
+} from '@/services/accelerator-occupancy'
 import type { INodeBriefInfo } from '@/services/api/cluster'
+import { type DeviceView, findDeviceNode } from '@/services/api/devices'
 import type { QueueJob } from '@/services/api/job-queue'
 import type { Resource } from '@/services/api/resource'
 import type { JobDisplayPhaseValue } from '@/services/api/vcjob'
@@ -84,10 +92,9 @@ function UserSubmissionsTooltip({ datum }: PieTooltipProps<ActivityCount>) {
   )
 }
 
-interface AcceleratorTotals {
+interface AcceleratorTotals extends OccupancyBreakdown {
   total: number
   schedulable: number
-  used: number
 }
 
 interface AcceleratorAllocation extends AcceleratorTotals {
@@ -262,11 +269,15 @@ export function UserSubmissionsPanel({
   )
 }
 
-export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Resource[]) {
+export function getAcceleratorAllocations(
+  nodes: INodeBriefInfo[],
+  resources: Resource[],
+  observations?: DeviceView
+) {
   return resources.flatMap(({ name }): AcceleratorAllocation[] => {
     let total = 0
     let schedulable = 0
-    let used = 0
+    const occupancy = emptyOccupancy()
     for (const node of nodes) {
       const allocatable =
         convertKResourceToResource('accelerator', node.allocatable?.[name] ?? '0') ?? 0
@@ -275,15 +286,58 @@ export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Re
       if (!node.schedulableForAccount) continue
       const requested = convertKResourceToResource('accelerator', node.used?.[name] ?? '0') ?? 0
       schedulable += allocatable
-      used += Math.min(allocatable, requested)
+      const observed = nodeResourceOccupancy(
+        node,
+        name,
+        resources.map((resource) => resource.name),
+        findDeviceNode(observations, node.name)
+      )
+      const allocated = Math.min(allocatable, requested)
+      addOccupancy(
+        occupancy,
+        observed ?? {
+          ...emptyOccupancy(),
+          used: allocated,
+          allocated,
+          segments: [{ kinds: ['allocated'], value: allocated }],
+        }
+      )
     }
-    return total > 0 ? [{ name, total, schedulable, used }] : []
+    return total > 0 ? [{ name, total, schedulable, ...occupancy }] : []
   })
 }
 
 const allocatedSwatch = { className: 'bg-primary' }
 const freeSwatch = { className: 'bg-primary/25' }
 const unavailableSwatch = { style: hatchStyle }
+const occupancyColors: Record<OccupancyKind, string> = {
+  allocated: 'var(--primary)',
+  docker: 'var(--highlight-orange)',
+  kubectl: 'var(--highlight-purple)',
+  direct: 'var(--highlight-emerald)',
+}
+const occupancyLabels: Record<OccupancyKind, string> = {
+  allocated: 'allocatedCards',
+  docker: 'dockerOccupied',
+  kubectl: 'kubectlOccupied',
+  direct: 'directOccupied',
+}
+function isUnavailableOccupancy(kinds: OccupancyKind[]) {
+  return kinds.includes('docker') || kinds.includes('kubectl') || kinds.includes('direct')
+}
+
+function occupancyStyle(kinds: OccupancyKind[]) {
+  const colors = kinds.map((kind) => occupancyColors[kind])
+  const layers = [
+    isUnavailableOccupancy(kinds) && hatchStyle.backgroundImage,
+    colors.length > 1 &&
+      `repeating-linear-gradient(135deg, ${colors.map((color, index) => `${color} ${index * 3}px ${(index + 1) * 3}px`).join(', ')})`,
+  ].filter(Boolean)
+  return {
+    backgroundColor: colors.length === 1 ? colors[0] : undefined,
+    backgroundImage: layers.length ? layers.join(', ') : undefined,
+  }
+}
 
 export function AcceleratorPanel({
   rows,
@@ -297,7 +351,7 @@ export function AcceleratorPanel({
   onOpen: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const count = (value: number) => value.toLocaleString(i18n.language)
+  const count = (value: number) => value.toLocaleString(i18n.resolvedLanguage)
   const label = (key: string) => t('overviewDashboard.' + key)
   return (
     <OverviewPanel
@@ -324,9 +378,15 @@ export function AcceleratorPanel({
               {
                 key: 'allocatedCards',
                 label: label('allocatedCards'),
-                value: count(summary.used),
+                value: count(summary.allocated),
                 swatch: allocatedSwatch,
               },
+              ...(['docker', 'kubectl', 'direct'] as const).map((kind) => ({
+                key: kind,
+                label: label(occupancyLabels[kind]),
+                value: count(summary[kind]),
+                swatch: { style: occupancyStyle([kind]) },
+              })),
               {
                 key: 'freeCards',
                 label: label('freeCards'),
@@ -342,7 +402,7 @@ export function AcceleratorPanel({
             ]}
           />
           <ul className="space-y-3 border-t pt-4">
-            {rows.map(({ name, total, schedulable, used }) => (
+            {rows.map(({ name, total, schedulable, used, segments }) => (
               <li key={name} className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
                   <AcceleratorBadge acceleratorString={name} />
@@ -372,18 +432,29 @@ export function AcceleratorPanel({
                   label={name}
                   format={count}
                   segments={[
-                    {
-                      key: 'used',
-                      label: label('allocatedCards'),
-                      value: used,
-                      ...allocatedSwatch,
-                    },
+                    ...segments
+                      .filter(({ kinds }) => !isUnavailableOccupancy(kinds))
+                      .map(({ kinds, value }) => ({
+                        key: kinds.join('/'),
+                        label: kinds.map((kind) => label(occupancyLabels[kind])).join(' + '),
+                        value,
+                        style: occupancyStyle(kinds),
+                      })),
                     {
                       key: 'free',
                       label: label('freeCards'),
                       value: schedulable - used,
                       ...freeSwatch,
                     },
+                    ...segments
+                      .filter(({ kinds }) => isUnavailableOccupancy(kinds))
+                      .reverse()
+                      .map(({ kinds, value }) => ({
+                        key: kinds.join('/'),
+                        label: kinds.map((kind) => label(occupancyLabels[kind])).join(' + '),
+                        value,
+                        style: occupancyStyle(kinds),
+                      })),
                     {
                       key: 'unavailable',
                       label: label('unavailableCards'),

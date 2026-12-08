@@ -29,6 +29,7 @@ import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import { MetricMeter } from '@/components/ui-custom/metric-meter'
 
 import { INodeBriefInfo, JoinTaint, NodeRole } from '@/services/api/cluster'
+import { type DeviceView, findDeviceNode } from '@/services/api/devices'
 
 import {
   V1ResourceList,
@@ -314,7 +315,8 @@ export const getNodeColumns = (
   getNicknameByName?: (name: string) => string | undefined,
   accelerators?: string[],
   isAdminMode?: boolean,
-  locale?: Locale
+  locale?: Locale,
+  observations?: DeviceView
 ): ColumnDef<INodeBriefInfo>[] => {
   return [
     {
@@ -461,36 +463,33 @@ export const getNodeColumns = (
     {
       accessorKey: 'accelerator',
       header: ({ column }) => <DataTableColumnHeader column={column} title={'加速卡'} />,
-      cell: ({ row }) => (
-        <MultiGPUUsageCell
-          used={row.original.used}
-          allocatable={row.original.allocatable}
-          accelerators={accelerators}
-        />
-      ),
-      sortingFn: (rowA, rowB) => {
-        // 对于多GPU节点，使用平均使用率进行排序
-        const gpuListA = extractAllGPUTypes(
-          rowA.original.allocatable,
-          rowA.original.used,
-          accelerators
+      cell: ({ row }) => {
+        const node = findDeviceNode(observations, row.original.name)
+        if (!node?.summary.devices || node.stale)
+          return <span className="text-muted-foreground">—</span>
+        const { occupied, devices } = node.summary
+        const percent = (occupied / devices) * 100
+        return (
+          <MetricMeter
+            percent={percent}
+            primary={
+              <>
+                {percent.toFixed(1)}
+                <span className="ml-0.5">%</span>
+              </>
+            }
+            secondary={`${occupied}/${devices}`}
+          />
         )
-        const gpuListB = extractAllGPUTypes(
-          rowB.original.allocatable,
-          rowB.original.used,
-          accelerators
-        )
-
-        const avgA =
-          gpuListA.length > 0
-            ? gpuListA.reduce((sum, gpu) => sum + gpu.usagePercent, 0) / gpuListA.length
-            : 0
-        const avgB =
-          gpuListB.length > 0
-            ? gpuListB.reduce((sum, gpu) => sum + gpu.usagePercent, 0) / gpuListB.length
-            : 0
-
-        return avgA - avgB
+      },
+      sortingFn: (a, b) => {
+        const ratio = (name: string) => {
+          const node = findDeviceNode(observations, name)
+          return node?.summary.devices && !node.stale
+            ? node.summary.occupied / node.summary.devices
+            : -1
+        }
+        return ratio(a.original.name) - ratio(b.original.name)
       },
     },
     {

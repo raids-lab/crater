@@ -64,6 +64,10 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
 {{ include "crater.reclaimOwnerEnv" "crater-backend-container" | indent 12 }}
+          {{- if .Values.deviceObserver.enabled }}
+            - name: CRATER_DEVICE_OBSERVER_ENABLED
+              value: "true"
+          {{- end }}
           {{- if .Values.agent.enabled }}
             - name: CRATER_AGENT_URL
               value: http://crater-agent:8000
