@@ -18,6 +18,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/storage"
+	"github.com/raids-lab/crater/pkg/constants"
 )
 
 // CreateFileUploadOrderResp identifies the newly submitted order.
@@ -73,6 +74,7 @@ func (mgr *ApprovalOrderMgr) createLargeFileUploadOrder(c *gin.Context, req *App
 		resputil.HandleError(c, err)
 		return
 	}
+	recordApprovalOrderOperation(c, constants.OpTypeSubmitApprovalOrder, &order, "")
 	resputil.Success(c, CreateFileUploadOrderResp{ID: order.ID, Status: order.Status})
 }
 
@@ -88,7 +90,7 @@ func (mgr *ApprovalOrderMgr) createLimitedUploadOrder(ctx context.Context, order
 		if remaining == 0 {
 			order.Status = model.ApprovalOrderStatusQueued
 		}
-		if err := mgr.createApprovalOrder(ctx, tx, order, false); err != nil {
+		if err := tx.ApprovalOrder.WithContext(ctx).Create(order); err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "create the large-file upload order")
 		}
 		if order.Status != model.ApprovalOrderStatusQueued {
@@ -236,8 +238,9 @@ func createFileUploadSession(ctx context.Context, tx *query.Query, orderID uint)
 	return nil
 }
 
-func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder) {
+func respondApprovalOrderDetail(c *gin.Context, order *model.ApprovalOrder, editable *bool) {
 	result := convertToApprovalOrderResp(order)
+	result.Editable = editable
 	if order.Type == model.ApprovalOrderTypeLargeFileUpload &&
 		order.Status == model.ApprovalOrderStatusApproved && result.Content.LargeFileUpload != nil {
 		sessions := query.FileUploadSession

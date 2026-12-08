@@ -3,12 +3,15 @@ package vcjob
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/datatypes"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/klog/v2"
@@ -46,11 +49,13 @@ const (
 	// AnnotationKeyMountedDatasetIDs stores mounted dataset IDs as JSON array on job annotations.
 	AnnotationKeyMountedDatasetIDs = "crater.raids.io/mounted-dataset-ids"
 	// AnnotationKeyClientInfo stores display-only client metadata inferred from User-Agent.
-	AnnotationKeyClientInfo = "crater.raids.io/client-info"
+	AnnotationKeyClientInfo        = "crater.raids.io/client-info"
+	AnnotationKeyAgentJobCompleted = "crater.raids-lab.github.io/agent-job-completed"
 
-	jobTypeJupyter = "jupyter"
-	jobTypeWebIDE  = "webide"
-	jupyterPort    = 8888
+	jobTypeJupyter            = "jupyter"
+	jobTypeWebIDE             = "webide"
+	jupyterPort               = 8888
+	activationRollbackTimeout = 5 * time.Second
 )
 
 // ApplyClientInfoAnnotations records the UA-derived metadata on the Volcano Job.
@@ -140,12 +145,18 @@ func CreateForwardIngresses(
 	return nil
 }
 
+// UncertainActivationError means Volcano might have accepted creation or rollback.
+type UncertainActivationError struct{ cause error }
+
+func (e *UncertainActivationError) Error() string { return e.cause.Error() }
+func (e *UncertainActivationError) Unwrap() error { return e.cause }
+
 func ActivateJob(
 	ctx context.Context,
 	cli client.Client,
 	serviceManager crclient.ServiceManagerInterface,
 	job *batch.Job,
-) error {
+) (err error) {
 	use, err := reclaim.BeginVolcanoJob(ctx, job)
 	if err != nil {
 		return err
@@ -154,21 +165,34 @@ func ActivateJob(
 	err = cli.Create(ctx, job)
 	use.CompleteSubmission(err)
 	if err != nil {
-		return err
+		var status apierrors.APIStatus
+		if errors.As(err, &status) && status.Status().Code >= 400 && status.Status().Code < 500 &&
+			!apierrors.IsTimeout(err) && !apierrors.IsServerTimeout(err) {
+			return err
+		}
+		return &UncertainActivationError{cause: err}
 	}
 
-	cleanup := true
+	accessReady := false
 	defer func() {
-		if cleanup {
-			_ = cli.Delete(context.Background(), job)
+		if accessReady {
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), activationRollbackTimeout)
+		defer cancel()
+		deleteErr := cli.Delete(cleanupCtx, job, client.Preconditions{UID: &job.UID})
+		if deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+			klog.Warningf("roll back job %q after failed activation: %v", job.Name, deleteErr)
+			if err != nil {
+				err = &UncertainActivationError{cause: err}
+			}
 		}
 	}()
 
 	if err := ensureJobAccessResources(ctx, serviceManager, job); err != nil {
 		return err
 	}
-
-	cleanup = false
+	accessReady = true
 	if err := increaseDatasetMountCount(ctx, job); err != nil {
 		klog.Warningf("failed to increase dataset mount count for job %s: %v", job.Name, err)
 	}

@@ -75,6 +75,20 @@ func NewTensorboardService(
 	}
 }
 
+// LifecyclePolicy reports the same timeouts used to start TensorBoard workloads.
+func LifecyclePolicy() map[string]any {
+	cfg := config.GetConfig().Tensorboard
+	source := "deployment configuration"
+	if cfg.IdleTimeoutSeconds == nil {
+		source = "Crater built-in default"
+	}
+	return map[string]any{
+		"maxRuntimeSeconds": tensorboardMaxRuntimeSeconds, "idleTimeoutSeconds": cfg.GetIdleTimeoutSeconds(),
+		"idleTimeoutSource": source, "cleanupTTLSeconds": tensorboardCleanupTTLSeconds,
+		"maxActivePanelsPerUser": maxActiveTensorboards,
+	}
+}
+
 func getTensorboardLogDir(jobDB *model.Job) string {
 	job := jobDB.Attributes.Data()
 	if job == nil {
@@ -823,6 +837,7 @@ func getJobStatus(
 	if reason, completed := tensorboardCompletionReason(pod); completed {
 		return completedTensorboardStatus(reason)
 	}
+	issue, message := tensorboardStartupIssue(pod)
 	switch job.Status.State.Phase {
 	case batch.Completed, batch.Failed, batch.Aborted, batch.Terminated,
 		batch.Aborting, batch.Completing, batch.Terminating:
@@ -834,6 +849,9 @@ func getJobStatus(
 		if job.Status.State.Phase == batch.Completed || job.Status.State.Phase == batch.Completing {
 			return completedTensorboardStatus(payload.TensorboardStatusReasonCompleted)
 		}
+		if issue != "" {
+			return payload.TensorboardStatusFailed, issue, message
+		}
 		return payload.TensorboardStatusFailed,
 			payload.TensorboardStatusReasonJobFailed,
 			"The panel stopped unexpectedly. Check the Pod events or contact an administrator."
@@ -843,18 +861,65 @@ func getJobStatus(
 				payload.TensorboardStatusReasonReady,
 				"The panel is ready."
 		}
+		if issue != "" {
+			return payload.TensorboardStatusStarting, issue, message
+		}
 		return payload.TensorboardStatusStarting,
 			payload.TensorboardStatusReasonPodStarting,
 			"The panel was scheduled and TensorBoard is starting."
 	case batch.Restarting:
+		if issue != "" {
+			return payload.TensorboardStatusStarting, issue, message
+		}
 		return payload.TensorboardStatusStarting,
 			payload.TensorboardStatusReasonPodStarting,
 			"The panel is restarting."
 	default:
+		if issue != "" {
+			return payload.TensorboardStatusStarting, issue, message
+		}
+		if tensorboardPodScheduled(pod) {
+			return payload.TensorboardStatusStarting, payload.TensorboardStatusReasonPodStarting,
+				"The panel was scheduled and TensorBoard is starting."
+		}
 		return payload.TensorboardStatusPending,
 			payload.TensorboardStatusReasonWaitingForSchedule,
 			"The panel is waiting for resources in your scheduling queue."
 	}
+}
+
+func tensorboardPodScheduled(pod *corev1.Pod) bool {
+	if pod == nil {
+		return false
+	}
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
+}
+
+func tensorboardStartupIssue(pod *corev1.Pod) (reason payload.TensorboardStatusReason, message string) {
+	if pod == nil {
+		return "", ""
+	}
+	for _, statuses := range [][]corev1.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+		for i := range statuses {
+			if waiting := statuses[i].State.Waiting; waiting != nil {
+				switch waiting.Reason {
+				case "ErrImagePull", "ImagePullBackOff", "InvalidImageName":
+					return payload.TensorboardStatusReasonImagePull, "The TensorBoard image could not be pulled."
+				case "CreateContainerConfigError", "CreateContainerError":
+					return payload.TensorboardStatusReasonPodConfiguration,
+						"The container could not start. Check the Pod configuration and its log-directory mount."
+				case "CrashLoopBackOff":
+					return payload.TensorboardStatusReasonContainerRestart, "The TensorBoard container keeps restarting."
+				}
+			}
+		}
+	}
+	return "", ""
 }
 
 func tensorboardStartedAt(pod *corev1.Pod) *metav1.Time {

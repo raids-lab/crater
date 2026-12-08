@@ -22,5 +22,16 @@ export const Route = createFileRoute('/portal/jobs/tensorboard/')({
   loader: () => ({
     crumb: i18nT('tensorboard.list.crumb'),
   }),
-  component: TensorboardPanelList,
+  validateSearch: (search: Record<string, unknown>): { panel?: string } => ({
+    panel:
+      typeof search.panel === 'string' && /^[a-f0-9]{8}$/.test(search.panel)
+        ? search.panel
+        : undefined,
+  }),
+  component: TensorboardRoute,
 })
+
+function TensorboardRoute() {
+  const { panel } = Route.useSearch()
+  return <TensorboardPanelList panelID={panel} />
+}

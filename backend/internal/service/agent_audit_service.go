@@ -17,10 +17,12 @@ import (
 const (
 	auditUnknown        = "unknown"
 	auditToolError      = "error"
+	auditToolSuccess    = "success"
 	auditToolSuperseded = "superseded"
 	auditRunUnconfirmed = "unconfirmed"
 	auditUnavailable    = "unavailable"
 	auditPartial        = "partial"
+	auditAwaitingAction = "awaitingConfirmation"
 )
 
 type AdminAgentAuditDetail struct {
@@ -31,11 +33,12 @@ type AdminAgentAuditDetail struct {
 }
 
 type AdminAgentAuditMessage struct {
-	ID    string                `json:"id"`
-	Role  string                `json:"role"`
-	Text  string                `json:"text"`
-	RunID string                `json:"runId,omitempty"`
-	Tools []AdminAgentAuditTool `json:"tools,omitempty"`
+	ID            string                `json:"id"`
+	Role          string                `json:"role"`
+	Text          string                `json:"text"`
+	ActionSummary string                `json:"actionSummary,omitempty"`
+	RunID         string                `json:"runId,omitempty"`
+	Tools         []AdminAgentAuditTool `json:"tools,omitempty"`
 }
 
 type AdminAgentAuditRun struct {
@@ -59,6 +62,18 @@ type AdminAgentAuditTool struct {
 	Reused bool   `json:"reused,omitempty"`
 	// AssistanceStatus summarizes the current preparation before its continuation exists.
 	AssistanceStatus string `json:"assistanceStatus,omitempty" enums:"waiting,options-error,skipped"`
+	*AdminAgentAuditSubmission
+}
+
+// AdminAgentAuditSubmission exposes observed clone milestones without the form or confirmation token.
+type AdminAgentAuditSubmission struct {
+	CloneSourceJobName  string `json:"cloneSourceJobName,omitempty"`
+	SubmissionStatus    string `json:"submissionStatus,omitempty" enums:"prepared,confirmed,submitting,submitted,failed,unknown,canceled"`
+	SubmittedJobName    string `json:"submittedJobName,omitempty"`
+	SubmissionErrorCode string `json:"submissionErrorCode,omitempty"`
+	PreparedAt          int64  `json:"preparedAt,omitempty"`
+	ConfirmedAt         int64  `json:"confirmedAt,omitempty"`
+	SubmittedAt         int64  `json:"submittedAt,omitempty"`
 }
 
 type auditMessagePart struct {
@@ -73,13 +88,15 @@ type auditMessagePart struct {
 
 // auditToolOutput keeps status fields and the classification of legacy truncated evidence.
 type auditToolOutput struct {
-	Status                string `json:"status"`
-	Succeeded             int    `json:"succeeded"`
-	AssistanceStatus      string `json:"assistanceStatus"`
-	PreparationAfterRunID string `json:"preparationAfterRunId"`
-	ExecutionStatus       string `json:"executionStatus"`
-	DataAvailability      string `json:"dataAvailability"`
-	Truncated             bool   `json:"truncated"`
+	Application           string              `json:"application"`
+	Status                string              `json:"status"`
+	Succeeded             int                 `json:"succeeded"`
+	AssistanceStatus      string              `json:"assistanceStatus"`
+	PreparationAfterRunID string              `json:"preparationAfterRunId"`
+	ExecutionStatus       string              `json:"executionStatus"`
+	DataAvailability      string              `json:"dataAvailability"`
+	Truncated             bool                `json:"truncated"`
+	Submission            *AgentJobSubmission `json:"submission"`
 	hasResult             bool
 	truncationStatus      string
 }
@@ -198,12 +215,7 @@ func summarizeAuditMessage(
 	message *model.AgentMessage, runs []auditRunRecord, auditRuns []AdminAgentAuditRun,
 	runIndexes map[string]int, actionRuns map[auditActionKey]*model.AgentRun,
 ) AdminAgentAuditMessage {
-	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role}
-	if message.Role == agentRoleAssistant && message.RunID != nil {
-		if _, ok := runIndexes[*message.RunID]; ok {
-			auditMessage.RunID = *message.RunID
-		}
-	}
+	auditMessage := AdminAgentAuditMessage{ID: message.ID, Role: message.Role, RunID: auditMessageRunID(message, runIndexes)}
 	var parts []auditMessagePart
 	_ = json.Unmarshal(message.Parts, &parts)
 	var text strings.Builder
@@ -215,20 +227,83 @@ func summarizeAuditMessage(
 		if message.Role != agentRoleAssistant || (!strings.HasPrefix(part.Kind, "tool-") && part.Kind != "dynamic-tool") {
 			continue
 		}
+		if auditMessage.ActionSummary == "" && message.SupersededAt == nil {
+			auditMessage.ActionSummary = auditActionSummary(part)
+		}
 		tool := AdminAgentAuditTool{
 			Name:             auditToolName(part.Kind),
 			Status:           auditToolStatus(part.Kind, part.State, &part.Output),
 			Reused:           part.State == agentToolStateAvailable && part.Output.ExecutionStatus == "reused",
 			AssistanceStatus: auditFormAssistanceStatus(part, message.ID, actionRuns),
 		}
+		applyAuditJobSubmission(&tool, part)
 		if runIndex, ok := auditToolRunIndex(part, message, runs, runIndexes); ok {
+			if auditRuns[runIndex].Status == AgentRunStatusCanceled && (tool.Status == agentActionWaiting || tool.Status == auditAwaitingAction) {
+				tool.Status = AgentRunStatusCanceled
+			}
 			auditRuns[runIndex].Tools = append(auditRuns[runIndex].Tools, tool)
 			continue
 		}
 		auditMessage.Tools = append(auditMessage.Tools, tool)
 	}
 	auditMessage.Text = text.String()
+	if strings.TrimSpace(auditMessage.Text) != "" {
+		auditMessage.ActionSummary = ""
+	}
 	return auditMessage
+}
+
+func auditMessageRunID(message *model.AgentMessage, runIndexes map[string]int) string {
+	if message.Role == agentRoleAssistant && message.RunID != nil {
+		if _, ok := runIndexes[*message.RunID]; ok {
+			return *message.RunID
+		}
+	}
+	return ""
+}
+
+func auditActionSummary(part *auditMessagePart) string {
+	if !isAgentConfirmationType(part.Kind) {
+		return ""
+	}
+	var input struct {
+		Reason  string `json:"reason"`
+		Summary string `json:"summary"`
+	}
+	if json.Unmarshal(part.Input, &input) != nil {
+		return ""
+	}
+	description := input.Reason
+	if part.Kind == agentToolFormPatch {
+		description = input.Summary
+	}
+	const maxActionSummary = 300
+	return truncateString(strings.TrimSpace(description), maxActionSummary)
+}
+
+func applyAuditJobSubmission(tool *AdminAgentAuditTool, part *auditMessagePart) {
+	if part.Kind != agentToolNavigate {
+		return
+	}
+	var input agentActionInput
+	if json.Unmarshal(part.Input, &input) != nil || !validAgentCloneInput(&input) {
+		return
+	}
+	tool.Name = "prepare_job_clone"
+	tool.AdminAgentAuditSubmission = &AdminAgentAuditSubmission{CloneSourceJobName: input.CloneJobName}
+	submission := part.Output.Submission
+	if submission == nil {
+		if tool.Status == auditToolSuccess {
+			tool.Status = agentActionWaiting
+		}
+		return
+	}
+	if submission.Phase == jobSubmitted {
+		tool.SubmittedJobName = submission.JobName
+	}
+	tool.SubmissionStatus = submission.Phase
+	tool.SubmissionErrorCode = submission.ErrorCode
+	tool.PreparedAt, tool.ConfirmedAt, tool.SubmittedAt = submission.PreparedAt, submission.ConfirmedAt, submission.SubmittedAt
 }
 
 func auditFormAssistanceStatus(part *auditMessagePart, messageID string, actionRuns map[auditActionKey]*model.AgentRun) string {
@@ -315,7 +390,8 @@ func auditToolName(kind string) string {
 	switch kind {
 	case "tool-list_jobs", "tool-get_job_diagnostic_snapshot", "tool-get_job_diagnostic_snapshots",
 		"tool-get_job_scheduling_diagnosis", "tool-list_nodes", "tool-get_node_capacity", "tool-get_cluster_capacity",
-		"tool-get_gpu_utilization", "tool-get_job_resource_metrics", "tool-get_job_logs", "tool-get_account_queue",
+		"tool-get_gpu_utilization", "tool-get_job_resource_metrics", "tool-get_node_network_metrics",
+		"tool-get_job_logs", "tool-get_account_queue",
 		"tool-get_resource_quota", "tool-get_node_health", "tool-list_models", "tool-list_datasets", "tool-list_images",
 		"tool-get_storage_quota", "tool-get_job_detail", "tool-find_job_by_pod", "tool-list_job_pods",
 		"tool-check_job_admission", "tool-estimate_job_cost", "tool-list_job_templates", "tool-get_job_template",
@@ -340,9 +416,9 @@ func auditToolStatus(kind, state string, output *auditToolOutput) string {
 		return AgentRunStatusCanceled
 	case state == "approval-requested", state == agentToolStatePending &&
 		(kind == agentToolNavigate || kind == agentToolNavigateJob || kind == agentToolFormPatch):
-		return "awaitingConfirmation"
+		return auditAwaitingAction
 	case state == agentToolStatePending, state == "input-streaming", state == "approval-responded":
-		return "waiting"
+		return agentActionWaiting
 	case state == agentToolStateAvailable:
 		return auditAvailableToolStatus(output)
 	default:
@@ -350,7 +426,40 @@ func auditToolStatus(kind, state string, output *auditToolOutput) string {
 	}
 }
 
+func auditActionStatus(output *auditToolOutput) string {
+	if output.Submission != nil {
+		switch output.Submission.Phase {
+		case jobPrepared:
+			return auditAwaitingAction
+		case jobConfirmed, jobSubmitting:
+			return agentActionWaiting
+		case jobSubmitted:
+			return auditToolSuccess
+		case jobSubmissionFailed:
+			return auditToolError
+		case jobSubmissionUnknown:
+			return auditUnavailable
+		case jobSubmissionCanceled:
+			return AgentRunStatusCanceled
+		}
+	}
+	switch output.Application {
+	case agentPatchPending:
+		return agentActionWaiting
+	case agentPatchApplied:
+		return auditToolSuccess
+	case agentPatchFailed:
+		return auditToolError
+	case agentPatchCanceled:
+		return AgentRunStatusCanceled
+	}
+	return ""
+}
+
 func auditAvailableToolStatus(output *auditToolOutput) string {
+	if status := auditActionStatus(output); status != "" {
+		return status
+	}
 	switch output.Status {
 	case auditToolError:
 		return auditToolError
@@ -366,7 +475,7 @@ func auditAvailableToolStatus(output *auditToolOutput) string {
 		return AgentRunStatusCanceled
 	}
 	switch output.ExecutionStatus {
-	case "failed":
+	case AgentRunStatusFailed:
 		return auditToolError
 	case "skipped":
 		return "skipped"
@@ -376,21 +485,28 @@ func auditAvailableToolStatus(output *auditToolOutput) string {
 	}
 	switch output.DataAvailability {
 	case "complete":
-		return "success"
+		return auditToolSuccess
 	case auditPartial, auditUnavailable:
 		return output.DataAvailability
 	case "":
 		if output.ExecutionStatus == "" {
-			if !output.hasResult {
-				return auditUnavailable
-			}
-			if output.truncationStatus != "" {
-				return output.truncationStatus
-			}
-			return "success" // Legacy tools and confirmed actions have no execution envelope.
+			return auditLegacyAvailableStatus(output)
 		}
 	}
 	return auditUnknown
+}
+
+func auditLegacyAvailableStatus(output *auditToolOutput) string {
+	switch {
+	case !output.hasResult:
+		return auditUnavailable
+	case output.Status == auditPartial, output.Status == auditUnavailable:
+		return output.Status
+	case output.truncationStatus != "":
+		return output.truncationStatus
+	default:
+		return auditToolSuccess
+	}
 }
 
 // Legacy Runtime results keep whole list items or compact job diagnostics.

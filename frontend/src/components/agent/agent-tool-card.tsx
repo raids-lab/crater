@@ -1,15 +1,5 @@
-import {
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CircleEllipsisIcon,
-  CircleXIcon,
-  ExternalLinkIcon,
-  LoaderCircleIcon,
-  XIcon,
-} from 'lucide-react'
-import { useState } from 'react'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from 'lucide-react'
+import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -17,16 +7,32 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 import type { AgentFormPatch, AgentFormRuntime } from '@/components/agent/agent-context'
-import { toolDisplayName, toolStatusLabel } from '@/components/agent/agent-tool-label'
-import { resolveAvailableToolStatus } from '@/components/agent/agent-tool-status'
 import {
   isAgentNavigationDestination,
-  needsAgentFormOptions,
+  isAgentNavigationUnfinished,
 } from '@/components/agent/form-capabilities'
 
 import type { AgentIdentity, AgentToolStatus } from '@/services/api/agent'
 
 import { cn } from '@/lib/utils'
+
+import {
+  ConfirmationToolCard,
+  ToolActions,
+  ToolStatusIcon,
+  toolStatusTone,
+} from './agent-action-card'
+import { AgentCloneCard } from './agent-clone-card'
+import { toolDisplayName, toolStatusLabel } from './agent-tool-label'
+import {
+  isAgentConfirmationTool,
+  isRecord,
+  readAgentSubmission,
+  resolveToolGroupStatus,
+  resolveToolStatus,
+} from './agent-tool-status'
+import { formatAgentFormPatchPreview } from './form-patch-values'
+import type { AgentCloneCardActions } from './use-agent-job-clone'
 
 export interface AgentToolPart {
   type: string
@@ -37,10 +43,44 @@ export interface AgentToolPart {
   errorText?: string
 }
 
+export { isAgentConfirmationTool } from './agent-tool-status'
+
+export function isAgentMetricTrend(part: AgentToolPart) {
+  const { type, output } = part
+  if (type !== 'tool-get_job_resource_metrics' && type !== 'tool-get_node_network_metrics')
+    return false
+  return (
+    part.state === 'output-available' &&
+    isRecord(output) &&
+    isRecord(output.data) &&
+    isRecord(output.data.trend)
+  )
+}
+
+const AgentMetricChart = lazy(() => import('./agent-metric-chart'))
+
+export function confirmedAgentJobName(part: AgentToolPart) {
+  const submission = readAgentSubmission(part.output)
+  if (submission?.phase === 'submitted' && isAgentJobName(submission.jobName ?? '')) {
+    return submission.jobName
+  }
+  if (part.type !== 'tool-navigate_to_job_detail' || part.state !== 'output-available') return
+  const output = part.output
+  if (!isRecord(output) || output.status !== 'accepted') return
+  const jobName = stringValue(output.jobName)
+  if (isAgentJobName(jobName)) return jobName
+}
+
+function acceptedReceipt(type: string) {
+  if (type === 'tool-navigate_to_page' || type === 'tool-navigate_to_job_detail')
+    return 'craterAgent.toolPageOpened'
+  if (type === 'tool-propose_form_patch') return 'craterAgent.formApplied'
+  return 'craterAgent.toolAccepted'
+}
+
 interface AgentToolCardProps {
   identity: AgentIdentity
   part: AgentToolPart
-  sequence?: number
   runtime?: AgentFormRuntime
   busy: boolean
   navigationBlocked?: boolean
@@ -49,36 +89,12 @@ interface AgentToolCardProps {
   onApply: (patches: readonly AgentFormPatch[]) => Promise<string[]>
   onReject: () => Promise<void>
   onContinue?: () => Promise<void>
-}
-
-const toolStatusStyles = {
-  waiting:
-    'border-blue-200 bg-blue-50/80 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200',
-  success:
-    'border-green-200 bg-green-50/80 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200',
-  error:
-    'border-red-200 bg-red-50/80 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200',
-  neutral:
-    'border-muted-foreground/20 bg-muted/60 text-muted-foreground dark:border-muted-foreground/30',
-}
-
-function toolStatusClass(status: AgentToolStatus) {
-  switch (status) {
-    case 'awaitingConfirmation':
-      return toolStatusStyles.waiting
-    case 'success':
-    case 'waiting':
-    case 'error':
-      return toolStatusStyles[status]
-    default:
-      return toolStatusStyles.neutral
-  }
+  clone?: AgentCloneCardActions
 }
 
 export function AgentToolCard({
   identity,
   part,
-  sequence,
   runtime,
   busy,
   navigationBlocked = false,
@@ -87,23 +103,22 @@ export function AgentToolCard({
   onApply,
   onReject,
   onContinue,
+  clone,
 }: AgentToolCardProps) {
   const { t } = useTranslation()
   const [working, setWorking] = useState(false)
   const [actionError, setActionError] = useState<string>()
   const input = isRecord(part.input) ? part.input : {}
-  const resolved = ['output-available', 'output-error', 'output-denied'].includes(part.state)
+  const resolved = part.state === 'output-available' || part.state === 'output-error'
   const output = isRecord(part.output) ? part.output : {}
   // A tool error has no user decision to show.
   const confirmationResult =
-    part.state === 'output-available' &&
-    ['accepted', 'rejected'].includes(String(output.status)) ? (
-      <ToolResult accepted={output.status === 'accepted'} />
-    ) : null
+    part.state === 'output-available' ? <ToolResult output={output} type={part.type} /> : null
   const toolName = part.type.replace(/^tool-/, '')
-  const title = `${toolDisplayName(toolName, t)}${sequence ? ` #${sequence}` : ''}`
-  const status = resolveToolStatus(part, actionError)
-  const awaitingConfirmation = status === 'awaitingConfirmation' && !working
+  const title = toolDisplayName(toolName, t)
+  const status = resolveToolStatus(part.state, part.output, actionError)
+  const awaitingConfirmation =
+    part.state === 'input-available' && !working && isAgentConfirmationTool(part.type)
   const errorText = actionError || part.errorText || stringValue(output.error)
 
   const run = async (action: () => Promise<void>) => {
@@ -123,12 +138,30 @@ export function AgentToolCard({
   if (part.type === 'tool-navigate_to_page') {
     const path = typeof input.path === 'string' ? input.path : ''
     const allowed = isAgentNavigationDestination(identity, path)
-    const assistance =
-      needsAgentFormOptions(input, path) &&
-      output.status === 'accepted' &&
-      !['completed', 'skipped'].includes(String(output.assistanceStatus))
+    if (typeof input.cloneJobName === 'string' && clone) {
+      return (
+        <AgentCloneCard
+          source={input.cloneJobName}
+          output={part.output}
+          actions={clone}
+          status={status}
+          blocked={navigationBlocked || !allowed}
+          busy={busy}
+          working={working}
+          errorText={errorText}
+          run={run}
+          cancel={onReject}
+        />
+      )
+    }
+    const assistance = part.state === 'output-available' && isAgentNavigationUnfinished(part)
     return (
-      <ConfirmationToolCard title={title} status={status} errorText={errorText}>
+      <ConfirmationToolCard
+        title={title}
+        status={status}
+        pending={awaitingConfirmation}
+        errorText={errorText}
+      >
         <p className="text-sm font-medium wrap-anywhere">{stringValue(input.label) || path}</p>
         {!resolved && navigationBlocked && (
           <p className="text-muted-foreground text-xs">{t('craterAgent.navigationWaiting')}</p>
@@ -168,7 +201,12 @@ export function AgentToolCard({
   if (part.type === 'tool-navigate_to_job_detail') {
     const jobName = stringValue(input.jobName)
     return (
-      <ConfirmationToolCard title={title} status={status} errorText={errorText}>
+      <ConfirmationToolCard
+        title={title}
+        status={status}
+        pending={awaitingConfirmation}
+        errorText={errorText}
+      >
         <p className="text-sm font-medium wrap-anywhere">{stringValue(input.label) || jobName}</p>
         {!resolved && navigationBlocked && (
           <p className="text-muted-foreground text-xs">{t('craterAgent.navigationWaiting')}</p>
@@ -199,23 +237,26 @@ export function AgentToolCard({
       runtime.capability.schemaVersion === schemaVersion &&
       patches.length > 0
     return (
-      <ConfirmationToolCard title={title} status={status} errorText={errorText}>
+      <ConfirmationToolCard
+        title={title}
+        status={status}
+        pending={awaitingConfirmation}
+        errorText={errorText}
+      >
         {stringValue(input.summary) && (
           <p className="text-muted-foreground text-xs wrap-anywhere">
             {stringValue(input.summary)}
           </p>
         )}
-        <div className="divide-y rounded-md border">
+        <div className="divide-y overflow-hidden rounded-md border">
           {patches.map((patch) => (
             <div key={patch.path} className="space-y-1 px-3 py-2 text-sm">
-              <div className="flex min-w-0 items-start justify-between gap-3">
-                <span className="min-w-0 font-medium wrap-anywhere">
-                  {runtime?.fields.find((field) => field.path === patch.path)?.label ?? patch.path}
-                </span>
-                <code className="bg-muted max-w-48 shrink-0 truncate rounded px-1.5 py-0.5 text-xs">
-                  {displayValue(patch.value)}
-                </code>
-              </div>
+              <p className="font-medium wrap-anywhere">
+                {runtime?.fields.find((field) => field.path === patch.path)?.label ?? patch.path}
+              </p>
+              <pre className="bg-muted/60 max-h-48 overflow-auto rounded-md px-2.5 py-1.5 text-xs wrap-anywhere whitespace-pre-wrap">
+                <code>{formatAgentFormPatchPreview(patch.value)}</code>
+              </pre>
               <p className="text-muted-foreground text-xs wrap-anywhere">{patch.reason}</p>
             </div>
           ))}
@@ -248,6 +289,7 @@ export function AgentToolCard({
             disabled={busy || working || !awaitingConfirmation}
             confirmDisabled={!compatible}
             working={working}
+            confirmIcon={CheckIcon}
             confirmLabel={t('craterAgent.applyForm')}
             onConfirm={() =>
               void run(async () => {
@@ -266,60 +308,67 @@ export function AgentToolCard({
       toolName={toolName}
       title={title}
       status={status}
-      reused={part.state === 'output-available' && output.executionStatus === 'reused'}
       input={part.input}
       output={part.output}
       errorText={errorText}
+      trend={isAgentMetricTrend(part)}
     />
+  )
+}
+
+function recordedToolStatus(part: AgentToolPart, interrupted: boolean): AgentToolStatus {
+  if (interrupted && part.state !== 'output-available' && part.state !== 'output-error') {
+    return 'canceled'
+  }
+  return resolveToolStatus(part.state, part.output)
+}
+
+export function AgentRecordedToolCard({
+  part,
+  interrupted = false,
+}: {
+  part: AgentToolPart
+  interrupted?: boolean
+}) {
+  const { t } = useTranslation()
+  const toolName = part.type.slice('tool-'.length)
+  const output = isRecord(part.output) ? part.output : {}
+  const pending =
+    !interrupted && part.state === 'input-available' && isAgentConfirmationTool(part.type)
+  return (
+    <ToolFrame
+      toolName={toolName}
+      title={toolDisplayName(toolName, t)}
+      status={recordedToolStatus(part, interrupted)}
+      statusLabel={pending ? t('craterAgent.toolStatus.awaitingConfirmation') : undefined}
+      input={part.input}
+      output={part.output}
+      errorText={part.errorText || stringValue(output.error)}
+      trend={isAgentMetricTrend(part)}
+    >
+      {isAgentConfirmationTool(part.type) && part.state === 'output-available' && (
+        <ToolResult output={output} type={part.type} />
+      )}
+    </ToolFrame>
   )
 }
 
 export function AgentToolGroup({
   parts,
+  interrupted = false,
   children,
 }: {
   parts: readonly AgentToolPart[]
+  interrupted?: boolean
   children: React.ReactNode
 }) {
   const { t } = useTranslation()
-  const toolName = parts[0]?.type.replace(/^tool-/, '') ?? ''
-  const status = resolveToolGroupStatus(parts)
+  const status = resolveToolGroupStatus(parts.map((part) => recordedToolStatus(part, interrupted)))
 
   return (
-    <ToolFrame
-      toolName={toolName}
-      title={`${toolDisplayName(toolName, t)} × ${parts.length}`}
-      status={status}
-    >
+    <ToolFrame title={t('craterAgent.toolGroup', { count: parts.length })} status={status}>
       <div className="space-y-1.5">{children}</div>
     </ToolFrame>
-  )
-}
-
-function ConfirmationToolCard({
-  title,
-  status,
-  errorText,
-  children,
-}: {
-  title: string
-  status: AgentToolStatus
-  errorText?: string
-  children: React.ReactNode
-}) {
-  const { t } = useTranslation()
-  const statusLabel = toolStatusLabel(status, t)
-
-  return (
-    <div className={cn('max-w-full min-w-0 rounded-lg border p-3', toolStatusClass(status))}>
-      <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
-        <ToolStatusIcon status={status} />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="shrink-0 opacity-80">{statusLabel}</span>
-      </div>
-      <div className="text-foreground mt-3 space-y-3">{children}</div>
-      {errorText && <p className="text-destructive mt-2 text-xs wrap-anywhere">{errorText}</p>}
-    </div>
   )
 }
 
@@ -327,57 +376,59 @@ function ToolFrame({
   toolName,
   title,
   status,
-  reused,
+  statusLabel,
   input,
   output,
   errorText,
+  trend = false,
   children,
 }: {
-  toolName: string
+  toolName?: string
   title: string
   status: AgentToolStatus
-  reused?: boolean
+  statusLabel?: string
   input?: unknown
   output?: unknown
   errorText?: string
+  trend?: boolean
   children?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const statusLabel = toolStatusLabel(status, t, reused)
+  const reused = isRecord(output) && output.executionStatus === 'reused'
+  const label = statusLabel ?? toolStatusLabel(status, t, reused)
 
-  return (
+  const card = (
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className={cn(
-        'max-w-full min-w-0 overflow-hidden rounded-lg border',
-        toolStatusClass(status)
-      )}
+      className="bg-muted/25 max-w-full min-w-0 overflow-hidden rounded-lg border"
     >
       <CollapsibleTrigger asChild>
-        <button
+        <Button
           type="button"
-          className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-current/40"
-          aria-label={open ? t('craterAgent.toolCollapse') : t('craterAgent.toolExpand')}
+          variant="ghost"
+          className="h-auto min-h-8 w-full min-w-0 justify-start gap-2 rounded-none px-2.5 py-1.5 text-left text-xs font-medium focus-visible:ring-inset"
+          aria-label={`${title} · ${label}`}
+          title={open ? t('craterAgent.toolCollapse') : t('craterAgent.toolExpand')}
         >
           <ToolStatusIcon status={status} />
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          <span className="shrink-0 opacity-80">{statusLabel}</span>
+          <span className={cn('shrink-0', toolStatusTone[status])}>{label}</span>
           {open ? (
             <ChevronDownIcon className="size-3.5 shrink-0" />
           ) : (
             <ChevronRightIcon className="size-3.5 shrink-0" />
           )}
-        </button>
+        </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="bg-background text-foreground space-y-3 border-t p-3">
-          <ToolDetail label={t('craterAgent.toolCommand')} value={toolName} />
+        <div className="bg-background text-foreground space-y-2.5 border-t p-2.5">
+          {toolName && <ToolDetail label={t('craterAgent.toolCommand')} value={toolName} />}
           {input !== undefined && (
             <ToolDetail label={t('craterAgent.toolInput')} value={displayValue(input, true)} />
           )}
-          {status === 'waiting' && (
+          {toolName && status === 'waiting' && (
             <p className="text-muted-foreground text-xs">{t('craterAgent.toolRunning')}</p>
           )}
           {output !== undefined && (
@@ -389,14 +440,17 @@ function ToolFrame({
       </CollapsibleContent>
     </Collapsible>
   )
-}
 
-function ToolStatusIcon({ status }: { status: AgentToolStatus }) {
-  if (status === 'waiting') return <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
-  if (status === 'success') return <CheckCircle2Icon className="size-4 shrink-0" />
-  if (status === 'error' || status === 'canceled')
-    return <CircleXIcon className="size-4 shrink-0" />
-  return <CircleEllipsisIcon className="size-4 shrink-0" />
+  if (!trend) return card
+
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Suspense>
+        <AgentMetricChart output={output} />
+      </Suspense>
+      {card}
+    </div>
+  )
 }
 
 function ToolDetail({
@@ -423,72 +477,23 @@ function ToolDetail({
   )
 }
 
-function ToolActions({
-  disabled,
-  confirmDisabled,
-  working,
-  confirmLabel,
-  onConfirm,
-  onReject,
-}: {
-  disabled: boolean
-  confirmDisabled: boolean
-  working: boolean
-  confirmLabel: string
-  onConfirm: () => void
-  onReject: () => void
-}) {
+function ToolResult({ output, type }: { output: Record<string, unknown>; type: string }) {
   const { t } = useTranslation()
-  return (
-    <div className="flex flex-wrap justify-end gap-2">
-      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onReject}>
-        <XIcon />
-        {t('craterAgent.reject')}
-      </Button>
-      <Button type="button" size="sm" disabled={disabled || confirmDisabled} onClick={onConfirm}>
-        {working ? <LoaderCircleIcon className="animate-spin" /> : <ExternalLinkIcon />}
-        {confirmLabel}
-      </Button>
-    </div>
-  )
-}
-
-function ToolResult({ accepted }: { accepted: boolean }) {
-  const { t } = useTranslation()
+  if (output.status === 'superseded') return null
+  const accepted = output.status === 'accepted'
+  const label =
+    typeof output.application === 'string'
+      ? t(`craterAgent.formApplication.${output.application}`)
+      : t(accepted ? acceptedReceipt(type) : 'craterAgent.toolRejected')
   return (
     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
       {accepted ? <CheckIcon className="text-success size-4" /> : <XIcon className="size-4" />}
-      {accepted ? t('craterAgent.toolAccepted') : t('craterAgent.toolRejected')}
+      {label}
     </p>
   )
 }
 
-function resolveToolStatus(part: AgentToolPart, actionError?: string): AgentToolStatus {
-  if (actionError || part.state === 'output-error') return 'error'
-  if (part.state === 'output-denied') return 'canceled'
-  if (
-    part.state === 'approval-requested' ||
-    (part.state === 'input-available' &&
-      ['tool-navigate_to_page', 'tool-navigate_to_job_detail', 'tool-propose_form_patch'].includes(
-        part.type
-      ))
-  ) {
-    return 'awaitingConfirmation'
-  }
-  if (['input-available', 'input-streaming', 'approval-responded'].includes(part.state)) {
-    return 'waiting'
-  }
-  return part.state === 'output-available' ? resolveAvailableToolStatus(part.output) : 'unknown'
-}
-
-function resolveToolGroupStatus(parts: readonly AgentToolPart[]): AgentToolStatus {
-  const statuses = parts.map((part) => resolveToolStatus(part))
-  const first = statuses[0]
-  if (!first || statuses.every((status) => status === first)) return first ?? 'unknown'
-  return statuses.includes('waiting') ? 'waiting' : 'partial'
-}
-
-function parsePatches(value: unknown): AgentFormPatch[] {
+export function parsePatches(value: unknown): AgentFormPatch[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((candidate) => {
     if (!isRecord(candidate) || typeof candidate.path !== 'string') return []
@@ -510,10 +515,6 @@ function displayValue(value: unknown, pretty = false) {
   } catch {
     return String(value)
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function stringValue(value: unknown) {

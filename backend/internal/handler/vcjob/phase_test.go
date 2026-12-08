@@ -32,6 +32,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/resputil"
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -357,7 +358,7 @@ func TestJobPhaseNonWaitingMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got string
-			if err := query.Job.WithContext(t.Context()).Select(jobFilterPhaseExpr()).Scan(&got); err != nil || got != want {
+			if err := query.Job.WithContext(t.Context()).Select(vcjobservice.JobFilterPhaseExpr()).Scan(&got); err != nil || got != want {
 				t.Fatalf("status=%q podGroup=%v phase=%q want=%q err=%v", status, podGroup, got, want, err)
 			}
 		}

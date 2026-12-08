@@ -47,11 +47,12 @@ func TestDailyCalculation(t *testing.T) {
 		closeTo(t, row.EffectiveUsageSeconds, want[1])
 		closeTo(t, row.ProfiledUsageSeconds, want[2])
 	}
-	for _, kind := range []string{"running", "tensorboard", "never-started"} {
+	const unfinishedJob = "running"
+	for _, kind := range []string{unfinishedJob, "tensorboard", "never-started"} {
 		t.Run(kind, func(t *testing.T) {
 			j := job
 			switch kind {
-			case "running":
+			case unfinishedJob:
 				j.CompletedTimestamp = time.Time{}
 			case "tensorboard":
 				j.JobType = model.JobTypeTensorboard
@@ -60,7 +61,7 @@ func TestDailyCalculation(t *testing.T) {
 			}
 			a := dayAccumulator{day: day, cutoff: day.Add(time.Hour), resources: testResources(), rows: make(map[usageKey]*model.ResourceUsageDaily)}
 			a.add(&j)
-			if kind == "running" {
+			if kind == unfinishedJob {
 				closeTo(t, a.rows[usageKey{1, 1, "cpu"}].UsageSeconds, 7200)
 				closeTo(t, a.rows[usageKey{1, 1, "cpu"}].ProfiledUsageSeconds, 0)
 			} else if len(a.rows) != 0 {

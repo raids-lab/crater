@@ -85,7 +85,7 @@ func (mgr *VolcanojobMgr) CreateTrainingJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("sg", token.Username)
+	jobName := jobSubmissionName(c, token, "sg")
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[3:] // Remove "sg-" prefix
 
