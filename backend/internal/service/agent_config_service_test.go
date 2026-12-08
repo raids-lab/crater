@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -192,6 +193,15 @@ func TestPersonalLLMHTTPClientDisablesEnvironmentProxy(t *testing.T) {
 	}
 	if transport.Proxy != nil {
 		t.Fatal("personal LLM transport must not use environment proxies")
+	}
+}
+
+func TestPersonalLLMBlocksBenchmarkNetworks(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{"198.18.0.31", "2001:2::cb"} {
+		if isPublicIP(net.ParseIP(address)) {
+			t.Errorf("personal model requests must reject benchmark address %s", address)
+		}
 	}
 }
 

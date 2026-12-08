@@ -21,6 +21,7 @@ import { MetadataFormType } from '@/components/form/types'
 import { NodeSelectorRequirement } from '@/services/api/vcjob'
 
 import { V1ResourceList } from './resource'
+import { convertToResourceList } from './resource-request'
 
 export const jobNameSchema = z
   .string()
@@ -391,7 +392,38 @@ export const ensureImageCompatibility = (
   return imageField
 }
 
+export function requestedAccelerators(resource: ResourceSchema) {
+  const { gpu, network, vgpu } = resource
+  const hasGPU = Boolean(gpu.model) && gpu.count > 0
+  return {
+    gpu: hasGPU ? gpu : undefined,
+    rdma: hasGPU && network.enabled ? network.model || undefined : undefined,
+    vgpu: hasGPU && vgpu.enabled && vgpu.models?.length ? vgpu.models : undefined,
+  }
+}
+
 export { convertToResourceList } from './resource-request'
+
+export function convertToTaskRequest(task: TaskSchema) {
+  const { taskName, replicas, resource, image, command, workingDir, ports } = task
+  return {
+    name: taskName,
+    replicas,
+    resource: convertToResourceList(resource),
+    image,
+    command,
+    workingDir,
+    ports,
+  }
+}
+
+// Selecting a different accelerator also clears options tied to the old model.
+export const gpuDependentDefaults = {
+  'network.enabled': false,
+  'network.model': '',
+  'vgpu.enabled': false,
+  'vgpu.models': [],
+} as const
 
 const multiplyQuantity = (val: string, factor: number): string => {
   const match = val.match(/^([0-9]*\.?[0-9]+)(.*)$/)

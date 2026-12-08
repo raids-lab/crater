@@ -10,6 +10,7 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/utils"
 )
 
 type renameAgentConversationReq struct {
@@ -153,6 +154,9 @@ func (mgr *AgentMgr) UserSaveAgentToolOutput(c *gin.Context) {
 	result := &service.AgentToolOutput{
 		MessageID: req.MessageID, ToolCallID: req.ToolCallID, State: req.State,
 		Output: req.Output, ErrorText: req.ErrorText, AccountID: util.GetToken(c).AccountID, PageContext: req.PageContext,
+		ReserveJobName: func(prefix string) string {
+			return utils.GenerateJobName(prefix, util.GetToken(c).Username)
+		},
 	}
 	if err := mgr.conversations.SaveToolOutput(
 		c.Request.Context(),

@@ -1,27 +1,23 @@
 import type { AgentFormCapability } from '@/components/agent/agent-context'
 
-import type { AgentIdentity } from '@/services/api/agent'
+import type { AgentChatMessage, AgentIdentity } from '@/services/api/agent'
 
-export const agentFormCapabilities = {
-  jupyterJob: capability('job.jupyter', '/portal/jobs/new/jupyter-job', 'Jupyter Lab'),
-  webIDEJob: capability('job.webide', '/portal/jobs/new/webide-job', 'Web IDE'),
-  singleJob: capability('job.single', '/portal/jobs/new/single-job', 'Single Job'),
-  pytorchJob: capability('job.pytorch-ddp', '/portal/jobs/new/pytorch-ddp-job', 'PyTorch DDP'),
-  tensorflowJob: capability(
-    'job.tensorflow-ps',
-    '/portal/jobs/new/tensorflow-ps-job',
-    'TensorFlow PS'
-  ),
-  imageImport: capability('image.import', '/portal/env/images', 'Image Import'),
-  datasetCreate: capability('data.dataset-create', '/portal/data/datasets', 'Dataset'),
-  modelCreate: capability('data.model-create', '/portal/data/models', 'Model'),
-  sharedFileCreate: capability('data.shared-file-create', '/portal/data/blocks', 'Shared File'),
-  modelDownload: capability('data.model-download', '/portal/data/models', 'Model Download'),
-  datasetDownload: capability('data.dataset-download', '/portal/data/datasets', 'Dataset Download'),
-} as const
+import {
+  agentSubmissionState,
+  isAgentConfirmationTool,
+  isRecord,
+  readAgentSubmission,
+} from './agent-tool-status'
+import catalog from './form-capabilities.json'
+
+export const agentFormCapabilities = Object.fromEntries(
+  Object.entries(catalog.forms).map(([key, form]) => [key, { ...form, schemaVersion: 1 }])
+) as Record<keyof typeof catalog.forms, AgentFormCapability & { inPlaceOnly?: boolean }>
+
+const navigationForms = Object.values(agentFormCapabilities).filter((form) => !form.inPlaceOnly)
 
 export function isAgentFormDestination(path: string): boolean {
-  return Object.values(agentFormCapabilities).some((capability) => capability.route === path)
+  return navigationForms.some((capability) => capability.route === path)
 }
 
 export function needsAgentFormOptions(input: unknown, path: string): boolean {
@@ -37,9 +33,7 @@ export function needsAgentFormOptions(input: unknown, path: string): boolean {
 
 export function agentNavigationFormTarget(input: unknown, path: string): string | undefined {
   if (!needsAgentFormOptions(input, path)) return undefined
-  const candidates = Object.values(agentFormCapabilities).filter(
-    (capability) => capability.route === path
-  )
+  const candidates = navigationForms.filter((capability) => capability.route === path)
   const requested = (input as { capabilityId?: unknown }).capabilityId
   if (typeof requested === 'string')
     return candidates.find((candidate) => candidate.id === requested)?.id
@@ -70,6 +64,9 @@ export function isAgentNavigationUnfinished(part: {
 }) {
   if (!isNavigationPart(part.type)) return false
   if (part.state === 'input-available') return true
+  if (part.state !== 'output-available') return false
+  const submission = agentSubmissionState(readAgentSubmission(part.output)?.phase)
+  if (submission) return submission.needsDecision === true
   const input = part.input as { assistForm?: boolean; path?: string } | undefined
   const output = part.output as { status?: string; assistanceStatus?: string } | undefined
   return (
@@ -80,52 +77,50 @@ export function isAgentNavigationUnfinished(part: {
   )
 }
 
+export function isAgentCloneNavigation(part: { type: string; input?: unknown }) {
+  return (
+    part.type === 'tool-navigate_to_page' &&
+    isRecord(part.input) &&
+    typeof part.input.cloneJobName === 'string'
+  )
+}
+
+export function agentMessageNeedsConfirmation(message: AgentChatMessage) {
+  if (message.run?.status === 'canceled') return false
+  // Clone consent is bound to its own form and account. It can stay in history
+  // while the user sends a new turn or works in another account.
+  return message.parts.some((part) => {
+    if (!('state' in part) || !isAgentConfirmationTool(part.type)) return false
+    if (isAgentCloneNavigation(part)) return false
+    if (part.type === 'tool-propose_form_patch' && isRecord(part.input)) {
+      const source = part.input.sourceToolCallId
+      if (
+        typeof source === 'string' &&
+        message.parts.some(
+          (candidate) =>
+            'toolCallId' in candidate &&
+            candidate.toolCallId === source &&
+            isAgentCloneNavigation(candidate)
+        )
+      )
+        return false
+    }
+    return part.state === 'input-available' || isAgentNavigationUnfinished(part)
+  })
+}
+
 function isNavigationPart(type: string | undefined) {
   return type === 'tool-navigate_to_page' || type === 'tool-navigate_to_job_detail'
 }
 
 export const agentUserNavigationDestinations = [
-  '/portal/overview',
-  '/portal/monitor/gpu',
-  '/portal/monitor/idle',
-  '/portal/monitor/network',
-  '/portal/jobs/new/jupyter-job',
-  '/portal/jobs/new/webide-job',
-  '/portal/jobs/new/single-job',
-  '/portal/jobs/new/pytorch-ddp-job',
-  '/portal/jobs/new/tensorflow-ps-job',
-  '/portal/jobs/inter',
-  '/portal/jobs/custom',
-  '/portal/templates',
-  '/portal/env/images',
-  '/portal/env/registry',
-  '/portal/data/datasets',
-  '/portal/data/models',
-  '/portal/data/blocks',
-  '/portal/files',
-  '/portal/more/orders',
-  '/portal/more/user',
-] as const
+  ...new Set([...catalog.navigation.user, ...navigationForms.map((form) => form.route)]),
+]
 
-export const agentAdminNavigationDestinations = [
-  '/admin/jobs',
-  '/admin/cluster/nodes',
-  '/admin/cluster/resources',
-  '/admin/monitor/gpu',
-  '/admin/monitor/idle',
-  '/admin/monitor/network',
-  '/admin/env/registry',
-  '/admin/data',
-  '/admin/agent',
-  '/admin/more',
-] as const
+export const agentAdminNavigationDestinations = catalog.navigation.admin
 
 export function isAgentNavigationDestination(identity: AgentIdentity, path: string): boolean {
-  const destinations: readonly string[] =
+  const destinations =
     identity === 'admin' ? agentAdminNavigationDestinations : agentUserNavigationDestinations
   return destinations.includes(path)
-}
-
-function capability(id: string, route: string, title: string): AgentFormCapability {
-  return { id, route, title, schemaVersion: 1 }
 }

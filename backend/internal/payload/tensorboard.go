@@ -61,6 +61,9 @@ const (
 
 	TensorboardStatusReasonWaitingForSchedule TensorboardStatusReason = "waiting_for_schedule"
 	TensorboardStatusReasonPodStarting        TensorboardStatusReason = "pod_starting"
+	TensorboardStatusReasonImagePull          TensorboardStatusReason = "image_pull_failed"
+	TensorboardStatusReasonPodConfiguration   TensorboardStatusReason = "pod_configuration_error"
+	TensorboardStatusReasonContainerRestart   TensorboardStatusReason = "container_restart_backoff"
 	TensorboardStatusReasonJobFailed          TensorboardStatusReason = "job_failed"
 	TensorboardStatusReasonRuntimeExpired     TensorboardStatusReason = "runtime_expired"
 	TensorboardStatusReasonIdleExpired        TensorboardStatusReason = "idle_expired"

@@ -37,6 +37,7 @@ import { IErrorResponse } from '@/services/types'
 
 import { showErrorToast } from '@/utils/toast'
 
+import { AgentExecutionSettings } from './-components/agent-execution-settings'
 import { BasicSettings } from './-components/basic-settings'
 import { BillingSettings } from './-components/billing-settings'
 import { GpuAnalysis } from './-components/gpu-analysis'
@@ -383,7 +384,7 @@ function RouteComponent() {
         <UserApprovalSettings />
       </TabsContent>
 
-      <TabsContent value="ai" forceMount className="mt-0 data-[state=inactive]:hidden">
+      <TabsContent value="ai" forceMount className="mt-0 space-y-4 data-[state=inactive]:hidden">
         <Card>
           <LlmSettings
             form={llmForm}
@@ -398,6 +399,7 @@ function RouteComponent() {
             onToggle={handleGpuToggle}
           />
         </Card>
+        <AgentExecutionSettings />
       </TabsContent>
 
       <TabsContent

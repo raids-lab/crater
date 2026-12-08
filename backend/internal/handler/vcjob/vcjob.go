@@ -111,21 +111,21 @@ func (mgr *VolcanojobMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.POST(":name/snapshot", mgr.CreateSnapshot)
 
 	// jupyter
-	g.POST("jupyter", mgr.CreateJupyterJob)
+	g.POST("jupyter", withAgentJobSubmission("jpt", mgr.CreateJupyterJob))
 	g.GET(":name/token", mgr.GetJobToken)
 
 	// webide
-	g.POST("webide", mgr.CreateWebIDEJob)
+	g.POST("webide", withAgentJobSubmission("vsc", mgr.CreateWebIDEJob))
 	g.GET(":name/secret", mgr.GetWebIDESecret)
 
 	// training
-	g.POST("training", mgr.CreateTrainingJob)
+	g.POST("training", withAgentJobSubmission("sg", mgr.CreateTrainingJob))
 
 	// tensorflow
-	g.POST("tensorflow", mgr.CreateTensorflowJob)
+	g.POST("tensorflow", withAgentJobSubmission("tf", mgr.CreateTensorflowJob))
 
 	// pytorch
-	g.POST("pytorch", mgr.CreatePytorchJob)
+	g.POST("pytorch", withAgentJobSubmission("pyt", mgr.CreatePytorchJob))
 }
 
 func (mgr *VolcanojobMgr) RegisterAdmin(g *gin.RouterGroup) {
@@ -205,6 +205,7 @@ func (mgr *VolcanojobMgr) preCheckCreateJob(
 		return false
 	}
 	if err := mgr.checkBillingBeforeCreate(c, token.UserID, token.AccountID); err != nil {
+		recordAgentJobError(c, "billing_blocked")
 		resputil.Error(c, err.Error(), resputil.BusinessLogicError)
 		return false
 	}
@@ -220,6 +221,7 @@ func (mgr *VolcanojobMgr) preCheckCreateJob(
 		return false
 	}
 	if len(exceededResources) > 0 {
+		recordAgentJobError(c, "quota_exceeded")
 		resputil.Error(c, fmt.Sprintf("%v", exceededResources), resputil.NotSpecified)
 		return false
 	}

@@ -19,23 +19,32 @@ type CleanLongTimeRunningJobsRequest struct {
 }
 
 const (
-	policyDay                 = 24 * time.Hour
-	longRunningReminderWindow = policyDay
+	policyDay = 24 * time.Hour
+	// LongRunningReminderLead is the interval before the runtime threshold.
+	LongRunningReminderLead = policyDay
 )
 
-func (req CleanLongTimeRunningJobsRequest) timeouts() (batchTimeout, interactiveTimeout time.Duration, err error) {
-	batchTimeout, err = runningTimeout(req.BatchDays, "batchDays")
-	if err != nil {
-		return 0, 0, err
+func (req CleanLongTimeRunningJobsRequest) Validate() error {
+	if _, err := runningTimeout(req.BatchDays, "batchDays"); err != nil {
+		return err
 	}
-	interactiveTimeout, err = runningTimeout(req.InteractiveDays, "interactiveDays")
-	if err != nil {
-		return 0, 0, err
+	if _, err := runningTimeout(req.InteractiveDays, "interactiveDays"); err != nil {
+		return err
 	}
-	if batchTimeout == 0 && interactiveTimeout == 0 {
-		return 0, 0, fmt.Errorf("batchDays or interactiveDays is required")
+	if req.BatchDays == nil && req.InteractiveDays == nil {
+		return fmt.Errorf("batchDays or interactiveDays is required")
 	}
-	return batchTimeout, interactiveTimeout, nil
+	return nil
+}
+
+// ExceedsRuntime applies the configured threshold for the job type, when enabled.
+func (req CleanLongTimeRunningJobsRequest) ExceedsRuntime(jobType model.JobType, age, reminderLead time.Duration) bool {
+	days := req.BatchDays
+	if jobType == model.JobTypeJupyter || jobType == model.JobTypeWebIDE {
+		days = req.InteractiveDays
+	}
+	timeout, err := runningTimeout(days, "runtime limit")
+	return err == nil && timeout > 0 && age > timeout-reminderLead
 }
 
 func runningTimeout(days *int, field string) (time.Duration, error) {
@@ -53,8 +62,7 @@ func CleanLongTimeRunningJobs(
 	ctx context.Context, clients *Clients, req CleanLongTimeRunningJobsRequest, paused bool,
 ) (CleanupResult, error) {
 	var result CleanupResult
-	batchTimeout, interactiveTimeout, err := req.timeouts()
-	if err != nil {
+	if err := req.Validate(); err != nil {
 		return result, err
 	}
 	j := query.Job
@@ -67,19 +75,15 @@ func CleanLongTimeRunningJobs(
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		timeout := batchTimeout
-		if job.JobType == model.JobTypeJupyter || job.JobType == model.JobTypeWebIDE {
-			timeout = interactiveTimeout
-		}
 		age := now.Sub(job.RunningTimestamp)
-		if timeout == 0 || job.RunningTimestamp.IsZero() || age <= timeout-longRunningReminderWindow {
+		if job.RunningTimestamp.IsZero() || !req.ExceedsRuntime(job.JobType, age, LongRunningReminderLead) {
 			continue
 		}
 		if job.LockedTimestamp.After(now) {
 			result.skip(job.JobName, "policy", skipJobLocked)
 			continue
 		}
-		if age > timeout {
+		if req.ExceedsRuntime(job.JobType, age, 0) {
 			result.deleteRunningJob(ctx, clients, job, nil, alert.AlertInterface.CleanJob)
 			continue
 		}

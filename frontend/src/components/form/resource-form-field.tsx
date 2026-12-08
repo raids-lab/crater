@@ -36,6 +36,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
+import { jobFormGuidance } from '@/components/agent/job-form-guidance'
 import TipBadge from '@/components/badge/tip-badge'
 import { BillingPricePreview } from '@/components/custom/billing-price-preview'
 import Combobox, { ComboboxItem } from '@/components/form/combobox'
@@ -50,6 +51,7 @@ import {
   apiResourceVGPUList,
 } from '@/services/api/resource'
 
+import { gpuDependentDefaults } from '@/utils/form'
 import { convertToResourceList } from '@/utils/resource-request'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
 
@@ -206,6 +208,7 @@ export function ResourceFormFields<T extends FieldValues>({
           )}
         />
       </div>
+      + <p className="text-muted-foreground text-xs">{t(jobFormGuidance.cpu.usageGuide)}</p>
       <FormField
         control={form.control}
         name={gpuModelPath}
@@ -231,14 +234,22 @@ export function ResourceFormFields<T extends FieldValues>({
                 )}
                 current={field.value ?? ''}
                 handleSelect={(value) => {
+                  if (field.value === value) return
                   field.onChange(value)
-                  if (rdmaPath) {
-                    form.resetField(rdmaPath.rdmaEnabled)
-                    form.resetField(rdmaPath.rdmaLabel)
+                  const paths = {
+                    'network.enabled': rdmaPath?.rdmaEnabled,
+                    'network.model': rdmaPath?.rdmaLabel,
+                    'vgpu.enabled': vgpuPath?.vgpuEnabled,
+                    'vgpu.models': vgpuPath?.vgpuModels,
                   }
-                  if (vgpuPath) {
-                    form.resetField(vgpuPath.vgpuEnabled)
-                    form.resetField(vgpuPath.vgpuModels)
+                  for (const key of Object.keys(gpuDependentDefaults) as (keyof typeof paths)[]) {
+                    const path = paths[key]
+                    if (path) {
+                      form.setValue(path, gpuDependentDefaults[key] as PathValue<T, typeof path>, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
                   }
                 }}
                 formTitle={t('resourceForm.gpuComboboxTitle')}

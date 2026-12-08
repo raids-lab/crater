@@ -1,5 +1,3 @@
-import type { V1ResourceList } from './resource'
-
 export interface ResourceRequestInput {
   cpu?: number
   memory?: number
@@ -9,7 +7,7 @@ export interface ResourceRequestInput {
 }
 
 // Form previews and submission share these rules, including incomplete edit states.
-export const convertToResourceList = (resource: ResourceRequestInput): V1ResourceList => {
+export const convertToResourceList = (resource: ResourceRequestInput): Record<string, string> => {
   const result: Record<string, string> = {
     cpu: resource.cpu === undefined ? '' : `${resource.cpu}`,
     memory: resource.memory === undefined ? '' : `${resource.memory}Gi`,

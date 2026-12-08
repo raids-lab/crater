@@ -14,16 +14,21 @@ import (
 )
 
 const (
-	agentToolStatePending         = "input-available"
-	agentToolNavigate             = "tool-navigate_to_page"
-	agentToolNavigateJob          = "tool-navigate_to_job_detail"
-	agentToolFormPatch            = "tool-propose_form_patch"
-	agentActionAccepted           = "accepted"
-	agentActionRejected           = "rejected"
-	agentActionWaiting            = "waiting"
-	agentActionOptionsError       = "options-error"
-	agentActionProposed           = "proposed"
-	agentActionSkipped            = "skipped"
+	agentToolStatePending   = "input-available"
+	agentToolNavigate       = "tool-navigate_to_page"
+	agentToolNavigateJob    = "tool-navigate_to_job_detail"
+	agentToolFormPatch      = "tool-propose_form_patch"
+	agentActionAccepted     = "accepted"
+	agentActionRejected     = "rejected"
+	agentActionWaiting      = "waiting"
+	agentActionOptionsError = "options-error"
+	agentActionProposed     = "proposed"
+	agentActionSkipped      = "skipped"
+	agentPatchPending       = "pending"
+	agentPatchApplied       = "applied"
+	agentPatchFailed        = "failed"
+	agentPatchCanceled      = "canceled"
+
 	agentProposalRunIDKey         = "proposalRunId"
 	agentPreparationAfterRunIDKey = "preparationAfterRunId"
 )
@@ -35,17 +40,22 @@ type agentActionInput struct {
 	InstanceID       string `json:"instanceId"`
 	SchemaVersion    uint   `json:"schemaVersion"`
 	SourceToolCallID string `json:"sourceToolCallId"`
+	CloneJobName     string `json:"cloneJobName"`
+	CloneEdit        bool   `json:"cloneEdit"`
 }
 
 type agentActionOutput struct {
-	Status                string `json:"status"`
-	AssistanceStatus      string `json:"assistanceStatus,omitempty"`
-	Path                  string `json:"path,omitempty"`
-	CapabilityID          string `json:"capabilityId,omitempty"`
-	InstanceID            string `json:"instanceId,omitempty"`
-	FormReady             bool   `json:"formReady"`
-	RunID                 string `json:"runId,omitempty"`
-	PreparationAfterRunID string `json:"preparationAfterRunId,omitempty"`
+	Application           string              `json:"application,omitempty"`
+	ChangedPaths          []string            `json:"changedPaths,omitempty"`
+	Status                string              `json:"status"`
+	AssistanceStatus      string              `json:"assistanceStatus,omitempty"`
+	Path                  string              `json:"path,omitempty"`
+	CapabilityID          string              `json:"capabilityId,omitempty"`
+	InstanceID            string              `json:"instanceId,omitempty"`
+	FormReady             bool                `json:"formReady"`
+	RunID                 string              `json:"runId,omitempty"`
+	PreparationAfterRunID string              `json:"preparationAfterRunId,omitempty"`
+	Submission            *AgentJobSubmission `json:"submission,omitempty"`
 }
 
 func decodeAgentActions(raw []byte) ([]map[string]json.RawMessage, error) {
@@ -78,10 +88,16 @@ func agentNavigationUnfinished(part map[string]json.RawMessage) bool {
 	if agentPartString(part, "state") == agentToolStatePending {
 		return true
 	}
+	if agentPartString(part, "state") != agentToolStateAvailable {
+		return false
+	}
 	var input agentActionInput
 	var output agentActionOutput
 	_ = json.Unmarshal(part["input"], &input)
 	_ = json.Unmarshal(part["output"], &output)
+	if output.Submission != nil {
+		return isUnconsumedJobSubmission(output.Submission)
+	}
 	return input.AssistForm && agentActionHasFormRoute(input.Path) && output.Status == agentActionAccepted &&
 		output.AssistanceStatus != AgentRunStatusCompleted && output.AssistanceStatus != agentActionSkipped
 }
@@ -122,7 +138,7 @@ func prepareAgentActionContinuation(
 		return agentConversationChanged()
 	}
 	message := &active[len(active)-1]
-	if _, err := loadAgentActionOrigin(tx, message, scope.AccountID); err != nil {
+	if err := ensureAgentActionAccount(tx, message, scope.AccountID); err != nil {
 		return err
 	}
 	parts, err := decodeAgentActions(message.Parts)
@@ -136,7 +152,11 @@ func prepareAgentActionContinuation(
 	if err := validateAgentContinuationTarget(parts, index, scope); err != nil {
 		return err
 	}
-	if err := ensureAgentActionNotCompleted(tx, message, scope); err != nil {
+	var input agentActionInput
+	_ = json.Unmarshal(parts[index]["input"], &input)
+	if validAgentCloneInput(&input) {
+		cancelAgentFormPatches(parts, scope.ToolCallID)
+	} else if err := ensureAgentActionNotCompleted(tx, message, scope); err != nil {
 		return err
 	}
 	return startAgentActionRun(tx, message, parts, active, userID, identity, scope, prepared)
@@ -152,8 +172,7 @@ func startAgentActionRun(
 		_ = json.Unmarshal(part["input"], &proposal)
 		if agentPartString(part, "type") == agentToolFormPatch && proposal.SourceToolCallID == scope.ToolCallID &&
 			agentPartString(part, "state") == agentToolStatePending {
-			part["state"] = mustMarshalJSON(agentToolStateAvailable)
-			part["output"] = json.RawMessage(`{"status":"superseded"}`)
+			resolvePendingAgentAction(part, auditToolSuperseded)
 		}
 	}
 	setAgentActionStatus(parts, scope.ToolCallID, AgentRunStatusRunning, runID)
@@ -234,6 +253,10 @@ func saveAgentActionProposal(
 	if len(after) < len(before) {
 		return bizerr.BadRequest.ParameterError.New("Agent continuation lost previous actions")
 	}
+	var navigation agentActionInput
+	if index := agentActionIndex(before, run.TriggerToolCallID); index >= 0 {
+		_ = json.Unmarshal(before[index]["input"], &navigation)
+	}
 	status := AgentRunStatusCompleted
 	for _, part := range after[len(before):] {
 		if agentPartString(part, "type") == agentToolFormPatch {
@@ -244,6 +267,9 @@ func saveAgentActionProposal(
 			}
 			// Later continuations change the navigation output but keep this proposal.
 			part[agentProposalRunIDKey] = mustMarshalJSON(run.ID)
+			if validAgentCloneInput(&navigation) {
+				retireRedundantCloneSuggestions(before, part)
+			}
 			status = agentActionProposed
 		}
 		before = append(before, part)
@@ -297,27 +323,62 @@ func mergeScopedAgentToolOutput(ctx context.Context, tx *gorm.DB, message *model
 	}
 	part := parts[index]
 	var input agentActionInput
-	var incoming agentActionOutput
 	_ = json.Unmarshal(part["input"], &input)
-	if result.State != agentToolStateAvailable || json.Unmarshal(result.Output, &incoming) != nil {
-		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation result")
-	}
-	if incoming.Status != agentActionAccepted && incoming.Status != agentActionRejected {
-		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation status")
+	incoming, err := decodeAgentConfirmation(result)
+	if err != nil {
+		return nil, err
 	}
 	if origin.AccountID != result.AccountID {
-		if !isAgentActionCancellation(&incoming) {
+		if !isAgentActionCancellation(incoming) {
 			return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
 		}
-		return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
+		if incoming.Submission == nil {
+			return cancelOtherAccountActions(tx, message, origin.AccountID, parts)
+		}
+		// Explicit clone cancellation still uses its original Run, revision and
+		// the same locked state transition as cancellation in the active account.
 	}
-	if ignoreResolvedAgentAction(part, &input, &incoming) {
-		return encodeAgentMessageParts(parts)
-	}
-	if err := applyAgentActionOutput(tx, message, origin, parts, index, &input, &incoming, result); err != nil {
+	if err := applyScopedAgentToolOutput(tx, message, origin, parts, index, &input, incoming, result); err != nil {
 		return nil, err
 	}
 	return encodeAgentMessageParts(parts)
+}
+
+func applyScopedAgentToolOutput(tx *gorm.DB, message *model.AgentMessage, origin *model.AgentRun,
+	parts []map[string]json.RawMessage, index int, input *agentActionInput, incoming *agentActionOutput, result *AgentToolOutput,
+) error {
+	part := parts[index]
+	if incoming.Submission != nil {
+		if agentPartString(part, "type") != agentToolNavigate || !validAgentCloneInput(input) ||
+			origin.IdentityScope != string(AgentIdentityUser) {
+			return bizerr.BadRequest.ParameterError.New("Agent action does not support submission")
+		}
+		return updateAgentJobSubmission(tx, origin, parts, index, input, result, incoming.Submission)
+	}
+	if agentPartString(part, "type") == agentToolFormPatch && input.SourceToolCallID != "" {
+		if navigation := agentActionIndex(parts, input.SourceToolCallID); navigation >= 0 {
+			var source agentActionInput
+			_ = json.Unmarshal(parts[navigation]["input"], &source)
+			if validAgentCloneInput(&source) {
+				return updateClonePatch(tx, message, origin, parts[navigation], part, input, incoming, result.PageContext)
+			}
+		}
+	}
+	if ignoreResolvedAgentAction(part, input, incoming) {
+		return nil
+	}
+	return applyAgentActionOutput(tx, message, origin, parts, index, input, incoming, result)
+}
+
+func decodeAgentConfirmation(result *AgentToolOutput) (*agentActionOutput, error) {
+	var output agentActionOutput
+	if result.State != agentToolStateAvailable || json.Unmarshal(result.Output, &output) != nil {
+		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation result")
+	}
+	if output.Status != agentActionAccepted && output.Status != agentActionRejected {
+		return nil, bizerr.BadRequest.ParameterError.New("invalid Agent confirmation status")
+	}
+	return &output, nil
 }
 
 func ignoreResolvedAgentAction(part map[string]json.RawMessage, input *agentActionInput, incoming *agentActionOutput) bool {
@@ -389,24 +450,45 @@ func applyAgentActionOutput(tx *gorm.DB, message *model.AgentMessage, origin *mo
 	}
 	part["output"] = result.Output
 	if kind == agentToolNavigate && incoming.Status == agentActionAccepted {
-		if incoming.Path != input.Path {
-			return bizerr.BadRequest.ParameterError.New("Agent navigation destination does not match")
-		}
-		if input.AssistForm {
-			if incoming.AssistanceStatus != agentActionSkipped && incoming.AssistanceStatus != agentActionOptionsError {
-				incoming.AssistanceStatus = agentActionWaiting
-			}
-			priorRunID, err := precedingAgentActionRunID(tx, message, result.ToolCallID)
-			if err != nil {
-				return err
-			}
-			// Only a server-side continuation may attach a Run to the current outcome.
-			incoming.RunID, incoming.PreparationAfterRunID = "", priorRunID
-			part["output"], _ = json.Marshal(incoming)
+		if err := applyAgentNavigationOutput(tx, message, part, input, incoming, result.ToolCallID); err != nil {
+			return err
 		}
 	}
 	part["state"] = mustMarshalJSON(agentToolStateAvailable)
 	updateAgentActionDependencies(parts, kind, input, incoming, result.ToolCallID)
+	return nil
+}
+
+func applyAgentNavigationOutput(tx *gorm.DB, message *model.AgentMessage, part map[string]json.RawMessage,
+	input *agentActionInput, incoming *agentActionOutput, toolCallID string,
+) error {
+	if input.CloneJobName != "" && !validAgentCloneInput(input) {
+		return bizerr.BadRequest.ParameterError.New("invalid Agent job clone")
+	}
+	if incoming.Path != input.Path {
+		return bizerr.BadRequest.ParameterError.New("Agent navigation destination does not match")
+	}
+	if !input.AssistForm {
+		return nil
+	}
+	if incoming.AssistanceStatus != agentActionSkipped && incoming.AssistanceStatus != agentActionOptionsError {
+		incoming.AssistanceStatus = agentActionWaiting
+	}
+	priorRunID, err := precedingAgentActionRunID(tx, message, toolCallID)
+	if err != nil {
+		return err
+	}
+	// Only a server-side continuation may attach a Run to the current outcome.
+	incoming.RunID, incoming.PreparationAfterRunID = "", priorRunID
+	return recordAgentActionOutput(part, incoming)
+}
+
+func recordAgentActionOutput(part map[string]json.RawMessage, output *agentActionOutput) error {
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return bizerr.Internal.ServiceError.Wrap(err, "failed to encode Agent action outcome")
+	}
+	part["output"] = raw
 	return nil
 }
 
@@ -427,14 +509,7 @@ func updateAgentActionDependencies(parts []map[string]json.RawMessage, kind stri
 	input *agentActionInput, incoming *agentActionOutput, toolCallID string,
 ) {
 	if kind == agentToolNavigate && incoming.AssistanceStatus == agentActionSkipped {
-		for _, proposal := range parts {
-			var proposalInput agentActionInput
-			_ = json.Unmarshal(proposal["input"], &proposalInput)
-			if proposalInput.SourceToolCallID == toolCallID && agentPartString(proposal, "state") == agentToolStatePending {
-				proposal["state"] = mustMarshalJSON(agentToolStateAvailable)
-				proposal["output"] = json.RawMessage(`{"status":"rejected"}`)
-			}
-		}
+		cancelAgentFormPatches(parts, toolCallID)
 	}
 	if kind == agentToolFormPatch && input.SourceToolCallID != "" {
 		status := agentActionSkipped
@@ -445,15 +520,57 @@ func updateAgentActionDependencies(parts []map[string]json.RawMessage, kind stri
 	}
 }
 
-func loadAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage, accountID uint) (*model.AgentRun, error) {
+func cancelAgentFormPatches(parts []map[string]json.RawMessage, navigationID string) {
+	for _, patch := range parts {
+		if agentPartString(patch, "type") != agentToolFormPatch {
+			continue
+		}
+		var input agentActionInput
+		_ = json.Unmarshal(patch["input"], &input)
+		if input.SourceToolCallID != navigationID {
+			continue
+		}
+		var output agentActionOutput
+		_ = json.Unmarshal(patch["output"], &output)
+		switch {
+		case agentPartString(patch, "state") == agentToolStatePending:
+			resolvePendingAgentAction(patch, agentActionRejected)
+		case output.Application == agentPatchPending:
+			output.Application = agentPatchCanceled
+			_ = recordAgentActionOutput(patch, &output)
+		}
+	}
+}
+
+func resolvePendingAgentAction(part map[string]json.RawMessage, status string) {
+	part["state"] = mustMarshalJSON(agentToolStateAvailable)
+	part["output"], _ = json.Marshal(map[string]string{"status": status})
+}
+
+func cancelAgentActionRun(tx *gorm.DB, accountID uint, conversationID, messageID, toolCallID string) error {
+	query := tx.Model(&model.AgentRun{}).Where(
+		"conversation_id = ? AND trigger_message_id = ? AND account_id = ? AND status = ?",
+		conversationID, messageID, accountID, AgentRunStatusRunning,
+	)
+	if toolCallID != "" {
+		query = query.Where("trigger_tool_call_id = ?", toolCallID)
+	}
+	if err := query.Updates(map[string]any{"status": AgentRunStatusCanceled, "finished_at": time.Now(),
+		"error_message": "Agent action canceled"}).Error; err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "failed to cancel Agent actions")
+	}
+	return nil
+}
+
+func ensureAgentActionAccount(tx *gorm.DB, message *model.AgentMessage, accountID uint) error {
 	origin, err := readAgentActionOrigin(tx, message)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if accountID == 0 || origin.AccountID != accountID {
-		return nil, bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
+		return bizerr.Conflict.ResourceStatusError.New("Agent action account changed; skip it or send a new request")
 	}
-	return origin, nil
+	return nil
 }
 
 func readAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage) (*model.AgentRun, error) {
@@ -468,6 +585,9 @@ func readAgentActionOrigin(tx *gorm.DB, message *model.AgentMessage) (*model.Age
 }
 
 func isAgentActionCancellation(output *agentActionOutput) bool {
+	if output.Submission != nil {
+		return output.Status == agentActionAccepted && output.Submission.Phase == jobSubmissionCanceled
+	}
 	return output.Status == agentActionRejected ||
 		(output.Status == agentActionAccepted && output.AssistanceStatus == agentActionSkipped)
 }
@@ -480,17 +600,23 @@ func cancelOtherAccountActions(tx *gorm.DB, message *model.AgentMessage, account
 			continue
 		}
 		if agentPartString(part, "state") == agentToolStatePending {
-			part["state"], part["output"] = mustMarshalJSON(agentToolStateAvailable), json.RawMessage(`{"status":"rejected"}`)
+			resolvePendingAgentAction(part, agentActionRejected)
 		} else if agentNavigationUnfinished(part) {
-			setAgentActionStatus(parts, agentPartString(part, "toolCallId"), agentActionSkipped, "")
+			var output agentActionOutput
+			_ = json.Unmarshal(part["output"], &output)
+			id := agentPartString(part, "toolCallId")
+			if output.Submission == nil {
+				setAgentActionStatus(parts, id, agentActionSkipped, "")
+			} else if err := cancelJobSubmission(&output, output.Submission.Revision); err != nil {
+				return nil, err
+			} else if err := recordAgentActionOutput(part, &output); err != nil {
+				return nil, err
+			}
+			cancelAgentFormPatches(parts, id)
 		}
 	}
-	if err := tx.Model(&model.AgentRun{}).Where(
-		"conversation_id = ? AND trigger_message_id = ? AND account_id = ? AND status = ?",
-		message.ConversationID, message.ID, accountID, AgentRunStatusRunning,
-	).Updates(map[string]any{"status": AgentRunStatusCanceled, "finished_at": time.Now(),
-		"error_message": "Agent action canceled after account change"}).Error; err != nil {
-		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to cancel earlier account actions")
+	if err := cancelAgentActionRun(tx, accountID, message.ConversationID, message.ID, ""); err != nil {
+		return nil, err
 	}
 	return encodeAgentMessageParts(parts)
 }
@@ -505,6 +631,9 @@ func validateAgentContinuationTarget(parts []map[string]json.RawMessage, index i
 		!input.AssistForm || output.Status != agentActionAccepted || output.AssistanceStatus == agentActionSkipped {
 		return agentConversationChanged()
 	}
+	if output.Submission != nil && output.Submission.Phase != jobPrepared {
+		return jobSubmissionChanged()
+	}
 	page := scope.PageContext
 	if page == nil || page.Form == nil || page.Route != input.Path || !validAgentActionFormTarget(page) ||
 		(input.CapabilityID != "" && input.CapabilityID != page.Form.CapabilityID) {
@@ -515,27 +644,14 @@ func validateAgentContinuationTarget(parts []map[string]json.RawMessage, index i
 	return nil
 }
 
-var agentActionFormRoutes = map[string]string{
-	"job.jupyter":             "/portal/jobs/new/jupyter-job",
-	"job.webide":              "/portal/jobs/new/webide-job",
-	"job.single":              "/portal/jobs/new/single-job",
-	"job.pytorch-ddp":         "/portal/jobs/new/pytorch-ddp-job",
-	"job.tensorflow-ps":       "/portal/jobs/new/tensorflow-ps-job",
-	"image.import":            "/portal/env/images",
-	"data.dataset-create":     "/portal/data/datasets",
-	"data.dataset-download":   "/portal/data/datasets",
-	"data.model-create":       "/portal/data/models",
-	"data.model-download":     "/portal/data/models",
-	"data.shared-file-create": "/portal/data/blocks",
-}
-
 func validAgentActionFormTarget(page *AgentPageContext) bool {
-	return agentActionFormRoutes[page.Form.CapabilityID] == page.Route
+	form, found := agentFormCapabilities[page.Form.CapabilityID]
+	return found && !form.InPlaceOnly && form.matches(page.Route)
 }
 
 func agentActionHasFormRoute(path string) bool {
-	for _, route := range agentActionFormRoutes {
-		if route == path {
+	for _, form := range agentFormCapabilities {
+		if !form.InPlaceOnly && form.matches(path) {
 			return true
 		}
 	}
