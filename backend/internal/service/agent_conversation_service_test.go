@@ -393,6 +393,9 @@ func TestAgentRunCompletionSupportsGeneratedIDAndCancellation(t *testing.T) {
 		agentTestUserMessagePointer("question-3", "继续提问"),
 	)
 	mustAgentTestNoError(t, err)
+	mustAgentTestLength(t, len(nextRun.Messages), 4)
+	mustAgentTestEqual(t, nextRun.Messages[2].ID, "question-2")
+	mustAgentTestEqual(t, nextRun.Messages[3].ID, "question-3")
 	canceled, err = service.CancelActiveRun(ctx, 12, AgentIdentityUser, conversationID, "question-2")
 	mustAgentTestNoError(t, err)
 	if canceled {
@@ -490,8 +493,9 @@ func TestAgentHistoryRestoresFailedReplyAndKeepsRetrySeparate(t *testing.T) {
 	retry, err := service.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, &failed.ID, AgentRunModeAppend,
 		agentTestUserMessagePointer("retry-question", prompt))
 	mustAgentTestNoError(t, err)
-	mustAgentTestLength(t, len(retry.Messages), 1)
-	mustAgentTestEqual(t, retry.Messages[0].ID, "retry-question")
+	mustAgentTestLength(t, len(retry.Messages), 2)
+	mustAgentTestEqual(t, retry.Messages[0].ID, "failed-question")
+	mustAgentTestEqual(t, retry.Messages[1].ID, "retry-question")
 	mustAgentTestNoError(t, service.CompleteRun(ctx, 12, AgentIdentityUser, retry.RunID, AgentRunCompletion{
 		Status: AgentRunStatusCompleted, Message: testAgentAssistantPointer("retry-reply", "There are no failed jobs."),
 	}))
@@ -504,6 +508,75 @@ func TestAgentHistoryRestoresFailedReplyAndKeepsRetrySeparate(t *testing.T) {
 	wantRetry := AgentMessageRun{ID: retry.RunID, Status: AgentRunStatusCompleted}
 	if history[3].Run == nil || *history[3].Run != wantRetry {
 		t.Fatalf("retry outcome = %+v, want %+v", history[3].Run, wantRetry)
+	}
+}
+
+func TestAgentFollowUpRetainsInterruptedPromptOnlyInItsAccount(t *testing.T) {
+	t.Parallel()
+
+	const originalAccount = 7
+	cases := []struct {
+		name        string
+		status      string
+		nextAccount uint
+		mode        string
+		largeAnswer bool
+		wantPrompt  bool
+	}{
+		{name: "failed", status: AgentRunStatusFailed, nextAccount: originalAccount, mode: AgentRunModeAppend, wantPrompt: true},
+		{name: "canceled", status: AgentRunStatusCanceled, nextAccount: originalAccount, mode: AgentRunModeAppend, wantPrompt: true},
+		{name: "account changed after failure", status: AgentRunStatusFailed, nextAccount: 8, mode: AgentRunModeAppend},
+		{name: "account changed after cancellation", status: AgentRunStatusCanceled, nextAccount: 8, mode: AgentRunModeAppend},
+		{name: "original prompt replaced", status: AgentRunStatusFailed, nextAccount: originalAccount, mode: AgentRunModeReplace},
+		{
+			name: "large partial answer does not use the context budget", status: AgentRunStatusFailed,
+			nextAccount: originalAccount, mode: AgentRunModeAppend, largeAnswer: true, wantPrompt: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewAgentConversationService(newAgentConversationTestDB(t))
+			ctx := context.Background()
+			conversationID := uuid.NewString()
+			question := agentTestUserMessagePointer("original", "Find the available A100 nodes. "+strings.Repeat("x", 1024))
+			previous, err := s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, nil, AgentRunModeAppend,
+				question, AgentRunScope{AccountID: originalAccount})
+			mustAgentTestNoError(t, err)
+
+			partial := &AgentUIMessage{ID: "partial", Role: agentRoleAssistant, Parts: json.RawMessage(`[
+				{"type":"text","text":"incomplete-answer"},
+				{"type":"tool-list_nodes","toolCallId":"nodes","state":"output-available","output":{"node":"partial-tool-result"}}
+			]`)}
+			if tc.largeAnswer {
+				partial = testAgentAssistantPointer(partial.ID, strings.Repeat("x", agentMaximumMessagePartsBytes-256))
+			}
+			mustAgentTestNoError(t, s.CompleteRun(ctx, 1, AgentIdentityUser, previous.RunID,
+				AgentRunCompletion{Status: tc.status, Message: partial}))
+
+			history, err := s.GetMessages(ctx, 1, AgentIdentityUser, conversationID)
+			mustAgentTestNoError(t, err)
+			mustAgentTestLength(t, len(history), 2)
+			mustAgentTestEqual(t, history[0].ID, question.ID)
+			mustAgentTestEqual(t, history[1].ID, partial.ID)
+
+			var parentID *string
+			if tc.mode == AgentRunModeAppend {
+				parentID = &partial.ID
+			}
+			followUp := agentTestUserMessagePointer("follow-up", "What did I ask earlier?")
+			next, err := s.PrepareRun(ctx, 1, AgentIdentityUser, conversationID, parentID, tc.mode,
+				followUp, AgentRunScope{AccountID: tc.nextAccount})
+			mustAgentTestNoError(t, err)
+			if tc.wantPrompt {
+				mustAgentTestLength(t, len(next.Messages), 2)
+				mustAgentTestEqual(t, next.Messages[0].ID, question.ID)
+				mustAgentTestEqual(t, string(next.Messages[0].Parts), string(question.Parts))
+			} else {
+				mustAgentTestLength(t, len(next.Messages), 1)
+			}
+			mustAgentTestEqual(t, next.Messages[len(next.Messages)-1].ID, followUp.ID)
+		})
 	}
 }
 
@@ -629,8 +702,9 @@ func TestAgentFailRunAfterRequestCancellationAllowsNextTurn(t *testing.T) {
 		agentTestUserMessagePointer("user-retry", "Hello"),
 	)
 	mustAgentTestNoError(t, err)
-	mustAgentTestLength(t, len(nextRun.Messages), 1)
-	mustAgentTestEqual(t, nextRun.Messages[0].ID, "user-retry")
+	mustAgentTestLength(t, len(nextRun.Messages), 2)
+	mustAgentTestEqual(t, nextRun.Messages[0].ID, "user-canceled")
+	mustAgentTestEqual(t, nextRun.Messages[1].ID, "user-retry")
 }
 
 func TestAdminAgentConversationListSupportsPaginationAndFiltering(t *testing.T) {
