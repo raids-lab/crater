@@ -18,8 +18,11 @@ type ImageRegistryInterface interface {
 	// DeleteImageFromProject deletes the image from the project.
 	DeleteImageFromProject(ctx context.Context, fullImageURL string) error
 
-	// GetImageSize gets the size of the image.
-	GetImageSize(ctx context.Context, fullImageName string) (int64, error)
+	GetImageSize(ctx context.Context, fullImageName, digest string) (int64, error)
+	ListProjectImages(ctx context.Context, userName string) (ProjectImages, error)
+	GetProjectImage(ctx context.Context, userName, repository, digest string) (ProjectImage, error)
+	CreateProjectImageTag(ctx context.Context, userName, repository, digest, tag string) error
+	DeleteProjectImage(ctx context.Context, userName, repository, digest, tag string) error
 
 	CheckOrCreateUser(ctx context.Context, userName string) (string, error)
 

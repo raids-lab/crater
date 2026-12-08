@@ -22,7 +22,7 @@ import (
 // UserRemoveKanikoByID godoc
 //
 //	@Summary		删除或取消镜像制作任务（批量）
-//	@Description	Cancel active builds or delete terminal builds. Omit action to choose by status.
+//	@Description	Cancel active builds or delete terminal builds with or without their artifacts. Omit action to choose by status.
 //	@Tags			ImagePack
 //	@Accept			json
 //	@Produce		json
@@ -52,14 +52,16 @@ func (mgr *ImagePackMgr) AdminRemoveKanikoByIDList(c *gin.Context) {
 type imageBuildRemovalAction string
 
 const (
-	cancelImageBuild imageBuildRemovalAction = "cancel"
-	deleteImageBuild imageBuildRemovalAction = "delete"
+	cancelImageBuild       imageBuildRemovalAction = "cancel"
+	deleteImageBuild       imageBuildRemovalAction = "delete"
+	deleteImageBuildRecord imageBuildRemovalAction = "delete-record"
 )
 
 func (mgr *ImagePackMgr) handleImageBuildRemoval(c *gin.Context, isAdminMode bool) {
 	var req DeleteKanikoByIDListRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide build IDs and an optional cancel or delete action."))
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err,
+			"Provide build IDs and an optional cancel, delete or delete-record action."))
 		return
 	}
 	if req.Action != "" {
@@ -104,14 +106,20 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 		builds = append(builds, build)
 	}
 	for _, build := range builds {
-		if req.Action == cancelImageBuild {
+		switch req.Action {
+		case cancelImageBuild:
 			if err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace); err != nil {
 				return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
 			}
-			continue
-		}
-		if ok, msg := mgr.deleteKaniko(c, build); !ok || msg != "" {
-			return bizerr.Internal.ServiceError.New("Unable to complete image build deletion.")
+		case deleteImageBuildRecord:
+			k := query.Kaniko
+			if _, err := k.WithContext(c).Where(k.ID.Eq(build.ID)).Delete(); err != nil {
+				return bizerr.Internal.DatabaseError.Wrap(err, "Unable to delete the image build record.")
+			}
+		case deleteImageBuild:
+			if ok, msg := mgr.deleteKaniko(c, build); !ok || msg != "" {
+				return bizerr.Internal.ServiceError.New("Unable to complete image build deletion.")
+			}
 		}
 	}
 	return nil
@@ -123,12 +131,12 @@ func validateImageBuildRemoval(action imageBuildRemovalAction, status model.Buil
 		if isTerminalImageBuild(status) {
 			return bizerr.Conflict.ResourceStatusError.New("The image build has already ended and cannot be canceled.")
 		}
-	case deleteImageBuild:
+	case deleteImageBuild, deleteImageBuildRecord:
 		if !isTerminalImageBuild(status) {
 			return bizerr.Conflict.ResourceStatusError.New("Cancel the active image build before deleting it.")
 		}
 	default:
-		return bizerr.BadRequest.InvalidRequest.New("Image build action must be cancel or delete.")
+		return bizerr.BadRequest.InvalidRequest.New("Unknown image build action.")
 	}
 	return nil
 }

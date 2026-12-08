@@ -2109,6 +2109,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_HarborImageList:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_image.HarborImageList'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_operations_legacyCronJobRecordsResponse:
     properties:
       code:
@@ -4892,6 +4902,21 @@ definitions:
       template:
         type: string
     type: object
+  internal_handler_image.CreateHarborImageTagRequest:
+    properties:
+      digest:
+        type: string
+      repository:
+        maxLength: 255
+        type: string
+      tag:
+        maxLength: 128
+        type: string
+    required:
+    - digest
+    - repository
+    - tag
+    type: object
   internal_handler_image.CreateKanikoRequest:
     properties:
       archs:
@@ -4930,6 +4955,25 @@ definitions:
     - label
     - value
     type: object
+  internal_handler_image.DeleteHarborImageRequest:
+    properties:
+      action:
+        enum:
+        - version
+        - tag
+        type: string
+      digest:
+        type: string
+      repository:
+        maxLength: 255
+        type: string
+      tag:
+        type: string
+    required:
+    - action
+    - digest
+    - repository
+    type: object
   internal_handler_image.DeleteKanikoByIDListRequest:
     properties:
       action:
@@ -4938,6 +4982,7 @@ definitions:
         enum:
         - cancel
         - delete
+        - delete-record
       idList:
         items:
           type: integer
@@ -4973,6 +5018,87 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus'
+    type: object
+  internal_handler_image.HarborImage:
+    properties:
+      architectures:
+        items:
+          type: string
+        type: array
+      build:
+        $ref: '#/definitions/internal_handler_image.HarborImageBuild'
+      digest:
+        type: string
+      pushedAt:
+        type: string
+      registrations:
+        items:
+          $ref: '#/definitions/internal_handler_image.HarborImageRegistration'
+        type: array
+      repository:
+        type: string
+      size:
+        type: integer
+      source:
+        enum:
+        - platform
+        - harbor
+        - unknown
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
+  internal_handler_image.HarborImageBuild:
+    properties:
+      description:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  internal_handler_image.HarborImageList:
+    properties:
+      images:
+        items:
+          $ref: '#/definitions/internal_handler_image.HarborImage'
+        type: array
+      importTags:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      project:
+        type: string
+      registry:
+        type: string
+    type: object
+  internal_handler_image.HarborImageRegistration:
+    properties:
+      description:
+        type: string
+      id:
+        type: integer
+      imageLink:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
+  internal_handler_image.HarborVersionTarget:
+    properties:
+      digest:
+        type: string
+      repository:
+        maxLength: 255
+        type: string
+    required:
+    - digest
+    - repository
     type: object
   internal_handler_image.ImageInfo:
     properties:
@@ -5048,6 +5174,18 @@ definitions:
     - archs
     - id
     type: object
+  internal_handler_image.UpdateImageMetadataRequest:
+    properties:
+      description:
+        maxLength: 512
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+    required:
+    - tags
+    type: object
   internal_handler_image.UpdateProjectQuotaRequest:
     properties:
       size:
@@ -5062,8 +5200,12 @@ definitions:
           type: string
         type: array
       description:
+        maxLength: 512
         type: string
+      harborVersion:
+        $ref: '#/definitions/internal_handler_image.HarborVersionTarget'
       imageLink:
+        maxLength: 512
         type: string
       tags:
         items:
@@ -5071,15 +5213,19 @@ definitions:
         type: array
       taskType:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.JobType'
+    required:
+    - imageLink
     type: object
   internal_handler_image.imageBuildRemovalAction:
     enum:
     - cancel
     - delete
+    - delete-record
     type: string
     x-enum-varnames:
     - cancelImageBuild
     - deleteImageBuild
+    - deleteImageBuildRecord
   internal_handler_operations.OperationLogResp:
     properties:
       created_at:
@@ -12280,6 +12426,65 @@ paths:
       summary: 获取harbor的部署地址
       tags:
       - ImagePack
+  /v1/images/harbor/images:
+    delete:
+      consumes:
+      - application/json
+      parameters:
+      - description: Image version or tag to delete
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_image.DeleteHarborImageRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Delete a Harbor image version or tag
+      tags:
+      - ImagePack
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_HarborImageList'
+      security:
+      - Bearer: []
+      summary: List the current user's Harbor image versions
+      tags:
+      - ImagePack
+  /v1/images/harbor/images/tags:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Harbor image digest and new tag
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_image.CreateHarborImageTagRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Create a tag for a Harbor image version
+      tags:
+      - ImagePack
   /v1/images/image:
     get:
       description: Supplying page or page_size returns a page; omitting both preserves
@@ -12320,7 +12525,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 获取上传镜像的参数，生成变量，调用接口
+      description: Register an image link. With harborVersion, verify the selected
+        digest and use Harbor architecture data when available.
       parameters:
       - description: 创建Image entity
         in: body
@@ -12354,6 +12560,34 @@ paths:
       security:
       - Bearer: []
       summary: 根据ID删除Image
+      tags:
+      - ImagePack
+  /v1/images/image/{id}/metadata:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Image list record ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Description and classification tags
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_image.UpdateImageMetadataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Update image list metadata
       tags:
       - ImagePack
   /v1/images/kaniko:
@@ -12467,8 +12701,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Cancel active builds or delete terminal builds. Omit action to
-        choose by status.
+      description: Cancel active builds or delete terminal builds with or without
+        their artifacts. Omit action to choose by status.
       parameters:
       - description: Build IDs and optional action
         in: body

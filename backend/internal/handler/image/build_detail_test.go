@@ -186,6 +186,8 @@ func TestImageBuildRemovalAction(t *testing.T) {
 		{"owner cannot cancel finished build", "cancel", model.BuildJobFinished, false, http.StatusConflict, 0, 0},
 		{"cancel running build", "cancel", model.BuildJobRunning, true, http.StatusOK, 1, 0},
 		{"delete rejects running build", "delete", model.BuildJobRunning, true, http.StatusConflict, 0, 0},
+		{"record deletion rejects running build", "delete-record", model.BuildJobRunning, false, http.StatusConflict, 0, 0},
+		{"delete only finished build record", "delete-record", model.BuildJobFinished, false, http.StatusOK, 0, 0},
 		{"delete finished build", "delete", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 		{"legacy remove deletes finished build", "", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 	} {
@@ -219,20 +221,26 @@ func TestImageBuildRemovalAction(t *testing.T) {
 			if w.Code != tc.httpStatus || job.calls != tc.jobCalls || registry.calls != tc.imageCalls {
 				t.Fatalf("HTTP %d, Kubernetes calls %d, registry calls %d: %s", w.Code, job.calls, registry.calls, w.Body)
 			}
-			assertImageBuildRemovalRecords(t, db, build.ID, image.ID, int64(1-tc.imageCalls))
+			wantImage := int64(1 - tc.imageCalls)
+			wantBuild := wantImage
+			if tc.action == "delete-record" && tc.httpStatus == http.StatusOK {
+				wantBuild = 0
+			}
+			assertImageBuildRemovalRecords(t, db, build.ID, image.ID, wantBuild, wantImage)
 		})
 	}
 }
 
-func assertImageBuildRemovalRecords(t *testing.T, db *gorm.DB, buildID, imageID uint, want int64) {
+func assertImageBuildRemovalRecords(t *testing.T, db *gorm.DB, buildID, imageID uint, wantBuild, wantImage int64) {
 	t.Helper()
 	for _, row := range []struct {
 		model any
 		id    uint
-	}{{&model.Kaniko{}, buildID}, {&model.Image{}, imageID}} {
+		want  int64
+	}{{&model.Kaniko{}, buildID, wantBuild}, {&model.Image{}, imageID, wantImage}} {
 		var count int64
-		if err := db.Model(row.model).Where("id = ?", row.id).Count(&count).Error; err != nil || count != want {
-			t.Fatalf("model %T has %d rows, want %d (error: %v)", row.model, count, want, err)
+		if err := db.Model(row.model).Where("id = ?", row.id).Count(&count).Error; err != nil || count != row.want {
+			t.Fatalf("model %T has %d rows, want %d (error: %v)", row.model, count, row.want, err)
 		}
 	}
 }

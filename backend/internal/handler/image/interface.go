@@ -42,6 +42,7 @@ func (mgr *ImagePackMgr) RegisterProtected(g *gin.RouterGroup) {
 
 	g.GET("/image", mgr.UserListImage)
 	g.POST("/image", mgr.UserUploadImage)
+	g.PUT("/image/:id/metadata", mgr.UserUpdateImageMetadata)
 	g.DELETE("/image/:id", mgr.DeleteImageByID)
 
 	g.GET("/available", mgr.ListAvailableImages)
@@ -56,6 +57,9 @@ func (mgr *ImagePackMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.POST("/deleteimage", mgr.UserDeleteImageByIDList)
 	g.POST("/type", mgr.UserChangeImageTaskType)
 	g.GET("/harbor", mgr.GetHarborIP)
+	g.GET("/harbor/images", mgr.UserListHarborImages)
+	g.POST("/harbor/images/tags", mgr.UserCreateHarborImageTag)
+	g.DELETE("/harbor/images", mgr.UserDeleteHarborImage)
 	g.POST("/tags", mgr.UserChangeImageTags)
 	g.GET("/template", mgr.GetKanikoTemplateByImagePackName)
 

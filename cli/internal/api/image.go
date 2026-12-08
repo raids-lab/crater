@@ -31,6 +31,8 @@ type ImageClient interface {
 	ListUngrantedAccounts(imageID uint) (*ImageGrantResponse, error)
 	CheckImageLinks(pairs []ImageInfoLinkPair) (*CheckLinkValidityResponse, error)
 	GetHarbor() (*HarborResponse, error)
+	ListHarborImages() (*HarborImageList, error)
+	DeleteHarborVersion(target HarborVersionTarget) (string, error)
 	GetCredential() (*ProjectCredentialResponse, error)
 	GetQuota() (*ProjectDetailResponse, error)
 	UpdateQuota(size int64) (string, error)
@@ -132,11 +134,12 @@ type IDListRequest struct {
 }
 
 type ImageUploadRequest struct {
-	ImageLink   string   `json:"imageLink"`
-	TaskType    string   `json:"taskType"`
-	Description string   `json:"description"`
-	Tags        []string `json:"tags"`
-	Archs       []string `json:"archs"`
+	ImageLink     string               `json:"imageLink"`
+	TaskType      string               `json:"taskType"`
+	Description   string               `json:"description"`
+	Tags          []string             `json:"tags"`
+	Archs         []string             `json:"archs"`
+	HarborVersion *HarborVersionTarget `json:"harborVersion,omitempty"`
 }
 
 type ImageDescriptionRequest struct {

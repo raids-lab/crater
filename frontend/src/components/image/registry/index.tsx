@@ -33,7 +33,6 @@ import { type FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import {
@@ -45,15 +44,19 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import ImagePhaseBadge from '@/components/badge/image-phase-badge'
 import DocsButton from '@/components/button/docs-button'
 import ListedButton from '@/components/button/listed-button'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { ImageArchitectureBadges } from '@/components/image/image-architecture-badges'
 import ImageLabel from '@/components/label/image-label'
 import TooltipLink from '@/components/label/tooltip-link'
 import UserLabel from '@/components/label/user-label'
+import PageTitle from '@/components/layout/page-title'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { type MultipleHandler } from '@/components/query-table/pagination'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { type RemoteTableParams, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
@@ -75,16 +78,14 @@ import {
   ImagePackSource,
   ImagePackStatus,
   KanikoInfoResponse,
+  apiListHarborImages,
   getHeader,
   imagepackStatuses,
 } from '@/services/api/imagepack'
 import { getApiErrorData } from '@/services/client'
 import { ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
 import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
-import {
-  imageBuildFinishedCountKey,
-  invalidateImageBuildLists,
-} from '@/services/query/pagination-cache'
+import { harborImagesKey, invalidateImageBuildLists } from '@/services/query/pagination-cache'
 import { IPage, IResponse } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
@@ -102,6 +103,8 @@ import { CudaBaseImageSheet } from './cuda-base-image-sheet'
 import { DockerfileSheet } from './dockerfile-sheet'
 import { EnvdRawSheet } from './envd-raw-sheet'
 import { EnvdSheet } from './envd-sheet'
+import { HarborImageTable } from './harbor-image-table'
+import { HarborPushGuide } from './harbor-push-guide'
 import { PipAptSheet } from './pip-apt-sheet'
 import { ProjectDetail } from './project-detail'
 
@@ -149,6 +152,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
   const navigate = useNavigate()
   const isAdmin = useIsAdmin()
   const user = useAtomValue(atomUserInfo)
+  const [view, setView] = useState('harbor')
   const tableState = useRemoteTableState(`image_registry_${isAdminMode ? 'admin' : 'user'}`, {
     sorting: [{ id: 'createdAt', desc: true }],
   })
@@ -166,6 +170,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       }
     },
     placeholderData: keepPreviousData,
+    enabled: isAdminMode || view === 'builds',
   })
   const [selectedLinkPairs, setSelectedLinkPairs, checkImageTargets] = useRemoteRowAction(
     JSON.stringify([isAdminMode, tableState.params]),
@@ -176,20 +181,11 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       )
   )
   const { scope, isCurrentScope } = useAccountListScope()
-  const finishedCountQuery = useQuery({
+  const inventory = useQuery({
     ...accountListQueryOptions(
-      accountListQueryKey(imageBuildFinishedCountKey, scope ?? ''),
+      accountListQueryKey(harborImagesKey, scope ?? ''),
       isCurrentScope,
-      (signal) =>
-        apiListKaniko(
-          {
-            page: 1,
-            page_size: 1,
-            sort: '-createdAt',
-            filters: { status: ['Finished'] },
-          },
-          signal
-        ).then((response) => response.data.total)
+      (signal) => apiListHarborImages(signal).then((response) => response.data)
     ),
     enabled: !isAdminMode && Boolean(scope),
   })
@@ -205,7 +201,10 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
   // 统一的移除函数(删除和取消都使用这个)
   const { mutate: removeKaniko, isPending } = useMutation({
     mutationFn: (params: { idList: number[]; isCancel: boolean }) =>
-      apiRemoveKanikoList(params.idList, params.isCancel ? 'cancel' : 'delete'),
+      apiRemoveKanikoList(
+        params.idList,
+        params.isCancel ? 'cancel' : isAdminMode ? 'delete' : 'delete-record'
+      ),
     onSuccess: async (_, variables) => {
       // 只在取消操作时等待1.5秒让后端有足够时间更新数据
       if (variables.isCancel) {
@@ -216,7 +215,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       if (variables.isCancel) {
         toast.success('已取消构建任务')
       } else {
-        toast.success('镜像已删除')
+        toast.success(isAdminMode ? '镜像已删除' : t('imageBuild.harbor.recordDeleted'))
       }
     },
     onError: async (error) => {
@@ -251,15 +250,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       accessorKey: 'archs',
       enableSorting: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('archs')} />,
-      cell: ({ row }) => (
-        <div className="flex flex-wrap gap-1">
-          {(row.original.archs || []).map((arch, index) => (
-            <Badge key={index} variant="outline" className="text-xs">
-              {arch}
-            </Badge>
-          ))}
-        </div>
-      ),
+      cell: ({ row }) => <ImageArchitectureBadges architectures={row.original.archs} />,
     },
     {
       id: 'userInfo',
@@ -387,7 +378,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                     <AlertDialogTrigger asChild>
                       <DropdownMenuItem disabled={isPending}>
                         <Trash2Icon className="text-destructive" />
-                        {t('common.delete')}
+                        {t(isAdminMode ? 'common.delete' : 'imageBuild.harbor.deleteRecord')}
                       </DropdownMenuItem>
                     </AlertDialogTrigger>
                   ) : (
@@ -405,10 +396,13 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
               </DropdownMenu>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>删除镜像</AlertDialogTitle>
+                  <AlertDialogTitle>
+                    {isAdminMode ? '删除镜像' : t('imageBuild.harbor.deleteRecord')}
+                  </AlertDialogTitle>
                   <AlertDialogDescription>
-                    镜像「{kanikoInfo?.imageLink}
-                    」将删除
+                    {isAdminMode
+                      ? `镜像「${kanikoInfo.imageLink}」将删除`
+                      : t('imageBuild.harbor.confirmRecordDeletion')}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -431,103 +425,125 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
     },
   ]
   columns = columns.filter((column) => column.id !== 'nickName' || isAdminMode)
+  const buildTable = (
+    <RemoteDataTable
+      info={
+        isAdminMode
+          ? {
+              title: '镜像制作',
+              description: '支持 Dockerfile 、低代码、快照等方式制作镜像',
+            }
+          : undefined
+      }
+      query={imageQuery}
+      state={tableState}
+      getRowId={(row) => String(row.ID)}
+      columns={columns}
+      toolbarConfig={toolbarConfig}
+      className="lg:col-span-2"
+      multipleHandlers={[
+        {
+          title: (rows) =>
+            isAdminMode
+              ? `删除 ${rows.length} 个镜像创建任务，以及对应镜像链接`
+              : t('imageBuild.harbor.deleteRecords', { count: rows.length }),
+          description: (rows) => (
+            <div className="border-destructive/20 bg-destructive/5 rounded-md border px-4 py-3">
+              <div className="flex items-start gap-3">
+                <div className="w-full overflow-hidden">
+                  <p className="flex items-center gap-2 font-medium">
+                    <AlertTriangle className="text-destructive h-4 w-4" />
+                    <span className="text-destructive text-sm leading-4">
+                      {isAdminMode
+                        ? '以下镜像创建任务和对应镜像链接将被删除，确认要继续吗？'
+                        : t('imageBuild.harbor.confirmRecordDeletion')}
+                    </span>
+                  </p>
+                  <Separator className="my-2" />
+                  <ScrollArea className="h-[200px] w-full overflow-hidden">
+                    <div className="p-4">
+                      {rows.map((row, index) => (
+                        <p key={index} className="text-muted-foreground text-sm">
+                          {`『${row.original.description}』`}
+                        </p>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                </div>
+              </div>
+            </div>
+          ),
+          icon: <Trash2Icon className="text-destructive" />,
+          handleSubmit: (rows) => {
+            const ids = rows.map((row) => row.original.ID)
+            removeKaniko({ idList: ids, isCancel: false })
+          },
+          isDanger: true,
+        },
+        ...(isAdminMode
+          ? ([
+              {
+                title: (rows) => `检测 ${rows.length} 个镜像链接`,
+                description: (rows) => (
+                  <div className="rounded-md border border-green-600/20 bg-green-600/5 px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-full overflow-hidden">
+                        <p className="flex items-center gap-2 font-medium">
+                          <SquareCheckBig className="h-4 w-4 text-green-600" />
+                          <span className="text-sm leading-4 text-green-600">
+                            以下镜像链接将被检测
+                          </span>
+                        </p>
+                        <Separator className="my-2" />
+                        <ScrollArea className="h-[200px] w-full overflow-hidden">
+                          <div className="p-4">
+                            {rows.map((row, index) => (
+                              <p key={index} className="text-muted-foreground text-sm">
+                                {`『${row.original.description}』`}
+                              </p>
+                            ))}
+                          </div>
+                        </ScrollArea>
+                      </div>
+                    </div>
+                  </div>
+                ),
+                icon: <CheckCheck className="text-green-600" />,
+                handleSubmit: (rows) => {
+                  setSelectedLinkPairs(
+                    rows.map((row) => ({
+                      id: row.original.ID,
+                      imageLink: row.original.imageLink,
+                      description: row.original.description,
+                      creator: row.original.userInfo,
+                    }))
+                  )
+                },
+                isDanger: false,
+              },
+            ] satisfies MultipleHandler<KanikoInfoResponse>[])
+          : []),
+      ]}
+    >
+      {isAdminMode && (
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
+          <Button onClick={() => setOpenCudaBaseImageSheet(true)} variant="default">
+            <DatabaseIcon />
+            导入CUDA Base镜像
+          </Button>
+        </div>
+      )}
+    </RemoteDataTable>
+  )
+
   return (
     <>
-      <RemoteDataTable
-        info={
-          isAdminMode
-            ? {
-                title: '镜像制作',
-                description: '支持 Dockerfile 、低代码、快照等方式制作镜像',
-              }
-            : {
-                title: '镜像制作',
-                description: '支持 Dockerfile 、低代码、快照等方式制作镜像',
-              }
-        }
-        query={imageQuery}
-        state={tableState}
-        getRowId={(row) => String(row.ID)}
-        columns={columns}
-        toolbarConfig={toolbarConfig}
-        className="lg:col-span-2"
-        multipleHandlers={[
-          {
-            title: (rows) => `删除 ${rows.length} 个镜像创建任务，以及对应镜像链接`,
-            description: (rows) => (
-              <div className="border-destructive/20 bg-destructive/5 rounded-md border px-4 py-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-full overflow-hidden">
-                    <p className="flex items-center gap-2 font-medium">
-                      <AlertTriangle className="text-destructive h-4 w-4" />
-                      <span className="text-destructive text-sm leading-4">
-                        以下镜像创建任务和对应镜像链接将被删除，确认要继续吗？
-                      </span>
-                    </p>
-                    <Separator className="my-2" />
-                    <ScrollArea className="h-[200px] w-full overflow-hidden">
-                      <div className="p-4">
-                        {rows.map((row, index) => (
-                          <p key={index} className="text-muted-foreground text-sm">
-                            {`『${row.original.description}』`}
-                          </p>
-                        ))}
-                      </div>
-                    </ScrollArea>
-                  </div>
-                </div>
-              </div>
-            ),
-            icon: <Trash2Icon className="text-destructive" />,
-            handleSubmit: (rows) => {
-              const ids = rows.map((row) => row.original.ID)
-              removeKaniko({ idList: ids, isCancel: false })
-            },
-            isDanger: true,
-          },
-          {
-            title: (rows) => `检测 ${rows.length} 个镜像链接`,
-            description: (rows) => (
-              <div className="rounded-md border border-green-600/20 bg-green-600/5 px-4 py-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-full overflow-hidden">
-                    <p className="flex items-center gap-2 font-medium">
-                      <SquareCheckBig className="h-4 w-4 text-green-600" />
-                      <span className="text-sm leading-4 text-green-600">以下镜像链接将被检测</span>
-                    </p>
-                    <Separator className="my-2" />
-                    <ScrollArea className="h-[200px] w-full overflow-hidden">
-                      <div className="p-4">
-                        {rows.map((row, index) => (
-                          <p key={index} className="text-muted-foreground text-sm">
-                            {`『${row.original.description}』`}
-                          </p>
-                        ))}
-                      </div>
-                    </ScrollArea>
-                  </div>
-                </div>
-              </div>
-            ),
-            icon: <CheckCheck className="text-green-600" />,
-            handleSubmit: (rows) => {
-              setSelectedLinkPairs(
-                rows.map((row) => ({
-                  id: row.original.ID,
-                  imageLink: row.original.imageLink,
-                  description: row.original.description,
-                  creator: row.original.userInfo,
-                }))
-              )
-            },
-            isDanger: false,
-          },
-        ]}
-        briefChildren={!isAdminMode ? <ProjectDetail imageCountQuery={finishedCountQuery} /> : null}
-      >
-        {!isAdminMode ? (
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
-            <DocsButton title="查看文档" url="image/imageCreate" />
+      {isAdminMode ? (
+        buildTable
+      ) : (
+        <div className="flex min-w-0 flex-col gap-4">
+          <PageTitle title={t('navigation.imageCreation')} wrapActions>
+            <DocsButton title={t('imageBuild.harbor.docs')} url="image/imageCreate" />
             <ListedButton
               icon={<PackagePlusIcon />}
               renderTitle={(title) => title || t('imageBuild.action')}
@@ -536,44 +552,45 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                 {
                   key: 'envd',
                   title: t('imageBuild.pythonCuda'),
-                  action: () => {
-                    setOpenEnvdSheet(true)
-                  },
+                  action: () => setOpenEnvdSheet(true),
                 },
                 {
                   key: 'pip-apt',
                   title: t('imageBuild.existingImage'),
-                  action: () => {
-                    setOpenPipAptSheet(true)
-                  },
+                  action: () => setOpenPipAptSheet(true),
                 },
                 {
                   key: 'dockerfile',
                   title: t('imageBuild.dockerfile'),
-                  action: () => {
-                    setOpenDockerfileSheet(true)
-                  },
+                  action: () => setOpenDockerfileSheet(true),
                 },
                 {
                   key: 'envd-raw',
                   title: t('imageBuild.envd'),
-                  action: () => {
-                    setOpenEnvdRawSheet(true)
-                  },
+                  action: () => setOpenEnvdRawSheet(true),
                 },
               ]}
               cacheKey="imagepack"
             />
-          </div>
-        ) : (
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:gap-3">
-            <Button onClick={() => setOpenCudaBaseImageSheet(true)} variant="default">
-              <DatabaseIcon />
-              导入CUDA Base镜像
-            </Button>
-          </div>
-        )}
-      </RemoteDataTable>
+          </PageTitle>
+          <HarborPushGuide
+            registry={inventory.data?.registry}
+            project={inventory.data?.project}
+            username={user?.name}
+          />
+          <ProjectDetail inventory={inventory} />
+          <Tabs value={view} onValueChange={setView}>
+            <TabsList aria-label={t('navigation.imageCreation')}>
+              <TabsTrigger value="harbor">{t('imageBuild.harbor.inventory')}</TabsTrigger>
+              <TabsTrigger value="builds">{t('imageBuild.harbor.builds')}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="harbor">
+              <HarborImageTable inventory={inventory} />
+            </TabsContent>
+            <TabsContent value="builds">{buildTable}</TabsContent>
+          </Tabs>
+        </div>
+      )}
       {!isAdminMode ? (
         <div>
           <EnvdSheet
@@ -585,6 +602,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
             closeSheet={() => {
               setOpenEnvdSheet(false)
               setImagePackName('')
+              setView('builds')
             }}
             imagePackName={imagePackName}
             setImagePackName={setImagePackName}
@@ -598,6 +616,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
             closeSheet={() => {
               setOpenEnvdRawSheet(false)
               setImagePackName('')
+              setView('builds')
             }}
             imagePackName={imagePackName}
             setImagePackName={setImagePackName}
@@ -611,6 +630,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
             closeSheet={() => {
               setOpenPipAptSheet(false)
               setImagePackName('')
+              setView('builds')
             }}
             imagePackName={imagePackName}
             setImagePackName={setImagePackName}
@@ -624,6 +644,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
             closeSheet={() => {
               setOpenDockerfileSheet(false)
               setImagePackName('')
+              setView('builds')
             }}
             imagePackName={imagePackName}
             setImagePackName={setImagePackName}

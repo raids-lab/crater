@@ -22,7 +22,7 @@ import (
 // UserUploadImage godoc
 //
 //	@Summary		用户上传镜像链接
-//	@Description	获取上传镜像的参数，生成变量，调用接口
+//	@Description	Register an image link. With harborVersion, verify the selected digest and use Harbor architecture data when available.
 //	@Tags			ImagePack
 //	@Accept			json
 //	@Produce		json
@@ -37,15 +37,8 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		resputil.BadRequestError(c, msg)
 		return
 	}
-	userQuery := query.User
-	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
-	if err != nil {
-		klog.Errorf("fetch user failed, params: %+v err:%v", req, err)
-		return
-	}
 	imageEntity := &model.Image{
 		UserID:      token.UserID,
-		User:        *user,
 		ImageLink:   req.ImageLink,
 		TaskType:    req.TaskType,
 		IsPublic:    false,
@@ -54,9 +47,64 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		Archs:       datatypes.NewJSONType(req.Archs),
 		ImageSource: model.ImageUploadType,
 	}
+	if req.HarborVersion != nil {
+		if err := mgr.importHarborVersion(c.Request.Context(), token, *req.HarborVersion, imageEntity); err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
+		resputil.Success(c, "")
+		return
+	}
+	userQuery := query.User
+	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Unable to load the image owner."))
+		return
+	}
+	imageEntity.User = *user
 	imageQuery := query.Image
 	if err := imageQuery.WithContext(c).Create(imageEntity); err != nil {
-		klog.Errorf("create imagepack entity failed, params: %+v", imageEntity)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Unable to import the image."))
+		return
+	}
+	resputil.Success(c, "")
+}
+
+type UpdateImageMetadataRequest struct {
+	Description string   `json:"description" binding:"max=512"`
+	Tags        []string `json:"tags" binding:"required"`
+}
+
+// UserUpdateImageMetadata updates the user's image list description and classification tags.
+//
+// @Summary Update image list metadata
+// @Tags ImagePack
+// @Accept json
+// @Produce json
+// @Security Bearer
+// @Param id path int true "Image list record ID"
+// @Param data body UpdateImageMetadataRequest true "Description and classification tags"
+// @Success 200 {object} resputil.Response[string]
+// @Router /v1/images/image/{id}/metadata [put]
+func (mgr *ImagePackMgr) UserUpdateImageMetadata(c *gin.Context) {
+	var target struct {
+		ID uint `uri:"id" binding:"required"`
+	}
+	var payload UpdateImageMetadataRequest
+	if c.ShouldBindUri(&target) != nil || c.ShouldBindJSON(&payload) != nil {
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Provide an image list record, description and tags."))
+		return
+	}
+	result := query.Q.DB().WithContext(c.Request.Context()).Model(&model.Image{}).
+		Where("id = ? AND user_id = ?", target.ID, util.GetToken(c).UserID).
+		Updates(map[string]any{"description": payload.Description, "tags": datatypes.NewJSONType(payload.Tags)})
+	if result.Error != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(result.Error, "Unable to update the image list record."))
+		return
+	}
+	if result.RowsAffected == 0 {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("The image list record does not exist for this user."))
+		return
 	}
 	resputil.Success(c, "")
 }

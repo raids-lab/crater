@@ -94,20 +94,6 @@ func (r *ImageRegistry) UpdateQuotaForProject(c context.Context, projectName str
 	return r.harborClient.UpdateStorageQuotaByProjectID(c, int64(project.ProjectID), quotaSize)
 }
 
-func (r *ImageRegistry) GetImageSize(c context.Context, fullImageName string) (int64, error) {
-	projectName, imageName, imageTag, err := r.getImageInfo(fullImageName)
-	if err != nil {
-		return 0, err
-	}
-
-	imageArtifact, err := r.harborClient.GetArtifact(c, projectName, imageName, imageTag)
-	if err != nil {
-		klog.Errorf("get image artifact failed! err:%+v", err)
-		return 0, err
-	}
-	return imageArtifact.Size, nil
-}
-
 // GenerateRandomPassword generates a random 10-character password
 func GenerateRandomPassword(length int) (string, error) {
 	bytes := make([]byte, length)
@@ -185,7 +171,11 @@ func (r *ImageRegistry) DeleteUser(c context.Context, userName string) error {
 
 func (r *ImageRegistry) GetProjectDetail(c context.Context, userName string) (PorjetcDetail, error) {
 	projectName := fmt.Sprintf("user-%s", userName)
-	if exist, _ := r.harborClient.ProjectExists(c, projectName); !exist {
+	exists, err := r.harborClient.ProjectExists(c, projectName)
+	if err != nil {
+		return PorjetcDetail{}, err
+	}
+	if !exists {
 		return PorjetcDetail{ProjectName: projectName, UsedSize: 0, TotalSize: DefaultQuotaSize}, nil
 	}
 	used, total, err := r.GetProjectQuota(c, projectName)

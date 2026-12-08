@@ -17,9 +17,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -29,6 +31,13 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
@@ -38,23 +47,37 @@ import {
 } from '@/components/agent/use-agent-form-capability'
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
+import { ImageArchitectureBadges } from '@/components/image/image-architecture-badges'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
-import { apiUserUploadImage, imageLinkRegex, parseImageLink } from '@/services/api/imagepack'
-import { invalidateImageLists } from '@/services/query/pagination-cache'
+import {
+  ImageDefaultArchs,
+  type ImageUpload,
+  apiUserUpdateImageMetadata,
+  apiUserUploadImage,
+  imageLinkRegex,
+} from '@/services/api/imagepack'
+import { JobType } from '@/services/api/vcjob'
+import { getApiErrorData, markApiErrorHandled } from '@/services/client'
+import { ERROR_RESOURCE_ALREADY_EXISTS, ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
+import { harborImagesKey, invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
   imageLink: z
     .string()
     .min(1, { message: '镜像链接不能为空' })
+    .max(512, { message: '镜像链接不能超过 512 个字符' })
     .refine((value) => imageLinkRegex.test(value), {
       message: '镜像链接格式不正确',
     }),
-  description: z.string().min(1, { message: '镜像描述不能为空' }),
+  description: z
+    .string()
+    .min(1, { message: '镜像描述不能为空' })
+    .max(512, { message: '镜像描述不能超过 512 个字符' }),
   tags: z
     .array(
       z.object({
@@ -62,9 +85,20 @@ const formSchema = z.object({
       })
     )
     .optional(),
+  taskType: z.nativeEnum(JobType).optional(),
+  archs: z.array(z.string()).optional(),
 })
 
 type FormSchema = z.infer<typeof formSchema>
+const editSchema = formSchema.extend({ description: z.string().max(512) })
+
+const harborImportJobTypes = [
+  [JobType.Custom, 'jobs.new.singleJob'],
+  [JobType.Jupyter, 'jobs.new.jupyterJob'],
+  [JobType.WebIDE, 'jobs.new.webIDEJob'],
+  [JobType.Pytorch, 'jobs.new.pytorchDDPJob'],
+  [JobType.Tensorflow, 'jobs.new.tensorflowPSJob'],
+] as const
 
 const agentFields = defineAgentFormFields<FormSchema>()([
   {
@@ -84,36 +118,64 @@ const agentFields = defineAgentFormFields<FormSchema>()([
 
 interface ImageUploadSheetContentProps {
   closeSheet: () => void
+  initialImage?: Pick<FormSchema, 'imageLink' | 'description' | 'tags'> & {
+    referenceOptions?: { label: string; value: string }[]
+    harborVersion?: ImageUpload['harborVersion']
+    harborArchitectures?: string[]
+    recordId?: number
+  }
 }
 
-function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
+function ImageUploadSheetContent({ closeSheet, initialImage }: ImageUploadSheetContentProps) {
   const queryClient = useQueryClient()
+  const { t } = useTranslation()
+  const referenceOptions = initialImage?.referenceOptions ?? []
+  const recordId = initialImage?.recordId
+  const harborVersion = initialImage?.harborVersion
+  const harborArchitectures = initialImage?.harborArchitectures
+  const isEditing = recordId !== undefined
 
-  const { mutate: uploadImagePack, isPending } = useMutation({
-    mutationFn: (values: FormSchema) => {
-      const { imageName, imageTag } = parseImageLink(values.imageLink)
-      return apiUserUploadImage({
-        imageLink: values.imageLink,
-        imageName: imageName,
-        imageTag: imageTag,
+  const {
+    mutate: saveImage,
+    isPending,
+    error,
+  } = useMutation({
+    mutationFn: async (values: FormSchema) => {
+      const metadata = {
         description: values.description,
         tags: values.tags?.map((item) => item.value) ?? [],
-      })
+      }
+      if (recordId !== undefined) {
+        await apiUserUpdateImageMetadata(recordId, metadata)
+      } else {
+        await apiUserUploadImage({
+          imageLink: values.imageLink,
+          ...(harborVersion && { harborVersion, taskType: values.taskType, archs: values.archs }),
+          ...metadata,
+        })
+      }
     },
-    onSuccess: async (_, { imageLink }) => {
+    onSuccess: async () => {
       await invalidateImageLists(queryClient)
-      toast.success(`镜像 ${imageLink} 上传成功`)
+      toast.success(isEditing ? t('imageBuild.harbor.recordUpdated') : '镜像已导入')
       closeSheet()
     },
+    onError: (failure) => {
+      if (harborVersion || isEditing) markApiErrorHandled(failure)
+      if (harborVersion) void queryClient.invalidateQueries({ queryKey: harborImagesKey })
+    },
   })
+  const errorData = getApiErrorData(error)
 
   // 1. Define your form.
   const form = useForm<FormSchema>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(isEditing ? editSchema : formSchema),
     defaultValues: {
-      imageLink: '',
-      description: '',
-      tags: [],
+      imageLink: initialImage?.imageLink ?? '',
+      description: initialImage?.description ?? '',
+      tags: initialImage?.tags ?? [],
+      taskType: harborVersion ? JobType.Custom : undefined,
+      archs: [],
     },
   })
 
@@ -123,35 +185,63 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
     form,
   })
 
-  // 2. Define a submit handler.
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
-    uploadImagePack(values)
-  }
-
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 px-6">
+      <form
+        onSubmit={form.handleSubmit((values) => {
+          if (harborVersion && !harborArchitectures?.length && !values.archs?.length) {
+            form.setError('archs', { message: t('common.selectAtLeastOne') })
+            return
+          }
+          saveImage(values)
+        })}
+        className="space-y-4 px-6"
+      >
         <SandwichLayout
           footer={
             <div className="flex gap-2">
-              <AgentActionButton
-                context={{
-                  action: 'assist-form',
-                  title: '镜像导入辅助填写',
-                  prompt: '说明要导入的镜像及用途，Agent 将生成可确认的表单建议。',
-                  route: agentFormCapabilities.imageImport.route,
-                  capabilityId: agentFormCapabilities.imageImport.id,
-                }}
-              />
-              <LoadableButton isLoading={isPending} isLoadingText="正在提交" type="submit">
-                <PackagePlusIcon />
-                确认提交
+              {!isEditing && (
+                <AgentActionButton
+                  context={{
+                    action: 'assist-form',
+                    title: '镜像导入辅助填写',
+                    prompt: '说明要导入的镜像及用途，Agent 将生成可确认的表单建议。',
+                    route: agentFormCapabilities.imageImport.route,
+                    capabilityId: agentFormCapabilities.imageImport.id,
+                  }}
+                />
+              )}
+              <LoadableButton
+                isLoading={isPending}
+                isLoadingText={isEditing ? t('common.saving') : '正在提交'}
+                type="submit"
+              >
+                {isEditing ? (
+                  t('common.save')
+                ) : (
+                  <>
+                    <PackagePlusIcon />
+                    确认提交
+                  </>
+                )}
               </LoadableButton>
             </div>
           }
         >
+          {isEditing && (
+            <p className="text-muted-foreground text-sm">
+              {t('imageBuild.harbor.editRecordScope')}
+            </p>
+          )}
+          {error && (harborVersion || isEditing) && (
+            <p role="alert" className="text-destructive text-sm">
+              {errorData?.code === ERROR_RESOURCE_ALREADY_EXISTS
+                ? t('imageBuild.harbor.alreadyRegistered')
+                : errorData?.code === ERROR_RESOURCE_STATUS_ERROR && harborVersion
+                  ? t('imageBuild.harbor.referenceMoved')
+                  : errorData?.msg || t('common.error')}
+            </p>
+          )}
           <FormField
             control={form.control}
             name="imageLink"
@@ -161,9 +251,35 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
                   镜像链接
                   <FormLabelMust />
                 </FormLabel>
-                <FormControl>
-                  <Input {...field} className="font-mono" />
-                </FormControl>
+                {referenceOptions.length > 1 ? (
+                  <>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className="w-full min-w-0 font-mono" onBlur={field.onBlur}>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {referenceOptions.map(({ label, value }) => (
+                          <SelectItem key={value} value={value} className="font-mono">
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-muted-foreground font-mono text-xs wrap-anywhere">
+                      {field.value}
+                    </p>
+                  </>
+                ) : (
+                  <FormControl>
+                    <Input
+                      {...field}
+                      className="font-mono"
+                      readOnly={isEditing || Boolean(harborVersion)}
+                    />
+                  </FormControl>
+                )}
                 <FormMessage />
               </FormItem>
             )}
@@ -176,7 +292,7 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
               <FormItem>
                 <FormLabel>
                   镜像描述
-                  <FormLabelMust />
+                  {!isEditing && <FormLabelMust />}
                 </FormLabel>
                 <FormControl>
                   <Input {...field} className="font-mono" />
@@ -186,20 +302,89 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
             )}
           />
 
+          {harborVersion && (
+            <>
+              <FormField
+                control={form.control}
+                name="taskType"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('jobs.new.type')}</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {harborImportJobTypes.map(([type, label]) => (
+                          <SelectItem key={type} value={type}>
+                            {t(label).trim()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormItem>
+                )}
+              />
+              {harborArchitectures?.length ? (
+                <div className="space-y-2">
+                  <p className="text-sm leading-none font-medium">
+                    {t('imageBuild.harbor.architecture')}
+                  </p>
+                  <ImageArchitectureBadges architectures={harborArchitectures} />
+                </div>
+              ) : (
+                <FormField
+                  control={form.control}
+                  name="archs"
+                  render={({ field }) => (
+                    <FormItem>
+                      <fieldset className="space-y-2">
+                        <legend className="text-sm font-medium">
+                          {t('imageBuild.harbor.architecture')}
+                        </legend>
+                        <p className="text-muted-foreground text-sm">
+                          {t('imageBuild.harbor.importArchitectureHelp')}
+                        </p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-2">
+                          {ImageDefaultArchs.map(({ value }) => (
+                            <label key={value} className="flex items-center gap-2 text-sm">
+                              <Checkbox
+                                checked={field.value?.includes(value)}
+                                onCheckedChange={(checked) => {
+                                  const selected = field.value ?? []
+                                  field.onChange(
+                                    checked
+                                      ? [...selected, value]
+                                      : selected.filter((architecture) => architecture !== value)
+                                  )
+                                }}
+                              />
+                              {value}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+            </>
+          )}
           <ImageTagsInput form={form} tagsPath="tags" />
         </SandwichLayout>
       </form>
     </Form>
   )
 }
-interface ImageUploadFormProps extends SandwichSheetProps {
-  closeSheet: () => void
-}
+interface ImageUploadFormProps extends SandwichSheetProps, ImageUploadSheetContentProps {}
 
-export function ImageUploadForm({ closeSheet, ...props }: ImageUploadFormProps) {
+export function ImageUploadForm({ closeSheet, initialImage, ...props }: ImageUploadFormProps) {
   return (
     <SandwichSheet {...props}>
-      <ImageUploadSheetContent closeSheet={closeSheet} />
+      <ImageUploadSheetContent closeSheet={closeSheet} initialImage={initialImage} />
     </SandwichSheet>
   )
 }

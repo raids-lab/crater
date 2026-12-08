@@ -66,7 +66,7 @@ var imageShareRemoveCmd = &cobra.Command{Use: "remove <image-id>", Short: "Cance
 var imageCudaCmd = imageCommandGroup("cuda", "View CUDA base images")
 var imageCudaLsCmd = &cobra.Command{Use: "ls", Short: "List CUDA base images", Args: noArgs, RunE: runImageCudaLs}
 
-var imageHarborCmd = imageCommandGroup("harbor", "View Harbor information")
+var imageHarborCmd = imageCommandGroup("harbor", "Manage images in your Harbor project")
 var imageHarborInfoCmd = &cobra.Command{Use: "info", Short: "Get Harbor address", Args: noArgs, RunE: runImageHarborInfo}
 var imageHarborCredentialCmd = &cobra.Command{Use: "credential", Short: "Create and show Harbor project credentials", Args: noArgs, RunE: runImageHarborCredential}
 
@@ -785,7 +785,7 @@ func runImageQuotaGet(_ *cobra.Command, _ []string) error {
 	if outputJSON {
 		return output.WriteSuccessJSON(os.Stdout, output.SuccessEnvelope(map[string]interface{}{"quota": resp}))
 	}
-	fmt.Printf("%s: %s\n%s: %.2f GB\n%s: %.2f GB\n", i18n.T("image_output_project"), resp.Project, i18n.T("image_output_used"), resp.Used, i18n.T("image_output_quota"), resp.Quota)
+	fmt.Printf("%s: %s\n%s: %.2f GiB\n%s: %.2f GiB\n", i18n.T("image_output_project"), resp.Project, i18n.T("image_output_used"), resp.Used, i18n.T("image_output_quota"), resp.Quota)
 	return nil
 }
 
@@ -1121,6 +1121,7 @@ func init() {
 	imageCudaCmd.AddCommand(imageCudaLsCmd)
 
 	imageHarborCredentialCmd.Flags().BoolP("yes", "y", false, "Confirm sensitive operation")
+	registerHarborImageCommands()
 	imageHarborCmd.AddCommand(imageHarborInfoCmd, imageHarborCredentialCmd)
 	imageQuotaSetCmd.Flags().Int64("size", 0, "Quota size")
 	imageQuotaCmd.AddCommand(imageQuotaGetCmd, imageQuotaSetCmd)

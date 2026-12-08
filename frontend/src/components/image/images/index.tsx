@@ -35,7 +35,6 @@ import { type FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import {
@@ -51,6 +50,7 @@ import { Separator } from '@/components/ui/separator'
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import VisibilityBadge, { Visibility, visibilityTypes } from '@/components/badge/visibility-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { ImageArchitectureBadges } from '@/components/image/image-architecture-badges'
 import ImageLabel from '@/components/label/image-label'
 import TooltipLink from '@/components/label/tooltip-link'
 import UserLabel from '@/components/label/user-label'
@@ -277,15 +277,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
       accessorKey: 'archs',
       enableSorting: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('archs')} />,
-      cell: ({ row }) => (
-        <div className="flex flex-wrap gap-1">
-          {(row.original.archs || []).map((arch, index) => (
-            <Badge key={index} variant="outline" className="text-xs">
-              {arch}
-            </Badge>
-          ))}
-        </div>
-      ),
+      cell: ({ row }) => <ImageArchitectureBadges architectures={row.original.archs} />,
     },
     {
       id: 'userInfo',

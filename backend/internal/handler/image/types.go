@@ -45,11 +45,12 @@ type (
 	}
 
 	UploadImageRequest struct {
-		ImageLink   string        `json:"imageLink"`
-		TaskType    model.JobType `json:"taskType"`
-		Description string        `json:"description"`
-		Tags        []string      `json:"tags"`
-		Archs       []string      `json:"archs"`
+		ImageLink     string               `json:"imageLink" binding:"required,max=512"`
+		TaskType      model.JobType        `json:"taskType"`
+		Description   string               `json:"description" binding:"max=512"`
+		Tags          []string             `json:"tags"`
+		Archs         []string             `json:"archs"`
+		HarborVersion *HarborVersionTarget `json:"harborVersion,omitempty"`
 	}
 
 	DeleteKanikoByIDRequest struct {
@@ -61,8 +62,9 @@ type (
 	}
 
 	DeleteKanikoByIDListRequest struct {
-		IDList []uint                  `json:"idList" binding:"required"`
-		Action imageBuildRemovalAction `json:"action,omitempty" binding:"omitempty,oneof=cancel delete" enums:"cancel,delete"`
+		IDList []uint `json:"idList" binding:"required"`
+		//nolint:lll // Keep request validation and the OpenAPI enum together.
+		Action imageBuildRemovalAction `json:"action,omitempty" binding:"omitempty,oneof=cancel delete delete-record" enums:"cancel,delete,delete-record"`
 	}
 
 	DeleteImageByIDRequest struct {

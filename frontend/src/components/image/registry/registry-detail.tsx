@@ -28,6 +28,7 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import React from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -84,6 +85,7 @@ function RegistryInfo({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isAdmin = useIsAdmin()
+  const { t } = useTranslation()
 
   const queryKey = buildDetailKey(imageName, isAdmin, account)
 
@@ -92,7 +94,7 @@ function RegistryInfo({
     mutationFn: (params: { id: number; isCancel: boolean }) =>
       (isAdmin ? apiAdminDeleteKanikoList : apiUserRemoveKanikoList)(
         [params.id],
-        params.isCancel ? 'cancel' : 'delete'
+        params.isCancel ? 'cancel' : isAdmin ? 'delete' : 'delete-record'
       ),
     onSuccess: async (_, variables) => {
       // 只在取消操作时等待1.5秒让后端有足够时间更新数据
@@ -111,7 +113,7 @@ function RegistryInfo({
         queryClient.removeQueries({ queryKey })
         const targetPath = isAdmin ? '/admin/env/registry' : '/portal/env/registry'
         await navigate({ to: targetPath })
-        toast.success('镜像已删除')
+        toast.success(isAdmin ? '镜像已删除' : t('imageBuild.harbor.recordDeleted'))
       }
     },
     onError: async (error) => {
@@ -210,17 +212,19 @@ function RegistryInfo({
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <div>
-                    <Button variant="destructive" title="删除镜像" disabled={isPending}>
+                    <Button variant="destructive" disabled={isPending}>
                       <Trash2Icon className="size-4" />
-                      删除镜像
+                      {isAdmin ? '删除镜像' : t('imageBuild.harbor.deleteRecord')}
                     </Button>
                   </div>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>删除镜像构建任务</AlertDialogTitle>
+                    <AlertDialogTitle>{t('imageBuild.harbor.deleteRecord')}</AlertDialogTitle>
                     <AlertDialogDescription>
-                      镜像 {shortenImageName(kanikoInfo.imageLink)} 将被删除，请确认镜像已不再需要。
+                      {isAdmin
+                        ? `镜像 ${shortenImageName(kanikoInfo.imageLink)} 将被删除，请确认镜像已不再需要。`
+                        : t('imageBuild.harbor.confirmRecordDeletion')}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

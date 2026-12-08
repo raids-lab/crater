@@ -19,7 +19,7 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
@@ -252,10 +252,11 @@ export interface EnvdCreate {
 
 export interface ImageUpload {
   imageLink: string
-  imageName: string
-  imageTag: string
   description: string
   tags: string[]
+  taskType?: JobType
+  archs?: string[]
+  harborVersion?: HarborImageTarget
 }
 
 export interface UpdateDescription {
@@ -372,7 +373,7 @@ export async function FetchAllUniqueImageTagObjects(
 }
 
 export const imageLinkRegex =
-  /^[a-zA-Z0-9.-]+(\/[a-zA-Z0-9_.-]+)+:[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/
+  /^[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]+)+(?::[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$/
 
 export const imageNameRegex = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/
 export const imageTagRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$/
@@ -389,17 +390,6 @@ export const cudaImageValueRegex =
   /^[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]+)+:[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/
 
 export const dockerfileImageLinkRegex = /^FROM\s+(?:--platform=[^\s]+\s+)?([^\s#]+)/gim
-
-export function parseImageLink(imageLink: string) {
-  const parts = imageLink.split(':')
-  if (parts.length === 2) {
-    const nameParts = parts[0].split('/')
-    const imageName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0]
-    const imageTag = parts[1]
-    return { imageName, imageTag }
-  }
-  return { imageName: '', imageTag: '' }
-}
 
 export const apiUserListKanikoPage = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<KanikoInfoResponse>>>('images/kaniko', {
@@ -422,7 +412,7 @@ export const apiUserCreateByEnvd = async (envdInfo: EnvdCreate) => {
   return response.data
 }
 
-export type ImageBuildRemovalAction = 'cancel' | 'delete'
+export type ImageBuildRemovalAction = 'cancel' | 'delete' | 'delete-record'
 
 export const apiUserRemoveKanikoList = (idList: number[], action: ImageBuildRemovalAction) =>
   apiV1Post<IResponse<string>>('images/remove', {
@@ -455,6 +445,11 @@ export const apiUserUploadImage = async (imageupload: ImageUpload) => {
   return response.data
 }
 
+export const apiUserUpdateImageMetadata = (
+  id: number,
+  metadata: Pick<ImageUpload, 'description' | 'tags'>
+) => apiV1Put<IResponse<string>>(`images/image/${id}/metadata`, metadata)
+
 export const apiUserDeleteImage = (id: number) =>
   apiV1Delete<IResponse<string>>(`images/image/${id}`)
 
@@ -473,6 +468,60 @@ export const apiUserCheckImageValid = (linkPairs: ImageLinkPairs) =>
   apiV1Post<IResponse<ImageLinkPairs>>('images/valid', linkPairs)
 
 export const apiGetHarborIP = () => apiV1Get<IResponse<HarborIPData>>('images/harbor')
+
+export interface HarborImage {
+  repository: string
+  digest: string
+  tags: string[]
+  architectures?: string[]
+  size: number
+  pushedAt: string
+  source: 'platform' | 'harbor' | 'unknown'
+  registrations?: HarborImageRegistration[]
+  build?: {
+    id: number
+    name: string
+    description: string
+  }
+}
+
+export interface HarborImageRegistration {
+  id: number
+  imageLink: string
+  description: string
+  tags: string[] | null
+}
+
+export interface HarborImageList {
+  registry: string
+  project: string
+  images: HarborImage[]
+  importTags?: Record<string, string[]>
+}
+
+type HarborImageTarget = Pick<HarborImage, 'repository' | 'digest'>
+
+export type HarborImageDeletion = HarborImageTarget &
+  ({ action: 'version' } | { action: 'tag'; tag: string })
+
+export type HarborImageTag = HarborImageTarget & { tag: string }
+
+export function harborImageReference(
+  projectPath: string,
+  image: HarborImage,
+  tag = image.tags.find((value) => value !== 'latest') ?? image.tags[0]
+) {
+  return `${projectPath}/${image.repository}${tag ? `:${tag}` : `@${image.digest}`}`
+}
+
+export const apiListHarborImages = (signal: AbortSignal) =>
+  apiV1Get<IResponse<HarborImageList>>('images/harbor/images', { signal })
+
+export const apiCreateHarborImageTag = (target: HarborImageTag) =>
+  apiV1Post<IResponse<string>>('images/harbor/images/tags', target)
+
+export const apiDeleteHarborImage = (target: HarborImageDeletion) =>
+  apiV1Delete<IResponse<string>>('images/harbor/images', target)
 
 export const apiUserUpdateImageTags = (data: UpdateImageTag) =>
   apiV1Post<IResponse<string>>('images/tags', data)

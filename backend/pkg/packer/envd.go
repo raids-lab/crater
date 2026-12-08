@@ -92,6 +92,10 @@ func (b *imagePacker) generateEnvdContainer(data *EnvdReq) []corev1.Container {
 			Name:  "DOCKER_CONFIG",
 			Value: "/.docker",
 		},
+		{
+			Name:  "BUILDKIT_PROGRESS",
+			Value: "plain",
+		},
 	}
 	httpsProxy := config.GetConfig().Registry.BuildTools.ProxyConfig.HTTPSProxy
 	if httpsProxy != "" {

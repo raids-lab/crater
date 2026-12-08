@@ -98,7 +98,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - **处理逻辑**：
   - 未提供 `--platform` 且没有当前激活身份时，不发起 HTTP 请求，返回 `usage_error` + `ERR_MISSING_REQUIRED_FLAG`，进程退出码为 `2`；提示用户通过 `--platform <URL>` 指定目标平台，并明确该操作无需登录。
   - 调用公开的 `GET /api/cli/compatibility` 一次，并比较 CLI / 后端各自的当前 API 版本与最低支持的对方版本。
-  - 作业审批并锁定接口从 API v8 开始提供，CPU model 从 API v9 开始提供，管理员作业 exec 从 API v10 开始提供，统一列表分页从 API v11 开始提供。API v12 增加用户字段配置。API v13 的用户端和管理员端工单列表默认按创建时间倒序，同一时间按 ID 倒序。新 CLI 显式请求该顺序，连接 API v12 后端即可使用全部功能。v11 及更早后端缺少用户字段接口，兼容性诊断会报告后端版本过旧。v12 及更早 CLI 在全量读取后仍会按状态重排，连接 v13 后端时会报告 CLI 版本过旧。默认模式输出平台、状态、双方 API 版本，以及后端产品版本、7 位短提交 SHA、构建类型和 UTC 构建时间。
+  - 作业审批并锁定接口从 API v8 开始提供，CPU model 从 API v9 开始提供，管理员作业 exec 从 API v10 开始提供，统一列表分页从 API v11 开始提供。API v12 增加用户字段配置。API v13 的用户端和管理员端工单列表默认按创建时间倒序，同一时间按 ID 倒序。CLI 显式请求该顺序。API v14 增加 Harbor 制品列表、删除和绑定版本的导入，当前 CLI 最低支持后端 API v14。v12 及更早 CLI 在全量读取后仍会按状态重排，连接 v13 或更新的后端时会报告 CLI 版本过旧。默认模式输出平台、状态、双方 API 版本，以及后端产品版本、7 位短提交 SHA、构建类型和 UTC 构建时间。
   - 后端构建信息仅用于诊断和展示，不参与 API 兼容性判断。兼容性接口仅返回 API 版本字段的早期实现仍可使用；缺失的后端构建字段显示为“未知”，不会因此把响应判定为非法。
   - 明确不兼容时返回 `api_error` + `ERR_API_VERSION_MISMATCH`，进程退出码为 `4`。人类可读错误按“具体情况 / 版本信息 / 使用建议”分段展示：具体指出哪个最低版本条件不满足，列出 CLI 产品版本、CLI / 后端 API 版本和双方最低支持版本，并说明用户仍可继续使用 CLI，但部分操作可能因 API 契约不一致而失败。
   - 握手响应明确报告版本 `0` 时，将它视为早于首个正式契约的旧版本并参与比较。例如后端明确报告 `apiVersion: 0` 时，当前 CLI 会输出“后端版本过旧”的完整诊断。字段缺失或为负数时视为非法响应。
@@ -786,9 +786,19 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - `crater admin image cuda delete <id>`
 - `crater image harbor info`
 - `crater image harbor credential --yes`
+- `crater image harbor ls [--repository REPOSITORY] [--page N] [--page-size N] [--all-pages]`
+- `crater image harbor import REPOSITORY TAG_OR_DIGEST [--type jupyter|webide|custom|pytorch|tensorflow] [--description TEXT] [--tags a,b] [--archs linux/arm64]`
+- `crater image harbor delete REPOSITORY DIGEST --yes`
 - `crater image quota get|set --size BYTES`
 - Harbor credential output contains sensitive data and requires explicit `--yes` in every mode.
+- `image quota get` reports storage usage and the project limit in GiB.
 - JSON payload keys: `grants`, `users`, `accounts`, `cuda_base_images`, `harbor`, `credential`, `quota`, `message`.
+
+#### Harbor image versions
+
+- `ls` reads `/api/v1/images/harbor/images` for the current user's project. `--repository` matches a repository name exactly, relative to the project. Filtering precedes local pagination. JSON `data` contains `registry`, `project`, `images`, and `pagination` (omitted with `--all-pages`). Each version includes its repository, digest, tags, size in bytes, push time, known architectures, source, and any matching image-list registrations.
+- `import` resolves the tag or full digest in the current user's project and registers its image link through `/api/v1/images/image`. It preserves a requested tag in the saved link and sends the resolved digest for version validation. The backend uses Harbor's architectures when available and requires `--archs` if Harbor has none. The default task type is `custom`. Omitted descriptions default to the repository name. Duplicate versions or tags that moved before import return a conflict. Success returns `data.message`.
+- `delete` removes the version and all of its tags in Harbor through `DELETE /api/v1/images/harbor/images`. It requires a full `sha256:` digest and explicit `--yes` in every mode. Image-list records are managed separately by `crater image delete`. Success returns `data.message`.
 
 ---
 
