@@ -18,7 +18,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { ChartNoAxesColumn, CircleHelpIcon, Plus, Trash2 } from 'lucide-react'
-import { ChangeEvent, KeyboardEvent, useEffect, useMemo } from 'react'
+import { ChangeEvent, KeyboardEvent, type ReactNode, useEffect, useMemo } from 'react'
 import { FieldPath, FieldValues, PathValue, UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -71,6 +71,7 @@ interface ResourceFormFieldsProps<T extends FieldValues> {
     vgpuEnabled: FieldPath<T>
     vgpuModels: FieldPath<T>
   }
+  children?: ReactNode
 }
 
 export function ResourceFormFields<T extends FieldValues>({
@@ -81,6 +82,7 @@ export function ResourceFormFields<T extends FieldValues>({
   gpuModelPath,
   rdmaPath,
   vgpuPath,
+  children,
 }: ResourceFormFieldsProps<T>) {
   const { t } = useTranslation()
   const gpuCount = form.watch(gpuCountPath)
@@ -287,6 +289,7 @@ export function ResourceFormFields<T extends FieldValues>({
           vgpuPath={vgpuPath}
         />
       )}
+      {children}
       <div>
         <Sheet>
           <SheetTrigger asChild>
