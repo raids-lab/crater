@@ -28,7 +28,6 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import React from 'react'
-import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -60,7 +59,6 @@ import { getApiErrorData } from '@/services/client'
 import { ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
 import { buildDetailKey, queryBuildDetail } from '@/services/query/image'
 import { invalidateImageBuildLists } from '@/services/query/pagination-cache'
-import { podReadPollInterval } from '@/services/query/pod'
 
 import useIsAdmin from '@/hooks/use-admin'
 
@@ -75,20 +73,17 @@ type KanikoCard = React.ComponentProps<typeof Card> & {
   kanikoInfo: KanikoDetailResponse
   name: string
   account?: string
-  refreshError?: Error | null
 }
 
 function RegistryInfo({
   kanikoInfo,
   name: imageName,
   account,
-  refreshError,
   ...props
 }: DetailPageCoreProps & KanikoCard) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isAdmin = useIsAdmin()
-  const { t } = useTranslation()
 
   const queryKey = buildDetailKey(imageName, isAdmin, account)
 
@@ -128,7 +123,7 @@ function RegistryInfo({
   })
 
   // 判断是否应该显示删除按钮（Finished、Failed、Canceled状态）
-  const terminal =
+  const shouldShowDelete =
     kanikoInfo.status === 'Finished' ||
     kanikoInfo.status === 'Failed' ||
     kanikoInfo.status === 'Canceled'
@@ -211,7 +206,7 @@ function RegistryInfo({
                 </AlertDialogContent>
               </AlertDialog>
             )}
-            {kanikoInfo.canManage === true && terminal && (
+            {kanikoInfo.canManage === true && shouldShowDelete && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <div>
@@ -275,26 +270,19 @@ function RegistryInfo({
           icon: LogsIcon,
           label: '构建日志',
           children: (
-            <>
-              {refreshError && (
-                <p role="alert" className="text-muted-foreground mb-3 text-sm">
-                  {t('imageBuild.detail.loadError')} {getApiErrorData(refreshError)?.msg}
-                </p>
-              )}
-              <DetailPageLog
-                namespacedName={{
-                  namespace: kanikoInfo?.podNameSpace ?? '',
-                  name: kanikoInfo?.podName ?? '',
-                }}
-                terminal={terminal}
-                appendInfos={[
-                  {
-                    title: '节点',
-                    content: <NodeBadges nodes={[kanikoInfo?.nodeName]} />,
-                  },
-                ]}
-              />
-            </>
+            <DetailPageLog
+              namespacedName={{
+                namespace: kanikoInfo?.podNameSpace ?? '',
+                name: kanikoInfo?.podName ?? '',
+              }}
+              terminal={shouldShowDelete}
+              appendInfos={[
+                {
+                  title: '节点',
+                  content: <NodeBadges nodes={[kanikoInfo?.nodeName]} />,
+                },
+              ]}
+            />
           ),
           hidden: kanikoInfo.canViewBuildLogs !== true || !kanikoInfo.podName,
         },
@@ -327,7 +315,7 @@ const RegistryDetail = ({ name, ...props }: DetailPageCoreProps & { name: string
   const account = useAtomValue(atomUserContext)?.queue
   const { data: kanikoInfo, error, refetch } = useQuery(queryBuildDetail(name, isAdmin, account))
 
-  if (error && (!kanikoInfo || !podReadPollInterval({ status: 'error', error }))) {
+  if (error) {
     return <RegistryDetailError error={error} onRetry={() => void refetch()} />
   }
   if (!kanikoInfo) {
@@ -335,14 +323,7 @@ const RegistryDetail = ({ name, ...props }: DetailPageCoreProps & { name: string
   }
 
   return (
-    <RegistryInfo
-      key={account}
-      kanikoInfo={kanikoInfo}
-      name={name}
-      account={account}
-      refreshError={error}
-      {...props}
-    />
+    <RegistryInfo key={account} kanikoInfo={kanikoInfo} name={name} account={account} {...props} />
   )
 }
 

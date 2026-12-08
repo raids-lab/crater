@@ -63,9 +63,7 @@ export const apiAdminChangeImagePublicStatus = (id: number) =>
 export const apiAdminChangeImageDescription = (data: UpdateDescription) =>
   apiV1Post<IResponse<string>>('admin/images/description', data)
 
-export const apiAdminGetKaniko = (name: string, signal?: AbortSignal) =>
+export const apiAdminGetKaniko = (name: string) =>
   apiV1Get<IResponse<KanikoDetailResponse>>(
-    `admin/images/getbyname?name=${encodeURIComponent(name)}`,
-    { signal },
-    'caller'
+    `admin/images/getbyname?name=${encodeURIComponent(name)}`
   )

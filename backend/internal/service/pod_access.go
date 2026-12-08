@@ -18,19 +18,18 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
-	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
 	aijob "github.com/raids-lab/crater/pkg/apis/aijob/v1alpha1"
 	sparse "github.com/raids-lab/crater/pkg/apis/recommenddljob/v1"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 const jobControllerKind = "Job"
 
-// AuthorizePod checks the controller that owns the resolved Pod before allowing
-// inspection or Terminal access. Admin inspection also serves the cluster node view.
-func AuthorizePod(ctx context.Context, q *query.Query, reader client.Reader, pod *v1.Pod, token util.JWTMessage, terminal bool) error {
-	admin := token.RolePlatform == model.RoleAdmin
-	if admin && !terminal {
+// AuthorizePodRead checks whether the caller can read container status and logs.
+// Platform admins can also inspect Pods from the node detail page.
+func AuthorizePodRead(ctx context.Context, q *query.Query, reader client.Reader, pod *v1.Pod, token util.JWTMessage) error {
+	if token.RolePlatform == model.RoleAdmin {
 		return nil
 	}
 	owner := metav1.GetControllerOfNoCopy(pod)
@@ -41,10 +40,10 @@ func AuthorizePod(ctx context.Context, q *query.Query, reader client.Reader, pod
 	switch {
 	case owner.Kind == jobControllerKind && owner.APIVersion == volcano.SchemeGroupVersion.String():
 		return authorizeVolcanoPod(ctx, q, pod.Namespace, owner, token)
-	case owner.Kind == jobControllerKind && owner.APIVersion == batchv1.SchemeGroupVersion.String() && !terminal:
-		return NewImageBuildDetailService(q).AuthorizeLogs(ctx, owner.Name, pod.Namespace, token.UserID)
-	case owner.Kind == "AIJob" && owner.APIVersion == aijob.GroupVersion.String():
-		return authorizeAIPod(ctx, q, pod.Namespace, owner.Name, token, terminal)
+	case owner.Kind == jobControllerKind && owner.APIVersion == batchv1.SchemeGroupVersion.String():
+		return authorizeImageBuildPodRead(ctx, q, pod.Namespace, owner.Name, token.UserID)
+	case owner.Kind == aijob.AIJobKind && owner.APIVersion == aijob.GroupVersion.String():
+		return authorizeAIPodRead(ctx, q, pod.Namespace, owner.Name, token.AccountName)
 	case owner.Kind == "RecommendDLJob" && owner.APIVersion == sparse.GroupVersion.String():
 		return authorizeRecommendPod(ctx, reader, pod.Namespace, owner, token)
 	default:
@@ -56,7 +55,8 @@ func authorizeVolcanoPod(
 	ctx context.Context, q *query.Query, namespace string, owner *metav1.OwnerReference, token util.JWTMessage,
 ) error {
 	jobs := q.Job
-	job, err := jobs.WithContext(ctx).Select(jobs.UserID, jobs.AccountID, jobs.Attributes).Where(jobs.JobName.Eq(owner.Name)).First()
+	job, err := jobs.WithContext(ctx).Select(jobs.Attributes).
+		Where(jobs.JobName.Eq(owner.Name), jobs.UserID.Eq(token.UserID), jobs.AccountID.Eq(token.AccountID)).First()
 	if err != nil {
 		return podOwnerLookupError(err)
 	}
@@ -64,21 +64,31 @@ func authorizeVolcanoPod(
 	if stored == nil || stored.Namespace != namespace || (stored.UID != "" && stored.UID != owner.UID) {
 		return podAccessDenied()
 	}
-	policy := vcjobservice.ExecSession
-	if token.RolePlatform == model.RoleAdmin {
-		policy = vcjobservice.AdminExecSession
-	}
-	return vcjobservice.CheckSessionAccess(job, token.UserID, token.AccountID, token.RolePlatform, policy)
+	return nil
 }
 
-func authorizeAIPod(ctx context.Context, q *query.Query, namespace, name string, token util.JWTMessage, terminal bool) error {
+func authorizeAIPodRead(ctx context.Context, q *query.Query, namespace, name, account string) error {
 	tasks := q.AITask
-	task, err := tasks.WithContext(ctx).Select(tasks.UserName, tasks.Owner).
-		Where(tasks.JobName.Eq(name), tasks.Namespace.Eq(namespace)).First()
+	_, err := tasks.WithContext(ctx).Select(tasks.ID).
+		Where(tasks.JobName.Eq(name), tasks.Namespace.Eq(namespace), tasks.UserName.Eq(account)).First()
 	if err != nil {
 		return podOwnerLookupError(err)
 	}
-	if token.RolePlatform != model.RoleAdmin && (task.UserName != token.AccountName || (terminal && task.Owner != token.Username)) {
+	return nil
+}
+
+func authorizeImageBuildPodRead(ctx context.Context, q *query.Query, namespace, name string, userID uint) error {
+	builds := q.Kaniko
+	build, err := builds.WithContext(ctx).Select(builds.NameSpace).
+		Where(builds.ImagePackName.Eq(name), builds.UserID.Eq(userID)).First()
+	if err != nil {
+		return podOwnerLookupError(err)
+	}
+	buildNamespace := build.NameSpace
+	if buildNamespace == "" {
+		buildNamespace = config.GetConfig().Namespaces.Job
+	}
+	if buildNamespace != namespace {
 		return podAccessDenied()
 	}
 	return nil
@@ -91,7 +101,7 @@ func authorizeRecommendPod(
 	if err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: owner.Name}, &job); err != nil {
 		return PodReadError(err)
 	}
-	if job.UID != owner.UID || (token.RolePlatform != model.RoleAdmin && job.Spec.Username != token.Username) {
+	if job.UID != owner.UID || job.Spec.Username != token.Username {
 		return podAccessDenied()
 	}
 	return nil

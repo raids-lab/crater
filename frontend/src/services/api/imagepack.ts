@@ -431,11 +431,9 @@ export const apiUserRemoveKanikoList = (idList: number[], action: ImageBuildRemo
   })
 
 export const apiUserGetKaniko = (name: string, signal?: AbortSignal) =>
-  apiV1Get<IResponse<KanikoDetailResponse>>(
-    `images/getbyname?name=${encodeURIComponent(name)}`,
-    { signal },
-    'caller'
-  )
+  apiV1Get<IResponse<KanikoDetailResponse>>(`images/getbyname?name=${encodeURIComponent(name)}`, {
+    signal,
+  })
 
 export const apiUserListImage = (signal?: AbortSignal) =>
   apiV1Get<IResponse<ListImageResponse>>('images/image', {

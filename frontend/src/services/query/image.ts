@@ -24,8 +24,6 @@ import { JobType, apiJTaskImageList } from '@/services/api/vcjob'
 
 import { atomUserContext } from '@/utils/store'
 
-import { podReadPollInterval } from './pod'
-
 export const buildDetailKey = (name: string, isAdmin: boolean, account?: string) =>
   [
     'imagepack',
@@ -39,7 +37,7 @@ export const queryBuildDetail = (name: string, isAdmin: boolean, account?: strin
   queryOptions({
     queryKey: buildDetailKey(name, isAdmin, account),
     queryFn: async ({ signal }) => {
-      if (isAdmin) return apiAdminGetKaniko(name, signal)
+      if (isAdmin) return apiAdminGetKaniko(name)
 
       const store = getDefaultStore()
       const context = store.get(atomUserContext)
@@ -54,13 +52,6 @@ export const queryBuildDetail = (name: string, isAdmin: boolean, account?: strin
     enabled: !!name && (isAdmin || !!account),
     retry: false,
     staleTime: 0,
-    refetchInterval: (query) => {
-      const build = query.state.data?.data
-      if (!build?.canViewBuildLogs || (build.status !== 'Pending' && build.status !== 'Running')) {
-        return false
-      }
-      return podReadPollInterval(query.state)
-    },
   })
 
 export const queryBaseImages = (type: JobType = JobType.Jupyter) => {

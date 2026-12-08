@@ -34,7 +34,7 @@ func (mgr *APIServerMgr) preparePodLog(c *gin.Context, stream bool) (*rest.Reque
 	if err := c.ShouldBindQuery(&params); err != nil {
 		return nil, bizerr.BadRequest.ParameterError.Wrap(err, "Provide valid log options and a nonnegative tailLines count")
 	}
-	pod, err := readAuthorizedPod(c, mgr.client, mgr.kubeClient, uri.Namespace, uri.PodName, false)
+	pod, err := mgr.readPodForLogs(c, uri.Namespace, uri.PodName)
 	if err != nil {
 		return nil, err
 	}

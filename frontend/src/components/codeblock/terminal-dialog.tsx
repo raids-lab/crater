@@ -28,8 +28,11 @@ import { openTerminalWebSocket } from '@/services/terminal-session'
 
 import { configAPIBaseAtom } from '@/utils/store/config'
 
-import { PodContainerDialog, PodContainerDialogProps } from './pod-container-dialog'
-import type { PodContainerActionProps } from './pod-container-panel'
+import {
+  type PodContainerActionProps,
+  PodContainerDialog,
+  type PodContainerDialogProps,
+} from './pod-container-dialog'
 
 // 发送终端大小变更消息
 function sendTerminalResize(websocket: WebSocket, cols: number, rows: number) {

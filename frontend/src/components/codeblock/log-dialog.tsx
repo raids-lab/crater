@@ -47,8 +47,11 @@ import {
 
 import TooltipButton from '../button/tooltip-button'
 import { ButtonGroup } from '../ui-custom/button-group'
-import { PodContainerDialog, type PodContainerDialogProps } from './pod-container-dialog'
-import type { PodContainerActionProps } from './pod-container-panel'
+import {
+  type PodContainerActionProps,
+  PodContainerDialog,
+  type PodContainerDialogProps,
+} from './pod-container-dialog'
 
 const DEFAULT_TAIL_LINES = 500
 
@@ -235,6 +238,7 @@ function ContainerLogCard({
         ? 'jobs.logs.loading'
         : 'jobs.logs.empty'
   const showMore = !showStream && logText.split('\n').length > tailLines
+  const streamAction = t(streaming ? 'jobs.logs.stopStream' : 'jobs.logs.startStream')
 
   return (
     <Card
@@ -325,7 +329,8 @@ function ContainerLogCard({
           {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
         </TooltipButton>
         <TooltipButton
-          tooltipContent={t(streaming ? 'jobs.logs.stopStream' : 'jobs.logs.startStream')}
+          tooltipContent={streamAction}
+          aria-label={streamAction}
           disabled={!streaming && !canReadContainerLogs(selectedContainer)}
           onClick={() => (streaming ? stopStreaming() : startStreaming(timestamps))}
           variant="ghost"

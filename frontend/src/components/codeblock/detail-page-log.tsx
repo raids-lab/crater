@@ -16,7 +16,7 @@
 import type { PodNamespacedName } from '@/services/query/pod'
 
 import { LogCard } from './log-dialog'
-import { PodContainerPanel } from './pod-container-panel'
+import { PodContainerPanel } from './pod-container-dialog'
 
 export default function DetailPageLog({
   namespacedName,

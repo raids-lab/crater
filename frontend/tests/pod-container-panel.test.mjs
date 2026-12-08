@@ -131,7 +131,7 @@ test('container discovery continues polling after a failed request with no cache
   assert.equal(render().error, null)
 })
 
-test('missing containers stop polling in a finished build and recover during startup', async (t) => {
+test('missing containers stop polling when the workload is finished and recover during startup', async (t) => {
   const client = queryClient(t)
   let calls = 0
   const options = logOptions({
@@ -180,7 +180,7 @@ test('the inline log page offers manual retry before any container data has load
     options
   )
   const { PodContainerLoadState, PodContainerPanel } = load(
-    'components/codeblock/pod-container-panel.tsx',
+    'components/codeblock/pod-container-dialog.tsx',
     {
       'react/jsx-runtime': jsx,
       'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
@@ -196,7 +196,7 @@ test('the inline log page offers manual retry before any container data has load
   )
   const { default: DetailPageLog } = load('components/codeblock/detail-page-log.tsx', {
     'react/jsx-runtime': jsx,
-    './pod-container-panel': { PodContainerPanel },
+    './pod-container-dialog': { PodContainerPanel },
   })
   const render = () => {
     const panel = DetailPageLog({ namespacedName: pod })

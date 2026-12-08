@@ -20,15 +20,16 @@ import (
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/util"
+	aijob "github.com/raids-lab/crater/pkg/apis/aijob/v1alpha1"
 	"github.com/raids-lab/crater/pkg/config"
 )
 
-func TestAuthorizePodRespectsWorkloadAndOperation(t *testing.T) {
+func TestAuthorizePodReadRespectsWorkloadOwnership(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "pod-access.db")), &gorm.Config{IgnoreRelationshipsWhenMigrating: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Job{}, &model.Kaniko{}); err != nil {
+	if err := db.AutoMigrate(&model.Job{}, &model.Kaniko{}, &model.AITask{}); err != nil {
 		t.Fatal(err)
 	}
 	job := &volcano.Job{ObjectMeta: metav1.ObjectMeta{Name: "uid-job", UID: "job-uid", Namespace: "workloads"}}
@@ -61,35 +62,41 @@ func TestAuthorizePodRespectsWorkloadAndOperation(t *testing.T) {
 	legacyPod := builder.DeepCopy()
 	legacyPod.Namespace = config.GetConfig().Namespaces.Job
 	legacyPod.OwnerReferences[0] = *metav1.NewControllerRef(legacyBuild, batchv1.SchemeGroupVersion.WithKind(jobControllerKind))
+	aiJob := &aijob.AIJob{ObjectMeta: metav1.ObjectMeta{Name: "ai-job", Namespace: "workloads"}}
+	if err := db.Create(&model.AITask{JobName: aiJob.Name, Namespace: aiJob.Namespace, UserName: "ai-account"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	aiPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "ai-pod", Namespace: aiJob.Namespace,
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(aiJob, aijob.GroupVersion.WithKind(aijob.AIJobKind))},
+	}}
 	for _, tc := range []struct {
-		name     string
-		pod      *v1.Pod
-		user     uint
-		account  uint
-		admin    bool
-		terminal bool
-		allow    bool
+		name        string
+		pod         *v1.Pod
+		user        uint
+		account     uint
+		accountName string
+		admin       bool
+		allow       bool
 	}{
-		{"owner logs", running, 1, 4, false, false, true},
-		{"owner terminal", running, 1, 4, false, true, true},
-		{"other account", running, 1, 5, false, false, false},
-		{"account colleague", running, 2, 4, false, false, false},
-		{"admin terminal", running, 2, 5, true, true, true},
-		{"same workload name with stale UID", stale, 1, 4, false, false, false},
-		{"builder logs", builder, 1, 5, false, false, true},
-		{"builder terminal", builder, 1, 5, false, true, false},
-		{"admin cannot use Terminal on a build", builder, 2, 5, true, true, false},
-		{"another user's build", builder, 2, 4, false, false, false},
-		{"wrong build namespace", otherNamespace, 1, 4, false, false, false},
-		{"legacy image build in the configured namespace", legacyPod, 1, 4, false, false, true},
-		{"admin node inspection", &v1.Pod{}, 2, 5, true, false, true},
+		{name: "owner logs", pod: running, user: 1, account: 4, allow: true},
+		{name: "other account", pod: running, user: 1, account: 5},
+		{name: "account colleague", pod: running, user: 2, account: 4},
+		{name: "same workload name with stale UID", pod: stale, user: 1, account: 4},
+		{name: "builder logs", pod: builder, user: 1, allow: true},
+		{name: "another user's build", pod: builder, user: 2},
+		{name: "wrong build namespace", pod: otherNamespace, user: 1},
+		{name: "legacy image build in the configured namespace", pod: legacyPod, user: 1, allow: true},
+		{name: "AI job logs in the current account", pod: aiPod, accountName: "ai-account", allow: true},
+		{name: "AI job logs in another account", pod: aiPod, accountName: "other-account"},
+		{name: "admin node inspection", pod: &v1.Pod{}, admin: true, allow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			token := util.JWTMessage{UserID: tc.user, AccountID: tc.account, RolePlatform: model.RoleUser}
+			token := util.JWTMessage{UserID: tc.user, AccountID: tc.account, AccountName: tc.accountName, RolePlatform: model.RoleUser}
 			if tc.admin {
 				token.RolePlatform = model.RoleAdmin
 			}
-			err := AuthorizePod(t.Context(), query.Use(db), nil, tc.pod, token, tc.terminal)
+			err := AuthorizePodRead(t.Context(), query.Use(db), nil, tc.pod, token)
 			var biz *bizerr.BizError
 			if tc.allow && err != nil || !tc.allow && (!errors.As(err, &biz) || biz.Code != bizerr.Forbidden.PermissionDenied) {
 				t.Fatalf("access error = %v, allow = %v", err, tc.allow)

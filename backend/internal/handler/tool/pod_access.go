@@ -24,15 +24,15 @@ import (
 	"github.com/raids-lab/crater/internal/util"
 )
 
-func readAuthorizedPod(
-	c *gin.Context, reader client.Reader, kube kubernetes.Interface, namespace, name string, terminal bool,
-) (*v1.Pod, error) {
+const nativeJobKind = "Job"
+
+func (mgr *APIServerMgr) readPodForLogs(c *gin.Context, namespace, name string) (*v1.Pod, error) {
 	ctx := c.Request.Context()
-	pod, err := locatePod(ctx, reader, kube, namespace, name)
+	pod, err := locatePod(ctx, mgr.client, mgr.kubeClient, namespace, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := service.AuthorizePod(ctx, query.Q, reader, pod, util.GetToken(c), terminal); err != nil {
+	if err := service.AuthorizePodRead(ctx, query.Q, mgr.client, pod, util.GetToken(c)); err != nil {
 		return nil, err
 	}
 	return pod, nil
@@ -85,7 +85,7 @@ func locateLegacyJobPod(
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		owner := metav1.GetControllerOfNoCopy(pod)
-		if owner == nil || owner.Kind != "Job" || owner.APIVersion != batchv1.SchemeGroupVersion.String() ||
+		if owner == nil || owner.Kind != nativeJobKind || owner.APIVersion != batchv1.SchemeGroupVersion.String() ||
 			owner.Name != name || pod.Namespace != namespace {
 			continue
 		}

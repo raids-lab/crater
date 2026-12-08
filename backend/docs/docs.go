@@ -9427,32 +9427,7 @@ const docTemplate = `{
                         "required": true
                     }
                 ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoPodResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
+                "responses": {}
             }
         },
         "/v1/images/quota": {
@@ -10356,9 +10331,9 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Observed containers",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodContainersResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
                     "400": {
@@ -14789,92 +14764,6 @@ const docTemplate = `{
                     }
                 }
             }
-        },
-        "/v1/websocket/namespaces/{namespace}/pods/{name}/containers/{container}/terminal": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "tags": [
-                    "Pod"
-                ],
-                "summary": "Open a terminal to an authorized job Pod",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Pod namespace",
-                        "name": "namespace",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Pod name",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Container name",
-                        "name": "container",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "101": {
-                        "description": "WebSocket upgrade",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "429": {
-                        "description": "Too Many Requests",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "503": {
-                        "description": "Service Unavailable",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "504": {
-                        "description": "Gateway Timeout",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            }
         }
     },
     "definitions": {
@@ -17905,21 +17794,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoPodResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/internal_handler_image.GetKanikoPodResponse"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse": {
             "type": "object",
             "properties": {
@@ -17959,21 +17833,6 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.personalLLMConfigResp"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodContainersResp": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/internal_handler_tool.PodContainersResp"
                 },
                 "msg": {
                     "type": "string"
@@ -22202,20 +22061,6 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_image.GetKanikoPodResponse": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string"
-                },
-                "namespace": {
-                    "type": "string"
-                },
-                "nodeName": {
-                    "type": "string"
-                }
-            }
-        },
         "internal_handler_image.GetKanikoResponse": {
             "type": "object",
             "properties": {
@@ -22596,43 +22441,6 @@ const docTemplate = `{
                 },
                 "workingDir": {
                     "type": "string"
-                }
-            }
-        },
-        "internal_handler_tool.ContainerStatus": {
-            "type": "object",
-            "properties": {
-                "image": {
-                    "type": "string"
-                },
-                "isInitContainer": {
-                    "type": "boolean"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "node": {
-                    "type": "string"
-                },
-                "resources": {
-                    "$ref": "#/definitions/v1.ResourceList"
-                },
-                "restartCount": {
-                    "type": "integer"
-                },
-                "state": {
-                    "$ref": "#/definitions/v1.ContainerState"
-                }
-            }
-        },
-        "internal_handler_tool.PodContainersResp": {
-            "type": "object",
-            "properties": {
-                "containers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/internal_handler_tool.ContainerStatus"
-                    }
                 }
             }
         },
@@ -23461,44 +23269,6 @@ const docTemplate = `{
                 }
             }
         },
-        "v1.ContainerState": {
-            "type": "object",
-            "properties": {
-                "running": {
-                    "description": "Details about a running container\n+optional",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/v1.ContainerStateRunning"
-                        }
-                    ]
-                },
-                "terminated": {
-                    "description": "Details about a terminated container\n+optional",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/v1.ContainerStateTerminated"
-                        }
-                    ]
-                },
-                "waiting": {
-                    "description": "Details about a waiting container\n+optional",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/v1.ContainerStateWaiting"
-                        }
-                    ]
-                }
-            }
-        },
-        "v1.ContainerStateRunning": {
-            "type": "object",
-            "properties": {
-                "startedAt": {
-                    "description": "Time at which the container was last (re-)started\n+optional",
-                    "type": "string"
-                }
-            }
-        },
         "v1.ContainerStateTerminated": {
             "type": "object",
             "properties": {
@@ -23528,19 +23298,6 @@ const docTemplate = `{
                 },
                 "startedAt": {
                     "description": "Time at which previous execution of the container started\n+optional",
-                    "type": "string"
-                }
-            }
-        },
-        "v1.ContainerStateWaiting": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "description": "Message regarding why the container is not yet running.\n+optional",
-                    "type": "string"
-                },
-                "reason": {
-                    "description": "(brief) reason the container is not yet running.\n+optional",
                     "type": "string"
                 }
             }

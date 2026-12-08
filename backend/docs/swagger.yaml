@@ -2099,16 +2099,6 @@ definitions:
       msg:
         type: string
     type: object
-  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoPodResponse:
-    properties:
-      code:
-        description: 依然保持 int (ErrorCode) 类型
-        type: integer
-      data:
-        $ref: '#/definitions/internal_handler_image.GetKanikoPodResponse'
-      msg:
-        type: string
-    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse:
     properties:
       code:
@@ -2136,16 +2126,6 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.personalLLMConfigResp'
-      msg:
-        type: string
-    type: object
-  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodContainersResp:
-    properties:
-      code:
-        description: 依然保持 int (ErrorCode) 类型
-        type: integer
-      data:
-        $ref: '#/definitions/internal_handler_tool.PodContainersResp'
       msg:
         type: string
     type: object
@@ -4965,15 +4945,6 @@ definitions:
     required:
     - idList
     type: object
-  internal_handler_image.GetKanikoPodResponse:
-    properties:
-      name:
-        type: string
-      namespace:
-        type: string
-      nodeName:
-        type: string
-    type: object
   internal_handler_image.GetKanikoResponse:
     properties:
       ID:
@@ -5228,30 +5199,6 @@ definitions:
     - image
     - name
     - workingDir
-    type: object
-  internal_handler_tool.ContainerStatus:
-    properties:
-      image:
-        type: string
-      isInitContainer:
-        type: boolean
-      name:
-        type: string
-      node:
-        type: string
-      resources:
-        $ref: '#/definitions/v1.ResourceList'
-      restartCount:
-        type: integer
-      state:
-        $ref: '#/definitions/v1.ContainerState'
-    type: object
-  internal_handler_tool.PodContainersResp:
-    properties:
-      containers:
-        items:
-          $ref: '#/definitions/internal_handler_tool.ContainerStatus'
-        type: array
     type: object
   internal_handler_tool.PodIngress:
     properties:
@@ -5861,35 +5808,6 @@ definitions:
           +optional
         type: boolean
     type: object
-  v1.ContainerState:
-    properties:
-      running:
-        allOf:
-        - $ref: '#/definitions/v1.ContainerStateRunning'
-        description: |-
-          Details about a running container
-          +optional
-      terminated:
-        allOf:
-        - $ref: '#/definitions/v1.ContainerStateTerminated'
-        description: |-
-          Details about a terminated container
-          +optional
-      waiting:
-        allOf:
-        - $ref: '#/definitions/v1.ContainerStateWaiting'
-        description: |-
-          Details about a waiting container
-          +optional
-    type: object
-  v1.ContainerStateRunning:
-    properties:
-      startedAt:
-        description: |-
-          Time at which the container was last (re-)started
-          +optional
-        type: string
-    type: object
   v1.ContainerStateTerminated:
     properties:
       containerID:
@@ -5923,19 +5841,6 @@ definitions:
       startedAt:
         description: |-
           Time at which previous execution of the container started
-          +optional
-        type: string
-    type: object
-  v1.ContainerStateWaiting:
-    properties:
-      message:
-        description: |-
-          Message regarding why the container is not yet running.
-          +optional
-        type: string
-      reason:
-        description: |-
-          (brief) reason the container is not yet running.
           +optional
         type: string
     type: object
@@ -12520,23 +12425,7 @@ paths:
         type: integer
       produces:
       - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoPodResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      responses: {}
       security:
       - Bearer: []
       summary: 获取镜像构建Pod名称
@@ -13110,9 +12999,9 @@ paths:
       - application/json
       responses:
         "200":
-          description: OK
+          description: Observed containers
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodContainersResp'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "400":
           description: Bad Request
           schema:
@@ -16028,62 +15917,6 @@ paths:
       summary: Create a WebIDE job
       tags:
       - VolcanoJob
-  /v1/websocket/namespaces/{namespace}/pods/{name}/containers/{container}/terminal:
-    get:
-      parameters:
-      - description: Pod namespace
-        in: path
-        name: namespace
-        required: true
-        type: string
-      - description: Pod name
-        in: path
-        name: name
-        required: true
-        type: string
-      - description: Container name
-        in: path
-        name: container
-        required: true
-        type: string
-      responses:
-        "101":
-          description: WebSocket upgrade
-          schema:
-            type: string
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "429":
-          description: Too Many Requests
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "503":
-          description: Service Unavailable
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-        "504":
-          description: Gateway Timeout
-          schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
-      security:
-      - Bearer: []
-      summary: Open a terminal to an authorized job Pod
-      tags:
-      - Pod
 securityDefinitions:
   Bearer:
     description: 访问 /login 并获取 TOKEN 后，填入 'Bearer ${TOKEN}' 以访问受保护的接口

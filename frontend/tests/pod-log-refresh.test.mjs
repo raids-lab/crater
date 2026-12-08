@@ -228,24 +228,22 @@ test('manual log refresh rechecks the container before enabling a log request', 
   assert.deepEqual(requests, ['containers', 'logs'])
 })
 
-for (const owner of ['job', 'Pod', 'image build']) {
-  test(`${owner} completion triggers one final read even with a running container cache`, async (t) => {
-    const { log, requests, logParams, setLogs, setContainer, finishWorkload, refreshContainers } =
-      logHarness(t)
-    setLogs('aW5pdGlhbA==')
-    await setImmediate()
-    setLogs('ZmluYWw=')
-    finishWorkload()
-    await setImmediate()
-    assert.equal(log.getCurrentResult().data, 'ZmluYWw=')
-    assert.deepEqual(requests, ['logs', 'containers', 'logs'])
-    assert.equal(logParams.at(-1).previous, false)
-    setContainer(terminated)
-    await refreshContainers()
-    await advance(t, 3)
-    assert.equal(requests.filter((name) => name === 'logs').length, 2)
-  })
-}
+test('job or Pod completion triggers one final read even with a running container cache', async (t) => {
+  const { log, requests, logParams, setLogs, setContainer, finishWorkload, refreshContainers } =
+    logHarness(t)
+  setLogs('aW5pdGlhbA==')
+  await setImmediate()
+  setLogs('ZmluYWw=')
+  finishWorkload()
+  await setImmediate()
+  assert.equal(log.getCurrentResult().data, 'ZmluYWw=')
+  assert.deepEqual(requests, ['logs', 'containers', 'logs'])
+  assert.equal(logParams.at(-1).previous, false)
+  setContainer(terminated)
+  await refreshContainers()
+  await advance(t, 3)
+  assert.equal(requests.filter((name) => name === 'logs').length, 2)
+})
 
 test('empty final output and final errors keep the last log content', async (t) => {
   const { log, requests, setLogs, finishWorkload } = logHarness(t)

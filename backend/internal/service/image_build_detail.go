@@ -23,7 +23,6 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
-	"github.com/raids-lab/crater/pkg/config"
 )
 
 type ImageBuildDetailService struct {
@@ -47,7 +46,7 @@ func (s *ImageBuildDetailService) Get(
 		}
 		return nil, false, bizerr.Internal.DatabaseError.Wrap(err, "Unable to read image build")
 	}
-	if canManageImageBuild(build, userID, admin) {
+	if admin || build.UserID == userID {
 		return build, true, nil
 	}
 	i := s.q.Image
@@ -82,25 +81,4 @@ func (s *ImageBuildDetailService) Get(
 		return build, false, nil
 	}
 	return nil, false, bizerr.Forbidden.PermissionDenied.New("You do not have permission to view this image build")
-}
-
-// AuthorizeLogs keeps image sharing separate from access to the build Pod.
-func (s *ImageBuildDetailService) AuthorizeLogs(ctx context.Context, name, namespace string, userID uint) error {
-	k := s.q.Kaniko
-	build, err := k.WithContext(ctx).Select(k.UserID, k.NameSpace).Where(k.ImagePackName.Eq(name)).First()
-	if err != nil {
-		return podOwnerLookupError(err)
-	}
-	buildNamespace := build.NameSpace
-	if buildNamespace == "" {
-		buildNamespace = config.GetConfig().Namespaces.Job
-	}
-	if buildNamespace != namespace || !canManageImageBuild(build, userID, false) {
-		return podAccessDenied()
-	}
-	return nil
-}
-
-func canManageImageBuild(build *model.Kaniko, userID uint, admin bool) bool {
-	return admin || build.UserID == userID
 }
