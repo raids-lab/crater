@@ -17,22 +17,34 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ContainerInfo } from '@/services/api/tool'
+import { canRetryPodRead } from '@/services/query/pod'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import { podContainersQueryOptions } from './pod-log-query'
 
-function findSelectedContainer(containers: ContainerInfo[] | undefined, name?: string) {
+function findSelectedContainer(
+  containers: ContainerInfo[] | undefined,
+  name: string | undefined,
+  allowInitFallback: boolean
+) {
   return (
     containers?.find((container) => container.name === name) ??
-    containers?.find((container) => container.name && !container.isInitContainer)
+    containers?.find((container) => container.name && !container.isInitContainer) ??
+    (allowInitFallback ? containers?.find((container) => container.name) : undefined)
   )
 }
 
 export function usePodContainerSelection(
   namespace?: string,
   podName?: string,
-  pollUntilReady = true
+  {
+    watchStartup = true,
+    allowInitFallback = true,
+  }: {
+    watchStartup?: boolean
+    allowInitFallback?: boolean
+  } = {}
 ) {
   const [selection, setSelection] = useState<{
     namespace?: string
@@ -46,7 +58,7 @@ export function usePodContainerSelection(
 
   const {
     data: containers,
-    isError,
+    error,
     isFetching,
     refetch,
   } = useQuery({
@@ -54,18 +66,27 @@ export function usePodContainerSelection(
     select: (response) => response.data.containers.filter((container) => container.name),
     enabled: !!namespace && !!podName,
     refetchInterval: (query) => {
-      const container = findSelectedContainer(query.state.data?.data.containers, name)
-      if (!pollUntilReady || container?.state.terminated) return false
-      return !container?.state.running || query.state.status === 'error' ? REFETCH_INTERVAL : false
+      if (!watchStartup) return false
+      if (query.state.status === 'error') {
+        return canRetryPodRead(query.state.error) ? REFETCH_INTERVAL : false
+      }
+      // Even a completed Init Container needs discovery to continue until an app container appears.
+      const container = findSelectedContainer(query.state.data?.data.containers, name, false)
+      const appContainer = container?.isInitContainer
+        ? findSelectedContainer(query.state.data?.data.containers, undefined, false)
+        : container
+      return appContainer?.state.running || appContainer?.state.terminated
+        ? false
+        : REFETCH_INTERVAL
     },
   })
 
   return {
     containers,
-    isError,
+    error,
     isFetching,
     refetch,
-    selectedContainer: findSelectedContainer(containers, name),
+    selectedContainer: findSelectedContainer(containers, name, allowInitFallback),
     setSelectedContainer: (container: ContainerInfo) =>
       setSelection({ namespace, podName, name: container.name }),
   }

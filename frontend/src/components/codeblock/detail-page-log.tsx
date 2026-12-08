@@ -28,31 +28,38 @@ export default function DetailPageLog({
   namespacedName,
   children,
   appendInfos,
+  watchStartup = true,
 }: {
   namespacedName?: PodNamespacedName
   children?: React.ReactNode
+  watchStartup?: boolean
   appendInfos?: {
     title: string
     content: React.ReactNode
   }[]
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
-    usePodContainerSelection(namespace, podName)
+  const { containers, selectedContainer, setSelectedContainer, error, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName, { watchStartup })
 
   return (
     <>
       {!containers || !selectedContainer ? (
         <PodContainerLoadState
           className="h-[calc(100vh_-_300px)]"
-          isError={isError}
+          error={error}
           isFetching={isFetching}
           onRefresh={namespace && podName ? () => void refetch() : undefined}
         />
       ) : (
         <div className="grid h-[calc(100vh_-_300px)] w-full gap-6 md:grid-cols-3 xl:grid-cols-4">
           {namespacedName && selectedContainer && (
-            <LogCard namespacedName={namespacedName} selectedContainer={selectedContainer} />
+            <LogCard
+              namespacedName={namespacedName}
+              selectedContainer={selectedContainer}
+              watchStartup={watchStartup}
+              containerError={error}
+            />
           )}
           <div className="space-y-4">
             {children ?? (

@@ -275,6 +275,7 @@ function RegistryInfo({
                 namespace: kanikoInfo?.podNameSpace ?? '',
                 name: kanikoInfo?.podName ?? '',
               }}
+              watchStartup={shouldShowCancel}
               appendInfos={[
                 {
                   title: '节点',

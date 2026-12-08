@@ -11,6 +11,10 @@ import {
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
+import { canRetryPodRead } from './pod'
+
+const RUNNING_POD_REFRESH_INTERVAL = 3 * REFETCH_INTERVAL
+
 export const queryJupyterToken = (name: string) =>
   queryOptions({
     queryKey: ['ingress', 'jupyter', name],
@@ -43,19 +47,26 @@ export function queryJobPods(jobName: string, status: JobStatus) {
   return queryOptions({
     // An in-flight startup request can finish with an older snapshot than the terminal job status.
     queryKey: terminal ? ([...key, 'terminal'] as const) : key,
-    queryFn: ({ queryKey: [, , name], signal }) => apiJobGetPods(name, signal),
+    queryFn: ({ queryKey: [, , name], signal }) => apiJobGetPods(name, signal, 'caller'),
     select: (response) => [...response.data].sort((a, b) => a.name.localeCompare(b.name)),
     enabled: !!jobName,
+    retry: false,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === jobName ? previous : undefined,
     refetchInterval: (query) => {
       if (!watchStartup) return false
+      if (query.state.status === 'error' && !canRetryPodRead(query.state.error)) return false
+
       const pods = query.state.data?.data
-      return query.state.status === 'error' ||
-        !pods?.length ||
-        pods.some((pod) => !pod.phase || pod.phase === 'Pending')
-        ? REFETCH_INTERVAL
-        : false
+      // An observed running Pod does not tell us whether all replicas have been created.
+      if (
+        status === JobStatus.Running &&
+        pods?.length &&
+        pods.every((pod) => pod.phase && pod.phase !== 'Pending')
+      ) {
+        return RUNNING_POD_REFRESH_INTERVAL
+      }
+      return REFETCH_INTERVAL
     },
   })
 }

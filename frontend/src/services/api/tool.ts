@@ -16,7 +16,7 @@
 import { Event as KubernetesEvent } from 'kubernetes-types/core/v1'
 import { ContainerState, ContainerStateTerminated } from 'kubernetes-types/core/v1'
 
-import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { type ApiErrorHandling, apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 
 import { IResponse } from '../types'
 
@@ -39,9 +39,8 @@ export interface ContainerStatusResponse {
 export const apiGetPodContainers = (namespace?: string, podName?: string, signal?: AbortSignal) =>
   apiV1Get<IResponse<ContainerStatusResponse>>(
     `namespaces/${namespace}/pods/${podName}/containers`,
-    {
-      signal,
-    }
+    { signal },
+    'caller'
   )
 
 export const apiGetPodEvents = (namespace?: string, podName?: string) =>
@@ -59,14 +58,16 @@ export const apiGetPodContainerLog = (
   podName?: string,
   containerName?: string,
   query?: PodContainerLogQueryReq,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  errorHandling?: ApiErrorHandling
 ) => {
   return apiV1Get<IResponse<string>>(
     `namespaces/${namespace}/pods/${podName}/containers/${containerName}/log`,
     {
       searchParams: { ...query },
       signal,
-    }
+    },
+    errorHandling
   )
 }
 

@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/select'
 
 import { ContainerInfo } from '@/services/api/tool'
+import { getApiErrorData } from '@/services/client'
 
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
@@ -54,6 +55,13 @@ export type NamespacedName = PodNamespacedName | undefined
 export interface PodContainerDialogProps {
   namespacedName: NamespacedName
   setNamespacedName: (namespacedName: NamespacedName) => void
+}
+
+export interface PodContainerActionProps {
+  namespacedName: PodNamespacedName
+  selectedContainer: ContainerInfo
+  watchStartup?: boolean
+  containerError?: Error | null
 }
 
 export interface PodIngressDialogProps {
@@ -232,28 +240,30 @@ export const TableCellForm = ({
 
 export function PodContainerLoadState({
   className,
-  isError,
+  error,
   isFetching,
   onRefresh,
 }: {
   className?: string
-  isError: boolean
+  error: Error | null
   isFetching: boolean
   onRefresh?: () => void
 }) {
   const { t } = useTranslation()
+  const errorMessage = getApiErrorData(error)?.msg
   return (
     <div className={cn('flex w-full flex-col items-center justify-center gap-3', className)}>
-      {isError ? (
+      {error ? (
         <p role="alert" className="text-muted-foreground text-sm">
           {t('jobs.logs.containerLoadError')}
+          {errorMessage && <span className="block">{errorMessage}</span>}
         </p>
       ) : (
         <LoadingCircleIcon />
       )}
       {onRefresh && (
         <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={onRefresh}>
-          {t(isError ? 'dataList.retry' : 'jobs.logs.refreshContainers')}
+          {t(error ? 'dataList.retry' : 'jobs.logs.refreshContainers')}
         </Button>
       )}
     </div>
@@ -263,25 +273,24 @@ export function PodContainerLoadState({
 function Content({
   namespacedName,
   ActionComponent,
-  pollUntilReady,
+  watchStartup,
+  allowInitFallback,
 }: {
   namespacedName?: PodNamespacedName
-  pollUntilReady: boolean
-  ActionComponent: React.ComponentType<{
-    namespacedName: PodNamespacedName
-    selectedContainer: ContainerInfo
-  }>
+  watchStartup: boolean
+  allowInitFallback: boolean
+  ActionComponent: React.ComponentType<PodContainerActionProps>
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const { containers, selectedContainer, setSelectedContainer, isError, isFetching, refetch } =
-    usePodContainerSelection(namespace, podName, pollUntilReady)
+  const { containers, selectedContainer, setSelectedContainer, error, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName, { watchStartup, allowInitFallback })
 
   return (
     <>
       {!containers || !selectedContainer ? (
         <PodContainerLoadState
           className="h-[calc(100vh_-190px)]"
-          isError={isError}
+          error={error}
           isFetching={isFetching}
           onRefresh={namespace && podName ? () => void refetch() : undefined}
         />
@@ -291,6 +300,8 @@ function Content({
             <ActionComponent
               namespacedName={namespacedName}
               selectedContainer={selectedContainer}
+              watchStartup={watchStartup}
+              containerError={error}
             />
           )}
           <div className="space-y-4">
@@ -322,12 +333,11 @@ export function PodContainerDialog({
   setNamespacedName,
   ActionComponent,
   type,
+  watchStartup = true,
 }: PodContainerDialogProps & {
-  ActionComponent: React.ComponentType<{
-    namespacedName: PodNamespacedName
-    selectedContainer: ContainerInfo
-  }>
+  ActionComponent: React.ComponentType<PodContainerActionProps>
   type: 'shell' | 'log'
+  watchStartup?: boolean
 }) {
   const [isOpen, setIsOpen] = useNamespacedState(namespacedName, setNamespacedName)
 
@@ -359,7 +369,8 @@ export function PodContainerDialog({
         <Content
           namespacedName={namespacedName}
           ActionComponent={ActionComponent}
-          pollUntilReady={type === 'log'}
+          watchStartup={type === 'log' && watchStartup}
+          allowInitFallback={type === 'log'}
         />
       </DialogContent>
     </Dialog>

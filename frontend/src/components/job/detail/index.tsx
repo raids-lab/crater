@@ -452,7 +452,14 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
           key: 'base',
           icon: LayoutGridIcon,
           label: '基本信息',
-          children: <PodTable query={podQuery} userName={data.username} jobType={data.jobType} />,
+          children: (
+            <PodTable
+              query={podQuery}
+              userName={data.username}
+              jobType={data.jobType}
+              watchStartup={jobStatus === JobStatus.NotStarted || jobStatus === JobStatus.Running}
+            />
+          ),
           scrollable: true,
           hidden: jobStatus === JobStatus.MetadataOnly || isCompletedOver3Days,
         },

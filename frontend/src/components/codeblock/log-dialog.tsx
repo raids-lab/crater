@@ -33,8 +33,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 
-import { ContainerInfo, apiGetPodContainerLog } from '@/services/api/tool'
-import { apiClient } from '@/services/client'
+import { apiGetPodContainerLog } from '@/services/api/tool'
+import { apiClient, getApiErrorData } from '@/services/client'
 
 import { logger } from '@/utils/loglevel'
 
@@ -42,11 +42,16 @@ import TooltipButton from '../button/tooltip-button'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
 import { ButtonGroup } from '../ui-custom/button-group'
 import {
+  type PodContainerActionProps,
   PodContainerDialog,
   PodContainerDialogProps,
-  PodNamespacedName,
 } from './pod-container-dialog'
-import { podContainersQueryOptions, podLogQueryKey, podLogQueryOptions } from './pod-log-query'
+import {
+  canReadContainerLogs,
+  podContainersQueryOptions,
+  podLogQueryKey,
+  podLogQueryOptions,
+} from './pod-log-query'
 
 const DEFAULT_TAIL_LINES = 500
 
@@ -69,13 +74,22 @@ const decodeBase64ToUtf8 = (base64: string): string => {
   }
 }
 
-export function LogCard({
+export function LogCard(props: PodContainerActionProps) {
+  const { namespacedName, selectedContainer } = props
+  const key = JSON.stringify([
+    namespacedName.namespace,
+    namespacedName.name,
+    selectedContainer.name,
+  ])
+  return <ContainerLogCard key={key} {...props} />
+}
+
+function ContainerLogCard({
   namespacedName,
   selectedContainer,
-}: {
-  namespacedName: PodNamespacedName
-  selectedContainer: ContainerInfo
-}) {
+  watchStartup,
+  containerError,
+}: PodContainerActionProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
@@ -97,24 +111,25 @@ export function LogCard({
   const {
     data: logText,
     isPending,
-    isError,
+    error: logError,
     refetch,
   } = useQuery({
     ...podLogQueryOptions(queryClient, namespacedName, selectedContainer, {
       tailLines,
       timestamps,
       streaming,
+      watchStartup,
     }),
     select: decodeBase64ToUtf8,
   })
 
+  const loadError = logError || containerError
+  const errorMessage = getApiErrorData(loadError)?.msg
   let emptyLogMessage = t('jobs.logs.empty')
-  if (selectedContainer.state.waiting) {
+  if (!canReadContainerLogs(selectedContainer)) {
     emptyLogMessage = t('jobs.logs.waiting')
   } else if (isPending) {
     emptyLogMessage = t('jobs.logs.loading')
-  } else if (isError) {
-    emptyLogMessage = t('jobs.logs.loadError')
   }
 
   const { mutate: downloadAllLog } = useMutation({
@@ -179,7 +194,6 @@ export function LogCard({
           DEFAULT_TAIL_LINES,
           false,
         ],
-        exact: true,
       },
       { cancelRefetch: false }
     )
@@ -215,10 +229,11 @@ export function LogCard({
       stopStreaming()
     }
 
-    try {
-      const abortController = new AbortController()
-      streamAbortController.current = abortController
+    const abortController = new AbortController()
+    streamAbortController.current = abortController
+    setStreamedLogs([])
 
+    try {
       // 构建流式日志的 URL
       const baseUrl = `v1/namespaces/${namespacedName.namespace}/pods/${namespacedName.name}/containers/${selectedContainer.name}/log/stream`
       const params = new URLSearchParams({
@@ -234,6 +249,7 @@ export function LogCard({
         signal: abortController.signal,
         timeout: false,
       })
+      abortController.signal.throwIfAborted()
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
@@ -288,7 +304,7 @@ export function LogCard({
       }
 
       // 处理最后可能剩余的数据
-      if (buffer.trim()) {
+      if (!abortController.signal.aborted && buffer.trim()) {
         try {
           const logLine = decodeBase64ToUtf8(buffer.trim())
           setStreamedLogs((prev) => [...prev, logLine])
@@ -297,14 +313,20 @@ export function LogCard({
         }
       }
     } catch (error) {
-      if (error instanceof Error && error.name !== 'AbortError') {
+      if (
+        !abortController.signal.aborted &&
+        error instanceof Error &&
+        error.name !== 'AbortError'
+      ) {
         logger.error('流式日志连接失败:', error)
         toast.error('流式日志连接已断开')
         refetch()
       }
     } finally {
-      setStreaming(false)
-      streamAbortController.current = null
+      if (streamAbortController.current === abortController) {
+        streamAbortController.current = null
+        setStreaming(false)
+      }
     }
   }
 
@@ -319,20 +341,12 @@ export function LogCard({
     setStreamingPaused(false)
   }
 
-  // 组件卸载时清理资源
   useEffect(() => {
     return () => {
-      stopStreaming()
+      streamAbortController.current?.abort()
+      streamAbortController.current = null
     }
   }, [])
-
-  // 确保流模式和普通模式切换时清理/重置
-  useEffect(() => {
-    if (streaming) {
-      // 切换到流模式时清空缓存的流日志
-      setStreamedLogs([])
-    }
-  }, [streaming])
 
   return (
     <Card
@@ -343,6 +357,12 @@ export function LogCard({
         <>
           <ScrollArea style={{ width, height }}>
             <div ref={logAreaRef}>
+              {loadError && !streaming && (
+                <p className="text-muted-foreground px-3 py-3 text-sm" role="alert">
+                  {t(logError ? 'jobs.logs.loadError' : 'jobs.logs.containerLoadError')}
+                  {errorMessage && <span className="block">{errorMessage}</span>}
+                </p>
+              )}
               {showMore && (
                 <div className="flex justify-center pt-5 select-none">
                   <Button size="sm" onClick={handleShowMore}>
@@ -355,9 +375,11 @@ export function LogCard({
                   {streaming ? streamedLogs.join('') : logText}
                 </pre>
               ) : (
-                <p className="text-muted-foreground px-3 py-3 text-sm" role="status">
-                  {emptyLogMessage}
-                </p>
+                !loadError && (
+                  <p className="text-muted-foreground px-3 py-3 text-sm" role="status">
+                    {emptyLogMessage}
+                  </p>
+                )
               )}
             </div>
             <ScrollBar orientation="horizontal" />
@@ -437,13 +459,18 @@ export function LogCard({
   )
 }
 
-export default function LogDialog({ namespacedName, setNamespacedName }: PodContainerDialogProps) {
+export default function LogDialog({
+  namespacedName,
+  setNamespacedName,
+  watchStartup,
+}: PodContainerDialogProps & { watchStartup?: boolean }) {
   return (
     <PodContainerDialog
       namespacedName={namespacedName}
       setNamespacedName={setNamespacedName}
       ActionComponent={LogCard}
       type="log"
+      watchStartup={watchStartup}
     />
   )
 }
