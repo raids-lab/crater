@@ -20750,6 +20750,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "weburl": {
+                    "description": "Set to an empty string to clear the repository URL. Omit or use null to keep it.",
                     "type": "string"
                 }
             }

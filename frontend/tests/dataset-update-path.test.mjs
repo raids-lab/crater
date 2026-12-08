@@ -2,55 +2,25 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import * as reactQuery from '@tanstack/react-query'
 import * as jotai from 'jotai'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as hookForm from 'react-hook-form'
 import * as jsx from 'react/jsx-runtime'
-import ts from 'typescript'
 import { z } from 'zod'
 
-function loadModule(file, imports) {
-  const src = new URL('../src/', import.meta.url)
-  const url = new URL(file, src)
-  const source = readFileSync(url, 'utf8')
-  const { outputText } = ts.transpileModule(source, {
-    fileName: url.pathname,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-  })
-  const exports = {}
-  new Function('exports', 'require', outputText)(exports, (name) => {
-    if (name in imports) return imports[name]
-    if (name.startsWith('.') || name.startsWith('@/')) {
-      const target = name.startsWith('@/') ? new URL(name.slice(2), src) : new URL(name, url)
-      const key = '@/' + target.pathname.slice(src.pathname.length).replace(/\.ts$/, '')
-      if (key in imports) return imports[key]
-      if (target.pathname.endsWith('.json'))
-        return { default: JSON.parse(readFileSync(target, 'utf8')) }
-      const tsFile = target.pathname.endsWith('.ts') ? target : new URL(target.href + '.ts')
-      if (existsSync(tsFile)) return loadModule(tsFile, imports)
-    }
-    return {}
-  })
-  return exports
-}
+import { datasetFieldsSchema } from '../src/components/file/dataset-form-schema.ts'
+import { compileComponent, findElement } from './component-fixtures.mjs'
 
-function findElement(node, match) {
-  if (!node?.props) return
-  if (match(node)) return node
-  for (const child of [node.props.children].flat()) {
-    const result = findElement(child, match)
-    if (result) return result
-  }
-}
+const loadModule = (file, imports) =>
+  compileComponent(file, { loadLocalDependencies: true })(imports)
 
 function mountDatasetEditor(t, detail) {
   const records = () => ({ data: [detail] })
   const queryClient = {
     ensureQueryData: async () => records(),
-    getQueryState: () => ({ fetchStatus: 'idle' }),
+    getQueryCache: () => ({ find: () => ({}) }),
   }
   const router = {
     useRouter: () => ({}),
@@ -99,20 +69,47 @@ function mountDatasetEditor(t, detail) {
     controls.picker = props
     return null
   }
+  function Input(props) {
+    controls.weburl = props
+    return null
+  }
   function FormField(props) {
     return jsx.jsx(hookForm.Controller, {
       ...props,
-      render: (state) => findElement(props.render(state), ({ type }) => type === FileSelectDialog),
+      render: (state) =>
+        findElement(props.render(state), ({ type }) => type === FileSelectDialog || type === Input),
     })
   }
-  function Form({ children }) {
+  const { DatasetFormFields } = loadModule('components/file/dataset-form-fields.tsx', {
+    ...common,
+    'react-hook-form': hookForm,
+    '@/components/ui/form': { FormField },
+    '@/components/ui/input': { Input },
+    './file-select-dialog': { FileSelectDialog },
+  })
+  function TestedFields(props) {
+    const fields = DatasetFormFields(props)
+    return jsx.jsxs(jsx.Fragment, {
+      children: ['url', 'weburl'].map((name) =>
+        React.cloneElement(
+          findElement(fields, (node) => node.props.name === name),
+          { key: name }
+        )
+      ),
+    })
+  }
+  function Form({ children, ...methods }) {
     if (children.props.hidden) return null
     controls.submit = children.props.onSubmit
     controls.cancel = findElement(
       children,
       ({ type, props }) => type === Button && props.children === 'common.cancel'
     ).props.onClick
-    return findElement(children, ({ type, props }) => type === FormField && props.name === 'url')
+    const fields = findElement(children, ({ type }) => type === DatasetFormFields)
+    return jsx.jsx(hookForm.FormProvider, {
+      ...methods,
+      children: jsx.jsx(TestedFields, fields.props),
+    })
   }
   const writes = []
   const { DatasetUpdateForm } = loadModule('components/file/data-update-form.tsx', {
@@ -121,14 +118,9 @@ function mountDatasetEditor(t, detail) {
     '@hookform/resolvers/zod': { zodResolver },
     '@/components/ui/button': { Button },
     '@/components/ui/dialog': { Dialog, DialogContent },
-    '@/components/ui/form': { Form, FormField },
-    '@/components/file/file-select-dialog': { FileSelectDialog },
-    '@/components/file/data-create-form': loadModule('components/file/data-create-form.tsx', {
-      ...common,
-      '@/components/agent/use-agent-form-capability': {
-        defineAgentFormFields: () => (fields) => fields,
-      },
-    }),
+    '@/components/ui/form': { Form },
+    '@/components/file/dataset-form-fields': { DatasetFormFields },
+    '@/components/file/dataset-form-schema': { datasetFieldsSchema },
     '@/services/api/dataset': {
       apiDatasetUpdate: (request) => writes.push(JSON.parse(JSON.stringify(request))),
     },
@@ -199,18 +191,15 @@ test('only a path confirmed in the current edit is submitted', async (t) => {
     url: 'user/alice/demo',
     type: 'dataset',
     userInfo: { username: 'alice' },
-    extra: { editable: false },
+    extra: { editable: false, weburl: 'https://example.com/repository' },
   }
   const { controls, writes, loadRoute } = mountDatasetEditor(t, detail)
   const metadataUpdate = {
-    datasetId: detail.id,
+    datasetID: detail.id,
     name: detail.name,
     describe: detail.describe,
-    type: 'dataset',
     tags: [],
-    weburl: '',
-    ispublic: true,
-    editable: false,
+    weburl: detail.extra.weburl,
   }
   const submit = async (expected = metadataUpdate) => {
     const previousCount = writes.length
@@ -247,5 +236,7 @@ test('only a path confirmed in the current edit is submitted', async (t) => {
 
   await open()
   assert.equal(controls.picker.value, 'moved-elsewhere')
-  await submit()
+  assert.equal(controls.weburl.value, detail.extra.weburl)
+  await React.act(() => controls.weburl.onChange({ target: { value: '' } }))
+  await submit({ ...metadataUpdate, weburl: '' })
 })

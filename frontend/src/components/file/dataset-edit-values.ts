@@ -1,55 +1,44 @@
-import {
-  type QueryState,
-  type RefetchOptions,
-  isCancelledError,
-  onlineManager,
-} from '@tanstack/react-query'
+import { type RefetchOptions, isCancelledError, onlineManager } from '@tanstack/react-query'
 
 import type { IDataset } from '@/services/api/dataset'
 
-import type { DataFormSchema } from './data-create-form'
+import type { DatasetFieldsValues } from './dataset-form-schema'
 
 type DatasetDetailResult = { data?: IDataset[] }
-type GetDetailState = () => QueryState<DatasetDetailResult> | undefined
+type GetDetailQuery = () =>
+  | { readonly promise: Promise<DatasetDetailResult> | undefined }
+  | undefined
 
 async function readCurrentDetail(
   refetch: (options: RefetchOptions) => Promise<DatasetDetailResult>,
-  getState?: GetDetailState
-): Promise<DatasetDetailResult | undefined> {
-  let cancelRefetch = true
+  getQuery?: GetDetailQuery
+): Promise<IDataset | undefined> {
+  if (getQuery && !getQuery()) return
+
+  let response = refetch({ cancelRefetch: true, throwOnError: true })
+  let request = getQuery?.()?.promise
   for (;;) {
-    const before = getState?.()
-    if (getState && !before) return
     try {
-      const result = await refetch({ cancelRefetch, throwOnError: true })
-      if (!getState || getState()) return result
-      return
+      const { data } = await response
+      return !getQuery || getQuery() ? data?.[0] : undefined
     } catch (error) {
-      const current = getState?.()
-      if (getState && !current) return
+      const currentQuery = getQuery?.()
+      if (getQuery && !currentQuery) return
       if (!isCancelledError(error)) throw error
-      if (!before || !current) return
-      if (current.fetchStatus !== 'idle') {
-        // The save started a fresh read. Join it without cancelling it again.
-        cancelRefetch = false
-        continue
-      }
-      // A replacement can settle before cancellation reaches this editor. Only use
-      // a newer result so cancelling without a replacement never opens stale data.
-      if (current.error && current.errorUpdateCount > before.errorUpdateCount) {
-        throw current.error
-      }
-      if (current.dataUpdateCount > before.dataUpdateCount) return current.data
-      return
+
+      // A save can replace this read. Await its actual query promise, even if it already settled.
+      const replacement = currentQuery?.promise
+      if (!replacement || replacement === request) return
+      request = replacement
+      response = replacement
     }
   }
 }
 
 export async function loadDatasetEditValues(
   refetch: (options: RefetchOptions) => Promise<DatasetDetailResult>,
-  type: IDataset['type'],
-  getState?: GetDetailState
-): Promise<DataFormSchema | undefined> {
+  getQuery?: GetDetailQuery
+): Promise<DatasetFieldsValues | undefined> {
   if (!onlineManager.isOnline()) return
 
   let unsubscribe: (() => void) | undefined
@@ -58,25 +47,21 @@ export async function loadDatasetEditValues(
       if (!online) resolve(undefined)
     })
   })
-  let result: DatasetDetailResult | undefined
+  let dataset: IDataset | undefined
   try {
     // End this attempt if the connection drops. The shared detail query can resume on reconnect.
     // The update endpoint writes the whole form, including fields the user did not touch.
-    result = await Promise.race([disconnected, readCurrentDetail(refetch, getState)])
+    dataset = await Promise.race([disconnected, readCurrentDetail(refetch, getQuery)])
   } finally {
     unsubscribe?.()
   }
-  const dataset = result?.data?.[0]
   if (!dataset) return
 
   return {
     datasetName: dataset.name ?? '',
     describe: dataset.describe ?? '',
     url: dataset.url ?? '',
-    type,
     tags: Array.isArray(dataset.extra.tag) ? dataset.extra.tag.map((value) => ({ value })) : [],
     weburl: dataset.extra.weburl ?? '',
-    ispublic: true,
-    readOnly: !dataset.extra.editable,
   }
 }

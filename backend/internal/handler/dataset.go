@@ -874,7 +874,8 @@ type UpdateDatasetreq struct {
 	Name      string   `json:"name" binding:"required"`
 	Describe  string   `json:"describe" binding:"required"`
 	Tags      []string `json:"tags"`
-	WebURL    string   `json:"weburl"`
+	// Set to an empty string to clear the repository URL. Omit or use null to keep it.
+	WebURL *string `json:"weburl,omitempty"`
 	// Set this field to change the registered path within the caller's logical storage space.
 	SelectedURL *string `json:"selectedUrl,omitempty"`
 	// Deprecated: accepted and ignored. Use selectedUrl to change the storage path.
@@ -966,8 +967,8 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 			tempExtra.Tags = append(tempExtra.Tags, tag)
 		}
 	}
-	if req.WebURL != "" {
-		tempExtra.WebURL = &req.WebURL
+	if req.WebURL != nil {
+		tempExtra.WebURL = req.WebURL
 	}
 	changes := map[string]any{
 		"name":     req.Name,

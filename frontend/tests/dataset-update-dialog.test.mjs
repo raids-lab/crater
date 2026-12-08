@@ -1,48 +1,35 @@
-import { MutationObserver, QueryClient, QueryObserver, useIsMutating } from '@tanstack/react-query'
+import { MutationObserver, QueryObserver, useIsMutating } from '@tanstack/react-query'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsx from 'react/jsx-runtime'
-import ts from 'typescript'
 import { z } from 'zod'
 
 import { loadDatasetEditValues } from '../src/components/file/dataset-edit-values.ts'
+import { datasetFieldsSchema } from '../src/components/file/dataset-form-schema.ts'
 import { accountListQueryOptions } from '../src/services/query/account-list-scope.ts'
 import {
   invalidateDatasetDetails as invalidateDetails,
   readDatasetDetail,
 } from '../src/services/query/dataset-detail-cache.ts'
-import { invalidateDatasetLists } from '../src/services/query/pagination-cache.ts'
+import { datasetShareKey, invalidateDatasetLists } from '../src/services/query/pagination-cache.ts'
+import { compileComponent, findElement } from './component-fixtures.mjs'
+import { testQueryClient } from './query-client-fixture.mjs'
 
-function compileComponent(path) {
-  const source = readFileSync(new URL(`../src/${path}.tsx`, import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-  })
-  return (imports) => {
-    const exports = {}
-    new Function('exports', 'require', outputText)(exports, (name) => imports[name] ?? {})
-    return exports
-  }
-}
+const loadForm = compileComponent('components/file/data-update-form.tsx')
+const loadDetail = compileComponent('components/file/data-detail.tsx')
+const loadAdminRoute = compileComponent('routes/admin/data/$id.tsx')
+const loadPortalModelRoute = compileComponent('routes/portal/data/models/$id.tsx')
+const loadPortalDatasetRoute = compileComponent('routes/portal/data/datasets/$id.tsx')
 
-const loadForm = compileComponent('components/file/data-update-form')
-const loadDetail = compileComponent('components/file/data-detail')
-const loadAdminRoute = compileComponent('routes/admin/data/$id')
-
-function findElement(node, match) {
-  if (!node?.props) return
-  if (match(node)) return node
-  for (const child of [node.props.children].flat()) {
-    const result = findElement(child, match)
-    if (result) return result
-  }
-}
-
-function mountEditor(loadValues, getProps = () => ({ datasetId: 7 }), saveClient) {
+function mountEditor(
+  loadValues,
+  getProps = () => ({ datasetId: 7 }),
+  saveClient,
+  update = async () => ({ code: 0 })
+) {
   const hooks = []
   const resets = []
   const errors = []
@@ -55,6 +42,7 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 }), saveClient
     setFocus: (...args) => focusCalls.push(args),
   }
   let mutationKey
+  let saving
   let hookIndex = 0
   const imports = {
     'react/jsx-runtime': jsx,
@@ -80,19 +68,21 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 }), saveClient
     },
     '@hookform/resolvers/zod': { zodResolver: () => () => {} },
     '@tanstack/react-query': {
-      useQueryClient: () => saveClient,
       useMutation: (options) => {
         mutationKey = options.mutationKey
         return {
           mutate: (values) => {
             writes.push(values)
-            if (saveClient) return new MutationObserver(saveClient, options).mutate(values)
+            if (saveClient) {
+              saving = new MutationObserver(saveClient, options).mutate(values)
+              void saving.catch(() => {})
+            }
           },
           isPending: false,
         }
       },
     },
-    '@/components/file/data-create-form': { dataFormSchema: z.object({}) },
+    '@/components/file/dataset-form-schema': { datasetFieldsSchema },
     '@/components/ui/dialog': { DialogContent: 'dialog-content' },
     sonner: {
       toast: {
@@ -100,8 +90,7 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 }), saveClient
         success: (success) => successes.push(success),
       },
     },
-    '@/services/api/dataset': { apiDatasetUpdate: async () => ({ code: 0 }) },
-    '@/services/query/pagination-cache': { invalidateDatasetLists },
+    '@/services/api/dataset': { apiDatasetUpdate: update },
     '@/utils/toast': { showErrorToast: (error) => errors.push(error) },
   }
   const { DatasetUpdateForm } = loadForm(imports)
@@ -119,6 +108,7 @@ function mountEditor(loadValues, getProps = () => ({ datasetId: 7 }), saveClient
     writes,
     focusCalls,
     mutationKey: () => mutationKey,
+    saved: () => saving,
   }
 }
 
@@ -179,12 +169,16 @@ function renderDetail(client, datasetId, options = {}) {
     },
     '@tanstack/react-router': { useRouter: () => ({}), useMatch: () => String(datasetId) },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
-    jotai: { useAtomValue: () => undefined, useSetAtom: () => () => {} },
+    jotai: {
+      useAtomValue: () => options.portal && { name: 'owner' },
+      useSetAtom: () => () => {},
+    },
     '@/hooks/use-account-list-scope': {
       useAccountListScope: () => ({ scope, isCurrentScope: () => true }),
     },
-    '@/hooks/use-admin': { default: () => true },
+    '@/hooks/use-admin': { default: () => !options.portal },
     '@/services/query/account-list-scope': { accountListQueryOptions },
+    '@/services/query/pagination-cache': { datasetShareKey, invalidateDatasetLists },
     '@/services/query/data': {
       queryDatasetDetail: (id, role, account) => ({
         queryKey: ['data', 'detail', id, role, account],
@@ -198,7 +192,13 @@ function renderDetail(client, datasetId, options = {}) {
     },
     './dataset-edit-values': { loadDatasetEditValues },
   })
-  const { Route } = loadAdminRoute({
+  const loadRoute =
+    options.portal === 'model'
+      ? loadPortalModelRoute
+      : options.portal === 'dataset'
+        ? loadPortalDatasetRoute
+        : loadAdminRoute
+  const { Route } = loadRoute({
     'react/jsx-runtime': jsx,
     '@tanstack/react-router': {
       createFileRoute: () => (config) => ({
@@ -226,23 +226,31 @@ function detailEditorProps(client, datasetId, options) {
   return findElement(page.props.header, (node) => typeof node.props.loadValues === 'function').props
 }
 
-for (const type of ['dataset', 'model', 'sharefile', undefined]) {
-  test(`saving a ${type ?? 'legacy untyped dataset'} from the admin route refreshes its lists`, async (t) => {
-    const client = new QueryClient()
-    t.after(() => client.clear())
+for (const [type, portal, expectedType] of [
+  ['dataset', undefined, 'dataset'],
+  ['model', undefined, 'model'],
+  ['sharefile', undefined, 'sharefile'],
+  [undefined, undefined, 'dataset'],
+  ['model', 'dataset', 'model'],
+  ['dataset', 'model', 'dataset'],
+  [undefined, 'model', 'model'],
+]) {
+  test(`saving a ${type ?? 'legacy untyped resource'} from the ${portal ?? 'admin'} route refreshes the ${expectedType} list`, async (t) => {
+    const client = testQueryClient(t)
     const scope = 'active account'
-    const expectedType = type ?? 'dataset'
     const listKeys = ['dataset', 'model', 'sharefile'].map((kind) => ['data', kind, scope])
     const adminList = ['remote-list', 'admin-datasets', { page: 1 }]
     for (const key of [...listKeys, adminList]) client.setQueryData(key, ['Previous name'])
-    client.setQueryData(['data', 'detail', 7, 'admin', scope], { data: [] })
+    client.setQueryData(['data', 'detail', 7, portal ? 'user' : 'admin', scope], { data: [] })
 
-    const props = detailEditorProps(client, 7, { scope, dataset: { type } })
+    const props = detailEditorProps(client, 7, { scope, portal, dataset: { type } })
     const editor = mountEditor(props.loadValues, () => props, client)
     await editor.render().props.onOpenChange(true)
     const [values] = editor.resets
+    assert.equal(values.datasetName, 'Images')
     const form = findElement(editor.render(), (node) => node.type === 'form')
-    await form.props.onSubmit({ ...values, datasetName: 'Renamed' })
+    form.props.onSubmit({ ...values, datasetName: 'Renamed' })
+    await editor.saved()
 
     assert.equal(client.getQueryState(adminList).isInvalidated, true)
     const invalidatedLists = listKeys.filter((key) => client.getQueryState(key).isInvalidated)
@@ -259,13 +267,11 @@ for (const type of ['dataset', 'model', 'sharefile', undefined]) {
       assert.deepEqual(rows, ['Renamed'])
     }
     assert.equal(props.type, expectedType)
-    assert.equal(values.type, expectedType)
   })
 }
 
 test('an open editor joins successive save refreshes and focuses the latest values', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const details = (name) => ({
     data: [{ name, extra: { editable: true }, userInfo: { username: 'owner' } }],
   })
@@ -317,8 +323,7 @@ test('an open editor joins successive save refreshes and focuses the latest valu
 })
 
 test('reopening and denied detail reads do not display cached resources or fetch their files', (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const reopening = renderDetail(client, 7, { result: { isFetchedAfterMount: false } })
   assert.equal(reopening.page.props.children, 'common.loading')
   assert.equal(
@@ -337,8 +342,7 @@ test('reopening and denied detail reads do not display cached resources or fetch
 })
 
 test('a temporary error after an unavailable result can be retried without revealing old data', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const available = (name) => ({
     code: 0,
     data: [{ name, extra: { editable: true }, userInfo: { username: 'owner' } }],
@@ -390,8 +394,7 @@ test('a temporary error after an unavailable result can be retried without revea
 })
 
 test('a successful save closes the editor even when refreshing the details fails', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const retry = t.mock.fn()
   let failed = false
   const invalidateDatasetDetails = t.mock.fn(() => {
@@ -411,9 +414,10 @@ test('a successful save closes the editor even when refreshing the details fails
     client
   )
   await editor.render().props.onOpenChange(true)
-  await findElement(editor.render(), (node) => node.type === 'form').props.onSubmit({
+  findElement(editor.render(), (node) => node.type === 'form').props.onSubmit({
     datasetName: 'Renamed',
   })
+  await editor.saved()
 
   assert.equal(invalidateDatasetDetails.mock.callCount(), 1)
   assert.equal(editor.render().props.open, false)
@@ -436,10 +440,30 @@ test('a successful save closes the editor even when refreshing the details fails
   )
 })
 
+test('a failed update reports its error once and keeps the editor open', async (t) => {
+  const failure = new Error('Update failed')
+  const editor = mountEditor(
+    async () => ({ datasetName: 'Images' }),
+    undefined,
+    testQueryClient(t),
+    async () => {
+      throw failure
+    }
+  )
+  await editor.render().props.onOpenChange(true)
+  findElement(editor.render(), (node) => node.type === 'form').props.onSubmit({
+    datasetName: 'Renamed',
+  })
+
+  await assert.rejects(editor.saved(), failure)
+  assert.equal(editor.render().props.open, true)
+  assert.deepEqual(editor.errors, [failure])
+  assert.deepEqual(editor.successes, [])
+})
+
 for (const saveFails of [false, true]) {
   test(`reopening waits only for the same dataset's save to ${saveFails ? 'fail' : 'succeed'}`, async (t) => {
-    const client = new QueryClient()
-    t.after(() => client.clear())
+    const client = testQueryClient(t)
     const pending = Promise.withResolvers()
     let description = 'Original description'
     const getProps = () => detailEditorProps(client, 7)

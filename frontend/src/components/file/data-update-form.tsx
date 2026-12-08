@@ -16,7 +16,7 @@
 // i18n-processed-v1.1.0
 // Modified code
 import { zodResolver } from '@hookform/resolvers/zod'
-import { type MutationKey, useMutation, useQueryClient } from '@tanstack/react-query'
+import { type MutationKey, useMutation } from '@tanstack/react-query'
 import { Loader2, Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -32,42 +32,29 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
+import { Form } from '@/components/ui/form'
 
-import { dataFormSchema as createDataFormSchema } from '@/components/file/data-create-form'
-import { FileSelectDialog } from '@/components/file/file-select-dialog'
-// 假设有更新接口
-import FormLabelMust from '@/components/form/form-label-must'
-import { TagsInput } from '@/components/form/tags-input'
+import { DatasetFormFields } from '@/components/file/dataset-form-fields'
+import { datasetFieldsSchema } from '@/components/file/dataset-form-schema'
 
-import { apiDatasetUpdate } from '@/services/api/dataset'
-import { invalidateDatasetLists } from '@/services/query/pagination-cache'
+import { type IDataset, apiDatasetUpdate } from '@/services/api/dataset'
 
 import { showErrorToast } from '@/utils/toast'
 
-// 复用创建表单的Schema
-const dataFormSchema = createDataFormSchema.extend({ selectedUrl: z.string().optional() })
+const dataFormSchema = datasetFieldsSchema.extend({ selectedUrl: z.string().optional() })
 type DataFormSchema = z.infer<typeof dataFormSchema>
 
 interface UpdateFormProps {
-  type?: 'dataset' | 'model' | 'sharefile'
+  type?: IDataset['type']
   datasetId: number
   mutationKey: MutationKey
   isSaving: boolean
   loadValues: () => Promise<DataFormSchema | undefined>
-  onSuccess?: () => void // 添加回调函数
+  onSuccess?: () => void
 }
 
 export function DatasetUpdateForm({
-  type,
+  type = 'dataset',
   datasetId,
   mutationKey,
   isSaving,
@@ -75,7 +62,6 @@ export function DatasetUpdateForm({
   onSuccess,
 }: UpdateFormProps) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
   const [dialogState, setDialogState] = useState<'closed' | 'loading' | 'ready'>('closed')
   const dialogContentRef = useRef<HTMLDivElement>(null)
   const loadAttempt = useRef(0)
@@ -84,18 +70,7 @@ export function DatasetUpdateForm({
       loadAttempt.current += 1
     }
   }, [])
-  const typestring = (() => {
-    switch (type) {
-      case 'dataset':
-        return t('dataset.type.dataset')
-      case 'model':
-        return t('dataset.type.model')
-      case 'sharefile':
-        return t('dataset.type.sharefile')
-      default:
-        return t('dataset.type.dataset')
-    }
-  })()
+  const typestring = t(`dataset.type.${type}`)
   const form = useForm<DataFormSchema>({
     resolver: zodResolver(dataFormSchema),
     defaultValues: { url: '' },
@@ -148,34 +123,24 @@ export function DatasetUpdateForm({
     mutationKey,
     mutationFn: (values: DataFormSchema) =>
       apiDatasetUpdate({
-        datasetId,
+        datasetID: datasetId,
         describe: values.describe,
         name: values.datasetName,
         selectedUrl: values.selectedUrl,
-        type: type ?? 'dataset',
         tags: values.tags?.map((item) => item.value) ?? [],
         weburl: values.weburl,
-        ispublic: values.ispublic,
-        editable: !values.readOnly,
       }),
     onSuccess: (_, variables) => {
-      void invalidateDatasetLists(queryClient, type ?? 'dataset')
       toast.success(t('dataset.toast.success', { name: variables.datasetName }))
       closeDialog()
       onSuccess?.()
     },
-    onError: () => {
-      toast.error(t('dataset.toast.failure'))
-    },
+    onError: showErrorToast,
   })
 
-  const onSubmit = async (values: DataFormSchema) => {
+  const onSubmit = (values: DataFormSchema) => {
     if (dialogState !== 'ready' || isSaving) return
-    try {
-      await updateDataset(values)
-    } catch {
-      toast.error(t('dataset.toast.failure'))
-    }
+    updateDataset(values)
   }
 
   return (
@@ -217,114 +182,10 @@ export function DatasetUpdateForm({
             onSubmit={form.handleSubmit(onSubmit)}
             className="space-y-4"
           >
-            <FormField
-              control={form.control}
-              name="datasetName"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('dataset.form.nameLabel', { type: typestring })}
-                    <FormLabelMust />
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      value={field.value || ''}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="describe"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('dataset.form.describeLabel', { type: typestring })}
-                    <FormLabelMust />
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      value={field.value || ''}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField
-                  control={form.control}
-                  name="url"
-                  render={({ field }) => (
-                    <FormItem className="sm:col-span-2">
-                      <FormLabel>
-                        {t('dataset.form.urlLabel', { type: typestring })}
-                        <FormLabelMust />
-                      </FormLabel>
-                      <FormControl>
-                        <FileSelectDialog
-                          resourcePath
-                          value={field.value.split('/').pop()}
-                          handleSubmit={(item) => {
-                            field.onChange(item.id)
-                            // Only a picker confirmation sets this field; the next form reset clears it.
-                            form.setValue('selectedUrl', item.id)
-                          }}
-                          title={t('dataset.fileSelect.title')}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            </div>
-
-            <TagsInput
-              form={form}
-              tagsPath="tags"
-              label={t('dataset.tags.label', { type: typestring })}
-              description={t('dataset.tags.description', { type: typestring })}
-              customTags={[
-                { value: 'VLM' },
-                { value: 'LLAMA' },
-                { value: 'LLM' },
-                { value: 'QWEN' },
-                { value: 'DeepSeek' },
-                { value: '机器学习' },
-                { value: '深度学习' },
-                { value: '数据科学' },
-                { value: '自然语言处理' },
-                { value: '计算机视觉' },
-                { value: '强化学习' },
-              ]}
-            />
-
-            <FormField
-              control={form.control}
-              name="weburl"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('dataset.form.weburlLabel', { type: typestring })}</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      value={field.value || ''}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+            <DatasetFormFields
+              typeLabel={typestring}
+              editing
+              onSelectPath={(id) => form.setValue('selectedUrl', id)}
             />
 
             <div className="flex justify-end gap-4">

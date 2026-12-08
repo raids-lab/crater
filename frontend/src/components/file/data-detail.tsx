@@ -86,11 +86,18 @@ import {
   cancelSharedUserResp,
 } from '@/services/api/dataset'
 import { FileItem, apiGetDatasetFiles } from '@/services/api/file'
-import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import {
+  accountListQueryOptions,
+  assertAccountListScope,
+} from '@/services/query/account-list-scope'
 import { queryDatasetDetail } from '@/services/query/data'
 import { invalidateDatasetDetails } from '@/services/query/dataset-detail-cache'
 import { type DatasetDirectory, datasetFilesLocation } from '@/services/query/dataset-files'
-import { invalidateDatasetLists } from '@/services/query/pagination-cache'
+import {
+  datasetShareKey,
+  invalidateDatasetLists,
+  invalidateDatasetSharing,
+} from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
@@ -202,9 +209,7 @@ function ResourceDetail({
   const [validated, setValidated] = useState(false)
   const fresh = detail.isSuccess && detail.isFetchedAfterMount
   const data = validated || fresh ? detail.data?.[0] : undefined
-  const resourceType =
-    routeResourceType ??
-    (data?.type === 'model' || data?.type === 'sharefile' ? data.type : 'dataset')
+  const resourceType = data?.type || routeResourceType || 'dataset'
   useEffect(() => {
     if (fresh) setValidated(true)
   }, [fresh])
@@ -218,8 +223,12 @@ function ResourceDetail({
   }, [name, routePath, setRouteCrumb])
 
   const loadEditValues = () =>
-    loadDatasetEditValues(detail.refetch, resourceType, () =>
-      isCurrentScope() ? queryClient.getQueryState(detailOptions.queryKey) : undefined
+    loadDatasetEditValues(detail.refetch, () =>
+      isCurrentScope()
+        ? queryClient
+            .getQueryCache()
+            .find<{ data: IDataset[] }>({ queryKey: detailOptions.queryKey })
+        : undefined
     )
 
   const dataTypeLabel = (() => {
@@ -236,15 +245,19 @@ function ResourceDetail({
   })()
   const activeTab = props.currentTab || 'datasetinfo'
   const userDatasetData = useQuery({
-    ...accountListQueryOptions(['data', 'userdataset', datasetId, scope], isCurrentScope, () =>
-      apiListUsersInDataset(datasetId)
+    ...accountListQueryOptions(
+      [...datasetShareKey(datasetId, 'user'), 'members', scope],
+      isCurrentScope,
+      (signal) => apiListUsersInDataset(datasetId, signal)
     ),
     select: (res) => res.data,
     enabled: activeTab === 'usershare' && data !== undefined,
   })
   const queueDatasetData = useQuery({
-    ...accountListQueryOptions(['data', 'queuedataset', datasetId, scope], isCurrentScope, () =>
-      apiListQueuesInDataset(datasetId)
+    ...accountListQueryOptions(
+      [...datasetShareKey(datasetId, 'account'), 'members', scope],
+      isCurrentScope,
+      (signal) => apiListQueuesInDataset(datasetId, signal)
     ),
     select: (res) => res.data,
     enabled: activeTab === 'accountshare' && data !== undefined,
@@ -345,14 +358,14 @@ function ResourceDetail({
   })
 
   const { mutate: cancelShareWithUser } = useMutation({
-    mutationFn: (userId: number) =>
-      apiCancelDatasetSharewithUser({ datasetID: datasetId, userID: userId }),
+    mutationFn: (userId: number) => {
+      assertAccountListScope(isCurrentScope)
+      return apiCancelDatasetSharewithUser({ datasetID: datasetId, userID: userId })
+    },
     onSuccess: () => {
       void invalidateDatasetLists(queryClient, resourceType)
-      void queryClient.invalidateQueries({
-        queryKey: ['data', 'userdataset', datasetId],
-      })
-      toast.success(t('sharedResource.shareCanceled'))
+      void invalidateDatasetSharing(queryClient, datasetId, 'user')
+      if (isCurrentScope()) toast.success(t('sharedResource.shareCanceled'))
     },
   })
 
@@ -370,17 +383,14 @@ function ResourceDetail({
   })
 
   const { mutate: cancelShareWithQueue } = useMutation({
-    mutationFn: (queueId: number) =>
-      apiCancelDatasetSharewithQueue({
-        datasetID: datasetId,
-        queueID: queueId,
-      }),
+    mutationFn: (queueId: number) => {
+      assertAccountListScope(isCurrentScope)
+      return apiCancelDatasetSharewithQueue({ datasetID: datasetId, queueID: queueId })
+    },
     onSuccess: () => {
       void invalidateDatasetLists(queryClient, resourceType)
-      void queryClient.invalidateQueries({
-        queryKey: ['data', 'queuedataset', datasetId],
-      })
-      toast.success(t('sharedResource.shareCanceled'))
+      void invalidateDatasetSharing(queryClient, datasetId, 'account')
+      if (isCurrentScope()) toast.success(t('sharedResource.shareCanceled'))
     },
   })
 
@@ -658,6 +668,7 @@ function ResourceDetail({
                 loadValues={loadEditValues}
                 onSuccess={() => {
                   void invalidateDatasetDetails(queryClient, datasetId)
+                  void invalidateDatasetLists(queryClient, resourceType)
                 }}
               />
               <Dialog>
@@ -685,6 +696,8 @@ function ResourceDetail({
                     datasetId={datasetId}
                     apiShareDatasetwithUser={apiShareDatasetwithUser}
                     datasetType={resourceType}
+                    scope={scope}
+                    isCurrentScope={isCurrentScope}
                   />
                 </DialogContent>
               </Dialog>
@@ -717,6 +730,8 @@ function ResourceDetail({
                     datasetId={datasetId}
                     apiShareDatasetwithQueue={apiShareDatasetwithQueue}
                     datasetType={resourceType}
+                    scope={scope}
+                    isCurrentScope={isCurrentScope}
                   />
                 </DialogContent>
               </Dialog>

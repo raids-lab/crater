@@ -19,6 +19,7 @@ import {
 } from '@/components/query-table/remote-state'
 
 import { apiClient, apiRequest, apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { OK } from '@/services/error_code'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
@@ -175,16 +176,16 @@ export const apiAdminShareDatasetwithUser = (ud: UserDataset) =>
 export const apiAdminShareDatasetwithQueue = (qd: QueueDataset) =>
   apiV1Post<IResponse<string>>('admin/dataset/share/queue', qd)
 
-export const apiListUsersNotInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<IUserAttributes[]>>(`dataset/${datasetID}/usersNotIn`)
+export const apiListUsersNotInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IUserAttributes[]>>(`dataset/${datasetID}/usersNotIn`, { signal })
 
-export const apiListQueuesNotInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesNotIn`)
-export const apiListUsersInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<UserDatasetResp[]>>(`dataset/${datasetID}/usersIn`)
+export const apiListQueuesNotInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesNotIn`, { signal })
+export const apiListUsersInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<UserDatasetResp[]>>(`dataset/${datasetID}/usersIn`, { signal })
 
-export const apiListQueuesInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesIn`)
+export const apiListQueuesInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesIn`, { signal })
 
 export const apiCancelShareWithUser = (CSU: cancelSharedUserResp) =>
   apiV1Post<IResponse<string>>('dataset/cancelshare/user', CSU)
@@ -198,9 +199,24 @@ export const apiAdminCancelShareWithUser = (CSU: cancelSharedUserResp) =>
 export const apiAdminCancelShareWithQueue = (CSQ: cancelSharedQueueResp) =>
   apiV1Post<IResponse<string>>('admin/dataset/cancelshare/queue', CSQ)
 
-export const apiDatasetUpdate = (
-  dataset: Omit<DatasetReq, 'url'> & { datasetId: number; selectedUrl?: string }
-) => apiV1Post<IResponse<string>>('dataset/update', dataset)
+interface DatasetUpdateReq {
+  datasetID: number
+  describe: string
+  name: string
+  selectedUrl?: string
+  tags: string[]
+  weburl: string
+}
+
+export const apiDatasetUpdate = async (dataset: DatasetUpdateReq) => {
+  const response = await apiRequest(
+    () => apiClient.post('v1/dataset/update', { json: dataset }).json<IResponse<string>>(),
+    undefined,
+    'caller'
+  )
+  if (response.code !== OK) throw new Error(response.msg)
+  return response
+}
 
 export interface ResourcePathPolicy {
   blockedPaths: string[]

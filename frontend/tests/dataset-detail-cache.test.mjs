@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, isCancelledError } from '@tanstack/react-query'
+import { QueryObserver, isCancelledError } from '@tanstack/react-query'
 import { HTTPError } from 'ky'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -10,6 +10,7 @@ import {
   invalidateDatasetDetails,
   readDatasetDetail,
 } from '../src/services/query/dataset-detail-cache.ts'
+import { testQueryClient } from './query-client-fixture.mjs'
 
 function httpError(status, data) {
   const request = new Request('https://crater.test/api/v1/dataset/detail/7')
@@ -55,8 +56,7 @@ for (const [description, request] of [
 }
 
 test('a temporary refresh error retains details until a denial replaces them', async (t) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  t.after(() => client.clear())
+  const client = testQueryClient(t, { defaultOptions: { queries: { retry: false } } })
   const original = { code: 0, data: [{ name: 'Existing dataset' }] }
   const dbError = httpError(500, { code: 50002, msg: 'failed to get dataset details' })
   let response = async () => original
@@ -89,8 +89,7 @@ test('a temporary refresh error retains details until a denial replaces them', a
 })
 
 test('a detail read from account A cannot arrive under the account B query', async (t) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  t.after(() => client.clear())
+  const client = testQueryClient(t, { defaultOptions: { queries: { retry: false } } })
   let account = 'A'
   const delayed = Promise.withResolvers()
   const options = (scope, request) =>
@@ -117,8 +116,7 @@ test('a detail read from account A cannot arrive under the account B query', asy
 
 for (const role of ['admin', 'user']) {
   test(`saving refreshes the open ${role} view and the other view on its next visit`, async (t) => {
-    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
-    t.after(() => client.clear())
+    const client = testQueryClient(t, { defaultOptions: { queries: { staleTime: Infinity } } })
     const id = 7
     const otherRole = role === 'admin' ? 'user' : 'admin'
     let describe = 'Original'
@@ -154,8 +152,7 @@ for (const role of ['admin', 'user']) {
 }
 
 test('an older detail response arriving after the latest save cannot replace it', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const id = 7
   const queryKey = [...datasetDetailKey(id), 'admin']
   client.setQueryData(queryKey, 'Original')
@@ -179,8 +176,7 @@ test('an older detail response arriving after the latest save cannot replace it'
 })
 
 test('saving aborts an inactive pre-save read and reopening fetches the saved value', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const id = 7
   const oldRead = Promise.withResolvers()
   let response = oldRead.promise
@@ -211,8 +207,7 @@ test('saving aborts an inactive pre-save read and reopening fetches the saved va
 })
 
 test('successive saves replace active initial reads and ignore late pre-save responses', async (t) => {
-  const client = new QueryClient()
-  t.after(() => client.clear())
+  const client = testQueryClient(t)
   const id = 7
   const responses = []
   const options = {

@@ -59,7 +59,7 @@ test('a second edit that only renames the dataset preserves the first descriptio
   const form = createFormControl()
   form.register('datasetName')
   form.register('describe')
-  const open = async () => form.reset(await loadDatasetEditValues(detail.refetch, 'dataset'))
+  const open = async () => form.reset(await loadDatasetEditValues(detail.refetch))
   const writes = []
   const submit = form.handleSubmit(({ datasetName, describe }) => {
     const edit = { name: datasetName, describe }
@@ -94,7 +94,7 @@ test('a second edit that only renames the dataset preserves the first descriptio
 test('a failed or empty detail read never opens a cached record and can be retried', async (t) => {
   let read = () => Promise.reject(new Error('read failed'))
   const detail = observeDetails(t, () => read())
-  const open = () => loadDatasetEditValues(detail.refetch, 'dataset')
+  const open = () => loadDatasetEditValues(detail.refetch)
   await assert.rejects(open())
   assert.equal(detail.getCurrentResult().data[0], original)
 
@@ -128,8 +128,8 @@ function completeSaveAfterNavigation(client) {
 }
 
 function openEditor(client, detail) {
-  return loadDatasetEditValues(detail.refetch, 'dataset', () =>
-    client.getQueryState(detail.getCurrentQuery().queryKey)
+  return loadDatasetEditValues(detail.refetch, () =>
+    client.getQueryCache().find({ queryKey: detail.getCurrentQuery().queryKey })
   )
 }
 
@@ -248,8 +248,7 @@ for (const outcome of ['success', 'failure', 'different account']) {
           }
           throw failure
         }),
-      'dataset',
-      () => (stillOwnsDetail ? client.getQueryState(queryKey) : undefined)
+      () => (stillOwnsDetail ? client.getQueryCache().find({ queryKey }) : undefined)
     )
     saved = invalidateDatasetDetails(client, original.id)
     if (outcome === 'different account') stillOwnsDetail = false
@@ -279,7 +278,7 @@ for (const status of [400, 403, 404]) {
       shouldRetryDatasetDetail
     )
 
-    const opening = loadDatasetEditValues(detail.refetch, 'dataset')
+    const opening = loadDatasetEditValues(detail.refetch)
     if (status === 400) {
       await assert.rejects(opening, error)
     } else {
@@ -302,7 +301,7 @@ test('opening the editor retries a temporary database failure and reads the late
     shouldRetryDatasetDetail
   )
 
-  const values = await loadDatasetEditValues(detail.refetch, 'dataset')
+  const values = await loadDatasetEditValues(detail.refetch)
   assert.equal(values.describe, 'Recovered description')
   assert.equal(attempts, 2)
 })
@@ -319,7 +318,7 @@ test('a continuing detail service failure stops after the usual retry limit', as
     shouldRetryDatasetDetail
   )
 
-  await assert.rejects(loadDatasetEditValues(detail.refetch, 'dataset'), error)
+  await assert.rejects(loadDatasetEditValues(detail.refetch), error)
   assert.equal(attempts, 4)
 })
 
@@ -327,7 +326,7 @@ test('opening offline does not queue an edit for when the connection returns', a
   const wasOnline = onlineManager.isOnline()
   t.after(() => onlineManager.setOnline(wasOnline))
   onlineManager.setOnline(false)
-  const values = await loadDatasetEditValues(() => assert.fail('unexpected detail read'), 'dataset')
+  const values = await loadDatasetEditValues(() => assert.fail('unexpected detail read'))
   assert.equal(values, undefined)
 })
 
@@ -353,7 +352,7 @@ test('losing the connection while opening releases the editor before the detail 
   const opening = loadDatasetEditValues((options) => {
     refresh = detail.refetch(options)
     return refresh
-  }, 'dataset')
+  })
 
   assert.equal(await Promise.race([opening, setImmediate('still waiting')]), undefined)
   assert.equal(attempts, 1)
@@ -362,8 +361,5 @@ test('losing the connection while opening releases the editor before the detail 
   assert.equal((await refresh).data[0].describe, 'Recovered description')
   assert.equal(await opening, undefined)
   assert.equal(attempts, 2)
-  assert.equal(
-    (await loadDatasetEditValues(detail.refetch, 'dataset')).describe,
-    'Recovered description'
-  )
+  assert.equal((await loadDatasetEditValues(detail.refetch)).describe, 'Recovered description')
 })
