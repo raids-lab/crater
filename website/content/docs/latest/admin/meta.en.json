@@ -1,0 +1,18 @@
+{
+  "pages": [
+    "index",
+    "---Installation and Deployment---",
+    "quick-start",
+    "kind-start",
+    "deploy-on-cluster",
+    "deployment",
+    "---Advanced Configuration---",
+    "chart",
+    "more",
+    "---Others---",
+    "learning"
+  ],
+  "icon": "UserRoundCog",
+  "title": "Administrator Guide",
+  "root": true
+}

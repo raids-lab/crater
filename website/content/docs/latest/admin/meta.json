@@ -1,0 +1,18 @@
+{
+  "pages": [
+    "index",
+    "---安装部署---",
+    "quick-start",
+    "kind-start",
+    "deploy-on-cluster",
+    "deployment",
+    "---进阶配置---",
+    "chart",
+    "more",
+    "---其他---",
+    "learning"
+  ],
+  "icon": "UserRoundCog",
+  "title": "管理员指南",
+  "root": true
+}
