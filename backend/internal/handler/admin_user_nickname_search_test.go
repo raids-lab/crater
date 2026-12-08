@@ -308,7 +308,8 @@ func insertNicknameSearchUsers(t *testing.T, db *gorm.DB, users []model.User, cr
 	}
 	requireListSuccess(t, db.Create(&users).Error)
 	ids := make(map[string]uint, len(users))
-	for _, user := range users {
+	for i := range users {
+		user := &users[i]
 		ids[user.Name] = user.ID
 	}
 	return ids
