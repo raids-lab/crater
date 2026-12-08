@@ -109,6 +109,8 @@ backendConfig:
       readWriteMany: crater-shared
 ```
 
+`storage.create: false` only skips shared PVC creation and does not skip namespace templates (`namespaces.create` controls both the job and image-build namespace templates together). For an initial installation where namespaces are pre-created by an administrator and not managed by the current Crater Helm release, also set `namespaces.create: false` and ensure both namespaces specified by `namespaces.job` and `namespaces.image` already exist; if the namespaces are already managed by the same release, keep the existing setting.
+
 See [Storage Deployment](./deployment/storage) for storage backend prerequisites.
 
 ## 4. Authentication

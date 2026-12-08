@@ -112,6 +112,8 @@ backendConfig:
       readWriteMany: crater-shared
 ```
 
+`storage.create: false` は共有 PVC の作成のみをスキップし、名前空間テンプレートには影響しません（`namespaces.create` はジョブ用とイメージビルド用の両方の名前空間テンプレートを制御します）。初回インストール時に、名前空間が管理者によって事前作成されており現在の Crater Helm リリースで管理されていない場合は、あわせて `namespaces.create: false` を設定し、`namespaces.job` と `namespaces.image` で指定する両方の名前空間がすでに存在することを確認してください。同じリリースですでに管理されている場合は、既存の設定をそのまま維持してください。
+
 ストレージ構築の前提条件は [ストレージデプロイガイド](./deployment/storage) を参照してください。
 
 ## 4. 認証とユーザーフィールド

@@ -112,6 +112,8 @@ backendConfig:
       readWriteMany: crater-shared
 ```
 
+`storage.create: false`는 공유 PVC 생성만 건너뛰며 네임스페이스 템플릿은 제어하지 않습니다(`namespaces.create`가 작업 및 이미지 빌드 네임스페이스 템플릿을 함께 제어합니다). 최초 설치 시 네임스페이스가 관리자에 의해 미리 생성되었고 현재 Crater Helm 릴리스에서 관리되지 않는 경우 `namespaces.create: false`를 함께 설정하고 `namespaces.job` 및 `namespaces.image`에 해당하는 두 네임스페이스가 모두 이미 존재하는지 확인하십시오. 이미 동일한 릴리스에서 관리되고 있다면 기존 설정을 그대로 유지하십시오.
+
 스토리지 사전 요구 사항은 [스토리지 배포 가이드](./deployment/storage)를 참조하십시오.
 
 ## 4. 인증 및 사용자 필드

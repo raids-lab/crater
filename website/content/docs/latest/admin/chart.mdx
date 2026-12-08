@@ -112,6 +112,8 @@ backendConfig:
       readWriteMany: crater-shared
 ```
 
+`storage.create: false` 仅跳过共享 PVC 创建，不会跳过命名空间模板（`namespaces.create` 同时控制作业与镜像构建两个命名空间模板）。首次安装时，若命名空间由管理员预建且未由当前 Crater Helm release 管理，需额外设置 `namespaces.create: false`，并确保 `namespaces.job` 与 `namespaces.image` 对应的两个命名空间均已存在；若命名空间已由同一 release 管理，则沿用现有设置即可。
+
 存储部署前置条件详见 [存储部署指南](./deployment/storage)。
 
 ## 4. 认证与用户字段
