@@ -1,7 +1,6 @@
 package reservation
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -112,7 +111,7 @@ func TestAcquisitionTimeoutSurvivesRestartAndRequiresExplicitRetry(t *testing.T)
 	}
 }
 
-func TestFaultPersistsUntilFreshRecoveryAndMatchingAcknowledgement(t *testing.T) {
+func TestFaultRecoversAutomaticallyAndKeepsHistory(t *testing.T) {
 	cfg, in := fixture()
 	cfg.StatePath = filepath.Join(t.TempDir(), "reservations.json")
 	in.External = nil
@@ -126,32 +125,53 @@ func TestFaultPersistsUntilFreshRecoveryAndMatchingAcknowledgement(t *testing.T)
 	if len(s.Faults) != 1 {
 		t.Fatalf("fault missing: %+v", s)
 	}
-	token := s.Faults[0].Token
+	since := s.Faults[0].Since
 	// Lost health metrics and a process restart cannot release the reservation.
 	in.Devices[4].Evidence = nil
 	in.Devices[4].HealthObservedAt = nil
 	c = &Controller{Config: cfg, API: f}
 	s = advance(c, f, &in, 300)
-	if len(s.Faults) != 1 || len(f.pods) != 1 || s.Faults[0].Token != token {
+	if len(s.Faults) != 1 || len(f.pods) != 1 || !s.Faults[0].Since.Equal(since) {
 		t.Fatalf("lost durable fault: %+v", s)
 	}
-	ack, _ := json.Marshal(map[string]string{"GPU-4": token})
-	f.node.Annotations = map[string]string{RecoveryAnnotation: string(ack)}
+	setFault(&in, 4, 0)
+	firstHealthy := in.ObservedAt
 	s = advance(c, f, &in, 2)
 	if len(s.Faults) != 1 || len(f.pods) != 1 {
-		t.Fatal("missing evidence accepted as recovery")
+		t.Fatal("released on the first healthy sample")
+	}
+	advance(c, f, &in, 60)
+	setFault(&in, 4, 0)
+	in.Devices[4].Evidence[0].SampleTime = &firstHealthy
+	s = advance(c, f, &in, 2)
+	if len(s.Faults) != 1 || len(f.pods) != 1 {
+		t.Fatal("repeated cached sample accepted as recovery")
+	}
+	in.Devices[4].Evidence = nil
+	advance(c, f, &in, 2)
+	setFault(&in, 4, 0)
+	s = advance(c, f, &in, 60)
+	if len(s.Faults) != 1 || len(f.pods) != 1 {
+		t.Fatal("missing metrics did not restart recovery confirmation")
 	}
 	setFault(&in, 4, 0)
 	s = advance(c, f, &in, 2)
-	if len(s.Faults) != 0 || len(f.pods) != 0 || s.Phase != "releasing" {
-		t.Fatalf("recovery rejected: %+v", s)
+	if len(s.Faults) != 0 || len(f.pods) != 0 || s.Phase != "releasing" || len(s.Recovered) != 1 {
+		t.Fatalf("automatic recovery failed: %+v", s)
 	}
-	// A later recurrence has a different token; the old acknowledgement is inert.
+	recovered := s.Recovered[0]
+	if recovered.DeviceID != "GPU-4" || !recovered.Since.Equal(since) || !recovered.RecoveredAt.Equal(s.ObservedAt) ||
+		len(recovered.Evidence) != 1 || *recovered.Evidence[0].Value != 79 {
+		t.Fatalf("incomplete fault history: %+v", recovered)
+	}
+	// A new fault starts a separate incident, even after a restart.
 	in.Bindings = nil
+	c = &Controller{Config: cfg, API: f}
+	advance(c, f, &in, 2)
 	setFault(&in, 4, 79)
 	s = advance(c, f, &in, 2)
-	if len(s.Faults) != 1 || s.Faults[0].Token == token {
-		t.Fatalf("recurrence reused acknowledgement: %+v", s)
+	if len(s.Faults) != 1 || !s.Faults[0].Since.After(recovered.RecoveredAt) || len(s.Recovered) != 1 {
+		t.Fatalf("recurrence or persisted history lost: %+v", s)
 	}
 }
 

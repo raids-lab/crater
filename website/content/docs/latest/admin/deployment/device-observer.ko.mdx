@@ -59,7 +59,7 @@ cat /var/lib/crater-device-observer/allocations.txt
 2. **신규 스케줄링 일시 보류**: 자체 taint인 `crater.raids.io/device-reservation=<namespace>:NoSchedule`을 추가하고, 관측된 진행 중(in-flight) 할당과 안정화 윈도우가 지나기를 기다립니다.
 3. **후보 카드 병렬 점유**: 실제 워크로드에 아직 할당되지 않은 후보 카드 수만큼 단일 카드 holder Pod를 병렬로 생성하여 `spec.nodeName`을 통해 해당 노드에 배치합니다. 실제 카드 번호는 kubelet과 벤더 기본 플러그인이 할당합니다.
 4. **검증 및 유지**: PodResources에서 실제 device IDs를 읽어 대상 카드에 해당하는 holder만 유지하고, 나머지 holder는 삭제한 뒤 장치가 해제되기를 기다립니다.
-5. **스케줄링 재개**: 자체 taint를 제거합니다. 외부 사용자가 모두 종료되면 해당 예약을 해제하며, 장애 예약은 수동 복구 절차에 따라 처리합니다.
+5. **스케줄링 재개**: 자체 taint를 제거합니다. 외부 사용자가 모두 종료되면 해당 예약을 해제하며, 장애 예약은 상태 샘플에서 복구를 확인하면 자동으로 해제합니다.
 
 예를 들어 8장의 카드 중 외부에서 4, 5번을 사용 중이고 Kubernetes 워크로드가 아직 없는 경우, 먼저 8개의 단일 카드 holder를 병렬 생성한 뒤 최종적으로 4, 5번 카드를 할당받은 2개만 남깁니다. 여러 개의 단일 카드 Pod를 사용하는 이유는 8장을 요청한 단일 Pod에서는 카드별로 리소스 요청을 개별 삭제할 수 없기 때문입니다. 만약 Kubernetes가 이미 4, 5번 카드를 사용 중인데 외부 컨테이너 설정이 전체 8장을 포함하는 경우, 나머지 6장에 대해서만 예약을 수행하고 4, 5번은 중복(overlap) 경고로 기록합니다.
 
@@ -94,7 +94,7 @@ Linux 노드, 클러스터에 접근 가능한 `kubectl`, Helm 및 DaemonSet, RB
 
 ### 공통 설정
 
-아래 내용을 `observer-values.yaml`로 저장하고, 이미지 저장소와 태그를 이미 배포되어 pull 가능한 버전으로 교체하세요. 본 문서는 Observer `v1.3.5` 기능을 기준으로 하며, Observer 버전과 Crater Chart 버전은 별도로 관리됩니다. 소스 코드에 버전 번호가 존재한다고 해서 해당 이미지가 선택한 저장소에 배포되어 있음을 의미하지는 않습니다.
+아래 내용을 `observer-values.yaml`로 저장하고, 이미지 저장소와 태그를 이미 배포되어 pull 가능한 버전으로 교체하세요. 본 문서는 Observer `v1.3.6` 기능을 기준으로 하며, Observer 버전과 Crater Chart 버전은 별도로 관리됩니다. 소스 코드에 버전 번호가 존재한다고 해서 해당 이미지가 선택한 저장소에 배포되어 있음을 의미하지는 않습니다.
 
 ```yaml
 deviceObserver:
@@ -227,14 +227,9 @@ DaemonSet의 desired, updated, ready 수치가 수렴해야 합니다. `/readyz`
 
 ### 장애 복구 및 재시도
 
-장치가 복구된 후 `/v1/reservations`에서 해당 `deviceId`와 `token`을 확인하여 노드 어노테이션에 기록합니다. 여러 장치는 하나의 JSON 객체 안에 병합해야 합니다.
+격리를 유발한 모든 지표가 1분 이상 간격을 둔 최신 샘플에서 정상인 경우 Observer가 장애 예약을 자동으로 해제합니다. 지표가 누락되거나 만료되거나 장애가 재발하면 복구 확인을 다시 시작합니다. 장애 감지와 복구는 로그에 기록되며, 최근 128건의 복구 기록은 `/v1/reservations`의 `recoveredFaults`에서 확인할 수 있습니다.
 
-```bash
-kubectl --context <context> annotate node <node> \
-  'crater.raids.io/device-recoveries={"<device-id>":"<fault-token>"}' --overwrite
-```
-
-token이 일치하고, 상태 수집 시각이 장애 기록보다 이후이면서 아직 유효하며, 이전에 장애를 유발했던 모든 지표가 정상으로 돌아온 경우에만 장애 예약이 해제됩니다. 할당 실패 원인을 해결한 뒤에는 재시도 어노테이션 값을 변경하여 다시 시도할 수 있습니다.
+할당 실패 원인을 해결한 뒤에는 재시도 어노테이션 값을 변경하여 다시 시도할 수 있습니다.
 
 ```bash
 kubectl --context <context> annotate node <node> \

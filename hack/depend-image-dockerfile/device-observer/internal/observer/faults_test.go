@@ -47,21 +47,22 @@ func TestRecoveryRequiresAllOriginalFaultMetrics(t *testing.T) {
 	prior := now.Add(-time.Minute)
 	d := Device{Vendor: "nvidia", HealthObservedAt: &now, Evidence: []Metric{{Name: "DCGM_FI_DEV_XID_ERRORS", Value: 0}}}
 	evidence := []Condition{{Metric: "DCGM_FI_DEV_ROW_REMAP_FAILURE"}, {Metric: "DCGM_FI_DEV_XID_ERRORS"}}
-	if RecoveryEvidence(d, evidence, prior, now) {
+	if !RecoveryEvidenceAt(d, evidence, prior, now).IsZero() {
 		t.Fatal("missing row remap status accepted")
 	}
 	d.Evidence = append(d.Evidence, Metric{Name: "DCGM_FI_DEV_ROW_REMAP_FAILURE", Value: 0})
-	if !RecoveryEvidence(d, evidence, prior, now) {
+	if !RecoveryEvidenceAt(d, evidence, prior, now).Equal(now) {
 		t.Fatal("fresh cleared evidence rejected")
 	}
 	oldSample := prior.Add(-time.Second)
 	d.Evidence[0].SampleTime = &oldSample
-	if RecoveryEvidence(d, evidence, prior, now) {
+	if !RecoveryEvidenceAt(d, evidence, prior, now).IsZero() {
 		t.Fatal("re-reading a pre-fault sample accepted as recovery")
 	}
-	d.Evidence[0].SampleTime = &now
-	if !RecoveryEvidence(d, evidence, prior, now) {
-		t.Fatal("new post-fault sample rejected")
+	clearedAt := now.Add(-time.Second)
+	d.Evidence[0].SampleTime = &clearedAt
+	if !RecoveryEvidenceAt(d, evidence, prior, now).Equal(clearedAt) {
+		t.Fatal("recovery must use the exporter sample timestamp when available")
 	}
 }
 

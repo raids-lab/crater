@@ -53,16 +53,17 @@ func QuarantineEvidence(d Device, now time.Time) []Condition {
 	return healthConditions(d.Vendor, selected, now)
 }
 
-// RecoveryEvidence requires a new successful health observation, not a missing
-// metric or a counter reset. The controller additionally requires an operator
-// acknowledgement of the specific quarantine record.
-func RecoveryEvidence(d Device, evidence []Condition, since, now time.Time) bool {
-	if d.HealthObservedAt == nil || !d.HealthObservedAt.After(since) || now.Sub(*d.HealthObservedAt) > 2*time.Minute || d.Presence == "missing" {
-		return false
+// RecoveryEvidenceAt returns the oldest of the healthy samples required to
+// confirm recovery. An exporter timestamp takes precedence over the fetch time.
+func RecoveryEvidenceAt(d Device, evidence []Condition, since, now time.Time) time.Time {
+	if len(evidence) == 0 || d.HealthObservedAt == nil || !d.HealthObservedAt.After(since) ||
+		now.Sub(*d.HealthObservedAt) > 2*time.Minute || d.Presence == "missing" || d.Health == "unknown" {
+		return time.Time{}
 	}
 	if len(QuarantineEvidence(d, now)) != 0 {
-		return false
+		return time.Time{}
 	}
+	oldest := *d.HealthObservedAt
 	for _, prior := range evidence {
 		cleared := false
 		for _, m := range d.Evidence {
@@ -74,12 +75,15 @@ func RecoveryEvidence(d Device, evidence []Condition, since, now time.Time) bool
 				want = 1
 			}
 			cleared = m.Value == want
+			if m.SampleTime != nil && m.SampleTime.Before(oldest) {
+				oldest = *m.SampleTime
+			}
 		}
 		if !cleared {
-			return false
+			return time.Time{}
 		}
 	}
-	return len(evidence) > 0
+	return oldest
 }
 
 // AcceleratorResource excludes unrelated device plugins such as RDMA while

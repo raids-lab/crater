@@ -59,7 +59,7 @@ cat /var/lib/crater-device-observer/allocations.txt
 2. **暂缓新调度**：为节点添加自有 taint `crater.raids.io/device-reservation=<namespace>:NoSchedule`，等待已观测到的在途分配进入稳定窗口。
 3. **并发申请候选设备**：为尚未分配给真实业务的候选卡并发创建单卡 holder Pod，通过 `spec.nodeName` 直接绑定到本节点。各 holder 的实际设备分配由 kubelet 和原厂插件完成。
 4. **核验与保留**：读取 kubelet PodResources 返回的实际 device IDs，仅保留对应目标卡的 holder；删除其余多余 holder 并等待设备释放。
-5. **恢复调度**：解除自有 taint。当某张卡的外部使用者全部退出后，释放对应的外部占位；故障占位则按人工恢复流程处理。
+5. **恢复调度**：解除自有 taint。当某张卡的外部使用者全部退出后，释放对应的外部占位；故障占位在健康采样确认恢复后自动释放。
 
 例如，某节点共有 8 张卡，外部任务占用了 4、5 号卡且暂无 Kubernetes 业务时，Observer 会先并发创建 8 个单卡 holder，核验卡号后仅保留实际分配至 4、5 号卡的两个 holder。采用单卡 Pod 可实现设备粒度的独立释放；单个申请 8 卡的 Pod 无法逐卡撤销资源申请。若 Kubernetes 业务已使用 4、5 号卡，而外部容器的配置覆盖了全部 8 张卡，Observer 只对其余 6 张卡进行占位，并将 4、5 号卡记录为重叠告警。
 
@@ -94,7 +94,7 @@ cat /var/lib/crater-device-observer/allocations.txt
 
 ### 共用配置
 
-将以下内容保存为 `observer-values.yaml`，并将镜像仓库与标签替换为已发布且可拉取的版本。本文对应 Observer `v1.3.5` 功能；Observer 镜像版本与 Crater Chart 版本分别独立管理，源码中声明的版本号不代表该镜像已推送至所选仓库。
+将以下内容保存为 `observer-values.yaml`，并将镜像仓库与标签替换为已发布且可拉取的版本。本文对应 Observer `v1.3.6` 功能；Observer 镜像版本与 Crater Chart 版本分别独立管理，源码中声明的版本号不代表该镜像已推送至所选仓库。
 
 ```yaml
 deviceObserver:
@@ -229,14 +229,9 @@ curl -fsS http://127.0.0.1:9408/v1/reservations
 
 ### 故障恢复与重试
 
-硬件故障修复后，从 `/v1/reservations` 中获取对应设备的 `deviceId` 与 `token`，写入节点注解以触发恢复。若需同时恢复多个设备，应合并在同一 JSON 对象中：
+当曾触发隔离的所有指标在至少相隔一分钟的两次有效采样中都恢复正常时，Observer 自动释放故障占位。指标缺失、过期或故障复发时重新计时。故障与恢复写入日志；最近 128 条恢复记录可在 `/v1/reservations` 的 `recoveredFaults` 中查看。
 
-```bash
-kubectl --context <context> annotate node <node> \
-  'crater.raids.io/device-recoveries={"<device-id>":"<fault-token>"}' --overwrite
-```
-
-仅当 token 匹配、最新健康采集时间戳晚于故障记录且数据未过期、同时此前触发故障的所有指标均已恢复正常时，系统才会清除对应的故障占位。若因调度或插件原因导致分配失败，在排除故障因素后，可通过更新重试注解触发新一轮占位尝试：
+若因调度或插件原因导致分配失败，在排除故障因素后，可通过更新重试注解触发新一轮占位尝试：
 
 ```bash
 kubectl --context <context> annotate node <node> \

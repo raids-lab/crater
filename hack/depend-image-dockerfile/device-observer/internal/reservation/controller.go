@@ -14,15 +14,16 @@ import (
 )
 
 type Controller struct {
-	Config     Config
-	API        Kubernetes
-	signature  string
-	quietSince time.Time
-	mu         sync.RWMutex
-	status     Status
-	state      controlState
-	loaded     bool
-	saved      string
+	Config          Config
+	API             Kubernetes
+	signature       string
+	quietSince      time.Time
+	mu              sync.RWMutex
+	status          Status
+	state           controlState
+	loaded          bool
+	saved           string
+	recoveryStarted map[string]time.Time
 }
 
 func (c *Controller) Status() Status {
@@ -35,6 +36,7 @@ func (c *Controller) Status() Status {
 	s.Warnings = append([]string{}, s.Warnings...)
 	s.Unavailable = append([]string{}, s.Unavailable...)
 	s.Faults = cloneFaults(s.Faults)
+	s.Recovered = cloneFaults(s.Recovered)
 	return s
 }
 
@@ -50,6 +52,7 @@ func (c *Controller) publish(s Status) {
 func (c *Controller) Step(ctx context.Context, in Input, sampleErr error) (status Status) {
 	status = Status{ObservedAt: in.ObservedAt, Phase: "degraded", Targets: []string{}, Held: []string{}, Conflicts: []string{}, Warnings: append([]string{}, in.Warnings...)}
 	defer func() {
+		status.Recovered = cloneFaults(c.state.Recovered)
 		if status.Faults == nil {
 			for _, id := range keys(c.state.Faults) {
 				fault := c.state.Faults[id]
@@ -76,6 +79,7 @@ func (c *Controller) Step(ctx context.Context, in Input, sampleErr error) (statu
 		return
 	}
 	degrade := func(cause error) {
+		clear(c.recoveryStarted)
 		// Keep existing holders if authoritative allocation data is unavailable,
 		// but do not turn incomplete information into a node-wide scheduling ban.
 		err := setBarrier(ctx, c.API, in.Node, c.Config.Namespace, false)

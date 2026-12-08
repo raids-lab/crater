@@ -59,7 +59,7 @@ Standard Device Plugin Pod resource requests specify a quantity and provide no g
 2. **Pause new scheduling**: Add the dedicated taint `crater.raids.io/device-reservation=<namespace>:NoSchedule` to the node and wait for observed in-flight allocations to settle.
 3. **Concurrently claim candidate devices**: Launch single-device holder Pods concurrently for unallocated candidate devices, pinned to the node via `spec.nodeName`. Actual device assignments are determined by kubelet and the vendor Device Plugin.
 4. **Verify and retain**: Query kubelet PodResources for the actual device IDs assigned to each holder, keep only holders matching target devices, delete the rest, and wait for released devices to return to allocatable capacity.
-5. **Resume scheduling**: Remove the dedicated taint. Once all external users on a device exit, its corresponding reservation is released; fault reservations follow the manual recovery workflow.
+5. **Resume scheduling**: Remove the dedicated taint. Once all external users on a device exit, its corresponding reservation is released; fault reservations are released automatically once healthy samples confirm recovery.
 
 For example, on an 8-device node where external tasks occupy cards 4 and 5 and no Kubernetes workload is running, Observer concurrently creates 8 single-device holders and retains only the two assigned cards 4 and 5. Multiple single-device Pods are used because a single 8-device Pod cannot release resource requests card by card. If Kubernetes workloads already occupy cards 4 and 5 while an external container is configured to expose all 8 cards, Observer reserves only the remaining 6 devices and logs an overlap warning for cards 4 and 5.
 
@@ -94,7 +94,7 @@ Choose one of two installation paths: **apply** for standalone evaluation, or **
 
 ### Shared Configuration
 
-Save the following configuration as `observer-values.yaml`, replacing the image repository and tag with a published, pullable version. This guide corresponds to Observer `v1.3.5` capabilities; Observer image versions and Crater Chart versions are managed independently, and a version appearing in source code does not guarantee that the image is published in the chosen registry.
+Save the following configuration as `observer-values.yaml`, replacing the image repository and tag with a published, pullable version. This guide corresponds to Observer `v1.3.6` capabilities; Observer image versions and Crater Chart versions are managed independently, and a version appearing in source code does not guarantee that the image is published in the chosen registry.
 
 ```yaml
 deviceObserver:
@@ -227,14 +227,9 @@ To upgrade, update the image configuration and either re-render and apply (for s
 
 ### Fault Recovery and Retries
 
-Once hardware has been repaired, retrieve the corresponding `deviceId` and `token` from `/v1/reservations` and write them to a node annotation. Multiple devices must be merged into a single JSON object:
+Observer automatically releases fault reservations once all triggering metrics are normal in fresh samples at least one minute apart. Missing or stale metrics and recurring faults restart the recovery window. The Observer logs fault detection and recovery, and exposes the last 128 recovered faults in `recoveredFaults` on `/v1/reservations`.
 
-```bash
-kubectl --context <context> annotate node <node> \
-  'crater.raids.io/device-recoveries={"<device-id>":"<fault-token>"}' --overwrite
-```
-
-The fault reservation is cleared only when the token matches, a fresh health sample collected after the fault record is available, and every metric that originally triggered the fault has returned to normal. After resolving an allocation failure, trigger a retry by updating the retry annotation:
+After resolving an allocation failure, trigger a retry by updating the retry annotation:
 
 ```bash
 kubectl --context <context> annotate node <node> \

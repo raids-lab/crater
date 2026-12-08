@@ -84,7 +84,7 @@ func TestSourceFailureReportsPersistedFaultAsUnknown(t *testing.T) {
 func TestForeignNodeStateIsRejectedBeforePublishingFaults(t *testing.T) {
 	cfg, in := fixture()
 	cfg.StatePath = filepath.Join(t.TempDir(), "state.json")
-	foreign := controlState{Version: 1, Node: in.Node.Name, NodeUID: "previous-node-uid", Faults: map[string]FaultStatus{"GPU-4": {DeviceID: "GPU-4", Token: "old-token"}}}
+	foreign := controlState{Version: 1, Node: in.Node.Name, NodeUID: "previous-node-uid", Faults: map[string]FaultStatus{"GPU-4": {DeviceID: "GPU-4"}}}
 	if err := observer.WriteState(cfg.StatePath, foreign, 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -764,7 +764,7 @@ deviceObserver:
   enabled: false
   image:
     repository: ghcr.io/raids-lab/crater-device-observer
-    tag: v1.3.5
+    tag: v1.3.6
     pullPolicy: IfNotPresent
   interval: 30s
   reservations:

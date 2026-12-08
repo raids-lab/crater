@@ -1,10 +1,11 @@
 package reservation
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/raids-lab/crater/hack/depend-image-dockerfile/device-observer/internal/observer"
@@ -17,11 +18,12 @@ type attempt struct {
 }
 
 type controlState struct {
-	Version int                    `json:"version"`
-	Node    string                 `json:"node"`
-	NodeUID string                 `json:"nodeUID"`
-	Faults  map[string]FaultStatus `json:"faults"`
-	Attempt *attempt               `json:"attempt,omitempty"`
+	Version   int                    `json:"version"`
+	Node      string                 `json:"node"`
+	NodeUID   string                 `json:"nodeUID"`
+	Faults    map[string]FaultStatus `json:"faults"`
+	Recovered []FaultStatus          `json:"recoveredFaults,omitempty"`
+	Attempt   *attempt               `json:"attempt,omitempty"`
 }
 
 func (c *Controller) loadState(in Input) error {
@@ -49,6 +51,7 @@ func (c *Controller) loadState(in Input) error {
 		}
 	}
 	c.loaded = true
+	c.recoveryStarted = map[string]time.Time{}
 	return nil
 }
 
@@ -71,19 +74,18 @@ func (c *Controller) saveState() error {
 	return nil
 }
 
+const recoveryWindow = time.Minute
+const recoveryHistoryLimit = 128
+
 func (c *Controller) reconcileFaults(in Input) error {
-	ack := map[string]string{}
-	if value := in.Node.Annotations[RecoveryAnnotation]; value != "" {
-		if err := json.Unmarshal([]byte(value), &ack); err != nil {
-			return fmt.Errorf("invalid %s: %w", RecoveryAnnotation, err)
-		}
-	}
 	for _, d := range in.Devices {
 		prior, exists := c.state.Faults[d.ID]
 		evidence := observer.QuarantineEvidence(d, in.ObservedAt)
 		if len(evidence) > 0 {
+			delete(c.recoveryStarted, d.ID)
 			if !exists {
-				prior = FaultStatus{DeviceID: d.ID, Token: rand.Text(), Since: in.ObservedAt, Evidence: evidence}
+				prior = FaultStatus{DeviceID: d.ID, Since: in.ObservedAt, Evidence: evidence}
+				log.Printf("device fault detected: node=%s device=%s metric=%s", in.Node.Name, d.ID, evidence[0].Metric)
 			} else {
 				// Recovery must clear every confirmed condition, even when later
 				// scrapes stop exporting some of the original metrics.
@@ -100,11 +102,35 @@ func (c *Controller) reconcileFaults(in Input) error {
 				}
 			}
 			c.state.Faults[d.ID] = prior
-		} else if exists && ack[d.ID] == prior.Token && observer.RecoveryEvidence(d, prior.Evidence, prior.Since, in.ObservedAt) {
-			delete(c.state.Faults, d.ID)
+		} else if exists {
+			c.trackRecovery(in, d, prior)
 		}
 	}
 	return c.saveState()
+}
+
+func (c *Controller) trackRecovery(in Input, d observer.Device, fault FaultStatus) {
+	at := observer.RecoveryEvidenceAt(d, fault.Evidence, fault.Since, in.ObservedAt)
+	if at.IsZero() {
+		delete(c.recoveryStarted, d.ID)
+		return
+	}
+	start := c.recoveryStarted[d.ID]
+	if start.IsZero() || at.Before(start) {
+		c.recoveryStarted[d.ID] = at
+		return
+	}
+	if at.Sub(start) < recoveryWindow {
+		return
+	}
+	delete(c.recoveryStarted, d.ID)
+	delete(c.state.Faults, d.ID)
+	fault.State, fault.RecoveredAt = "recovered", in.ObservedAt
+	if len(c.state.Recovered) >= recoveryHistoryLimit {
+		c.state.Recovered = slices.Delete(c.state.Recovered, 0, len(c.state.Recovered)-recoveryHistoryLimit+1)
+	}
+	c.state.Recovered = append(c.state.Recovered, fault)
+	log.Printf("device fault recovered: node=%s device=%s since=%s", in.Node.Name, d.ID, fault.Since.Format(time.RFC3339))
 }
 
 func (c *Controller) addFaultTargets(v *View) {

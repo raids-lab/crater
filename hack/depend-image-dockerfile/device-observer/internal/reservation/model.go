@@ -17,7 +17,6 @@ const (
 	NodeLabel          = observer.ReservationNodeLabel
 	ResourceAnnotation = "crater.raids.io/reservation-resource"
 	APIsAnnotation     = "crater.raids.io/reservation-runtime-apis"
-	RecoveryAnnotation = "crater.raids.io/device-recoveries"
 	RetryAnnotation    = "crater.raids.io/reservation-retry"
 )
 
@@ -78,13 +77,14 @@ type Status struct {
 	Warnings      []string      `json:"warnings,omitempty"`
 	Unavailable   []string      `json:"unavailableDeviceIds,omitempty"`
 	Faults        []FaultStatus `json:"faults,omitempty"`
+	Recovered     []FaultStatus `json:"recoveredFaults,omitempty"`
 	RetryRequired bool          `json:"retryRequired,omitempty"`
 }
 
 type FaultStatus struct {
-	DeviceID string               `json:"deviceId"`
-	Token    string               `json:"token"`
-	Since    time.Time            `json:"since"`
-	Evidence []observer.Condition `json:"evidence"`
-	State    string               `json:"state"` // reservation/assignment state, separate from the fault evidence
+	DeviceID    string               `json:"deviceId"`
+	Since       time.Time            `json:"since"`
+	RecoveredAt time.Time            `json:"recoveredAt,omitzero"`
+	Evidence    []observer.Condition `json:"evidence"`
+	State       string               `json:"state"` // reservation/assignment state, separate from the fault evidence
 }

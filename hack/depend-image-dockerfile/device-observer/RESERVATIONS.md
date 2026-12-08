@@ -28,7 +28,7 @@
 2. 建立插件设备 ID 与实际设备的一一映射关系：先从设备池中扣除真实 Kubernetes 业务占用的设备，再计算外部占用与严重故障对应的占位目标。多个外部使用者共用同一张卡时仅合并为一个占位目标。管理进程、已识别的 Kubernetes 容器以及单纯的广泛设备访问权限均不计入外部占用。
 3. 当需要获取目标设备占位时，为本节点添加 `crater.raids.io/device-reservation=<Observer namespace>:NoSchedule` taint，并等待已观测到的在途分配完成及默认 `5s` 的稳定窗口期。
 4. 并发创建单卡 holder Pod，覆盖受支持资源中尚未被真实业务分配的可用设备。holder 通过 `spec.nodeName` 直接绑定至本节点（不经调度器）；待实际设备分配完成后，仅保留匹配目标设备的 holder，删除其余多余 holder。
-5. 待设备分配与释放状态收敛后，解除自有的 `NoSchedule` taint。当某设备上的最后一个外部使用者退出后，自动释放对应的外部占位 holder；因严重故障创建的占位则须按后文的人工恢复流程显式释放。
+5. 待设备分配与释放状态收敛后，解除自有的 `NoSchedule` taint。当某设备上的最后一个外部使用者退出后，自动释放对应的外部占位 holder；故障占位在健康采样确认恢复后自动释放。
 
 例如，若某 8 卡节点的外部任务占用了全部 8 张卡，而 Kubernetes 业务已分配了其中 4、5 号卡，则控制循环仅为其余 6 张卡创建占位；4、5 号卡会记入重叠冲突告警，其余 6 张卡继续执行正常隔离保护。
 
@@ -51,7 +51,7 @@
 
 NVIDIA Xid `13/31/43/45/68` 归类为应用类告警，历史 ECC 累计计数仅保留展示，上述两类信息均不单独触发自动故障隔离。Xid 指标反映的是最近一次上报的错误码，其采集时间不等同于底层错误实际发生的时间。
 
-每条故障记录包含 `deviceId`、`token`、`since` 与原始 `evidence`，持久化保存在节点本地的 `/var/lib/crater-device-observer/reservations.json` 中，确保在健康指标暂时缺失或 Observer 进程重启期间不丢失隔离状态。该文件同时记录当前占位批次的开始时间与失败状态，写入时采用原子替换，文件内容未发生变化时不重复写盘。读取文件时会校验 Node 名称与 UID，防止复用节点重建前的过期状态。此外，节点上的控制进程通过 `reservation.lock` 进行互斥保护。
+每条故障记录包含 `deviceId`、`since` 与原始 `evidence`，持久化保存在节点本地的 `/var/lib/crater-device-observer/reservations.json` 中，确保在健康指标暂时缺失或 Observer 进程重启期间不丢失隔离状态。该文件同时记录当前占位批次的开始时间与失败状态，写入时采用原子替换，文件内容未发生变化时不重复写盘。读取文件时会校验 Node 名称与 UID，防止复用节点重建前的过期状态。此外，节点上的控制进程通过 `reservation.lock` 进行互斥保护。
 
 故障证据与实际隔离结果在状态中分别表达如下：
 
@@ -66,15 +66,11 @@ NVIDIA Xid `13/31/43/45/68` 归类为应用类告警，历史 ECC 累计计数�
 
 若严重故障导致设备插件 `Allocate` 调用失败或运行时设备注入失败，holder Pod 同样可能无法取得设备。此类设备需依赖原厂设备插件按设备 ID 主动上报 `Unhealthy`，或交由后续设备插件代理执行禁调；当前的占位控制路径无法完成该类硬件层面的禁调隔离。
 
-## 人工确认恢复
+## 自动故障恢复
 
-运维人员确认故障设备已修复并恢复正常后，可在目标 Node 的注解 `crater.raids.io/device-recoveries` 中写入 JSON 映射 `{deviceID: faultToken}`，其中 `deviceID` 与 `faultToken` 均可从 `/v1/reservations` 接口的 `faults` 列表中获取。系统仅在同时满足以下三个条件时清除对应故障记录：
+原先触发隔离的所有指标都恢复正常后，Observer 开始确认恢复。至少相隔一分钟的两次有效采样都正常时，控制器清除该卡的故障占位；占位仍有其他依据时继续保留。指标缺失、过期、设备失联或故障复发时重新计时；同一份带时间戳的样本反复读取不计为新采样。
 
-- 提交的 `token` 与当前故障记录中的值精确匹配；
-- 存在一次成功的健康采集，且其发生时间晚于故障记录的 `since` 并仍在两分钟有效时效内；
-- 原先触发该故障记录的每一项指标均已明确恢复正常；若指标自带采样时间，该样本的采样时间也须晚于 `since`。
-
-指标缺失、样本过期或设备在清单中缺失均不视为恢复。若设备后续再次发生故障，系统会生成新的 `token`，旧的确认记录不会清除新生成的故障记录。
+检测到故障和确认恢复时分别写入 Observer 日志。最近 128 条已恢复的故障记录（包括设备 ID、触发指标、故障和恢复时间）保存在节点状态文件的 `recoveredFaults` 中，可通过 `/v1/reservations` 查看。升级会接管原来的故障记录和占位 Pod。
 
 ## 超时与重试
 
@@ -84,7 +80,7 @@ NVIDIA Xid `13/31/43/45/68` 归类为应用类告警，历史 ECC 累计计数�
 
 ## 接口与权限
 
-`GET /v1/reservations` 接口返回 `phase`、`message`、`observedAt`、`barrier`、`targetDeviceIds`、`heldDeviceIds`、`conflictingDeviceIds`、`warnings`、`pods`、`faults`、`unavailableDeviceIds` 与 `retryRequired` 字段。`pods` 是当前自有 holder Pod 的数量。`unavailableDeviceIds` 仅列出已有分配记录但已退出健康池的设备 ID，并非完整的硬件故障设备清单。`/readyz` 用于检查基础观测服务就绪状态，占位控制的实时进展应通过 `/v1/reservations` 查询。
+`GET /v1/reservations` 接口返回 `phase`、`message`、`observedAt`、`barrier`、`targetDeviceIds`、`heldDeviceIds`、`conflictingDeviceIds`、`warnings`、`pods`、`faults`、`recoveredFaults`、`unavailableDeviceIds` 与 `retryRequired` 字段。`pods` 是当前自有 holder Pod 的数量。`unavailableDeviceIds` 仅列出已有分配记录但已退出健康池的设备 ID，并非完整的硬件故障设备清单。`/readyz` 用于检查基础观测服务就绪状态，占位控制的实时进展应通过 `/v1/reservations` 查询。
 
 快照接口 `/v1/snapshot` 中的 `bindings` 数组仅保留真实业务绑定与外部占用，自有 holder 产生的派生绑定单独置于 `reservations` 数组中。宿主机分配摘要文件同样仅包含真实业务绑定；Kubernetes Pod 列表则仍正常展示这些 holder Pod。
 
