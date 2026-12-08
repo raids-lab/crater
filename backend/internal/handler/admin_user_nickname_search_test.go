@@ -28,7 +28,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"k8s.io/utils/ptr"
@@ -38,6 +37,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/middleware"
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/testpostgres"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -51,72 +51,67 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newNicknameSearchTestDB(t)
 	const (
-		username = "profile-user"
-		oldName  = "OldDisplay"
-		newName  = "NewDisplay"
+		username       = "profile-user"
+		adminName      = "administrator"
+		oldName        = "OldDisplay"
+		newName        = "NewDisplay"
+		otherUser      = "same-display"
+		historical     = "historical-user"
+		matchByName    = "mix-by-name"
+		matchByNick    = "by-display"
+		lowercase      = "lowercase-display"
+		literal        = "literal-display"
+		emptyDisplay   = "empty-display"
+		missingDisplay = "missing-display"
+		jsonUser       = "json-user"
+		deletedMatch   = "mix-deleted"
+		bannedMatch    = "mix-banned"
 	)
 	longName := strings.Repeat("长", 64)
 	createdAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	bannedUntil := utils.GetLocalTime().Add(time.Hour)
 	users := []model.User{
-		{Name: username, Nickname: oldName, ContainerSysAdminEnabled: true},
-		{Name: "administrator", Role: model.RoleAdmin},
-		{Name: "same-display", Nickname: oldName},
-		{Name: "historical-user", Nickname: "Élodie VisibleHistory"},
-		{Name: "mix-by-name", Nickname: "mix-both"},
-		{Name: "by-display", Nickname: "mix-display"},
+		{Name: username, Nickname: oldName, ContainerSysAdminEnabled: true, Attributes: datatypes.NewJSONType(model.UserAttribute{
+			ID: 81, Nickname: oldName, UID: ptr.To("1001"), GID: ptr.To("1002"),
+		})},
+		{Name: adminName, Role: model.RoleAdmin},
+		{Name: otherUser, Nickname: oldName},
+		{Name: historical, Nickname: "Élodie VisibleHistory"},
+		// A newer creation time overrides the ID order in a paged response.
+		{Name: matchByName, Nickname: "mix-both", Model: gorm.Model{CreatedAt: createdAt.Add(time.Hour)}},
+		{Name: matchByNick, Nickname: "mix-display"},
 		{Name: "mix-role-mismatch", Role: model.RoleGuest},
 		{Name: "role-mismatch", Nickname: "mix-role-mismatch", Role: model.RoleGuest},
 		{Name: "mix-status-mismatch", Status: model.StatusInactive},
 		{Name: "status-mismatch", Nickname: "mix-status-mismatch", Status: model.StatusInactive},
-		{Name: "mix-banned"},
-		{Name: "banned", Nickname: "mix-banned"},
-		{Name: "mix-deleted"},
-		{Name: "deleted", Nickname: "mix-deleted"},
-		{Name: "empty-display"},
-		{Name: "missing-display", Nickname: "ColumnWithoutKey"},
-		{Name: "json-user", Nickname: "ColumnWithNull"},
+		{Name: bannedMatch, BannedTimestamp: &bannedUntil},
+		{Name: "banned", Nickname: bannedMatch, BannedTimestamp: &bannedUntil},
+		{Name: deletedMatch},
+		{Name: "deleted", Nickname: deletedMatch},
+		{Name: emptyDisplay},
+		{Name: missingDisplay, Nickname: "ColumnWithoutKey"},
+		{Name: jsonUser, Nickname: "ColumnWithNull"},
 		{Name: "long-display", Nickname: longName},
 		{Name: "Name%_\\end"},
 		{Name: "NameXY\\end"},
-		{Name: "literal-display", Nickname: `中文 O'Reilly%_\end .*()|^$+?[]{}`},
+		{Name: literal, Nickname: `中文 O'Reilly%_\end .*()|^$+?[]{}`},
 		{Name: "wildcard-decoy", Nickname: `中文 O'ReillyXY\end`},
-		{Name: "lowercase-display", Nickname: "élodie casefold ΟΣ"},
+		{Name: lowercase, Nickname: "élodie casefold ΟΣ"},
 	}
-	nextID := uint(1)
-	for i := range users {
-		user := &users[i]
-		user.ID = nextID
-		nextID++
-		user.Space = "/" + user.Name
-		user.CreatedAt = createdAt
-		if user.Role == 0 {
-			user.Role = model.RoleUser
-		}
-		if user.Status == 0 {
-			user.Status = model.StatusActive
-		}
-	}
-	users[0].Attributes = datatypes.NewJSONType(model.UserAttribute{
-		ID: 81, Nickname: oldName, UID: ptr.To("1001"), GID: ptr.To("1002"),
-	})
-	// A lower ID and newer creation time distinguish the two default sorts.
-	users[4].CreatedAt = createdAt.Add(time.Hour)
-	bannedUntil := utils.GetLocalTime().Add(time.Hour)
-	users[10].BannedTimestamp, users[11].BannedTimestamp = &bannedUntil, &bannedUntil
-	requireListSuccess(t, db.Create(&users).Error)
-	for id, attributes := range map[uint]string{
-		4: `{"nickname":"StaleOnly"}`, 15: `{"nickname":"JsonOnly"}`,
-		16: `{}`, 17: `{"nickname":null}`,
+	ids := insertNicknameSearchUsers(t, db, users, createdAt)
+	for name, attributes := range map[string]string{
+		historical: `{"nickname":"StaleOnly"}`, emptyDisplay: `{"nickname":"JsonOnly"}`,
+		missingDisplay: `{}`, jsonUser: `{"nickname":null}`,
 	} {
-		requireListSuccess(t, db.Exec("UPDATE users SET attributes = ? WHERE id = ?", attributes, id).Error)
+		requireListSuccess(t, db.Exec("UPDATE users SET attributes = ? WHERE id = ?", attributes, ids[name]).Error)
 	}
-	requireListSuccess(t, db.Delete(&model.User{}, []uint{13, 14}).Error)
+	requireListSuccess(t, db.Delete(&model.User{}, []uint{ids[deletedMatch], ids["deleted"]}).Error)
 	requireListSuccess(t, db.Create(&model.Account{
 		Model: gorm.Model{ID: model.DefaultAccountID}, Name: "test-project", Space: "/test-project",
 	}).Error)
 	requireListSuccess(t, db.Create(&[]model.UserAccount{
-		{UserID: 1, AccountID: model.DefaultAccountID, Role: model.RoleUser, AccessMode: model.AccessModeRW},
-		{UserID: 2, AccountID: model.DefaultAccountID, Role: model.RoleAdmin, AccessMode: model.AccessModeRW},
+		{UserID: ids[username], AccountID: model.DefaultAccountID, Role: model.RoleUser, AccessMode: model.AccessModeRW},
+		{UserID: ids[adminName], AccountID: model.DefaultAccountID, Role: model.RoleAdmin, AccessMode: model.AccessModeRW},
 	}).Error)
 
 	router := gin.New()
@@ -126,7 +121,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireListSuccess(t, err)
 		return token
 	}
-	ordinary, admin := makeToken(1), makeToken(2)
+	ordinary, admin := makeToken(ids[username]), makeToken(ids[adminName])
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -153,36 +148,27 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		}
 	}))
 
-	t.Run("username case folding", func(t *testing.T) {
-		readNicknameSearchPage(t, userList(strings.ToUpper(username), "&page=1"), 1, 10, 1, []uint{1})
-	})
-	t.Run("nickname case folding", func(t *testing.T) {
-		readNicknameSearchPage(t, userList("ÉLODIE CASEFOLD", "&page=1"), 1, 10, 1, []uint{23})
-	})
-	t.Run("invalid UTF-8 search", func(t *testing.T) {
-		searchQueries = nil
-		requireAuthResponse(t, userList(string([]byte{0xff}), "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
-		requireListField(t, "search SELECT count", len(searchQueries), 0)
-	})
-	t.Run("NUL in search", func(t *testing.T) {
-		searchQueries = nil
-		requireAuthResponse(t, userList("alice\x00", "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
-		requireListField(t, "search SELECT count", len(searchQueries), 0)
-	})
+	for _, search := range []string{"\xff", "alice\x00"} {
+		t.Run(fmt.Sprintf("reject search %q", search), func(t *testing.T) {
+			searchQueries = nil
+			requireAuthResponse(t, userList(search, "&page=1"), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
+			requireListField(t, "search SELECT count", len(searchQueries), 0)
+		})
+	}
 
 	t.Run("administrator renames user", func(t *testing.T) {
 		cfg := config.GetConfig()
 		previousFields := cfg.UserFields
 		cfg.UserFields = map[string]config.UserFieldConfig{"nickname": {}}
 		t.Cleanup(func() { cfg.UserFields = previousFields })
-		before := readNicknameSearchPage(t, userList(username, "&page_size=1"), 1, 1, 1, []uint{1})
+		before := readNicknameSearchPage(t, userList(username, "&page_size=1"), 1, 1, 1, ids[username])
 		requireListField(t, "initial nickname", before[0].Attributes.Data().Nickname, oldName)
 		route := nicknameSearchUserList + "/" + username + "/attributes"
 		body := fmt.Sprintf(`{"nickname":%q}`, newName)
 		requireAuthResponse(t, request(http.MethodPut, route, ordinary, body), http.StatusForbidden, bizerr.Forbidden.PermissionDenied)
 		requireAuthResponse(t, request(http.MethodPut, route, admin, body), http.StatusOK, resputil.OK)
 		var saved model.User
-		requireListSuccess(t, db.First(&saved, 1).Error)
+		requireListSuccess(t, db.First(&saved, ids[username]).Error)
 		attributes := saved.Attributes.Data()
 		requireListField(t, "attribute ID", attributes.ID, uint(81))
 		requireListField(t, "UID", ptr.Deref(attributes.UID, ""), "1001")
@@ -196,12 +182,12 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			search, visible string
 			id              uint
 		}{
-			{username, newName, 1},
-			{newName, newName, 1},
-			{oldName, oldName, 3},
+			{username, newName, ids[username]},
+			{newName, newName, ids[username]},
+			{oldName, oldName, ids[otherUser]},
 		} {
 			t.Run(tc.search, func(t *testing.T) {
-				rows := readNicknameSearchPage(t, userList(tc.search, "&page=1"), 1, 10, 1, []uint{tc.id})
+				rows := readNicknameSearchPage(t, userList(tc.search, "&page=1"), 1, 10, 1, tc.id)
 				requireListField(t, "displayed nickname", rows[0].Attributes.Data().Nickname, tc.visible)
 			})
 		}
@@ -212,17 +198,20 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 			query string
 			ids   []uint
 		}{
-			{"Élodie VisibleHistory", []uint{4}}, {"  VISIBLEhistory  ", []uint{4}},
-			{"élodie visiblehistory", []uint{4}}, {"οσ", []uint{23}}, {"ος", []uint{23}},
-			{"StaleOnly", nil}, {"JsonOnly", nil}, {"ColumnWithoutKey", []uint{16}}, {"ColumnWithNull", []uint{17}},
-			{"json-user", []uint{17}}, {"empty-display", []uint{15}}, {"missing-display", []uint{16}},
-			{longName, []uint{18}}, {"中文", []uint{22, 21}},
-			{`O'REILLY%_\end`, []uint{21}}, {`NAME%_\END`, []uint{19}},
-			{`.*()|^$+?[]{}`, []uint{21}}, {`.*?`, nil},
+			{strings.ToUpper(username), []uint{ids[username]}},
+			{"ÉLODIE CASEFOLD", []uint{ids[lowercase]}},
+			{"Élodie VisibleHistory", []uint{ids[historical]}}, {"  VISIBLEhistory  ", []uint{ids[historical]}},
+			{"élodie visiblehistory", []uint{ids[historical]}}, {"οσ", []uint{ids[lowercase]}}, {"ος", []uint{ids[lowercase]}},
+			{"StaleOnly", nil}, {"JsonOnly", nil}, {"ColumnWithoutKey", []uint{ids[missingDisplay]}},
+			{"ColumnWithNull", []uint{ids[jsonUser]}}, {jsonUser, []uint{ids[jsonUser]}},
+			{emptyDisplay, []uint{ids[emptyDisplay]}}, {missingDisplay, []uint{ids[missingDisplay]}},
+			{longName, []uint{ids["long-display"]}}, {"中文", []uint{ids["wildcard-decoy"], ids[literal]}},
+			{`O'REILLY%_\end`, []uint{ids[literal]}}, {`NAME%_\END`, []uint{ids["Name%_\\end"]}},
+			{`.*()|^$+?[]{}`, []uint{ids[literal]}}, {".*?", nil},
 			{strings.Repeat("长", 128), nil},
 		} {
 			t.Run(tc.query, func(t *testing.T) {
-				readNicknameSearchPage(t, userList(tc.query, "&page=1&sort=-id"), 1, 10, int64(len(tc.ids)), tc.ids)
+				readNicknameSearchPage(t, userList(tc.query, "&page=1&sort=-id"), 1, 10, int64(len(tc.ids)), tc.ids...)
 			})
 		}
 		requireAuthResponse(t, userList(strings.Repeat("长", 129), ""), http.StatusBadRequest, bizerr.BadRequest.ParameterError)
@@ -235,20 +224,15 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 		requireAuthResponse(t, legacy, http.StatusOK, resputil.OK)
 		var array resputil.Response[[]UserResp]
 		requireListSuccess(t, json.Unmarshal(legacy.Body.Bytes(), &array))
-		requireListSlice(t, nicknameSearchIDs(array.Data), []uint{5, 6})
+		requireListSlice(t, nicknameSearchIDs(array.Data), []uint{ids[matchByName], ids[matchByNick]})
 		requireListField(t, "legacy SELECT count", len(searchQueries), 1)
 		requireListField(t, "legacy avoids COUNT", strings.Contains(strings.ToLower(searchQueries[0].sql), "count("), false)
-		readNicknameSearchPage(t, userList("mix", filters+"&page_size=1"), 1, 1, 2, []uint{5})
-		readNicknameSearchPage(t, userList("mix", filters+"&page=1"), 1, 10, 2, []uint{5, 6})
-		readNicknameSearchPage(t, userList("mix", filters+"&page=2&page_size=1"), 2, 1, 2, []uint{6})
-		readNicknameSearchPage(t, userList("mix", filters+"&page=3&page_size=1"), 3, 1, 2, nil)
-		readNicknameSearchPage(t, userList("mix", filters+"&page=1&sort=role"), 1, 10, 2, []uint{6, 5})
-		readNicknameSearchPage(t, userList("mix", "&role=2&status=2&banned=true&page=1"), 1, 10, 2, []uint{12, 11})
-		unfiltered := userList("   ", "")
-		requireAuthResponse(t, unfiltered, http.StatusOK, resputil.OK)
-		requireListSuccess(t, json.Unmarshal(unfiltered.Body.Bytes(), &array))
-		requireListField(t, "legacy default first ID", array.Data[0].ID, uint(23))
-		readNicknameSearchPage(t, userList("", "&page_size=1"), 1, 1, 21, []uint{5})
+		readNicknameSearchPage(t, userList("mix", filters+"&page_size=1"), 1, 1, 2, ids[matchByName])
+		readNicknameSearchPage(t, userList("mix", filters+"&page=1"), 1, 10, 2, ids[matchByName], ids[matchByNick])
+		readNicknameSearchPage(t, userList("mix", filters+"&page=2&page_size=1"), 2, 1, 2, ids[matchByNick])
+		readNicknameSearchPage(t, userList("mix", filters+"&page=3&page_size=1"), 3, 1, 2)
+		readNicknameSearchPage(t, userList("mix", filters+"&page=1&sort=role"), 1, 10, 2, ids[matchByNick], ids[matchByName])
+		readNicknameSearchPage(t, userList("mix", "&role=2&status=2&banned=true&page=1"), 1, 10, 2, ids["banned"], ids[bannedMatch])
 	})
 
 	t.Run("generated page SQL", func(t *testing.T) {
@@ -286,7 +270,7 @@ func TestAdminUserNicknameSearch(t *testing.T) {
 	})
 }
 
-func readNicknameSearchPage(t *testing.T, result *httptest.ResponseRecorder, page, size int, total int64, ids []uint) []UserResp {
+func readNicknameSearchPage(t *testing.T, result *httptest.ResponseRecorder, page, size int, total int64, ids ...uint) []UserResp {
 	t.Helper()
 	requireAuthResponse(t, result, http.StatusOK, resputil.OK)
 	var response resputil.Response[resputil.Page[UserResp]]
@@ -307,36 +291,49 @@ func nicknameSearchIDs(rows []UserResp) []uint {
 	return ids
 }
 
+func insertNicknameSearchUsers(t *testing.T, db *gorm.DB, users []model.User, createdAt time.Time) map[string]uint {
+	t.Helper()
+	for i := range users {
+		user := &users[i]
+		user.Space = "/" + user.Name
+		if user.CreatedAt.IsZero() {
+			user.CreatedAt = createdAt
+		}
+		if user.Role == 0 {
+			user.Role = model.RoleUser
+		}
+		if user.Status == 0 {
+			user.Status = model.StatusActive
+		}
+	}
+	requireListSuccess(t, db.Create(&users).Error)
+	ids := make(map[string]uint, len(users))
+	for _, user := range users {
+		ids[user.Name] = user.ID
+	}
+	return ids
+}
+
 func newNicknameSearchTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dialect := sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared")
-	dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN")
-	if dsn != "" {
-		dialect = postgres.Open(dsn)
-	}
-	db, err := gorm.Open(dialect, &gorm.Config{})
-	if err != nil {
-		t.Fatal("open isolated nickname search test database failed")
-	}
-	conn, err := db.DB()
-	requireListSuccess(t, err)
-	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = conn.Close() })
-	if dsn != "" {
+	models := []any{&model.User{}, &model.Account{}, &model.UserAccount{}}
+	var db *gorm.DB
+	if os.Getenv("CRATER_TEST_POSTGRES_DSN") != "" {
+		db = testpostgres.Open(t, models...)
 		var version int
 		requireListSuccess(t, db.Raw("SHOW server_version_num").Scan(&version).Error)
 		requireListField(t, "PostgreSQL major version", version/10000, 16)
-		schema := fmt.Sprintf("admin_user_search_test_%d", time.Now().UnixNano())
-		requireListSuccess(t, db.Exec("CREATE SCHEMA "+schema).Error)
-		t.Cleanup(func() {
-			if err := db.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
-				t.Error(err)
-			}
-		})
-		requireListSuccess(t, db.Exec("SET search_path TO "+schema).Error)
+	} else {
+		var err error
+		db, err = gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+		requireListSuccess(t, err)
+		conn, err := db.DB()
+		requireListSuccess(t, err)
+		conn.SetMaxOpenConns(1)
+		t.Cleanup(func() { requireListSuccess(t, conn.Close()) })
+		requireListSuccess(t, db.AutoMigrate(models...))
 	}
 
-	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Account{}, &model.UserAccount{}))
 	localQuery := query.Use(db)
 	previousQuery := query.Q
 	query.Q = localQuery

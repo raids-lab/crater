@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -232,12 +231,6 @@ func bindAdminUserPageQuery(c *gin.Context) (adminUserPageQuery, error) {
 	); err != nil {
 		return adminUserPageQuery{}, err
 	}
-	if !utf8.ValidString(request.Search) {
-		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must be valid UTF-8")
-	}
-	if strings.ContainsRune(request.Search, '\x00') {
-		return adminUserPageQuery{}, bizerr.BadRequest.ParameterError.New("search must not contain NUL characters")
-	}
 	var err error
 	request.roles, err = parseAdminUserIntFilters(c, "role")
 	if err != nil {
@@ -316,16 +309,7 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		sqlite := db.UnderlyingDB().Name() == "sqlite"
-		nicknamePredicate := `? COLLATE "C" ~ ?`
-		if sqlite {
-			nicknamePredicate = `? GLOB ?`
-		}
-		db = db.Where(field.NewUnsafeFieldRaw(
-			"(LOWER(?) LIKE ? ESCAPE ? OR "+nicknamePredicate+")",
-			u.Name.RawExpr(), util.ContainsPattern(request.Search), `\`,
-			u.Nickname.RawExpr(), nicknameSearchPattern(request.Search, sqlite),
-		))
+		db = db.Where(adminUserSearch(&u.Name, &u.Nickname, request.Search, db.UnderlyingDB().Name() == "sqlite"))
 	}
 	if len(request.roles) > 0 {
 		db = db.Where(u.Role.In(request.roles...))
@@ -361,8 +345,20 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
 }
 
+// adminUserSearch uses explicit Unicode case folding for displayed nicknames.
+func adminUserSearch(name, nickname *field.String, search string, sqlite bool) field.Expr {
+	// Bind the LIKE escape character so PostgreSQL treats it the same in either string literal mode.
+	nameMatches := field.NewUnsafeFieldRaw(`LOWER(?) LIKE ? ESCAPE ?`, name.RawExpr(), util.ContainsPattern(search), `\`)
+	nicknameSQL := `? COLLATE "C" ~ ?`
+	if sqlite {
+		nicknameSQL = `? GLOB ?`
+	}
+	nicknameMatches := field.NewUnsafeFieldRaw(nicknameSQL, nickname.RawExpr(), nicknameSearchPattern(search, sqlite))
+	return field.Or(nameMatches, nicknameMatches)
+}
+
 // nicknameSearchPattern expands each rune to its Unicode simple case-fold class.
-// Both database matchers use these explicit classes instead of locale-dependent case conversion.
+// PostgreSQL regex and SQLite glob use these classes without locale-dependent case conversion.
 func nicknameSearchPattern(search string, glob bool) string {
 	var pattern strings.Builder
 	if glob {
@@ -370,26 +366,23 @@ func nicknameSearchPattern(search string, glob bool) string {
 	}
 	for _, r := range search {
 		folded := unicode.SimpleFold(r)
-		if folded != r {
+		switch {
+		case folded != r:
 			pattern.WriteByte('[')
 			pattern.WriteRune(r)
 			for ; folded != r; folded = unicode.SimpleFold(folded) {
 				pattern.WriteRune(folded)
 			}
 			pattern.WriteByte(']')
-			continue
-		}
-		if !glob {
+		case !glob:
 			pattern.WriteString(regexp.QuoteMeta(string(r)))
-			continue
-		}
-		if strings.ContainsRune("*?[", r) {
+		case strings.ContainsRune("*?[", r):
 			pattern.WriteByte('[')
 			pattern.WriteRune(r)
 			pattern.WriteByte(']')
-			continue
+		default:
+			pattern.WriteRune(r)
 		}
-		pattern.WriteRune(r)
 	}
 	if glob {
 		pattern.WriteByte('*')
