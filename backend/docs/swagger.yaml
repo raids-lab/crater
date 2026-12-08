@@ -4307,6 +4307,8 @@ definitions:
         example: 2.5
         minimum: 0
         type: number
+    required:
+    - unitPrice
     type: object
   internal_handler.UpdateReviewStatusReq:
     properties:
@@ -5444,6 +5446,8 @@ definitions:
     type: object
   internal_handler_vcjob.JobDetailResp:
     properties:
+      billedPointsTotal:
+        type: number
       clientInfo:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo'
       completedAt:
@@ -9016,7 +9020,7 @@ paths:
       - application/json
       description: |-
         Requires a platform administrator and the billing feature to be enabled.
-        Accepts a nonnegative price in points per resource unit per hour with at most two decimal places.
+        Requires unitPrice, a nonnegative price in points per resource unit per hour with at most two decimal places.
         When billing is active, running jobs are settled at the previous prices before the new price is saved.
       parameters:
       - description: Resource ID

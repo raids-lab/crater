@@ -41,7 +41,7 @@ import {
   apiResetAccountBillingBalance,
   apiUpdateAccountBillingConfig,
 } from '@/services/api/billing'
-import { apiGetBillingStatus } from '@/services/api/system-config'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 import { invalidateAccountBilling } from '@/services/query/pagination-cache'
 
 import { isBillingVisible } from '@/utils/billing-visibility'
@@ -79,8 +79,7 @@ export function AccountBillingActions({
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
     enabled: editable,
   })
   const billingEnabled = editable && isBillingVisible(billingStatus, isAdminView ? 'admin' : 'user')

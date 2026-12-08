@@ -12,6 +12,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 )
@@ -212,7 +213,7 @@ func (mgr *ResourceMgr) listBillingPrices(c *gin.Context, showConfiguredPrices b
 func resourceBillingPrice(row *model.Resource, enabled bool) ResourceBillingPriceResp {
 	var unitPrice float64
 	if enabled {
-		unitPrice = service.ToDisplayPoints(row.UnitPrice)
+		unitPrice = float64(row.UnitPrice) / float64(service.BillingPointScale)
 	}
 	return ResourceBillingPriceResp{ID: row.ID, Name: row.ResourceName, Label: row.Label, UnitPrice: unitPrice}
 }
@@ -435,7 +436,7 @@ type (
 	}
 
 	UpdateResourceUnitPriceReq struct {
-		UnitPrice service.BillingAmountInput `json:"unitPrice" swaggertype:"number" minimum:"0" example:"2.50"`
+		UnitPrice *service.BillingAmountInput `json:"unitPrice" binding:"required" swaggertype:"number" minimum:"0" example:"2.50"`
 	}
 )
 
@@ -496,7 +497,7 @@ func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 //
 //	@Summary		Update a resource billing unit price
 //	@Description	Requires a platform administrator and the billing feature to be enabled.
-//	@Description	Accepts a nonnegative price in points per resource unit per hour with at most two decimal places.
+//	@Description	Requires unitPrice, a nonnegative price in points per resource unit per hour with at most two decimal places.
 //	@Description	When billing is active, running jobs are settled at the previous prices before the new price is saved.
 //	@Tags			Resource
 //	@Accept			json
@@ -524,7 +525,7 @@ func (mgr *ResourceMgr) UpdateResourceUnitPrice(c *gin.Context) {
 
 	var req UpdateResourceUnitPriceReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		resputil.BadRequestError(c, fmt.Sprintf("failed to bind request: %v", err))
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "unitPrice is required and must be a valid amount"))
 		return
 	}
 	unitPrice := req.UnitPrice.MicroPoints()

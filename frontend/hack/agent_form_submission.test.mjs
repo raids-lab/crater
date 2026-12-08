@@ -15,7 +15,9 @@ function loadFormModule(path, imports = {}) {
   return exports
 }
 
-const formUtils = loadFormModule('utils/form')
+const formUtils = loadFormModule('utils/form', {
+  './resource-request': loadFormModule('utils/resource-request'),
+})
 const { agentJobSummary, bindAgentFormSubmission } = loadFormModule(
   'components/agent/agent-form-submission',
   { '@/utils/form': formUtils }

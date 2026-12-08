@@ -51,6 +51,7 @@ import {
   apiResourceVGPUList,
 } from '@/services/api/resource'
 
+import { quoteResourceRequest } from '@/utils/billing'
 import { gpuDependentDefaults } from '@/utils/form'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
 
@@ -59,6 +60,7 @@ import { Card, CardContent, CardHeader } from '../ui/card'
 const blockedNonNegativeIntegerInputKeys = new Set(['-', '+', 'e', 'E', '.'])
 
 interface ResourceFormFieldsProps<T extends FieldValues> {
+  showBilling?: boolean
   form: UseFormReturn<T>
   cpuPath: FieldPath<T>
   memoryPath: FieldPath<T>
@@ -76,6 +78,7 @@ interface ResourceFormFieldsProps<T extends FieldValues> {
 
 export function ResourceFormFields<T extends FieldValues>({
   form,
+  showBilling = true,
   cpuPath,
   memoryPath,
   gpuCountPath,
@@ -138,36 +141,6 @@ export function ResourceFormFields<T extends FieldValues>({
     },
   })
   const resourceOptions = resources ?? []
-
-  const billingEntry = useMemo(() => {
-    const resourceList: Record<string, string> = {}
-    if (typeof cpu === 'number' && cpu > 0) {
-      resourceList.cpu = `${cpu}`
-    }
-    if (typeof memory === 'number' && memory > 0) {
-      resourceList.memory = `${memory}Gi`
-    }
-    if (typeof gpuCount === 'number' && gpuCount > 0 && typeof gpuModel === 'string' && gpuModel) {
-      resourceList[gpuModel] = `${gpuCount}`
-    }
-    if (rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
-      resourceList[rdmaLabel] = '1'
-    }
-    if (vgpuEnabled && Array.isArray(vgpuModels)) {
-      vgpuModels.forEach((model: { label?: string; value?: number }) => {
-        const label = model?.label
-        const value = model?.value
-        if (typeof label === 'string' && label && typeof value === 'number' && value > 0) {
-          resourceList[label] = `${value}`
-        }
-      })
-    }
-    return [
-      {
-        resourceList,
-      },
-    ]
-  }, [cpu, memory, gpuCount, gpuModel, rdmaEnabled, rdmaLabel, vgpuEnabled, vgpuModels])
 
   return (
     <>
@@ -307,7 +280,19 @@ export function ResourceFormFields<T extends FieldValues>({
           </SheetContent>
         </Sheet>
       </div>
-      <BillingPricePreview entries={billingEntry} />
+      {showBilling && (
+        <BillingPricePreview
+          entries={[
+            quoteResourceRequest({
+              cpu,
+              memory,
+              gpu: { model: gpuModel, count: gpuCount },
+              network: { enabled: rdmaEnabled, model: rdmaLabel },
+              vgpu: { enabled: vgpuEnabled, models: vgpuModels },
+            }),
+          ]}
+        />
+      )}
     </>
   )
 }
