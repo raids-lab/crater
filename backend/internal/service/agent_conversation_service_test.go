@@ -452,8 +452,9 @@ func TestAgentLateCanceledCompletionPreservesPublicReply(t *testing.T) {
 	next, err := svc.PrepareRun(ctx, 12, AgentIdentityUser, conversationID, &parent, AgentRunModeAppend,
 		agentTestUserMessagePointer("next", "换个问题"))
 	mustAgentTestNoError(t, err)
-	mustAgentTestLength(t, len(next.Messages), 1)
-	mustAgentTestEqual(t, next.Messages[0].ID, "next")
+	mustAgentTestLength(t, len(next.Messages), 2)
+	mustAgentTestEqual(t, next.Messages[0].ID, "question")
+	mustAgentTestEqual(t, next.Messages[1].ID, "next")
 }
 
 func TestAgentHistoryRestoresFailedReplyAndKeepsRetrySeparate(t *testing.T) {
