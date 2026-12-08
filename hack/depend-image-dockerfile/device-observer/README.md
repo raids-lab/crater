@@ -13,7 +13,7 @@
 | [观测与身份关联](OBSERVATION.md) | 数据来源、快照契约、持久化、厂商适配和实现入口 |
 | [占位与故障隔离](RESERVATIONS.md) | 目标计算、批量占位、超时、状态机与故障恢复 |
 
-宿主机分配信息写入 `/var/lib/crater-device-observer/allocations.txt`，默认每 30 秒原子更新一次，记录真实设备 ID、设备路径、关联作业、采集时间及有效截止时间。节点终端使用配置与特定集群的环境覆盖值由 `act-gpu-cluster/device-observer/` 维护。
+宿主机分配信息写入 `/var/lib/crater-device-observer/allocations.txt`，默认每 30 秒原子更新一次，表格包含 `Job`（作业名）、`Source`（来源）和 `Devices`（设备）三列，表末提示联系作业负责人协调设备使用。没有分配记录时文件为空。节点终端使用配置与特定集群的环境覆盖值由 `act-gpu-cluster/device-observer/` 维护。
 
 ## 部署与接口
 

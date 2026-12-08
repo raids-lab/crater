@@ -4,15 +4,15 @@
 
 ![五层设备可见性](../../../website/public/device-awareness/layers.zh.svg)
 
-| 层次 | 感知什么信息 | 怎么获取 |
+| 层级 | 观测内容 | 数据来源与采集方式 |
 | --- | --- | --- |
-| L5 · Crater 平台层 | 作业、用户与账户<br />平台作业的设备使用关系 | Crater 数据库<br />结合 Kubernetes owner 核验 |
-| L4 · Kubernetes 层 | Pod / 容器的设备分配<br />实际分配到哪张卡 | Kubernetes API<br />kubelet PodResources |
-| L3 · 主机容器层 | 直接用卡的 Docker / Podman 容器<br />容器与加速卡的绑定关系 | Docker / Podman API<br />List + Inspect |
-| L2 · 裸机进程层 | 使用加速卡的进程信息<br />PID、用户与对应设备 | /proc/PID/fd<br />cgroup + mount namespace |
-| L1 · 设备硬件层 | 设备身份与存在性<br />健康状态与故障信息 | 厂商 Exporter<br />sysfs + 驱动信息 |
+| L5 · Crater 平台层 | 作业、用户与账户归属<br />平台作业与设备的关联关系 | Crater 后端数据库<br />Kubernetes ownerReferences 核验 |
+| L4 · Kubernetes 层 | Pod 与容器的设备分配<br />实际设备标识与分配关系 | Kubernetes API<br />kubelet PodResources API |
+| L3 · 主机容器层 | Docker / Podman 容器直接占用<br />容器与加速卡的绑定关系 | Docker / Podman API<br />容器枚举与配置检查（List / Inspect） |
+| L2 · 裸机进程层 | 访问加速卡的进程<br />进程标识、用户身份与设备关联 | /proc/PID/fd 文件描述符<br />cgroup 与挂载命名空间 |
+| L1 · 设备硬件层 | 设备标识与物理存在状态<br />健康状态与故障信息 | 厂商 Exporter<br />sysfs 与驱动信息 |
 
-## 数据如何连接
+## 跨层数据关联
 
 Observer 负责采集 L1–L4 层数据，L5 层的平台身份则由 Crater 后端核验。Kubernetes API 提供 Pod、owner 引用及标签信息，kubelet PodResources 提供容器实际分配到的设备 ID。平台核验直接比对 Pod 所属 Volcano Job owner 的 API 组、名称、UID 及 namespace 是否与数据库记录一致；对于非 Crater 管理的 Kubernetes 资源类别，不限定其创建工具。
 
@@ -78,7 +78,7 @@ Observer 负责采集 L1–L4 层数据，L5 层的平台身份则由 Crater 后
 
 Kubelet 绑定包含 `kubernetes` 对象，字段包括 `source`（`crater` / `kubernetes` / `unknown`）、`kind`、`name`、`uid`、`displayName`、`user` 与 `evidence`。其中，`crater` 来源依据 Pod 上已有的任务标签、名称注解及直接所属 Volcano Job，属于声明证据，认证归属需由 Crater 后端结合数据库中的作业 UID 进一步核验。当 Pod 元数据读取失败、同名 Pod 已重建换代或 Crater 标记不完整时，保留设备分配记录并将来源标为 `unknown`。`sources["kubernetes-metadata"]` 单独记录元数据读取状态。
 
-启用 `--host-summary` 后，Observer 会将排版后的 Kubernetes 分配信息原子写入宿主机文本文件（Chart 默认路径为 `/var/lib/crater-device-observer/allocations.txt`，复用状态目录），并由 `sources["host-summary"]` 记录导出状态。该文件权限为 `0644`，包含采集时间、有效截止时间、真实设备 ID、设备路径及 Crater 或其他 Kubernetes 作业信息，有效期为三倍主采集周期。所有厂商共享同一份文本，终端可直接通过 `cat` 查看。同一作业的多条设备分配合并展示，同一设备上的多个作业分别列出；缺失来源与未解析设备保留提示标记，派生占位不写入该文件。
+启用 `--host-summary` 后，Observer 会将排版后的 Kubernetes 分配信息原子写入宿主机文本文件（Chart 默认路径为 `/var/lib/crater-device-observer/allocations.txt`，复用状态目录），并由 `sources["host-summary"]` 记录导出状态。该文件权限为 `0644`，表格包含 `Job`（作业名）、`Source`（来源）和 `Devices`（设备）三列，表末提示联系作业负责人协调设备使用。作业优先显示平台展示名；设备显示实际路径，缺少路径时使用厂商与已知卡号，无法解析时标记为 `Unresolved`。所有厂商共享同一份文本，终端可直接通过 `cat` 查看。同一作业的多条设备分配合并展示，同一设备上的多个作业分别列出；没有分配记录时文件为空，派生占位不写入该文件。采集来源状态保留在快照中。
 
 `devices[].health` 的状态枚举包括 `unknown`、`reported_healthy`、`no_fault_reported`、`warning_reported` 与 `fault_reported`。昇腾健康指标为 1 时映射为 `reported_healthy`；NVIDIA Xid 为 0 且未采集到其他错误或告警时映射为 `no_fault_reported`。NVIDIA Xid `13/31/43/45/68` 归类为应用类告警。`fault_reported` 表示存在错误证据（可能来自最近一次 Xid 或历史累计计数），不能直接等同于当前存在物理硬件损坏。缺失、无效或采样时间超过两分钟的带时间戳健康样本均不用于确认健康状态。
 

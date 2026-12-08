@@ -3,29 +3,29 @@ title: "设备感知：可见与可调度"
 description: "通过五层设备观测、宿主机分配摘要和精确卡号占位，让 Kubernetes 感知外部占用与硬件故障。"
 ---
 
-设备感知分为两个层次：**可见性（Visibility）**回答“哪张卡、由谁使用、是否存在故障”；**可调度性（Scheduling）**将已确认的外部占用或设备故障转化为 Kubernetes 可识别的资源约束。`crater-device-observer` 以节点 `DaemonSet` 形式运行，负责设备状态采集、向宿主机输出分配摘要以及可选的占位控制。Crater 负责汇总展示与归属核验，Volcano 与原厂 Device Plugin 继续承担原有的调度与设备分配。
+设备感知包含两个层次：**可见性（Visibility）**提供设备标识、使用主体及健康状态的统一视图；**可调度性（Scheduling）**将已确认的外部占用或设备故障转化为 Kubernetes 可识别的资源约束。`crater-device-observer` 以节点 `DaemonSet` 形式运行，负责设备状态采集、向宿主机输出分配摘要以及可选的占位控制。Crater 负责汇总展示与归属核验，Volcano 与原厂 Device Plugin 继续承担原有的调度与设备分配。
 
 ## 五层可见性
 
 <img src="/crater/device-awareness/layers.zh.svg" alt="五层设备感知：Observer 汇集硬件、进程、容器和 Kubernetes 信息，Crater 核验作业归属，节点文本向下提供分配信息。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
 
-| 层次 | 感知什么信息 | 怎么获取 |
+| 层级 | 观测内容 | 数据来源与采集方式 |
 | --- | --- | --- |
-| L5 · Crater 平台层 | 作业、用户与账户<br />平台作业的设备使用关系 | Crater 数据库<br />结合 Kubernetes owner 核验 |
-| L4 · Kubernetes 层 | Pod / 容器的设备分配<br />实际分配到哪张卡 | Kubernetes API<br />kubelet PodResources |
-| L3 · 主机容器层 | 直接用卡的 Docker / Podman 容器<br />容器与加速卡的绑定关系 | Docker / Podman API<br />List + Inspect |
-| L2 · 裸机进程层 | 使用加速卡的进程信息<br />PID、用户与对应设备 | /proc/PID/fd<br />cgroup + mount namespace |
-| L1 · 设备硬件层 | 设备身份与存在性<br />健康状态与故障信息 | 厂商 Exporter<br />sysfs + 驱动信息 |
+| L5 · Crater 平台层 | 作业、用户与账户归属<br />平台作业与设备的关联关系 | Crater 后端数据库<br />Kubernetes ownerReferences 核验 |
+| L4 · Kubernetes 层 | Pod 与容器的设备分配<br />实际设备标识与分配关系 | Kubernetes API<br />kubelet PodResources API |
+| L3 · 主机容器层 | Docker / Podman 容器直接占用<br />容器与加速卡的绑定关系 | Docker / Podman API<br />容器枚举与配置检查（List / Inspect） |
+| L2 · 裸机进程层 | 访问加速卡的进程<br />进程标识、用户身份与设备关联 | /proc/PID/fd 文件描述符<br />cgroup 与挂载命名空间 |
+| L1 · 设备硬件层 | 设备标识与物理存在状态<br />健康状态与故障信息 | 厂商 Exporter<br />sysfs 与驱动信息 |
 
 五层描述同一组硬件在不同维度上的使用关系。单个容器可以使用多张卡，同一张卡也可能被多个主体同时使用；Observer 按真实设备 ID 关联并保留这些关系，统计卡数时按实际设备去重。
 
-### 什么算占用
+### 设备占用判定
 
-运行中的 Docker / Podman 容器只要显式绑定了设备，即构成占用证据，即使容器内暂未运行计算进程。裸机进程以打开设备文件为占用证据；仅设置 `CUDA_VISIBLE_DEVICES` 等环境变量不足以确认实际用卡。已识别的容器进程会归入对应的容器或 Pod，系统管理进程与共享控制设备单独处理。
+运行中的 Docker / Podman 容器显式绑定设备时，即构成占用证据，包括容器内暂未运行计算进程的情况。裸机进程以打开设备文件为占用证据；仅设置 `CUDA_VISIBLE_DEVICES` 等环境变量不足以确认实际设备访问。已识别的容器进程会归入对应的容器或 Pod，系统管理进程与共享控制设备单独处理。
 
 `privileged` 特权模式或整目录 `/dev` 挂载属于宽泛访问权限；仅指定数量、未关联实际 device ID 的资源申请同样无法对应到具体卡号。这类情形会记录为相应证据或未解析条目，不会直接折算为全部设备已被占用。
 
-### Kubernetes 与 Crater 如何区分
+### Kubernetes 与 Crater 作业归属识别
 
 Observer 读取 Pod 上的 Crater 标签、名称注解以及直接所属的 Volcano Job，提供来源提示（即元数据声明）。平台后端则进一步核对 `batch.volcano.sh/v1alpha1` Job owner、数据库作业名、Job UID 与 namespace，以确认 Crater 作业归属。宿主机分配摘要采用前者的元数据声明；平台侧的身份展示与权限控制以后端的数据库核验为准。
 
@@ -45,29 +45,29 @@ SSH 登录用户可直接查看：
 cat /var/lib/crater-device-observer/allocations.txt
 ```
 
-该文件按真实设备 ID 与设备路径列出 Crater 及其他 Kubernetes 作业，并附带采集时间、有效截止时间和缺失来源提示。写入采用原子替换（权限 `0644`），默认每 `30s` 更新一次，有效期为三倍采样周期。Observer 停止后文件仍会保留，查看时应核对有效截止时间。所有厂商共用同一输出格式；在设备命令后自动附带该输出的通用终端配置由运维仓库维护。
+宿主机摘要的表格包含 `Job`（作业名）、`Source`（来源）和 `Devices`（设备）三列。表末注明所列设备已被占用，如需使用请联系对应作业负责人。作业优先使用平台展示名；设备显示实际设备路径，缺少路径时使用厂商与已知卡号，无法解析时标记为 `Unresolved`。同一作业的设备合并展示，无分配记录时文件为空。文件以 `0644` 权限原子更新，默认每 `30s` 刷新一次。所有厂商共用同一格式，终端集成由运维仓库维护。
 
 ## 可调度：按真实卡号占位
 
-调度设计优先保障**避免外部任务与 Kubernetes 作业意外共用同一张卡**。为完成占位协调，新作业在提交后允许短暂等待——例如多等待十秒仅作为可接受等待时间的参考示例，而非固定 SLA；实际耗时取决于采样周期、API 响应、设备插件与容器启动速度。
+调度设计以**避免外部任务与 Kubernetes 作业意外共用同一设备**为首要目标，并允许占位协调引入短暂调度延迟。十秒等待是这一设计取舍的示例；实际协调耗时取决于采样周期、API 响应、设备插件分配及容器启动速度。
 
-标准 Device Plugin 的 Pod 资源申请只能指定数量（requests），无法通用地声明“分配 4、5 号卡”，具体卡号要到 kubelet 与设备插件完成分配后才通过 PodResources 暴露为真实 device ID。当前实现未引入 DRA，而是采用“先占住剩余候选卡、核验真实卡号、再释放多余卡”的方式，将外部占用转化为标准 Pod requests。该做法会短暂多占一部分候选资源，但可沿用现有的 Volcano 调度器与厂商插件。
+标准 Device Plugin 的 Pod 资源申请仅指定设备数量（requests），不提供通用的目标设备 ID 选择机制。kubelet 与设备插件完成分配后，PodResources 才会提供实际分配的 device ID。在现有 Device Plugin 架构下，Observer 并发申请剩余候选设备、核验实际分配结果，再释放非目标设备，将外部占用转化为标准 Pod requests。该方式会临时预留额外的候选资源，能够兼容现有的 Volcano 调度器与厂商插件。
 
 <img src="/crater/device-awareness/reservations.zh.svg" alt="精准占位流程：8 张卡中外部使用 4、5 号，临时屏障后并发创建 8 个单卡 holder，通过 PodResources 找到对应设备，保留 4、5 号并释放其他卡。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
 
 1. **计算目标**：从真实设备集合中扣除已分配给 Kubernetes 业务的卡，将已确认的外部占用和符合策略的严重故障卡列为占位目标。同一张卡上的多个外部主体只生成一个目标。
 2. **暂缓新调度**：为节点添加自有 taint `crater.raids.io/device-reservation=<namespace>:NoSchedule`，等待已观测到的在途分配进入稳定窗口。
-3. **并发占住候选卡**：为尚未分配给真实业务的候选卡并发创建单卡 holder Pod，通过 `spec.nodeName` 直接绑定到本节点。各 holder 拿到的实际卡号由 kubelet 和原厂插件分配。
+3. **并发申请候选设备**：为尚未分配给真实业务的候选卡并发创建单卡 holder Pod，通过 `spec.nodeName` 直接绑定到本节点。各 holder 的实际设备分配由 kubelet 和原厂插件完成。
 4. **核验与保留**：读取 kubelet PodResources 返回的实际 device IDs，仅保留对应目标卡的 holder；删除其余多余 holder 并等待设备释放。
 5. **恢复调度**：解除自有 taint。当某张卡的外部使用者全部退出后，释放对应的外部占位；故障占位则按人工恢复流程处理。
 
-例如，某节点共有 8 张卡，外部任务占用了 4、5 号卡且暂无 Kubernetes 业务时，Observer 会先并发创建 8 个单卡 holder，核验卡号后仅保留拿到 4、5 号卡的两个 holder。之所以拆分为多个单卡 Pod，是因为单个申请 8 卡的 Pod 无法逐卡释放多余的资源申请。若 Kubernetes 业务已使用 4、5 号卡，而外部容器的配置覆盖了全部 8 张卡，Observer 只对其余 6 张卡进行占位，并将 4、5 号卡记录为重叠告警。
+例如，某节点共有 8 张卡，外部任务占用了 4、5 号卡且暂无 Kubernetes 业务时，Observer 会先并发创建 8 个单卡 holder，核验卡号后仅保留实际分配至 4、5 号卡的两个 holder。采用单卡 Pod 可实现设备粒度的独立释放；单个申请 8 卡的 Pod 无法逐卡撤销资源申请。若 Kubernetes 业务已使用 4、5 号卡，而外部容器的配置覆盖了全部 8 张卡，Observer 只对其余 6 张卡进行占位，并将 4、5 号卡记录为重叠告警。
 
 控制循环内置于 Observer 中，负责 holder 的创建、回收、超时处理及重启接管。holder 与 Observer 位于同一 namespace，并以 Node UID 作为 owner。Observer 自身创建的占位经过 namespace、owner 和管理标签核验后，会归入快照独立的 `reservations` 字段中，避免被回采为新的外部占用；在节点的 Pod 列表中，这些 holder 仍正常显示。
 
 ### 容量与故障
 
-| 情况 | Capacity | Allocatable | 如何表达占用 |
+| 情况 | Capacity | Allocatable | 资源占用表示 |
 | --- | --- | --- | --- |
 | 8 张健康卡，外部占 2 张 | 8 | 8 | holder requests 为 2，其他 Pod 可申请剩余 6 张 |
 | 插件保留 8 个 ID，其中 1 张真实故障并报 `Unhealthy` | 8 | 7 | 插件已排除坏卡，无需再为该卡占位 |
@@ -94,7 +94,7 @@ cat /var/lib/crater-device-observer/allocations.txt
 
 ### 共用配置
 
-将以下内容保存为 `observer-values.yaml`，并将镜像仓库与标签替换为已发布且可拉取的版本。本文对应 Observer `v1.3.2` 功能；Observer 镜像版本与 Crater Chart 版本分别独立管理，源码中声明的版本号不代表该镜像已推送至所选仓库。
+将以下内容保存为 `observer-values.yaml`，并将镜像仓库与标签替换为已发布且可拉取的版本。本文对应 Observer `v1.3.4` 功能；Observer 镜像版本与 Crater Chart 版本分别独立管理，源码中声明的版本号不代表该镜像已推送至所选仓库。
 
 ```yaml
 deviceObserver:

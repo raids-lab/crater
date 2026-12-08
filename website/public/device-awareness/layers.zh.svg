@@ -1,63 +1,63 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1020" role="img" aria-labelledby="title desc">
 <title id="title">设备感知 · 五层可见性</title>
-<desc id="desc">以真实设备 ID 关联使用关系，向上汇总、向下提供分配信息. 层次 / 感知什么信息 / 怎么获取</desc>
+<desc id="desc">以真实设备 ID 关联使用关系，向上汇总、向下提供分配信息. 层级 / 观测内容 / 数据来源与采集方式</desc>
 <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#64748b"/></marker><marker id="teal" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9" fill="#0f766e"/></marker></defs>
 <g font-family="Noto Sans CJK SC, Noto Sans CJK JP, Noto Sans CJK KR, sans-serif">
 <rect x="0" y="0" width="1440" height="1020" rx="0" fill="#f7f9fc" stroke="#f7f9fc"/>
 <text x="52" y="49" font-size="18" fill="#475569" font-weight="600" text-anchor="start">CRATER / DEVICE AWARENESS</text>
 <text x="52" y="103" font-size="39" fill="#0f172a" font-weight="700" text-anchor="start">设备感知 · 五层可见性</text>
 <text x="52" y="142" font-size="21" fill="#1e293b" font-weight="400" text-anchor="start">以真实设备 ID 关联使用关系，向上汇总、向下提供分配信息</text>
-<text x="90" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">层次</text>
-<text x="410" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">感知什么信息</text>
-<text x="920" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">怎么获取</text>
+<text x="90" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">层级</text>
+<text x="410" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">观测内容</text>
+<text x="920" y="194" font-size="23" fill="#475569" font-weight="600" text-anchor="start">数据来源与采集方式</text>
 <rect x="60" y="215" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
 <rect x="60" y="215" width="7" height="98" rx="3" fill="#7c3aed" stroke="#7c3aed"/>
 <text x="85" y="270" font-size="23" fill="#7c3aed" font-weight="700" text-anchor="start">L5</text>
 <text x="137" y="271" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">Crater 平台层</text>
-<text x="410" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">作业、用户与账户</text>
-<text x="920" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Crater 数据库</text>
-<text x="410" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">平台作业的设备使用关系</text>
-<text x="920" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">结合 Kubernetes owner 核验</text>
+<text x="410" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">作业、用户与账户归属</text>
+<text x="920" y="255" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Crater 后端数据库</text>
+<text x="410" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">平台作业与设备的关联关系</text>
+<text x="920" y="289" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Kubernetes ownerReferences 核验</text>
 <path d="M385 235V293" stroke="#e2e8f0" stroke-width="1"/>
 <path d="M885 235V293" stroke="#e2e8f0" stroke-width="1"/>
 <rect x="60" y="327" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
 <rect x="60" y="327" width="7" height="98" rx="3" fill="#2563eb" stroke="#2563eb"/>
 <text x="85" y="382" font-size="23" fill="#2563eb" font-weight="700" text-anchor="start">L4</text>
 <text x="137" y="383" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">Kubernetes 层</text>
-<text x="410" y="367" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Pod / 容器的设备分配</text>
+<text x="410" y="367" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Pod 与容器的设备分配</text>
 <text x="920" y="367" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Kubernetes API</text>
-<text x="410" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">实际分配到哪张卡</text>
-<text x="920" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">kubelet PodResources</text>
+<text x="410" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">实际设备标识与分配关系</text>
+<text x="920" y="401" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">kubelet PodResources API</text>
 <path d="M385 347V405" stroke="#e2e8f0" stroke-width="1"/>
 <path d="M885 347V405" stroke="#e2e8f0" stroke-width="1"/>
 <rect x="60" y="439" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
 <rect x="60" y="439" width="7" height="98" rx="3" fill="#0891b2" stroke="#0891b2"/>
 <text x="85" y="494" font-size="23" fill="#0891b2" font-weight="700" text-anchor="start">L3</text>
 <text x="137" y="495" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">主机容器层</text>
-<text x="410" y="479" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">直接用卡的 Docker / Podman 容器</text>
+<text x="410" y="479" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Docker / Podman 容器直接占用</text>
 <text x="920" y="479" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">Docker / Podman API</text>
 <text x="410" y="513" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">容器与加速卡的绑定关系</text>
-<text x="920" y="513" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">List + Inspect</text>
+<text x="920" y="513" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">容器枚举与配置检查（List / Inspect）</text>
 <path d="M385 459V517" stroke="#e2e8f0" stroke-width="1"/>
 <path d="M885 459V517" stroke="#e2e8f0" stroke-width="1"/>
 <rect x="60" y="551" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
 <rect x="60" y="551" width="7" height="98" rx="3" fill="#0f766e" stroke="#0f766e"/>
 <text x="85" y="606" font-size="23" fill="#0f766e" font-weight="700" text-anchor="start">L2</text>
 <text x="137" y="607" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">裸机进程层</text>
-<text x="410" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">使用加速卡的进程信息</text>
-<text x="920" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">/proc/PID/fd</text>
-<text x="410" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">PID、用户与对应设备</text>
-<text x="920" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">cgroup + mount namespace</text>
+<text x="410" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">访问加速卡的进程</text>
+<text x="920" y="591" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">/proc/PID/fd 文件描述符</text>
+<text x="410" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">进程标识、用户身份与设备关联</text>
+<text x="920" y="625" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">cgroup 与挂载命名空间</text>
 <path d="M385 571V629" stroke="#e2e8f0" stroke-width="1"/>
 <path d="M885 571V629" stroke="#e2e8f0" stroke-width="1"/>
 <rect x="60" y="663" width="1320" height="98" rx="15" fill="#fff" stroke="#d9e1ec"/>
 <rect x="60" y="663" width="7" height="98" rx="3" fill="#64748b" stroke="#64748b"/>
 <text x="85" y="718" font-size="23" fill="#64748b" font-weight="700" text-anchor="start">L1</text>
 <text x="137" y="719" font-size="24" fill="#0f172a" font-weight="600" text-anchor="start">设备硬件层</text>
-<text x="410" y="703" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">设备身份与存在性</text>
+<text x="410" y="703" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">设备标识与物理存在状态</text>
 <text x="920" y="703" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">厂商 Exporter</text>
 <text x="410" y="737" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">健康状态与故障信息</text>
-<text x="920" y="737" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">sysfs + 驱动信息</text>
+<text x="920" y="737" font-size="22" fill="#1e293b" font-weight="400" text-anchor="start">sysfs 与驱动信息</text>
 <path d="M385 683V741" stroke="#e2e8f0" stroke-width="1"/>
 <path d="M885 683V741" stroke="#e2e8f0" stroke-width="1"/>
 <rect x="60" y="825" width="430" height="118" rx="15" fill="#f5f3ff" stroke="#ddd6fe"/>
@@ -72,5 +72,5 @@
 <text x="975" y="897" font-size="21" fill="#115e59" font-weight="400" text-anchor="start">真实卡号 · K8s / Crater 作业</text>
 <text x="975" y="926" font-size="19" fill="#115e59" font-weight="400" text-anchor="start">allocations.txt · 0644</text>
 <path d="M892 884H940" fill="none" stroke="#0f766e" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#teal)"/>
-<text x="720" y="986" font-size="21" fill="#0f766e" font-weight="500" text-anchor="middle">分配信息回到 SSH 用户的终端</text>
+<text x="720" y="986" font-size="21" fill="#0f766e" font-weight="500" text-anchor="middle">向宿主机用户提供设备分配信息</text>
 </g></svg>

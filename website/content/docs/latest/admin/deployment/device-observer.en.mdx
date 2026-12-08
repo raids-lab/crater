@@ -3,23 +3,23 @@ title: "Device Awareness: Visibility and Scheduling"
 description: "Make Kubernetes aware of external device occupancy and hardware faults through five-layer observation, host allocation summaries, and device-ID-accurate reservations."
 ---
 
-Device awareness comprises two layers: **Visibility** answers "which device is used by whom and whether it is healthy," while **Scheduling** converts confirmed external occupancy or hardware faults into resource constraints that Kubernetes can enforce. `crater-device-observer` runs as a node `DaemonSet` to collect device telemetry, write allocation summaries to the host, and optionally manage reservation holders. Crater aggregates visibility data and verifies job ownership, while Volcano and vendor Device Plugins continue to handle standard scheduling and device allocation.
+Device awareness comprises two layers: **Visibility** provides a unified view of device identities, usage, and health while **Scheduling** converts confirmed external occupancy or hardware faults into resource constraints that Kubernetes can enforce. `crater-device-observer` runs as a node `DaemonSet` to collect device telemetry, write allocation summaries to the host, and optionally manage reservation holders. Crater aggregates visibility data and verifies job ownership, while Volcano and vendor Device Plugins continue to handle standard scheduling and device allocation.
 
 ## Five-Layer Visibility
 
 <img src="/crater/device-awareness/layers.en.svg" alt="Five-layer device awareness: Observer aggregates hardware, process, container, and Kubernetes signals, Crater verifies job ownership, and a host text file provides allocation summaries down to the node." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
 
-| Layer | What Is Sensed | How It Is Acquired |
+| Layer | Observed Information | Data Sources & Collection |
 | --- | --- | --- |
-| L5 · Crater Platform | Jobs, users, and accounts<br />Platform job-device mapping | Crater database<br />Verified via Kubernetes owner |
-| L4 · Kubernetes | Pod / container allocation<br />Actual card allocated | Kubernetes API<br />kubelet PodResources |
-| L3 · Host Containers | Direct card use: Docker/Podman<br />containers & card bindings | Docker / Podman API<br />List + Inspect |
-| L2 · Bare-Metal Processes | Processes using accelerators<br />PID, user & mapped device | /proc/PID/fd<br />cgroup + mount namespace |
-| L1 · Device Hardware | Device identity & presence<br />Health status & fault info | Vendor Exporter<br />sysfs + driver info |
+| L5 · Crater Platform | Job ownership, users, and accounts<br />Platform job-to-device mapping | Crater backend database<br />Kubernetes ownerReferences check |
+| L4 · Kubernetes | Pod & container device allocation<br />Actual device IDs & allocations | Kubernetes API<br />kubelet PodResources API |
+| L3 · Host Containers | Docker/Podman device occupancy<br />Direct container-device bindings | Docker / Podman API<br />Container enumeration & inspection |
+| L2 · Bare-Metal Processes | Processes accessing accelerators<br />Process, user, and device mapping | /proc/PID/fd file descriptors<br />cgroup & mount namespaces |
+| L1 · Device Hardware | Device ID & physical presence<br />Health status & fault details | Vendor Exporter<br />sysfs & driver information |
 
 The five layers describe different dimensions of usage on the same hardware. A single container can use multiple devices, and a single device can be shared by multiple subjects; Observer correlates and preserves these relationships by actual device ID, deduplicating device counts per physical card.
 
-### What Counts as Occupancy
+### Device Occupancy Criteria
 
 A running Docker / Podman container with an explicit device mount constitutes occupancy evidence, even if no compute process is currently active inside it. Bare-metal processes are evidenced by open device files; setting environment variables such as `CUDA_VISIBLE_DEVICES` alone does not confirm actual device usage. Identified container processes are attributed to their corresponding container or Pod, while system management processes and shared control devices are handled separately.
 
@@ -31,7 +31,7 @@ Observer inspects Crater labels, name annotations, and direct Volcano Job refere
 
 In the UI, the `kubectl` category represents Kubernetes workloads not linked to Crater, including workloads created via Helm, Operators, or direct API calls. When an owner exists, its kind and name are shown; otherwise, the Pod name is displayed. When metadata is insufficient, actual device allocations are preserved and ownership is marked as unknown.
 
-### Exposing Allocation Info to the Host
+### Exposing Allocation Information to the Host
 
 Observer writes a formatted UTF-8 text file to the host at:
 
@@ -45,13 +45,13 @@ SSH users can inspect it directly:
 cat /var/lib/crater-device-observer/allocations.txt
 ```
 
-The file lists Crater and other Kubernetes jobs by actual device ID and device path, along with the collection timestamp, expiration timestamp, and missing-source hints. Writes use atomic replacement with `0644` permissions, updating every `30s` by default with a validity window of three sampling intervals. The file remains on disk after Observer stops, so readers should check the expiration timestamp. All vendors share this unified format; the shared shell configuration that appends this output after device commands is maintained in the operations repository.
+The host summary table has three columns: `Job`, `Source`, and `Devices`. A note below the table tells readers that the listed devices are in use and to contact the corresponding job owner for access. Jobs use the platform display name when available; devices show the actual device path, use the vendor and known card number when the path is missing, and are marked as `Unresolved` when unresolvable. Devices for the same job are merged in the display, and the file is empty when there are no allocation records. The file is updated atomically with `0644` permissions and refreshes every `30s` by default. All vendors share the same format, and terminal integration is maintained by the operations repository.
 
 ## Scheduling: Reserving by Actual Device ID
 
-The primary design priority is **preventing external tasks and Kubernetes jobs from accidentally sharing the same device**. To complete reservation coordination, newly submitted jobs may wait briefly—for example, an extra ten seconds serves as an illustration of an acceptable wait time, not a fixed SLA; actual latency depends on sampling intervals, API responsiveness, device plugins, and container startup times.
+The design prioritizes **preventing unintended device sharing between external tasks and Kubernetes jobs**, accepting a brief scheduling delay for reservation coordination. A ten-second wait illustrates this trade-off; actual coordination latency depends on sampling intervals, API responsiveness, device allocation, and container startup.
 
-Standard Device Plugin Pod resource requests specify only a quantity and cannot universally request "assign cards 4 and 5"; actual device IDs are exposed by kubelet PodResources only after allocation. Without introducing DRA, the current implementation converts external occupancy into real Pod requests using a "reserve remaining candidate devices, verify actual device IDs, and release extras" workflow. This temporarily consumes extra candidate capacity during reconciliation while remaining compatible with existing Volcano and vendor Device Plugins.
+Standard Device Plugin Pod resource requests specify a quantity and provide no generic mechanism for selecting target device IDs. kubelet PodResources exposes actual device IDs after allocation. Within this architecture, Observer concurrently requests the remaining candidate devices, verifies the allocation results, and releases non-target devices, representing external occupancy through standard Pod requests. This temporarily reserves additional candidate capacity and works with existing Volcano and vendor Device Plugins.
 
 <img src="/crater/device-awareness/reservations.en.svg" alt="Device-ID-accurate reservation workflow: out of 8 devices, external tasks use 4 and 5; after placing a temporary barrier, 8 single-device holders are created concurrently, mapped via PodResources, and only holders for 4 and 5 are retained." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
 
@@ -94,7 +94,7 @@ Choose one of two installation paths: **apply** for standalone evaluation, or **
 
 ### Shared Configuration
 
-Save the following configuration as `observer-values.yaml`, replacing the image repository and tag with a published, pullable version. This guide corresponds to Observer `v1.3.2` capabilities; Observer image versions and Crater Chart versions are managed independently, and a version appearing in source code does not guarantee that the image is published in the chosen registry.
+Save the following configuration as `observer-values.yaml`, replacing the image repository and tag with a published, pullable version. This guide corresponds to Observer `v1.3.4` capabilities; Observer image versions and Crater Chart versions are managed independently, and a version appearing in source code does not guarantee that the image is published in the chosen registry.
 
 ```yaml
 deviceObserver:

@@ -15,7 +15,7 @@
 <text x="420" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">NoSchedule + 안정화 대기</text>
 <path d="M732 228H748" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
 <rect x="752" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
-<text x="770" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">03  모든 후보 동시 예약</text>
+<text x="770" y="216" font-size="24" fill="#0f172a" font-weight="650" text-anchor="start">03  후보 장치 동시 요청</text>
 <text x="770" y="253" font-size="19" fill="#475569" font-weight="400" text-anchor="start">8개 Pod가 각각 장치 1개 요청</text>
 <path d="M1082 228H1098" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
 <rect x="1102" y="180" width="326" height="96" rx="18" fill="#fff" stroke="#d9e1ec"/>
@@ -104,10 +104,10 @@
 <text x="1285" y="837" font-size="19" fill="#475569" font-weight="400" text-anchor="middle">해제됨</text>
 <path d="M730 429V480" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
 <rect x="130" y="648" width="1225" height="60" rx="12" fill="#e0f2fe" stroke="#bae6fd"/>
-<text x="742" y="687" font-size="24" fill="#075985" font-weight="500" text-anchor="middle">PodResources에서 각 holder에 실제 할당된 장치 ID 확인</text>
+<text x="742" y="687" font-size="24" fill="#075985" font-weight="500" text-anchor="middle">PodResources: holder와 실제 장치 간 할당 관계 검증</text>
 <path d="M730 620V642" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
 <path d="M730 715V741" fill="none" stroke="#64748b" stroke-width="3"  marker-end="url(#arrow)"/>
-<text x="742" y="907" font-size="25" fill="#0f766e" font-weight="600" text-anchor="middle">해제가 수렴하면 차단 해제 → 스케줄링 재개</text>
+<text x="742" y="907" font-size="25" fill="#0f766e" font-weight="600" text-anchor="middle">장치 해제 완료 후 배리어를 해제하고 스케줄링 재개</text>
 <text x="742" y="946" font-size="23" fill="#334155" font-weight="500" text-anchor="middle">Capacity 8   /   Allocatable 8   /   holder requests 2</text>
-<text x="52" y="990" font-size="20" fill="#475569" font-weight="400" text-anchor="start">의도하지 않은 공동 사용 방지가 우선이며 짧은 대기를 허용. 관측과 진행 중 바인딩의 시간차는 남는다.</text>
+<text x="52" y="990" font-size="20" fill="#475569" font-weight="400" text-anchor="start">의도하지 않은 장치 공유 방지를 우선하며 짧은 대기를 허용. 관측과 진행 중인 할당에는 시간 차이가 존재.</text>
 </g></svg>
