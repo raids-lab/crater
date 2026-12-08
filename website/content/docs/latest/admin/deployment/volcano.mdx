@@ -1,0 +1,65 @@
+---
+title: Volcano 集成指南
+description: Crater 如何使用 Volcano 调度器与 Queue、Job CRD 管理多账户 GPU 调度及分布式工作负载。
+---
+
+## 概述
+
+[Volcano](https://volcano.sh/zh/) 是面向 Kubernetes 的批处理调度系统。Crater 通过 Volcano 的 `Queue` 与 `Job` CRD 管理多账户 GPU 资源分配、公平共享、抢占调度以及分布式训练作业。
+
+仓库预配置清单 [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md) 与 [`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) 推荐部署的集群 Volcano 版本为 **1.10.0**（`image_tag_version: "v1.10.0"`）。后端 Go 代码依赖的 `volcano.sh/apis v1.13.4` 为客户端 API 类型版本，与集群实际运行的 Volcano 控制器及调度器版本相互独立。
+
+## 面向账户的队列层级设计
+
+Crater 以**账户（Account）**与**用户（User）**作为调度和配额单元，由后端按需自动创建并同步 `scheduling.volcano.sh/v1beta1` `Queue` CRD：
+
+* **内置默认账户（`default`）**：作业直接提交至名为 `default` 的 Volcano `Queue`。
+* **普通账户与子队列**：
+  * 账户级逻辑父队列：`q-a<accountID>`，从账户配额写入 `Guarantee`、`Deserved` 与 `Capability`。
+  * 账户及用户叶子队列：创建账户时会在该父队列下同步创建账户叶子队列（`q-<accountID>`，`spec.parent: q-a<accountID>`），并为账户成员按需创建用户级叶子队列 `q-a<accountID>-u<userID>`（`spec.parent: q-a<accountID>`，写入用户-账户配额的 `Guarantee`、`Deserved` 与 `Capability`）；用户在该账户下提交的作业进入对应用户叶子队列。
+* **队列间共享与抢占**：通过 Volcano `capacity` 插件与 `reclaim` 动作，在保证各账户/用户 `Guarantee` 与 `Deserved` 容量边界的前提下允许空闲资源共享，并在资源争用时按队列配额回收资源。
+
+若需要按队内用户资源上限与排队超时阻塞做进一步准入控制，可启用 Crater 的调度扩展器（参见 [配置调度插件](../more/scheduler-extender)）。
+
+## 调度器 Actions 与 Plugins
+
+[`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) 中启用的 `vc-scheduler` 调度动作与插件如下：
+
+* **Actions**：`enqueue`、`allocate`、`backfill`、`reclaim`
+* **Tier 1 Plugins**：
+  * `priority`：按作业与任务优先级排序调度
+  * `gang`（`enablePreemptable: false`）：按作业 `minAvailable` 执行组调度（Crater 将 `minAvailable` 设为全部任务 `Replicas` 之和），防止多 Pod 作业因部分资源锁定而死锁；满足 `minAvailable` 即允许整组调度，不承诺所有容器在同一时刻启动
+  * `conformance`：避免系统关键 Pod 被驱逐
+* **Tier 2 Plugins**：
+  * `drf`（`enablePreemptable: false`）：主导资源公平分配
+  * `predicates`：执行 Kubernetes 节点过滤谓词检查
+  * `capacity`：执行分层队列容量限制与跨队列资源回收
+  * `nodeorder`：结合节点资源与亲和性对候选节点打分
+  * `binpack`：尽量将任务集中填充到已占用节点，减少碎片
+
+## 作业插件与分布式任务
+
+Crater 将交互式、批处理及分布式训练作业提交为 Volcano `Job`（`batch.volcano.sh/v1alpha1`），并按作业类型启用对应的 **Job 插件**（配置在 `vcjob.spec.plugins` 上，属于作业级插件）：
+
+* **`svc` 与 `env`（Job 插件）**：`custom`、`jupyter`、`webide` 作业启用 `svc`（参数 `--publish-not-ready-addresses=false`、`--disable-network-policy=false`），为作业 Pod 创建无头服务（Headless Service）及网络访问支持；`tensorflow` 作业启用 `svc` 与 `env` 插件，但参数为空列表。
+* **`pytorch`（Job 插件）**：用于分布式 PyTorch 作业（参数 `--master=master`、`--worker=worker`、`--port=23456`），由 Volcano 控制器向各角色 Pod 注入 `MASTER_ADDR`、`MASTER_PORT`、`WORLD_SIZE` 与 `RANK`（参见 [PyTorch DDP 指南](../../user/quick-start/pytorch-ddp)）。
+
+## vLLM 与 LLaMA-Factory 工作负载
+
+[vLLM](https://github.com/vllm-project/vllm) 推理引擎与第三方开源微调框架 [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) 可在 Crater 中以单机自定义作业或分布式 PyTorch Volcano Job 运行，复用队列配额、节点选择与组调度能力。
+
+## 安装说明
+
+参考 [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md)，在 Crater 仓库根目录执行以下命令安装 Volcano `1.10.0`：
+
+```bash
+helm repo add volcano-sh https://volcano-sh.github.io/helm-charts
+helm repo update
+helm upgrade --install volcano volcano-sh/volcano \
+  --namespace volcano-system \
+  --create-namespace \
+  --version 1.10.0 \
+  -f backend/deployments/volcano/values.yaml
+```
+
+完整集群依赖部署流程见 [Crater 集群部署指南](../deploy-on-cluster.mdx)。

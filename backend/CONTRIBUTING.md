@@ -40,6 +40,8 @@ Backend uses:
   CRATER_BE_PORT=:8088
   ```
 
+If a local proxy returns fake IPs, set `CRATER_AGENT_PERSONAL_LLM_DNS` on the backend process to a trusted DNS resolver's `host:port` for personal model requests. The resolved addresses still go through public IP and HTTPS checks.
+
 ### Local Run
 
 ```bash

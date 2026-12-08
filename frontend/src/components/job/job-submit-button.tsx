@@ -6,14 +6,16 @@ import LoadableButton from '@/components/button/loadable-button'
 interface JobSubmitButtonProps {
   isLoading: boolean
   isLoadingText?: string
+  disabled?: boolean
 }
 
-export function JobSubmitButton({ isLoading, isLoadingText }: JobSubmitButtonProps) {
+export function JobSubmitButton({ isLoading, isLoadingText, disabled }: JobSubmitButtonProps) {
   const { t } = useTranslation()
 
   return (
     <LoadableButton
       isLoading={isLoading}
+      disabled={disabled}
       isLoadingText={isLoadingText ?? t('resourceLimit.submitting')}
       type="submit"
     >

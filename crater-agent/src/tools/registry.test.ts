@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { z } from "zod";
 import { convertToModelMessages, type ToolExecutionOptions } from "ai";
 
 import { selectSkill } from "../skills/select.js";
@@ -8,6 +9,21 @@ import { pageContextSchema } from "../page-context.js";
 import { boundToolResult, selectSkillTools } from "./registry.js";
 import { formPatchesSchema } from "../form-patches.js";
 import { boundRunCompletion } from "../routes/chat.js";
+import { boundToolEvidence } from "./result.js";
+
+void test("frontend, Go backend, and runtime use the same navigation form contract", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const catalog = await readFile(
+    new URL("../form-capabilities.json", import.meta.url),
+    "utf8",
+  );
+  for (const path of [
+    "frontend/src/components/agent/form-capabilities.json",
+    "backend/internal/service/agent_form_capabilities.json",
+  ]) {
+    assert.equal(await readFile(new URL(path, root), "utf8"), catalog, path);
+  }
+});
 
 const config = {
   port: 8000,
@@ -67,15 +83,70 @@ void test("job lists skip exact counts unless requested", async (t) => {
   assert.ok(second);
   assert.equal(new URL(first).searchParams.has("includeTotal"), false);
   assert.equal(new URL(second).searchParams.get("includeTotal"), "true");
-  assert.equal(new URL(first).searchParams.get("scope"), "active");
+  assert.equal(new URL(first).searchParams.get("scope"), "all");
   await execute({ page: 1, pageSize: 5, statuses: ["Failed"] }, options);
   const third = urls[2];
   assert.ok(third);
   assert.equal(new URL(third).searchParams.get("scope"), "all");
-  await execute({ page: 1, pageSize: 5, scope: "all" }, options);
+  await execute({ page: 1, pageSize: 5, scope: "active" }, options);
   const fourth = urls[3];
   assert.ok(fourth);
-  assert.equal(new URL(fourth).searchParams.get("scope"), "all");
+  assert.equal(new URL(fourth).searchParams.get("scope"), "active");
+});
+
+void test("account queue tool only accepts the signed scope options and bounded details", () => {
+  const queue = selectSkillTools(
+    selectSkill("user").activeTools,
+    config,
+    "signed-context",
+    "user",
+  ).get_account_queue;
+  assert.ok(queue?.execute);
+  const schema = queue.inputSchema as z.ZodType;
+  assert.deepEqual(schema.parse({}), { mine: false, page: 1, limit: 0 });
+  assert.deepEqual(
+    schema.parse({ mine: true, page: 2, limit: 20, jobName: " queued-job " }),
+    { mine: true, page: 2, limit: 20, jobName: "queued-job" },
+  );
+  for (const input of [
+    { accountId: 42 },
+    { userId: 42 },
+    { mine: "true" },
+    { page: 0 },
+    { limit: -1 },
+    { limit: 21 },
+    { limit: 1.5 },
+    { jobName: "" },
+  ]) {
+    assert.equal(schema.safeParse(input).success, false, JSON.stringify(input));
+  }
+});
+
+void test("oversized queue details retain authoritative counts and pagination", () => {
+  const snapshot = {
+    accountId: 17,
+    mine: true,
+    pending: 34,
+    admitted: 12,
+    observedAt: "2026-01-02T03:00:00Z",
+    page: 2,
+    pageSize: 1,
+    hasMore: true,
+    detailsLimited: true,
+    reasonsAvailable: false,
+  };
+  const evidence = boundToolEvidence({
+    ...snapshot,
+    jobs: [{ requests: { cpu: "1".repeat(50_000) } }],
+  });
+  assert.equal(evidence.dataAvailability, "partial");
+  assert.partialDeepStrictEqual(evidence.data, {
+    ...snapshot,
+    jobs: [],
+    truncated: true,
+    retainedItemCount: 0,
+    omittedItemCount: 1,
+  });
 });
 
 void test("oversized node arrays keep whole items and disclose omitted records", () => {
@@ -106,7 +177,15 @@ void test("oversized node arrays keep whole items and disclose omitted records",
 void test("all entry points share read tools; navigation stays role scoped", async () => {
   const user = selectSkill("user");
   const admin = selectSkill("admin");
-  assert.deepEqual(user.activeTools, admin.activeTools);
+  assert.deepEqual(
+    admin.activeTools.filter(
+      (name) => !["list_admin_accounts", "list_admin_users"].includes(name),
+    ),
+    user.activeTools.filter(
+      (name) =>
+        !["list_tensorboards", "get_tensorboard_source_config"].includes(name),
+    ),
+  );
   const context = pageContextSchema.parse({
     route: "/portal/jobs/new/jupyter-job",
     action: "assist-form",
@@ -114,7 +193,7 @@ void test("all entry points share read tools; navigation stays role scoped", asy
     prompt: "Help",
     form: {
       instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-      capabilityId: "jupyter",
+      capabilityId: "job.jupyter",
       schemaVersion: 1,
       title: "Jupyter",
       fields: [{ path: "jobName", label: "Name", valueType: "string" }],
@@ -189,9 +268,8 @@ void test("image builds keep navigation but never enable form patches, including
     assert.ok(!skill.activeTools.includes("propose_form_patch"));
     assert.ok(skill.activeTools.includes("navigate_to_page"));
     const tools = selectSkillTools(skill.activeTools, config, "signed", "user");
-    const schema = tools.navigate_to_page?.inputSchema as {
-      safeParse: (value: unknown) => { success: boolean };
-    };
+    const schema = tools.navigate_to_page?.inputSchema;
+    assert.ok(schema instanceof z.ZodType);
     assert.equal(
       schema.safeParse({
         path: "/portal/env/registry",
@@ -264,7 +342,7 @@ void test("bounded batch queries preserve partial errors and stop on cancellatio
     "first",
     "missing",
   ]);
-  assert.deepEqual((result as { failed: number }).failed, 1);
+  assert.deepEqual((result as { data: { failed: number } }).data.failed, 1);
   calls.length = 0;
   controller.abort();
   await assert.rejects(async () => {
@@ -375,9 +453,8 @@ void test("both form proposal paths use the same field value contract", async ()
       "user",
       form,
     );
-    const schema = tools.propose_form_patch?.inputSchema as {
-      safeParse: (value: unknown) => { success: boolean };
-    };
+    const schema = tools.propose_form_patch?.inputSchema;
+    assert.ok(schema instanceof z.ZodType);
     assert.equal(
       schema.safeParse({
         instanceId: form.instanceId,

@@ -1,0 +1,65 @@
+---
+title: Volcano 統合ガイド
+description: Crater が Volcano スケジューラと Queue / Job CRD を用いて複数アカウントの GPU スケジューリングおよび分散ワークロードを管理する仕組み。
+---
+
+## 概要
+
+[Volcano](https://volcano.sh/en/) は Kubernetes 向けのバッチスケジューリングシステムです。Crater は Volcano の `Queue` および `Job` CRD を使用して、複数アカウント間の GPU リソース配分、公平な共有、プリエンプション、分散学習ジョブを管理します。
+
+リポジトリのデプロイ設定 [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md) および [`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) は **Volcano 1.10.0**（`image_tag_version: "v1.10.0"`）を推奨しています。バックエンドの Go 依存パッケージ `volcano.sh/apis v1.13.4` はクライアント API 型定義のバージョンであり、クラスタで稼働する Volcano 本体のバージョンとは独立しています。
+
+## アカウント指向のキュー階層設計
+
+Crater は**アカウント（Account）**と**ユーザー（User）**をスケジューリングおよびクオータの単位とし、バックエンドが `scheduling.volcano.sh/v1beta1` `Queue` CRD を自動作成・同期します。
+
+* **組み込み `default` アカウント**：ジョブは `default` Volcano `Queue` に直接投入されます。
+* **通常アカウントと子キュー**：
+  * アカウント論理親キュー：`q-a<accountID>`。アカウントの `Guarantee`、`Deserved`、`Capability` を設定します。
+  * アカウントおよびユーザーリーフキュー：アカウント作成時に親キュー配下のアカウントリーフキュー（`q-<accountID>`、`spec.parent: q-a<accountID>`）も作成され、各ユーザー向けのユーザーリーフキュー `q-a<accountID>-u<userID>`（`spec.parent: q-a<accountID>`、ユーザー・アカウントの `Guarantee`、`Deserved`、`Capability` を設定）が用意されます。該当ユーザーがそのアカウントで投入するジョブはユーザーリーフキューに入ります。
+* **共有とプリエンプション**：Volcano の `capacity` プラグインと `reclaim` アクションにより、各キューの保証容量と上限を維持しつつアイドル資源を共有し、競合時に回収を行います。
+
+キュー内でのユーザー別上限や待機タイムアウトによるブロックを行う場合は、Crater のスケジューラ拡張機能を有効化してください（[スケジューラプラグイン設定](../more/scheduler-extender)参照）。
+
+## スケジューラの Actions と Plugins
+
+[`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) で有効化されている `vc-scheduler` の設定は次のとおりです。
+
+* **Actions**：`enqueue`、`allocate`、`backfill`、`reclaim`
+* **Tier 1 Plugins**：
+  * `priority`：ジョブとタスクの優先度に基づくスケジューリング
+  * `gang`（`enablePreemptable: false`）：`minAvailable`（Crater では全タスク `Replicas` の合計）に基づくギャングスケジューリングを実行し、部分割り当てによるデッドロックを防ぎます。`minAvailable` を満たすとグループ単位でスケジュールされますが、全コンテナが完全に同時刻に起動することは保証しません
+  * `conformance`：システム重要 Pod の退避を防止
+* **Tier 2 Plugins**：
+  * `drf`（`enablePreemptable: false`）：Dominant Resource Fairness による公平配分
+  * `predicates`：Kubernetes のノードフィルタリング述語を実行
+  * `capacity`：階層型キューの容量制御とキュー間リソース回収を実行
+  * `nodeorder`：リソース適合度やアフィニティに基づくノードスコアリング
+  * `binpack`：既存利用ノードへ優先配置し、リソース断片化を抑制
+
+## ジョブプラグインと分散タスク
+
+Crater は対話型・バッチ・分散学習ワークロードを Volcano `Job`（`batch.volcano.sh/v1alpha1`）として投入し、`vcjob.spec.plugins` に **Job プラグイン**を設定します。
+
+* **`svc` / `env`（Job プラグイン）**：`custom`、`jupyter`、`webide` ジョブは `svc`（`--publish-not-ready-addresses=false`、`--disable-network-policy=false`）を有効化してヘッドレスサービスとネットワークポリシーを構成します。`tensorflow` ジョブは `svc` と `env` を有効化しますが、プラグイン引数は空です。
+* **`pytorch`（Job プラグイン）**：分散 PyTorch ジョブで有効化され（`--master=master`、`--worker=worker`、`--port=23456`）、`MASTER_ADDR`、`MASTER_PORT`、`WORLD_SIZE`、`RANK` を自動注入します（[PyTorch DDP ガイド](../../user/quick-start/pytorch-ddp)参照）。
+
+## vLLM と LLaMA-Factory ワークロード
+
+推論エンジン [vLLM](https://github.com/vllm-project/vllm) およびサードパーティ製オープンソース微調整プロジェクト [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) は、Crater 上で単体カスタムジョブまたは分散 PyTorch Volcano Job として実行でき、キュークオータとギャングスケジューリングを利用できます。
+
+## インストール手順
+
+[`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md) に従い、Crater リポジトリのルートディレクトリで Volcano `1.10.0` を導入します。
+
+```bash
+helm repo add volcano-sh https://volcano-sh.github.io/helm-charts
+helm repo update
+helm upgrade --install volcano volcano-sh/volcano \
+  --namespace volcano-system \
+  --create-namespace \
+  --version 1.10.0 \
+  -f backend/deployments/volcano/values.yaml
+```
+
+クラスタ全体の依存コンポーネント構築は [Crater クラスタデプロイガイド](../deploy-on-cluster.mdx) を参照してください。

@@ -25,6 +25,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/pagination"
 )
 
 // ModelDownloadQuotaService owns the complete quota reservation state machine.
@@ -95,21 +96,32 @@ func lockModelDownloadQuota(db *gorm.DB, userID uint) error {
 	return nil
 }
 
-func checkModelDownloadConcurrentQuota(
-	db *gorm.DB, userID uint, downloadID uint, maxConcurrent int64,
-) error {
-	activeQuery := db.Table("model_downloads AS download").
-		Joins("JOIN model_download_submissions AS submission ON submission.model_download_id = download.id").
-		Where("download.status IN ?", []model.ModelDownloadStatus{
-			model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading,
-		}).
-		Where("submission.user_id = ? AND submission.status = ?", userID, model.ModelDownloadSubmissionReserved)
-	if downloadID != 0 {
-		activeQuery = activeQuery.Where("download.id <> ?", downloadID)
-	}
-	var activeCount int64
-	if err := activeQuery.Distinct("download.id").Count(&activeCount).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "count concurrent model downloads")
+// ModelDownloadQuotaUsage counts reservations and finished downloads using the admission filters.
+type ModelDownloadQuotaUsage struct {
+	Active     int64 `json:"active"`
+	WindowUsed int64 `json:"windowUsed"`
+}
+
+// ReadModelDownloadQuotaUsage returns the signed user's usage across model and dataset downloads.
+func ReadModelDownloadQuotaUsage(ctx context.Context, db *gorm.DB, userID uint, windowHours int64) (ModelDownloadQuotaUsage, error) {
+	var usage ModelDownloadQuotaUsage
+	windowStart := time.Now().Add(-time.Duration(windowHours) * time.Hour)
+	err := pagination.WithListSnapshot(db.WithContext(ctx), true, func(tx *gorm.DB) error {
+		var err error
+		usage.Active, err = countModelDownloadConcurrentUsage(tx, userID, 0)
+		if err != nil {
+			return err
+		}
+		usage.WindowUsed, err = countModelDownloadWindowUsage(tx, userID, windowStart)
+		return err
+	})
+	return usage, err
+}
+
+func checkModelDownloadConcurrentQuota(db *gorm.DB, userID, downloadID uint, maxConcurrent int64) error {
+	activeCount, err := countModelDownloadConcurrentUsage(db, userID, downloadID)
+	if err != nil {
+		return err
 	}
 	if activeCount >= maxConcurrent {
 		return bizerr.RateLimit.TooManyRequests.New(fmt.Sprintf(
@@ -121,10 +133,40 @@ func checkModelDownloadConcurrentQuota(
 	return nil
 }
 
-func checkModelDownloadWindowQuota(
-	db *gorm.DB, userID uint, windowHours int64, maxSuccessfulDownloads int64,
-) error {
+func countModelDownloadConcurrentUsage(db *gorm.DB, userID, downloadID uint) (int64, error) {
+	activeQuery := db.Table("model_downloads AS download").
+		Joins("JOIN model_download_submissions AS submission ON submission.model_download_id = download.id").
+		Where("download.status IN ?", []model.ModelDownloadStatus{
+			model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading,
+		}).
+		Where("submission.user_id = ? AND submission.status = ?", userID, model.ModelDownloadSubmissionReserved)
+	if downloadID != 0 {
+		activeQuery = activeQuery.Where("download.id <> ?", downloadID)
+	}
+	var activeCount int64
+	if err := activeQuery.Distinct("download.id").Count(&activeCount).Error; err != nil {
+		return 0, bizerr.Internal.DatabaseError.Wrap(err, "count concurrent model downloads")
+	}
+	return activeCount, nil
+}
+
+func checkModelDownloadWindowQuota(db *gorm.DB, userID uint, windowHours, maxSuccessfulDownloads int64) error {
 	windowStart := time.Now().Add(-time.Duration(windowHours) * time.Hour)
+	windowUsageCount, err := countModelDownloadWindowUsage(db, userID, windowStart)
+	if err != nil {
+		return err
+	}
+	if windowUsageCount >= maxSuccessfulDownloads {
+		return bizerr.RateLimit.TooManyRequests.New(fmt.Sprintf(
+			"This account can complete at most %d model or dataset downloads in a rolling %d-hour window. "+
+				"Active downloads reserve slots; wait for one to finish, fail, or be paused before trying again.",
+			maxSuccessfulDownloads, windowHours,
+		))
+	}
+	return nil
+}
+
+func countModelDownloadWindowUsage(db *gorm.DB, userID uint, windowStart time.Time) (int64, error) {
 	var windowUsageCount int64
 	if err := db.Table("model_download_submissions AS submission").
 		Joins("LEFT JOIN model_downloads AS download ON download.id = submission.model_download_id").
@@ -138,16 +180,9 @@ func checkModelDownloadWindowQuota(
 			},
 		).
 		Count(&windowUsageCount).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "count model download rolling-window usage")
+		return 0, bizerr.Internal.DatabaseError.Wrap(err, "count model download rolling-window usage")
 	}
-	if windowUsageCount >= maxSuccessfulDownloads {
-		return bizerr.RateLimit.TooManyRequests.New(fmt.Sprintf(
-			"This account can complete at most %d model or dataset downloads in a rolling %d-hour window. "+
-				"Active downloads reserve slots; wait for one to finish, fail, or be paused before trying again.",
-			maxSuccessfulDownloads, windowHours,
-		))
-	}
-	return nil
+	return windowUsageCount, nil
 }
 
 // CompleteModelDownloadQuotaReservation converts the active reservation for a

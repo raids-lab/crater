@@ -1310,7 +1310,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "按统一分页协议获取所有审批工单\nSupplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.",
+                "description": "按统一分页协议获取审批工单，包含申请人撤回的作业工单\nSupplying page or page_size returns a page; omitting both preserves the complete legacy array on the same route.",
                 "produces": [
                     "application/json"
                 ],
@@ -4962,6 +4962,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/system-config/agent-execution": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "Get the Agent execution policy",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "Replace the Agent execution policy",
+                "parameters": [
+                    {
+                        "description": "Complete execution policy",
+                        "name": "policy",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/system-config/gpu-analysis": {
             "get": {
                 "security": [
@@ -6139,6 +6205,44 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/agent/capabilities": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent"
+                ],
+                "summary": "List current Agent capabilities and examples",
+                "parameters": [
+                    {
+                        "description": "Locale and optional active page context",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.agentCapabilityReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_agentCapabilityItem"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/agent/chat": {
             "post": {
                 "security": [
@@ -7132,7 +7236,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "创建新的审批工单",
+                "description": "创建新的审批工单，作业工单关联本人在活动账户中的作业",
                 "consumes": [
                     "application/json"
                 ],
@@ -7163,6 +7267,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "关联作业未找到",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -7354,7 +7464,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "更新现有的审批工单",
+                "description": "创建者更新待审批工单。更换关联作业时检查本人及活动账户范围。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7366,6 +7476,13 @@ const docTemplate = `{
                 ],
                 "summary": "更新审批工单",
                 "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "工单ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
                     {
                         "description": "审批工单信息",
                         "name": "body",
@@ -7389,6 +7506,24 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
+                    "403": {
+                        "description": "工单无权编辑",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "工单或关联作业未找到",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "工单当前状态不可编辑",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
                     "500": {
                         "description": "服务器错误",
                         "schema": {
@@ -7403,7 +7538,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "删除指定的审批工单",
+                "description": "创建者撤回待审批工单，或撤回允许取消的大文件上传申请。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7413,7 +7548,7 @@ const docTemplate = `{
                 "tags": [
                     "approvalorder"
                 ],
-                "summary": "删除审批工单",
+                "summary": "撤回审批工单",
                 "parameters": [
                     {
                         "type": "integer",
@@ -7432,6 +7567,24 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "工单无权撤回",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "工单未找到或已撤回",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "工单当前状态不可撤回",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -15609,6 +15762,9 @@ const docTemplate = `{
             "enum": [
                 "waiting_for_schedule",
                 "pod_starting",
+                "image_pull_failed",
+                "pod_configuration_error",
+                "container_restart_backoff",
                 "job_failed",
                 "runtime_expired",
                 "idle_expired",
@@ -15618,6 +15774,9 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "TensorboardStatusReasonWaitingForSchedule",
                 "TensorboardStatusReasonPodStarting",
+                "TensorboardStatusReasonImagePull",
+                "TensorboardStatusReasonPodConfiguration",
+                "TensorboardStatusReasonContainerRestart",
                 "TensorboardStatusReasonJobFailed",
                 "TensorboardStatusReasonRuntimeExpired",
                 "TensorboardStatusReasonIdleExpired",
@@ -16364,6 +16523,24 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/internal_handler.UserOfDatasetResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_agentCapabilityItem": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.agentCapabilityItem"
                     }
                 },
                 "msg": {
@@ -17376,6 +17553,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_agentExecutionPolicyResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.agentExecutionPolicyResponse"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_generateAgentTitleResp": {
             "type": "object",
             "properties": {
@@ -17658,6 +17850,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AdminAgentAuditMessage": {
             "type": "object",
             "properties": {
+                "actionSummary": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -17734,8 +17929,17 @@ const docTemplate = `{
                         "skipped"
                     ]
                 },
+                "cloneSourceJobName": {
+                    "type": "string"
+                },
+                "confirmedAt": {
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
+                },
+                "preparedAt": {
+                    "type": "integer"
                 },
                 "reused": {
                     "type": "boolean"
@@ -17754,6 +17958,27 @@ const docTemplate = `{
                         "unavailable",
                         "unknown"
                     ]
+                },
+                "submissionErrorCode": {
+                    "type": "string"
+                },
+                "submissionStatus": {
+                    "type": "string",
+                    "enum": [
+                        "prepared",
+                        "confirmed",
+                        "submitting",
+                        "submitted",
+                        "failed",
+                        "unknown",
+                        "canceled"
+                    ]
+                },
+                "submittedAt": {
+                    "type": "integer"
+                },
+                "submittedJobName": {
+                    "type": "string"
                 }
             }
         },
@@ -17878,6 +18103,46 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.AgentExecutionPolicy": {
+            "type": "object",
+            "properties": {
+                "maxConcurrentToolCalls": {
+                    "type": "integer",
+                    "maximum": 8,
+                    "minimum": 1
+                },
+                "maxRepeatedToolCalls": {
+                    "type": "integer",
+                    "maximum": 3,
+                    "minimum": 1
+                },
+                "maxSteps": {
+                    "type": "integer",
+                    "maximum": 30,
+                    "minimum": 2
+                },
+                "maxToolCalls": {
+                    "type": "integer",
+                    "maximum": 60,
+                    "minimum": 1
+                },
+                "stepTimeoutSeconds": {
+                    "type": "integer",
+                    "maximum": 120,
+                    "minimum": 5
+                },
+                "summaryReserveSeconds": {
+                    "type": "integer",
+                    "maximum": 90,
+                    "minimum": 10
+                },
+                "totalTimeoutSeconds": {
+                    "type": "integer",
+                    "maximum": 240,
+                    "minimum": 60
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentFormContext": {
             "type": "object",
             "properties": {
@@ -17892,6 +18157,15 @@ const docTemplate = `{
                             "type": "integer"
                         }
                     }
+                },
+                "defaultValuePaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "feedback": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFeedback"
                 },
                 "fields": {
                     "type": "array",
@@ -17916,11 +18190,57 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.AgentFormFeedback": {
+            "type": "object",
+            "properties": {
+                "fieldErrors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldError"
+                    }
+                },
+                "submission": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormSubmission"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string"
+                },
+                "integer": {
+                    "type": "boolean"
+                },
+                "maximum": {
+                    "type": "number"
+                },
+                "minimum": {
+                    "type": "number"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.AgentFormFieldDescriptor": {
             "type": "object",
             "properties": {
+                "constraints": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormFieldConstraints"
+                },
+                "dependencies": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
+                },
+                "examples": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "label": {
                     "type": "string"
@@ -17928,7 +18248,24 @@ const docTemplate = `{
                 "path": {
                     "type": "string"
                 },
+                "usageGuide": {
+                    "type": "string"
+                },
                 "valueType": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentFormFieldError": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
                     "type": "string"
                 }
             }
@@ -17953,14 +18290,37 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AgentFormOptionSet": {
             "type": "object",
             "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentFormOption"
                     }
                 },
+                "status": {
+                    "type": "string"
+                },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.AgentFormSubmission": {
+            "type": "object",
+            "properties": {
+                "backendCode": {
+                    "type": "integer"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
@@ -18032,6 +18392,9 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_service.AgentToolOutput": {
             "type": "object",
             "properties": {
+                "claimed": {
+                    "type": "boolean"
+                },
                 "errorText": {
                     "type": "string"
                 },
@@ -18896,6 +19259,9 @@ const docTemplate = `{
                 },
                 "creatorID": {
                     "type": "integer"
+                },
+                "editable": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"
@@ -20955,6 +21321,38 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.agentCapabilityItem": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "example": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.agentCapabilityReq": {
+            "type": "object",
+            "properties": {
+                "locale": {
+                    "type": "string",
+                    "maxLength": 16
+                },
+                "pageContext": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentPageContext"
+                },
+                "pageRoute": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.agentChatReq": {
             "type": "object",
             "properties": {
@@ -20975,6 +21373,17 @@ const docTemplate = `{
                 },
                 "parentMessageId": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handler.agentExecutionPolicyResponse": {
+            "type": "object",
+            "properties": {
+                "defaults": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy"
+                },
+                "policy": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentExecutionPolicy"
                 }
             }
         },

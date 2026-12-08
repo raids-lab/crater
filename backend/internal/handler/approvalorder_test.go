@@ -19,6 +19,7 @@ import (
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/utils"
 )
@@ -35,8 +36,10 @@ func TestCreateApprovalOrderJobStatus(t *testing.T) {
 		t.Run(string(tc.status), func(t *testing.T) {
 			db := newApprovalOrderTestDB(t, tc.status)
 			mgr := &ApprovalOrderMgr{}
-			order := &model.ApprovalOrder{Name: "test-job", Type: model.ApprovalOrderTypeJob, Status: model.ApprovalOrderStatusPending}
-			err := mgr.createApprovalOrder(t.Context(), query.Use(db), order, false)
+			order := &model.ApprovalOrder{
+				Name: "test-job", Type: model.ApprovalOrderTypeJob, Status: model.ApprovalOrderStatusPending, CreatorID: 1,
+			}
+			err := mgr.createApprovalOrder(t.Context(), query.Use(db), model.DefaultAccountID, order, false)
 			if tc.allowed && err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +61,9 @@ func TestCreateApprovalOrderJobStatus(t *testing.T) {
 			query.SetDefault(db)
 			t.Cleanup(func() { *query.Q = originalQuery })
 			router := gin.New()
-			router.Use(func(c *gin.Context) { util.SetJWTContext(c, util.JWTMessage{UserID: 1}) })
+			router.Use(func(c *gin.Context) {
+				util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: model.DefaultAccountID})
+			})
 			router.POST("/orders", mgr.CreateApprovalOrder)
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"name":"test-job","type":"job","approvalOrderExtensionHours":24}`))
@@ -93,16 +98,30 @@ func newApprovalOrderTestDB(t *testing.T, status batch.JobPhase) *gorm.DB {
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.Exec("CREATE TABLE jobs (id integer PRIMARY KEY, job_name text, status text, deleted_at datetime, updated_at datetime, locked_timestamp datetime)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE jobs (id integer PRIMARY KEY, job_name text, status text, deleted_at datetime, updated_at datetime, locked_timestamp datetime, user_id integer, account_id integer)").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("INSERT INTO jobs (id, job_name, status) VALUES (1, 'test-job', ?)", status).Error; err != nil {
+	if err := db.Exec("INSERT INTO jobs (id, job_name, status, user_id, account_id) VALUES (1, 'test-job', ?, 1, 1)", status).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("CREATE TABLE approval_orders (id integer PRIMARY KEY, created_at datetime, updated_at datetime, deleted_at datetime, name text, type text, status text, content text, review_notes text, creator_id integer, reviewer_id integer)").Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	useApprovalOrderTestAudit(t, db)
 	return db
+}
+
+func useApprovalOrderTestAudit(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&model.OperationLog{}); err != nil {
+		t.Fatal(err)
+	}
+	opLog := service.OpLog
+	service.OpLog = service.NewOperationLogService(db)
+	t.Cleanup(func() { service.OpLog = opLog })
 }
 
 func TestCreateApprovalOrderAutoApprovalBoundary(t *testing.T) {
@@ -328,7 +347,9 @@ func assertAutoApprovalRetry(t *testing.T, db *gorm.DB, lockedUntil time.Time) {
 func sendAutoApprovalRequest(t *testing.T, hours uint, wantStatus int) *httptest.ResponseRecorder {
 	t.Helper()
 	router := gin.New()
-	router.Use(func(c *gin.Context) { util.SetJWTContext(c, util.JWTMessage{UserID: 1}) })
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: 1, AccountID: model.DefaultAccountID})
+	})
 	router.POST("/orders", (&ApprovalOrderMgr{}).CreateApprovalOrder)
 	recorder := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"test-job","type":"job","approvalOrderExtensionHours":%d}`, hours)

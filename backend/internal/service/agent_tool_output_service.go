@@ -19,14 +19,16 @@ import (
 const agentMaximumToolOutputBytes = 32 << 10
 
 type AgentToolOutput struct {
-	MessageID   string            `json:"messageId"`
-	ToolCallID  string            `json:"toolCallId"`
-	State       string            `json:"state"`
-	Output      json.RawMessage   `json:"output,omitempty"`
-	ErrorText   string            `json:"errorText,omitempty"`
-	AccountID   uint              `json:"-"`
-	PageContext *AgentPageContext `json:"-"`
-	Message     *AgentUIMessage   `json:"message,omitempty"`
+	MessageID      string              `json:"messageId"`
+	ToolCallID     string              `json:"toolCallId"`
+	State          string              `json:"state"`
+	Output         json.RawMessage     `json:"output,omitempty"`
+	ErrorText      string              `json:"errorText,omitempty"`
+	AccountID      uint                `json:"-"`
+	ReserveJobName func(string) string `json:"-"`
+	Claimed        bool                `json:"claimed,omitempty"`
+	PageContext    *AgentPageContext   `json:"-"`
+	Message        *AgentUIMessage     `json:"message,omitempty"`
 }
 
 func (s *AgentConversationService) SaveToolOutput(
@@ -79,26 +81,12 @@ func saveAgentToolOutputTransaction(
 	conversationID string,
 	toolOutput *AgentToolOutput,
 ) error {
-	if err := ensureOwnedAgentConversation(ctx, tx, userID, identity, conversationID); err != nil {
+	record, err := lockAgentActionMessage(ctx, tx, userID, identity, conversationID, toolOutput.MessageID, true)
+	if err != nil {
 		return err
-	}
-
-	var record agentMessageWithRun
-	query := tx.WithContext(ctx).Model(&model.AgentMessage{})
-	// Only the message row is updated; its left-joined run can be absent.
-	if err := agentMessageWithRunQuery(query).
-		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Table: clause.Table{Name: clause.CurrentTable}}).
-		Where("agent_messages.id = ? AND agent_messages.conversation_id = ? AND agent_messages.role = ? AND agent_messages.superseded_at IS NULL",
-			toolOutput.MessageID, conversationID, agentRoleAssistant).
-		First(&record).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return bizerr.NotFound.DataBaseNotFound.New("Agent message not found")
-		}
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent message")
 	}
 	message := &record.AgentMessage
 	var updatedParts []byte
-	var err error
 	if toolOutput.AccountID != 0 {
 		updatedParts, err = mergeScopedAgentToolOutput(ctx, tx, message, toolOutput)
 	} else {
@@ -107,9 +95,8 @@ func saveAgentToolOutputTransaction(
 	if err != nil {
 		return err
 	}
-	message.Parts = datatypes.JSON(updatedParts)
-	if err := tx.WithContext(ctx).Model(message).Update("parts", message.Parts).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent tool output")
+	if err := saveAgentActionParts(tx, message, updatedParts); err != nil {
+		return err
 	}
 	parts, err := decodeAgentActions(updatedParts)
 	if err != nil {
@@ -121,6 +108,41 @@ func saveAgentToolOutputTransaction(
 	}
 	saved := record.toDTO()
 	toolOutput.Message = &saved
+	return nil
+}
+
+// Agent actions always lock the conversation before the assistant message.
+func lockAgentActionMessage(ctx context.Context, tx *gorm.DB, userID uint, identity AgentIdentity,
+	conversationID, messageID string, activeOnly bool,
+) (*agentMessageWithRun, error) {
+	if err := ensureOwnedAgentConversation(ctx, tx, userID, identity, conversationID); err != nil {
+		return nil, err
+	}
+	query := agentMessageWithRunQuery(tx.WithContext(ctx).Model(&model.AgentMessage{})).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Table: clause.Table{Name: clause.CurrentTable}}).
+		Where("agent_messages.id = ? AND agent_messages.conversation_id = ? AND agent_messages.role = ?",
+			messageID, conversationID, agentRoleAssistant)
+	if activeOnly {
+		query = query.Where("agent_messages.superseded_at IS NULL")
+	}
+	var record agentMessageWithRun
+	if err := query.First(&record).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, bizerr.NotFound.DataBaseNotFound.New("Agent message not found")
+		}
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load Agent message")
+	}
+	if activeOnly && record.RunStatus == AgentRunStatusCanceled {
+		return nil, bizerr.Conflict.ResourceStatusError.New("Agent action belongs to an interrupted run")
+	}
+	return &record, nil
+}
+
+func saveAgentActionParts(tx *gorm.DB, message *model.AgentMessage, encoded []byte) error {
+	message.Parts = datatypes.JSON(encoded)
+	if err := tx.Model(message).Update("parts", message.Parts).Error; err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "failed to save Agent tool output")
+	}
 	return nil
 }
 
@@ -188,6 +210,10 @@ func isAgentConfirmationPart(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &partType) != nil {
 		return false
 	}
+	return isAgentConfirmationType(partType)
+}
+
+func isAgentConfirmationType(partType string) bool {
 	switch partType {
 	case agentToolNavigate, agentToolNavigateJob, agentToolFormPatch:
 		return true

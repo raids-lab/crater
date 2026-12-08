@@ -2,7 +2,63 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UIMessage } from "ai";
 
+import { pageContextSchema } from "../page-context.js";
 import { boundRunCompletion, createChatRoutes } from "./chat.js";
+
+void test("form feedback is optional and uses registered field paths", () => {
+  const base = {
+    route: "/portal/jobs/new/single-job",
+    action: "assist-form",
+    title: "Job form",
+    prompt: "Explain validation",
+    form: {
+      instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
+      capabilityId: "job.single",
+      schemaVersion: 1,
+      title: "Job form",
+      fields: [
+        {
+          path: "tensorboardLogDir",
+          label: "Log directory",
+          valueType: "string",
+        },
+      ],
+      currentValues: {},
+    },
+  };
+  assert.ok(pageContextSchema.safeParse(base).success);
+  const feedback = {
+    fieldErrors: [
+      {
+        path: "tensorboardLogDir",
+        code: "absolute_path",
+        reason: "Use an absolute path.",
+      },
+    ],
+    submission: {
+      status: "failed",
+      code: "invalid_request",
+      backendCode: 40001,
+    },
+  };
+  assert.deepEqual(
+    pageContextSchema.parse({
+      ...base,
+      form: { ...base.form, feedback },
+    }).form?.feedback,
+    feedback,
+  );
+  assert.equal(
+    pageContextSchema.safeParse({
+      ...base,
+      form: {
+        ...base.form,
+        feedback: { fieldErrors: [{ path: "envs", code: "invalid_field" }] },
+      },
+    }).success,
+    false,
+  );
+});
 
 void test("rolling upgrades accept legacy requests without granting administrator scope", async (t) => {
   const config = {
@@ -458,6 +514,12 @@ const readReplyScenarios = [
     failure: /^查询失败/,
   },
   {
+    name: "unavailable evidence does not count as a successful read",
+    mode: "parallel",
+    unavailableTools: ["nodes", "capacity"],
+    failure: /^查询失败/,
+  },
+  {
     name: "read followed by an invalid navigation card and no answer",
     mode: "invalid-card",
     failure: /^后续操作失败/,
@@ -492,6 +554,7 @@ const readReplyScenarios = [
   answer?: string;
   cardText?: string;
   failedTools?: string[];
+  unavailableTools?: string[];
   failure?: RegExp;
   cancel?: boolean;
 }[];
@@ -551,9 +614,11 @@ for (const scenario of readReplyScenarios) {
               (message) => message.role === "tool",
             );
             assert.ok(result);
-            const { items } = JSON.parse(result.content) as {
-              items: { jobName: string }[];
+            const evidence = JSON.parse(result.content) as {
+              dataAvailability: string;
+              data: { items: { jobName: string }[] };
             };
+            assert.equal(evidence.dataAvailability, "complete");
             return modelStepResponse(
               {
                 content: "I found a failed job and will query its diagnostic.",
@@ -562,7 +627,7 @@ for (const scenario of readReplyScenarios) {
                     "diagnostics",
                     "get_job_diagnostic_snapshots",
                     {
-                      jobNames: items.map((job) => job.jobName),
+                      jobNames: evidence.data.items.map((job) => job.jobName),
                     },
                   ),
                 ],
@@ -625,6 +690,9 @@ for (const scenario of readReplyScenarios) {
             { code: 503, msg: "Fixture query failed" },
             { status: 503 },
           );
+        }
+        if (scenario.unavailableTools?.includes(endpoint)) {
+          return Response.json({ code: 0, data: { status: "unavailable" } });
         }
         const data = {
           jobs: { items: [{ jobName: "queried-job" }] },
@@ -701,33 +769,44 @@ for (const scenario of readReplyScenarios) {
           : ["completions", "nodes", "completions", "completions", "complete"];
     assert.deepEqual(requests, expectedRequests);
 
-    const savedTools = completion.message.parts.flatMap((part) =>
-      "toolCallId" in part &&
-      (part.state === "output-available" || part.state === "output-error")
-        ? [[part.toolCallId, part.state]]
-        : [],
-    );
-    const state = (endpoint: string) =>
-      scenario.failedTools?.includes(endpoint)
-        ? "output-error"
-        : "output-available";
+    const savedTools = completion.message.parts.flatMap((part) => {
+      if (!("toolCallId" in part)) return [];
+      if (part.state === "output-error") return [[part.toolCallId, part.state]];
+      if (part.state !== "output-available") return [];
+      const output = part.output as {
+        executionStatus: string;
+        dataAvailability?: string;
+      };
+      return [
+        [
+          part.toolCallId,
+          output.executionStatus,
+          ...(output.dataAvailability ? [output.dataAvailability] : []),
+        ],
+      ];
+    });
+    const readOutcome = (toolCallId: string, endpoint = toolCallId) => {
+      if (scenario.failedTools?.includes(endpoint))
+        return [toolCallId, "failed"];
+      return [
+        toolCallId,
+        "executed",
+        scenario.unavailableTools?.includes(endpoint)
+          ? "unavailable"
+          : "complete",
+      ];
+    };
     const expectedTools =
       scenario.mode === "jobs"
         ? [
-            ["jobs", "output-available"],
+            readOutcome("jobs"),
             ...(scenario.cancel
               ? []
-              : [["diagnostics", state("job-diagnostics")]]),
+              : [readOutcome("diagnostics", "job-diagnostics")]),
           ]
         : scenario.mode === "parallel"
-          ? [
-              ["nodes", state("nodes")],
-              ["capacity", state("capacity")],
-            ]
-          : [
-              ["nodes", "output-available"],
-              ["navigation", "output-error"],
-            ];
+          ? [readOutcome("nodes"), readOutcome("capacity")]
+          : [readOutcome("nodes"), ["navigation", "output-error"]];
     assert.deepEqual(savedTools, expectedTools);
     if (scenario.cardText) {
       assert.ok(stream.includes(scenario.cardText));
@@ -979,7 +1058,7 @@ void test("empty form proposals succeed; navigation-only confirmations do not fo
           prompt: "Help",
           form: {
             instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-            capabilityId: "jupyter",
+            capabilityId: "job.jupyter",
             schemaVersion: 1,
             title: "Jupyter",
             fields: [
@@ -1518,7 +1597,7 @@ void test("a confirmed form navigation requests suggestions in the user's langua
         prompt: "填写表单",
         form: {
           instanceId: "9ed49cd2-c1be-4f55-8985-032cd72b4865",
-          capabilityId: "jupyter",
+          capabilityId: "job.jupyter",
           schemaVersion: 1,
           title: "Jupyter",
           fields: [

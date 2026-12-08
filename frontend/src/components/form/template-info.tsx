@@ -17,57 +17,29 @@
 // Modified code
 import { InfoIcon, NotepadTextIcon } from 'lucide-react'
 import React from 'react'
-import { FieldValues, UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 
-import { PublishSearch } from '@/components/job/publish'
 import CardTitle from '@/components/label/card-title'
 
-import { UIStateUpdater, useTemplateLoader } from '@/hooks/use-template-loader'
+import type { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import { MarkdownRenderer } from './markdown-renderer'
-import { MetadataFormType } from './types'
 
-interface TemplateInfoProps<T extends FieldValues> {
-  /** The form object to populate */
-  form: UseFormReturn<T>
-  /** Metadata configuration for import/export */
-  metadata: MetadataFormType
-  /** Optional UI state updaters for accordions, tabs, etc. */
-  uiStateUpdaters?: UIStateUpdater<T>[]
-  /** Optional callback when template loaded successfully */
-  onSuccess?: (data: T) => void
-  /** Optional additional data processing */
-  dataProcessor?: (data: T) => T
-  /** Default Markdown content */
+interface TemplateInfoProps {
+  template: Pick<
+    ReturnType<typeof useTemplateLoader>,
+    'fromJob' | 'fromTemplate' | 'templateData' | 'status' | 'retry'
+  >
   defaultMarkdown?: string
-  /** Search Params */
-  searchParams: PublishSearch
 }
 
-export function TemplateInfo<T extends FieldValues>({
-  form,
-  metadata,
-  uiStateUpdaters = [],
-  onSuccess,
-  searchParams,
-  dataProcessor,
-  defaultMarkdown,
-}: TemplateInfoProps<T>) {
+export function TemplateInfo({ template, defaultMarkdown }: TemplateInfoProps) {
   const { t } = useTranslation()
-
-  // 使用 hook 获取模板信息
-  const { fromJob, fromTemplate, templateData } = useTemplateLoader({
-    form,
-    metadata,
-    uiStateUpdaters,
-    onSuccess,
-    dataProcessor,
-    searchParams,
-  })
+  const { fromJob, fromTemplate, templateData, status, retry } = template
 
   // 缓存Markdown内容以避免不必要的重渲染
   const markdownContent = React.useMemo(() => {
@@ -112,9 +84,17 @@ export function TemplateInfo<T extends FieldValues>({
             )}
           </div>
 
-          <CardDescription>
-            {fromJob ? t('templateInfo.loadedFromJob', { fromJob }) : templateData?.describe}
+          <CardDescription role={status === 'error' ? 'alert' : undefined}>
+            {status === 'loading' && t('templateInfo.loading')}
+            {status === 'error' && t('templateInfo.loadFailed')}
+            {status === 'ready' &&
+              (fromJob ? t('templateInfo.loadedFromJob', { fromJob }) : templateData?.describe)}
           </CardDescription>
+          {status === 'error' && (
+            <Button type="button" variant="outline" size="sm" className="w-fit" onClick={retry}>
+              {t('templateInfo.retry')}
+            </Button>
+          )}
         </CardHeader>
 
         {markdownContent && (

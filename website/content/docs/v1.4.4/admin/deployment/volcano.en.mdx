@@ -1,0 +1,65 @@
+---
+title: Volcano Integration Guide
+description: How Crater uses Volcano scheduler, Queue CRDs, and Job CRDs for multi-account GPU scheduling and distributed workloads.
+---
+
+## Overview
+
+[Volcano](https://volcano.sh/en/) is a batch scheduling system for Kubernetes. Crater uses Volcano `Queue` and `Job` CRDs to manage multi-account GPU allocation, fair sharing, preemption, and distributed training jobs.
+
+The repository deployment manifest [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md) and [`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) target **Volcano 1.10.0** (`image_tag_version: "v1.10.0"`). The backend Go dependency `volcano.sh/apis v1.13.4` is the client API library version and is independent of the deployed cluster controller/scheduler version.
+
+## Account-Oriented Queue Hierarchy
+
+Crater schedules and accounts for resources by **Account** and **User**, automatically creating and syncing `scheduling.volcano.sh/v1beta1` `Queue` CRDs:
+
+* **Built-in `default` account**: Jobs are submitted directly to the `default` Volcano `Queue`.
+* **Standard accounts and sub-queues**:
+  * Account logical parent queue: `q-a<accountID>`, populated with the account's `Guarantee`, `Deserved`, and `Capability` fields.
+  * Account and user leaf queues: Creating an account also creates an account leaf queue (`q-<accountID>`, `spec.parent: q-a<accountID>`) under that parent alongside per-user leaf queues `q-a<accountID>-u<userID>` (`spec.parent: q-a<accountID>`, populated with the user-account's `Guarantee`, `Deserved`, and `Capability` fields); jobs submitted by a user in that account target the user leaf queue.
+* **Sharing and preemption**: Volcano's `capacity` plugin and `reclaim` action allow opportunistic sharing of idle capacity while enforcing queue guarantees and reclaiming resources under contention.
+
+For per-user in-queue resource caps and wait-timeout blocking, enable Crater's optional extender plugin (see [Scheduler Extender](../more/scheduler-extender)).
+
+## Scheduler Actions and Plugins
+
+[`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml) enables the following `vc-scheduler` actions and plugins:
+
+* **Actions**: `enqueue`, `allocate`, `backfill`, `reclaim`
+* **Tier 1 Plugins**:
+  * `priority`: Schedules jobs and tasks according to priority.
+  * `gang` (`enablePreemptable: false`): Enforces gang scheduling against `minAvailable` (Crater sets `minAvailable` to the sum of task `Replicas`), preventing partial-allocation deadlocks. Satisfying `minAvailable` allows group scheduling without guaranteeing identical container start timestamps.
+  * `conformance`: Protects critical system Pods from preemption.
+* **Tier 2 Plugins**:
+  * `drf` (`enablePreemptable: false`): Dominant Resource Fairness scheduling.
+  * `predicates`: Evaluates standard Kubernetes scheduling predicates.
+  * `capacity`: Enforces hierarchical queue capacities and cross-queue reclamation.
+  * `nodeorder`: Scores candidate nodes by resource fit and affinity.
+  * `binpack`: Packs tasks onto utilized nodes to reduce resource fragmentation.
+
+## Job Plugins and Distributed Workloads
+
+Crater submits interactive, batch, and distributed training jobs as Volcano `Job` (`batch.volcano.sh/v1alpha1`) objects and attaches **Job plugins** on `vcjob.spec.plugins`:
+
+* **`svc` and `env` (Job plugins)**: `custom`, `jupyter`, and `webide` jobs enable `svc` with `--publish-not-ready-addresses=false` and `--disable-network-policy=false` to manage headless Services and network policies for job Pods; `tensorflow` jobs enable `svc` and `env` with empty plugin arguments.
+* **`pytorch` (Job plugin)**: Enabled on distributed PyTorch jobs (`--master=master`, `--worker=worker`, `--port=23456`) so Volcano injects `MASTER_ADDR`, `MASTER_PORT`, `WORLD_SIZE`, and `RANK` into task Pods.
+
+## vLLM and LLaMA-Factory Workloads
+
+The [vLLM](https://github.com/vllm-project/vllm) inference engine and the third-party open-source fine-tuning project [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) run on Crater as single-node custom jobs or distributed PyTorch Volcano Jobs with queue quota enforcement and gang scheduling.
+
+## Installation
+
+Follow [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md) from the Crater repository root to install Volcano `1.10.0` with Crater's preconfigured values:
+
+```bash
+helm repo add volcano-sh https://volcano-sh.github.io/helm-charts
+helm repo update
+helm upgrade --install volcano volcano-sh/volcano \
+  --namespace volcano-system \
+  --create-namespace \
+  --version 1.10.0 \
+  -f backend/deployments/volcano/values.yaml
+```
+
+For full cluster dependency setup, see [Cluster Deployment Guide](../deploy-on-cluster.mdx).

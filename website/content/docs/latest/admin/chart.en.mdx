@@ -1,0 +1,190 @@
+---
+title: "Configuration Guide"
+description: "Scenario-based Helm Chart configuration guide for Crater covering access, storage and quota, LDAP authentication, existing Grafana proxy, Agent, TensorBoard, and scheduler extender."
+---
+
+<ChartBadge />
+
+Crater is an AI development and scheduling platform for Kubernetes. This page explains common configuration scenarios, defaults, and activation conditions in `charts/crater`. For the complete parameter table generated from `charts/crater/values.yaml` via `helm-docs`, refer to [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md).
+
+**Project Homepage:** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
+
+## Maintainers and Complete Reference
+
+| Name | Email | Url |
+| ---- | ---- | --- |
+| RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
+
+* Generated full values reference: [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* Default values file: [`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart source directory: [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+
+## 1. Access, Database, and Security Secrets
+
+Initial deployments require an access hostname, PostgreSQL connectivity, and randomly generated JWT signing secrets.
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `host` | string | `"crater.example.com"` | Platform domain name or IP address (Required) |
+| `protocol` | string | `"http"` | Access protocol (`"http"` or `"https"`); enables Ingress TLS and redirect when `"https"` |
+| `firstUser.username` | string | `"crater-admin"` | Initial administrator username created on first database migration |
+| `firstUser.password` | string | `"Masked@Password"` | Initial administrator password; must be changed and cannot be digits only |
+| `namespaces.create` | bool | `true` | Create job and image-build namespaces during installation |
+| `namespaces.job` | string | `"crater-workspace"` | Namespace for running workloads and storage server |
+| `namespaces.image` | string | `"crater-images"` | Namespace for image build jobs |
+| `imagePullPolicy` | string | `"Always"` | Pull policy for chart workloads and dynamically created TensorBoard panels |
+| `imagePullSecrets` | list | `[]` | Private registry pull secrets; TensorBoard secrets must also exist in `namespaces.job` |
+| `backendConfig.port` | string | `":8088"` | Backend API listening port (Required) |
+| `backendConfig.enableLeaderElection` | bool | `false` | Controller manager leader election; keep backend at 1 replica when using scheduler extender |
+| `backendConfig.postgres.host` | string | `"crater-postgresql.crater-system.svc.cluster.local"` | PostgreSQL service host (Required) |
+| `backendConfig.postgres.port` | int | `5432` | PostgreSQL port (Required) |
+| `backendConfig.postgres.dbname` | string | `"postgres"` | Database name (Required) |
+| `backendConfig.postgres.user` | string | `"postgres"` | Database username (Required) |
+| `backendConfig.postgres.password` | string | `"<MUSTEDIT>"` | Database password (Required; replace before deploy) |
+| `backendConfig.postgres.sslmode` | string | `"disable"` | PostgreSQL SSL mode |
+| `backendConfig.postgres.TimeZone` | string | `"Asia/Shanghai"` | PostgreSQL database connection time zone (backup CronJob scheduling uses `dbBackup.timeZone` separately) |
+| `backendConfig.auth.token.accessTokenSecret` | string | `""` | JWT access token signing secret (Required; public placeholder values are rejected) |
+| `backendConfig.auth.token.refreshTokenSecret` | string | `""` | JWT refresh token signing secret (Required; public placeholder values are rejected) |
+| `backendConfig.secrets.tlsSecretName` | string | `"crater-tls-secret"` | Secret name for primary domain HTTPS certificates |
+| `backendConfig.secrets.tlsForwardSecretName` | string | `"crater-tls-forward-secret"` | Secret name for subdomain forwarding HTTPS certificates |
+| `backendConfig.secrets.imagePullSecretName` | string | `""` | Pull secret for workload and model-download private images |
+| `tls.base.create` | bool | `false` | Create base TLS Secret in release namespace and `namespaces.job` when `true` |
+| `tls.base.cert` / `key` | string | `"<MASKED>"` | Plaintext PEM cert/key when `tls.base.create=true` (templates apply `b64enc`) |
+| `tls.forward.create` | bool | `false` | Create forwarding TLS Secret in release namespace and `namespaces.job` when `true` |
+| `tls.forward.cert` / `key` | string | `"<MASKED>"` | Plaintext PEM cert/key when `tls.forward.create=true` |
+
+## 2. Monitoring and Existing Grafana Proxy
+
+The Crater Chart itself does not deploy Prometheus or Grafana; install them separately first (see [Prometheus Deployment](./deployment/prometheus)). Monitoring integration values are:
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `backendConfig.prometheusAPI` | string | `"http://192.168.0.1:12345"` | Prometheus API URL used by backend for metrics and GPU utilization; empty disables integration |
+| `grafanaProxy.enable` | bool | `false` | Deploy an Nginx reverse proxy and Ingress in front of an existing Grafana instance |
+| `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | In-cluster URL of the existing Grafana Service; active when `grafanaProxy.enable=true` |
+| `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | Ingress hostname for Grafana proxy; also used to build frontend dashboard URLs even when `enable=false` |
+| `grafanaProxy.token` | string | `"<MASKED>"` | Placeholder for a read-only Grafana API token injected as the Nginx `Authorization` header |
+| `frontendConfig.version` | string | `"1.0.0"` | Frontend display version |
+| `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL in frontend |
+| `frontendConfig.grafana.*` | string | Relative paths | Combined with `grafanaProxy.host` to form embedded Grafana dashboard URLs |
+
+Before setting `grafanaProxy.enable=true`, create a read-only Service Account token in your existing Grafana instance to replace `grafanaProxy.token`, and route `grafanaProxy.host` to the cluster Ingress controller.
+
+## 3. Storage, CephFS Quota, and Data Reclaim
+
+Shared workspace storage requires a `ReadWriteMany` PVC. Optional CephFS directory quota and idle data reclaim settings depend on the underlying storage backend:
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `storage.create` | bool | `true` | Create the base shared PVC |
+| `storage.request` | string | `"10Gi"` | PVC capacity request when `storage.create=true` |
+| `storage.storageClass` | string | `"nfs"` | StorageClass name supporting `ReadWriteMany` |
+| `storage.pvcName` | string | `"crater-rw-storage"` | Shared PVC name mounted by the storage server (and created when `storage.create=true`); independent from `backendConfig.storage.pvc.readWriteMany`, sharing the same default and needing the same value when customized |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | ReadWriteMany PVC name used by the backend to configure shared PVC mounts for jobs (Required); set to the same shared PVC name as `storage.pvcName` when customized |
+| `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | Optional ReadOnlyMany PVC; does not force models or datasets read-only—selected only when a mount is already resolved as read-only by source, `editable`, or access mode (and for TensorBoard panels) |
+| `backendConfig.storage.prefix.user` | string | `"users"` | Storage path prefix for user workspaces (Required) |
+| `backendConfig.storage.prefix.account` | string | `"accounts"` | Storage path prefix for account spaces (Required) |
+| `backendConfig.storage.prefix.public` | string | `"public"` | Storage path prefix for public resources (Required) |
+| `backendConfig.storage.blockedPublicPaths` | list | `[]` | Exact public collection paths blocked from registration or mounting (subdirectories stay available) |
+| `backendConfig.storage.largeFileUpload.maxStagingGiBPerUser` | int | `100` | Max GiB reserved per user for resumable uploads (including paused uploads) |
+| `backendConfig.storage.largeFileUpload.maxStagingGiBTotal` | int | `1024` | Max total GiB reserved across all resumable uploads |
+| `backendConfig.storage.largeFileUpload.verificationTimeoutMinutes` | int | `120` | Hard verification, copy, and publication timeout per file (minutes) |
+| `backendConfig.storage.reclaim.enabled` | bool | `true` | Allow admin-confirmed idle data reclaim after DB migration and backend/storage-server upgrade |
+| `backendConfig.storage.reclaim.storageKey` | string | `"crater-idle-data-reclaim"` | Stable identifier for the shared storage root; keep set when pausing new requests |
+| `backendConfig.storage.reclaim.storageServerURL` | string | `""` | Empty defaults to `http://webdav-service.<namespaces.job>.svc:7320` |
+| `backendConfig.storage.quota.enabled` | bool | `false` | Enable CephFS usage and quota management; keep `false` for NFS |
+| `backendConfig.storage.quota.provider` | string | `"auto"` | Quota backend: `auto` (prefers `storageServer`, falls back to `toolbox`), `storageServer`, `toolbox`, or `disabled` |
+| `backendConfig.storage.quota.rookNamespace` | string | `"rook-ceph"` | Namespace containing Rook Ceph resources and optional toolbox |
+| `quotaAgent.enabled` | bool | `false` | Deploy `crater-quota-agent`; templates automatically set `storage.quota.enabled=true`, `provider=storageServer`, and its Service URL |
+| `quotaAgent.existingClaim` | string | `""` | Required when `quotaAgent.enabled=true`; static CephFS PVC on the same subvolume with MDS `p` capability |
+| `quotaAgent.replicas` | int | `1` | Number of `crater-quota-agent` replicas |
+
+When reusing an existing shared PVC, the PVC must already exist in the job namespace specified by `namespaces.job`, support the `ReadWriteMany` access mode, and be configured in both fields with creation disabled:
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
+
+`storage.create: false` only skips shared PVC creation and does not skip namespace templates (`namespaces.create` controls both the job and image-build namespace templates together). For an initial installation where namespaces are pre-created by an administrator and not managed by the current Crater Helm release, also set `namespaces.create: false` and ensure both namespaces specified by `namespaces.job` and `namespaces.image` already exist; if the namespaces are already managed by the same release, keep the existing setting.
+
+See [Storage Deployment](./deployment/storage) for storage backend prerequisites.
+
+## 4. Authentication and User Fields
+
+At least one login method must stay active (`auth.ldap.enable` and `auth.normal.allowLogin` cannot both be `false`), and enabling `allowRegister` requires `allowLogin=true`.
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `backendConfig.auth.normal.allowLogin` | bool | `true` | Allow local username/password sign-in |
+| `backendConfig.auth.normal.allowRegister` | bool | `true` | Allow local user self-registration |
+| `backendConfig.auth.ldap.enable` | bool | `false` | Enable LDAP authentication |
+| `backendConfig.auth.ldap.alias` | string | `""` | Short login label (e.g. `"ACT"`); frontend falls back to `"LDAP"` if empty |
+| `backendConfig.auth.ldap.help` | string | `""` | Tooltip description shown for LDAP sign-in |
+| `backendConfig.auth.ldap.server.address` | string | `"ldap://ldap.example.com:389"` | LDAP server URL; required when LDAP is enabled |
+| `backendConfig.auth.ldap.server.bindDN` | string | `"cn=admin,dc=example,dc=org"` | Bind DN; required when LDAP is enabled |
+| `backendConfig.auth.ldap.server.bindPassword` | string | `"<MUSTEDIT>"` | Bind password; required when LDAP is enabled |
+| `backendConfig.auth.ldap.server.baseDN` | string | `"dc=example,dc=org"` | Base DN for search; required when LDAP is enabled |
+| `backendConfig.auth.ldap.attributeMapping.username` | string | `"uid"` | Username LDAP attribute; required when LDAP is enabled |
+| `backendConfig.auth.ldap.attributeMapping.displayName` | string | `"cn"` | Display name LDAP attribute; required when LDAP is enabled |
+| `backendConfig.auth.ldap.attributeMapping.email` | string | `""` | Email LDAP attribute; enable `userFields.email` before mapping |
+| `backendConfig.auth.ldap.attributeMapping.identity` | string | `""` | Profile identity/position LDAP attribute; empty disables sync (independent of permission roles) |
+| `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID source: `default` (1001/1001), `rid` (`objectSid`), `ldap` (LDAP attributes), or `external` (deprecated) |
+| `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | Offset for `source="rid"`; must be positive |
+| `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | Required attribute names when `source="ldap"` |
+| `backendConfig.userFields` | object | `{}` | Enabled profile fields and visibility rules; `{}` disables all optional fields (see [User Fields](./more/user-fields)) |
+
+## 5. Crater-Agent, TensorBoard, and Scheduler Extender
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `agent.enabled` | bool | `false` | Deploy internal `crater-agent` Deployment, Service, and NetworkPolicy |
+| `agent.replicas` | int | `1` | Number of stateless Agent replicas |
+| `agent.existingSecretName` | string | `""` | Required when `agent.enabled=true`; must contain `internal-token`, `context-signing-key`, and `encryption-key` (optional `previous-encryption-keys`) |
+| `agent.secretRevision` | string | `""` | Update after rotating the external Secret to roll backend and Agent Pods |
+| `tensorboard.idleTimeoutSeconds` | int | `57600` | Idle timeout before stopping panels (seconds; must be positive) |
+| `tensorboard.ingressAuthEnabled` | bool | `true` | Protect TensorBoard Ingress requests via Crater auth callback |
+| `tensorboard.nodeSelector` | object | `{"kubernetes.io/arch": "amd64"}` | Node selector for TensorBoard Pods; match `images.tensorboard` architecture |
+| `tensorboard.tolerations` | list | `[]` | Tolerations applied to TensorBoard Pods |
+| `tensorboard.affinity` | object | Prefer non-GPU nodes | Prefers nodes lacking the `nvidia.com/gpu.present` label (`DoesNotExist`), while still allowing scheduling on other eligible nodes |
+| `backendConfig.schedulerExtenderPort` | string | `":8089"` | Port for `crater-volcano-extender-svc`; empty skips deploying the endpoint. Active only after Volcano ConfigMap points to it and the admin switch is enabled; keep backend at 1 replica |
+
+Enabling `agent` deploys only the internal runtime service; see [Crater-Agent Administration](./more/crater-agent) for authorization and audit rules, [TensorBoard Panels](./more/tensorboard-panels) for panel operations, and [Scheduler Extender](./more/scheduler-extender) for Volcano integration.
+
+## 6. Model Downloads, Metadata Refresh, and Storage Governance
+
+| Parameter | Type | Default | Description and Activation |
+| --- | --- | --- | --- |
+| `backendConfig.modelDownload.image` | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | Image used by model and dataset download Jobs |
+| `backendConfig.modelDownload.huggingFaceEndpoint` | string | `"https://huggingface.co"` | Hugging Face base URL for download Jobs |
+| `backendConfig.modelDownload.modelScopeEndpoint` | string | `"https://modelscope.cn"` | ModelScope base URL for download Jobs |
+| `backendConfig.modelMetadata.logoAllowedHosts` | list | `["huggingface.co", "cdn-avatars.huggingface.co", "resouces.modelscope.cn", "resources.modelscope.cn"]` | Exact HTTPS host allowlist for caching source logos (checked across redirects) |
+| `modelMetadataRefresh.enabled` | bool | `true` | Create periodic metadata refresh CronJob; first run backfills existing `Ready` records |
+| `modelMetadataRefresh.apply` | bool | `true` | Write refreshed metadata to database; set `false` for dry-run logging |
+| `modelMetadataRefresh.schedule` | string | `"15 */6 * * *"` | Cron schedule for metadata refresh |
+| `modelMetadataRefresh.staleAfter` | string | `"168h"` | Refresh records older than this duration on subsequent runs |
+| `modelDatasetGovernance.enabled` | bool | `false` | Create filesystem-to-database reconciliation CronJob for public storage |
+| `modelDatasetGovernance.apply` | bool | `false` | Keep `false` on initial scan to inspect logs before writing database updates |
+| `modelDatasetGovernance.modelsSubdirectories` | list | `[]` | Optional list of model subdirectories; overrides single `modelsSubdirectory` when non-empty |
+
+To run an immediate metadata backfill without waiting for the next Cron schedule, trigger a one-off Job (change the Job name if it already exists):
+
+```bash
+kubectl create job --from=cronjob/model-metadata-refresh \
+  model-metadata-refresh-initial -n crater
+kubectl logs -n crater -f job/model-metadata-refresh-initial
+```
+
+When using a mirror or custom CDN for logos, append its exact HTTPS hostname to `backendConfig.modelMetadata.logoAllowedHosts`.
+
+## 7. Cleanup Policies, Database Backup, and Image Building
+
+* **Automated cleanup configuration status**: `cronjobConfig` in `values.yaml` (`lowGPUUtil`, `longTime`, `waitingJupyter`) has no CronJob template in `charts/crater/templates/cronjob/`. Job cleanup policies are configured and executed through the platform admin operations UI/backend rather than Helm values.
+* **Database backup (`dbBackup`)**: Enabled by default (`dbBackup.enabled=true`), runs `pg_dump` daily at `02:00` using `dbBackup.timeZone` (default `"Asia/Shanghai"`, configured separately from `backendConfig.postgres.TimeZone`), and retains the latest `7` dump files in `/backups` on `pg-backup-pvc`.
+* **Image registry and BuildKit (`backendConfig.registry`, `buildkitConfig`, `backendConfig.smtp`, `images`)**: `registry.enable=false` disables Harbor integration; when `true`, `harbor.{server,user,password}` are required. `registry.buildTools.proxyConfig` applies to both image builds and Hugging Face download Jobs. Enable `buildkitConfig.armConfig.enabled` only when ARM nodes exist. See [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) for all defaults.

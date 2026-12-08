@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
@@ -38,14 +38,15 @@ import { Input } from '@/components/ui/input'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { webideJobFormFields } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
+import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ForwardFormCard } from '@/components/form/forward-form-field'
 import { ImageFormField } from '@/components/form/image-form-field'
@@ -60,9 +61,10 @@ import { PublishConfigForm, publishValidateSearch } from '@/components/job/publi
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { apiWebIDECreate } from '@/services/api/vcjob'
+import { type ConfirmJobSubmission, apiWebIDECreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
@@ -80,7 +82,6 @@ import {
 } from '@/utils/form'
 import { atomUserInfo } from '@/utils/store'
 import { getDefaultTensorboardLogDir, withTensorboardLogDirEnv } from '@/utils/tensorboard'
-import { showErrorToast } from '@/utils/toast'
 
 export const Route = createFileRoute('/portal/jobs/new/webide-job')({
   validateSearch: publishValidateSearch,
@@ -121,87 +122,7 @@ const formSchema = z.object({
 
 type FormSchema = z.infer<typeof formSchema>
 
-const agentFields = defineAgentFormFields<FormSchema>()([
-  {
-    path: 'jobName',
-    label: 'craterAgent.formFields.jobName',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.image.imageLink',
-    label: 'craterAgent.formFields.image',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.cpu',
-    label: 'craterAgent.formFields.cpu',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.memory',
-    label: 'craterAgent.formFields.memory',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.gpu.count',
-    label: 'craterAgent.formFields.acceleratorCount',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.gpu.model',
-    label: 'craterAgent.formFields.acceleratorModel',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.network.enabled',
-    label: 'craterAgent.formFields.enableRDMA',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.resource.network.model',
-    label: 'craterAgent.formFields.rdmaModel',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'task.workingDir',
-    label: 'craterAgent.formFields.workingDirectory',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'volumeMounts',
-    label: 'craterAgent.formFields.volumeMounts',
-    valueType: 'volume-mount-array',
-  },
-  { path: 'forwards', label: 'craterAgent.formFields.portForwarding', valueType: 'forward-array' },
-  {
-    path: 'alertEnabled',
-    label: 'craterAgent.formFields.alerts',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.enable',
-    label: 'craterAgent.formFields.restrictNodes',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.mode',
-    label: 'craterAgent.formFields.nodeMode',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  { path: 'nodeSelector.nodes', label: 'craterAgent.formFields.nodes', valueType: 'string-array' },
-])
+const agentFields = defineAgentFormFields<FormSchema>()(webideJobFormFields)
 
 const dataProcessor = (data: FormSchema) => {
   return data
@@ -211,44 +132,48 @@ function RouteComponent() {
   const searchParams = Route.useSearch()
   const [envOpen, setEnvOpen] = useState(false)
   const [otherOpen, setOtherOpen] = useState(true)
-  const queryClient = useQueryClient()
   const user = useAtomValue(atomUserInfo)
   const navigate = Route.useNavigate()
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { mutate: createTask, isPending } = useMutation({
-    mutationFn: (values: FormSchema) => {
+  const jobSubmission = useAgentJobSubmission({
+    handleJobCreateError,
+    interactive: true,
+    afterCreate: () => navigate({ to: '/portal/jobs/inter' }),
+  })
+  const {
+    mutateAsync: createTask,
+    isPending,
+    status,
+    error,
+  } = useMutation({
+    ...jobSubmission.callbacks,
+    mutationFn: ({
+      values,
+      confirmation,
+    }: {
+      values: FormSchema
+      confirmation?: ConfirmJobSubmission
+    }) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}/workspace`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
 
-      return apiWebIDECreate({
-        name: values.jobName,
-        sysAdminEnabled: values.sysAdminEnabled,
-        resource: convertToResourceList(values.task.resource),
-        image: values.task.image,
-        volumeMounts: values.volumeMounts,
-        envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
-        alertEnabled: values.alertEnabled,
-        selectors: buildNodeSelectors(values.nodeSelector),
-        template: exportToJsonString(MetadataFormWebIDE, values),
-        forwards: values.forwards,
-      })
-    },
-    onSuccess: async (_, { jobName }) => {
-      await new Promise((resolve) => setTimeout(resolve, 500)).then(() =>
-        queryClient.invalidateQueries({ queryKey: ['job'] })
+      return apiWebIDECreate(
+        {
+          name: values.jobName,
+          sysAdminEnabled: values.sysAdminEnabled,
+          resource: convertToResourceList(values.task.resource),
+          image: values.task.image,
+          volumeMounts: values.volumeMounts,
+          envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
+          alertEnabled: values.alertEnabled,
+          selectors: buildNodeSelectors(values.nodeSelector),
+          template: exportToJsonString(MetadataFormWebIDE, values),
+          forwards: values.forwards,
+        },
+        confirmation
       )
-      toast.success(`作业 ${jobName} 创建成功`)
-      navigate({
-        to: '/portal/jobs/inter',
-      })
-    },
-    onError: (error) => {
-      if (handleJobCreateError(error)) {
-        return
-      }
-      showErrorToast(error)
     },
   })
 
@@ -299,15 +224,37 @@ function RouteComponent() {
     control: form.control,
   })
 
-  useAgentFormCapability({ capability: agentFormCapabilities.webIDEJob, fields: agentFields, form })
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormWebIDE,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || data.alertEnabled) setOtherOpen(true)
+    },
+  })
 
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
-    if (isPending) {
-      toast.info('请勿重复提交')
-      return
-    }
+  useAgentFormCapability({
+    capability: agentFormCapabilities.webIDEJob,
+    fields: agentFields,
+    form,
+    submission: { status, error },
+    submitAdapter: searchParams.fromJob
+      ? {
+          sourceJob: searchParams.fromJob,
+          loadId: template.requestId,
+          status: template.status,
+          isReady: template.isReady,
+          baseline: template.baseline,
+          retry: template.retry,
+          validate: (values) => validateJobSubmit(values),
+          submit: (values, confirmation) => onSubmit(values, confirmation),
+        }
+      : undefined,
+  })
+
+  const validateJobSubmit = (values: FormSchema) => {
     if (
       values.task.resource.gpu.count > 0 &&
       values.task.resource.cpu <= 2 &&
@@ -325,9 +272,19 @@ function RouteComponent() {
         type: 'manual',
         message: '请增加内存大小',
       })
+      return false
+    }
+    return true
+  }
+
+  const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (!template.isReady()) return
+    if (isPending) {
+      toast.info('请勿重复提交')
       return
     }
-    createTask(values)
+    if (!validateJobSubmit(values)) return
+    return jobSubmission.manageJobSubmission(() => createTask({ values, confirmation }))
   }
 
   return (
@@ -338,10 +295,13 @@ function RouteComponent() {
       />
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit((values) => {
+            void onSubmit(values)?.catch(() => undefined)
+          })}
           className="grid items-start gap-4 md:gap-6 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="新建 Web IDE 作业"
             description="提供交互式的 Web 实验环境，可用于代码调试"
             className="lg:col-span-3"
@@ -357,7 +317,7 @@ function RouteComponent() {
                   capabilityId: agentFormCapabilities.webIDEJob.id,
                 }}
               />
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormWebIDE}
                 dataProcessor={dataProcessor}
                 form={form}
@@ -370,13 +330,12 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormWebIDE} form={form} />
               <PublishConfigForm
                 config={MetadataFormWebIDE}
                 configform={form}
                 fromTemplate={searchParams.fromTemplate}
               />
-              <JobSubmitButton isLoading={isPending} />
+              <JobSubmitButton isLoading={isPending} disabled={template.status !== 'ready'} />
             </div>
           </PageTitle>
           <div className="flex flex-col gap-4 md:gap-6 lg:col-span-2">
@@ -437,25 +396,7 @@ function RouteComponent() {
                 />
               </CardContent>
             </Card>
-            <TemplateInfo
-              form={form}
-              metadata={MetadataFormWebIDE}
-              searchParams={searchParams}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || data.alertEnabled,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={JupyterMarkdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={JupyterMarkdown} />
           </div>
           <div className="flex flex-col gap-4 md:gap-6">
             <VolumeMountsCard form={form} />

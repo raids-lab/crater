@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -315,49 +316,54 @@ type BillingSummaryResp struct {
 }
 
 func (mgr *ContextMgr) GetBillingSummary(c *gin.Context) {
-	resp := BillingSummaryResp{}
-	if mgr.billingService == nil || !mgr.billingService.IsUserFacingEnabled(c.Request.Context()) {
-		resputil.Success(c, resp)
+	token := util.GetToken(c)
+	resp, err := readContextBillingSummary(c.Request.Context(), mgr.billingService, token.UserID, token.AccountID)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
+	resputil.Success(c, resp)
+}
 
-	token := util.GetToken(c)
+func readContextBillingSummary(ctx context.Context, billing *service.BillingService, userID, accountID uint) (BillingSummaryResp, error) {
+	resp := BillingSummaryResp{}
+	if billing == nil || !billing.IsUserFacingEnabled(ctx) {
+		return resp, nil
+	}
+
 	u := query.User
 	a := query.Account
 	uaQuery := query.UserAccount
 
-	user, err := u.WithContext(c).
-		Where(u.ID.Eq(token.UserID), u.DeletedAt.IsNull()).
+	user, err := u.WithContext(ctx).
+		Where(u.ID.Eq(userID), u.DeletedAt.IsNull()).
 		First()
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to load user: %v", err), resputil.NotSpecified)
-		return
+		return resp, bizerr.Internal.DatabaseError.Wrap(err, "failed to load user")
 	}
-	account, err := a.WithContext(c).
-		Where(a.ID.Eq(token.AccountID), a.DeletedAt.IsNull()).
+	account, err := a.WithContext(ctx).
+		Where(a.ID.Eq(accountID), a.DeletedAt.IsNull()).
 		First()
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to load account: %v", err), resputil.NotSpecified)
-		return
+		return resp, bizerr.Internal.DatabaseError.Wrap(err, "failed to load account")
 	}
-	ua, err := uaQuery.WithContext(c).
+	ua, err := uaQuery.WithContext(ctx).
 		Where(
-			uaQuery.UserID.Eq(token.UserID),
-			uaQuery.AccountID.Eq(token.AccountID),
+			uaQuery.UserID.Eq(userID),
+			uaQuery.AccountID.Eq(accountID),
 			uaQuery.DeletedAt.IsNull(),
 		).
 		First()
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to load user-account relation: %v", err), resputil.NotSpecified)
-		return
+		return resp, bizerr.Internal.DatabaseError.Wrap(err, "failed to load user-account relation")
 	}
 
-	issueAmount, periodMinutes := mgr.billingService.ResolveEffectiveIssueConfigForUserAccount(
-		c.Request.Context(),
+	issueAmount, periodMinutes := billing.ResolveEffectiveIssueConfigForUserAccount(
+		ctx,
 		ua,
 		account,
 	)
-	nextIssueAt := mgr.billingService.ComputeNextIssueAt(account.BillingLastIssuedAt, periodMinutes, time.Now())
+	nextIssueAt := billing.ComputeNextIssueAt(account.BillingLastIssuedAt, periodMinutes, time.Now())
 
 	resp = BillingSummaryResp{
 		PeriodFreeBalance:          service.ToDisplayPoints(ua.PeriodFreeBalance),
@@ -368,7 +374,7 @@ func (mgr *ContextMgr) GetBillingSummary(c *gin.Context) {
 		EffectiveIssueAmount:       service.ToDisplayPoints(issueAmount),
 		EffectiveIssuePeriodMinute: periodMinutes,
 	}
-	resputil.Success(c, resp)
+	return resp, nil
 }
 
 type UserAvatarUpdateReq struct {

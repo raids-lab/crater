@@ -15,15 +15,12 @@
  */
 
 import Image from 'next/image';
-import { getChartVersion, isChartVersionInjected } from '@/lib/crater-version';
 
 /**
  * A simple badge showing the Crater Helm Chart version.
  * Used primarily in headers of chart documentation.
  */
-export function ChartBadge() {
-  const version = getChartVersion();
-  const showVersion = isChartVersionInjected();
+export function ChartBadge({ version }: { version: string }) {
 
   return (
     <div className="not-prose flex items-center gap-2 mt-1 mb-6">
@@ -34,11 +31,9 @@ export function ChartBadge() {
         height={20}
         unoptimized
       />
-      {showVersion && (
-        <span className="font-mono text-sm font-bold bg-fd-secondary text-fd-secondary-foreground px-2 py-0.5 rounded border">
-          v{version}
-        </span>
-      )}
+      <span className="font-mono text-sm font-bold bg-fd-secondary text-fd-secondary-foreground px-2 py-0.5 rounded border">
+        v{version}
+      </span>
     </div>
   );
 }

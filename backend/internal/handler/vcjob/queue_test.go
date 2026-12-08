@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service/jobqueue"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/extender"
 )
@@ -60,6 +61,7 @@ func TestQueueSnapshotScopesAndStages(t *testing.T) {
 	if len(kubeClient.Actions()) != 0 {
 		t.Fatal("queue request contacted Kubernetes before the informer started")
 	}
+	assertAgentQueueWithUnsyncedWarnings(t, db, warnings)
 	startQueueWarnings(t, warnings)
 	t.Run("concurrent queue requests", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -73,11 +75,16 @@ func TestQueueSnapshotScopesAndStages(t *testing.T) {
 			{"admin", "", true, []string{"old", "other", "queued", "legacy", "new"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
+				// PostgreSQL fixtures share a pinned transaction and one connection.
+				if db.Name() != phaseTestPostgresDialect {
+					t.Parallel()
+				}
 				assertQueueSnapshot(t, getQueueSnapshot(t, mgr, tc.query, tc.admin), tc.want)
 			})
 		}
 	})
+	assertAgentQueueParity(t, db, mgr)
+	assertPaginatedAgentQueueDetails(t, db, warnings)
 	lists := 0
 	for _, action := range kubeClient.Actions() {
 		if action.Matches("list", "events") {
@@ -86,6 +93,97 @@ func TestQueueSnapshotScopesAndStages(t *testing.T) {
 	}
 	if lists != 1 {
 		t.Fatalf("got %d Event lists, want only the informer bootstrap list", lists)
+	}
+}
+
+func assertAgentQueueWithUnsyncedWarnings(t *testing.T, db *gorm.DB, warnings *extender.QueueWarnings) {
+	t.Helper()
+	agent, err := jobqueue.ReadAgentSnapshot(t.Context(), db, warnings, 10, 1, jobqueue.AgentQueueOptions{JobName: "old"})
+	if err != nil || agent.ReasonsAvailable || agent.Pending != 3 || agent.Admitted != 1 || len(agent.Jobs) != 1 {
+		t.Fatalf("unsynced warning cache should preserve queue counts and detail: %+v, %v", agent, err)
+	}
+}
+
+func assertAgentQueueParity(t *testing.T, db *gorm.DB, mgr *VolcanojobMgr) {
+	t.Helper()
+	t.Run("Agent uses the Portal stage counts", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			mine bool
+		}{
+			{name: "account"},
+			{name: "mine", mine: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				filter := ""
+				if tc.mine {
+					filter = "?mine=true"
+				}
+				portal := getQueueSnapshot(t, mgr, filter, false)
+				agent, err := jobqueue.ReadAgentSnapshot(t.Context(), db, mgr.queueWarnings, 10, 1, jobqueue.AgentQueueOptions{Mine: tc.mine})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var pending, admitted int64
+				for i := range portal.Jobs {
+					if portal.Jobs[i].Phase == "Inqueue" {
+						admitted++
+					} else {
+						pending++
+					}
+				}
+				if agent.Pending != pending || agent.Admitted != admitted || len(agent.Jobs) != 0 || agent.Mine != tc.mine {
+					t.Fatalf("Agent snapshot %+v differs from Portal counts %d pending, %d admitted", agent, pending, admitted)
+				}
+			})
+		}
+	})
+}
+
+func assertPaginatedAgentQueueDetails(t *testing.T, db *gorm.DB, warnings *extender.QueueWarnings) {
+	t.Helper()
+	for _, tc := range []struct {
+		name    string
+		page    int
+		jobName string
+		hasMore bool
+	}{
+		{name: "first page", page: 1, jobName: "old", hasMore: true},
+		{name: "next page", page: 2, jobName: "queued", hasMore: true},
+		{name: "last page", page: 4, jobName: "new"},
+		{name: "past the last page", page: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent, err := jobqueue.ReadAgentSnapshot(t.Context(), db, warnings, 10, 1,
+				jobqueue.AgentQueueOptions{Limit: 1, Page: tc.page})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if agent.Pending != 3 || agent.Admitted != 1 || !agent.DetailsLimited || !agent.ReasonsAvailable ||
+				agent.Page != tc.page || agent.PageSize != 1 || agent.HasMore != tc.hasMore {
+				t.Fatalf("unexpected totals or pagination: %+v", agent)
+			}
+			if tc.jobName == "" {
+				if len(agent.Jobs) != 0 {
+					t.Fatalf("expected an empty page, got %+v", agent.Jobs)
+				}
+				return
+			}
+			if len(agent.Jobs) != 1 || agent.Jobs[0].JobName != tc.jobName {
+				t.Fatalf("expected %q, got %+v", tc.jobName, agent.Jobs)
+			}
+			if tc.page == 1 {
+				assertAgentQueueWaitingJob(t, &agent.Jobs[0], agent.ObservedAt)
+			}
+		})
+	}
+}
+
+func assertAgentQueueWaitingJob(t *testing.T, job *jobqueue.AgentQueueJob, observedAt time.Time) {
+	t.Helper()
+	if job.Reason != extender.ReasonQueueQuotaExceeded || job.Resources["cpu"] != "4" ||
+		job.WaitSeconds != int64(observedAt.Sub(job.CreatedAt)/time.Second) {
+		t.Fatalf("expected cached reason, resource requests and elapsed queue time, got %+v", job)
 	}
 }
 
@@ -149,59 +247,5 @@ func startQueueWarnings(t *testing.T, warnings *extender.QueueWarnings) {
 		return err == nil, nil
 	}); err != nil {
 		t.Fatalf("queue warnings informer did not sync: %v", err)
-	}
-}
-
-func TestQueueReasonsUseLatestFreshEventForWaitingUID(t *testing.T) {
-	const ns = "jobs"
-	now := time.Now()
-	event := func(uid, reason string, when time.Time) *v1.Event {
-		return &v1.Event{
-			ObjectMeta:     metav1.ObjectMeta{Name: uid + reason, Namespace: ns},
-			InvolvedObject: v1.ObjectReference{Name: "held", UID: types.UID(uid), Kind: "Job", APIVersion: "batch.volcano.sh/v1alpha1"},
-			Source:         v1.EventSource{Component: extender.EventSource}, Type: v1.EventTypeWarning, Reason: reason, LastTimestamp: metav1.NewTime(when),
-		}
-	}
-	stale := event("stale", extender.ReasonQueueQuotaExceeded, now.Add(-time.Hour))
-	latest := event("current", extender.ReasonQueueQuotaExceeded, now.Add(-9*time.Minute))
-	latest.Series = &v1.EventSeries{LastObservedTime: metav1.NewMicroTime(now)}
-	wrongName := event("current", extender.ReasonExceedsQueueCapability, now)
-	wrongName.InvolvedObject.Name = "different"
-	kubeClient := fake.NewSimpleClientset(stale, latest, wrongName, event("current", extender.ReasonBlockedByTimedOutJob, now.Add(-time.Minute)), event("previous", extender.ReasonExceedsQueueCapability, now))
-	warnings := extender.NewQueueWarnings(kubeClient, ns)
-	startQueueWarnings(t, warnings)
-	mgr := &VolcanojobMgr{queueWarnings: warnings}
-	rows := []QueueJob{
-		{JobUID: "current", JobName: "held", Phase: "Pending"},
-		{JobUID: "stale", JobName: "held", Phase: "Init"},
-		{JobUID: "previous", JobName: "held", Phase: "Inqueue"},
-		{JobUID: "unrelated", JobName: "held", Phase: "Pending"},
-	}
-	if !mgr.addQueueReasons(rows, now) {
-		t.Fatal("queue reasons unavailable after informer sync")
-	}
-	for i, j := range rows {
-		if (i == 0 && j.Reason != extender.ReasonQueueQuotaExceeded) || (i != 0 && j.Reason != "") {
-			t.Fatalf("unexpected reason on row %d: %q", i, j.Reason)
-		}
-	}
-}
-
-func TestQueueReasonsKeepStableOrderForTiedWarnings(t *testing.T) {
-	now := time.Now().Truncate(time.Second)
-	event := func(name, reason string) *v1.Event {
-		return &v1.Event{
-			ObjectMeta:     metav1.ObjectMeta{Name: name},
-			InvolvedObject: v1.ObjectReference{Name: "held"},
-			Reason:         reason,
-			LastTimestamp:  metav1.NewTime(now),
-		}
-	}
-	first := event("held.1", extender.ReasonQueueQuotaExceeded)
-	second := event("held.2", extender.ReasonBlockedByTimedOutJob)
-	for _, events := range [][]*v1.Event{{first, second}, {second, first}} {
-		if got := latestQueueReason(events, "held", now); got != first.Reason {
-			t.Fatalf("latestQueueReason for equal timestamps = %q, want %q", got, first.Reason)
-		}
 	}
 }

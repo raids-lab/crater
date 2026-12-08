@@ -25,6 +25,9 @@ import { PhaseBadge, PhaseBadgeData } from './phase-badge'
 const statusReasonTranslationKeys: Record<TensorboardStatusReason, string> = {
   waiting_for_schedule: 'tensorboard.statusReason.waitingForSchedule',
   pod_starting: 'tensorboard.statusReason.podStarting',
+  image_pull_failed: 'tensorboard.statusReason.imagePullFailed',
+  pod_configuration_error: 'tensorboard.statusReason.podConfigurationError',
+  container_restart_backoff: 'tensorboard.statusReason.containerRestartBackoff',
   job_failed: 'tensorboard.statusReason.jobFailed',
   runtime_expired: 'tensorboard.statusReason.runtimeExpired',
   idle_expired: 'tensorboard.statusReason.idleExpired',

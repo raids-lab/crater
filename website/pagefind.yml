@@ -1,0 +1,5 @@
+# Fumadocs 16 renders copy-control labels as screen-reader-only text.
+root_selector: "[data-pagefind-body]"
+exclude_selectors:
+  - "button .sr-only"
+  - "a .sr-only"

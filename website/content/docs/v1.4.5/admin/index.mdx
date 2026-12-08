@@ -1,0 +1,33 @@
+---
+title: "Crater Overview"
+description: "A cluster management platform for intelligent cluster scheduling and monitoring developed by The Crater Project Team, RAIDS-Lab."
+---
+![alt text](./assets/icon.webp)
+
+# About Crater
+
+**Crater** is a cluster management platform developed by The Crater Project Team, RAIDS-Lab. It is designed to provide users with an efficient and user-friendly solution for managing computing clusters. It offers unified scheduling and management of computing, storage, and other resources within a cluster, ensuring stable operation and optimal resource utilization.
+
+## Features
+
+### 🎛️ Intuitive Interface Design
+Crater features a clean and easy-to-use graphical user interface that enables users to perform various cluster management tasks effortlessly. The resource dashboard provides real-time insights into key metrics such as CPU utilization, memory usage, and storage capacity.  
+The job management interface allows users to monitor running jobs, view job queues, and access job history, making it easy to track and control task execution.
+
+### ⚙️ Intelligent Resource Scheduling
+The platform employs smart scheduling algorithms to automatically allocate the most suitable resources to each job based on priority, resource requirements, and other factors. For example, when multiple jobs request resources simultaneously, Crater can quickly analyze the situation and prioritize critical and time-sensitive tasks to improve overall efficiency.
+
+### 📈 Comprehensive Monitoring
+Crater offers detailed monitoring data and logging capabilities, empowering users with deep visibility into cluster operations. These features facilitate quick troubleshooting and performance tuning, helping maintain system stability and responsiveness.
+
+### Job locks
+
+In the admin view, open a node under **Cluster → Nodes** and use a Pod’s actions menu to lock, extend, or unlock its job. A lock protects the entire job from automatic cleanup. When reviewing a lock request, check the current lock and the expiration preview. For an active temporary lock, the requested duration is added to its existing expiration time.
+
+---
+## Overall Architecture
+![alt text](./assets/architecture.webp)
+
+## Quick Start
+
+[快速开始](./quick-start)

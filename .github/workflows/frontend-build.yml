@@ -107,6 +107,8 @@ jobs:
       - name: Build Website
         env:
           CRATER_DOCS_EMBEDDED: "true"
+          CRATER_DOCS_APP_VERSION: ${{ steps.set-version.outputs.app_version }}
+          CRATER_DOCS_BUILD_TYPE: ${{ steps.set-version.outputs.build_type }}
         run: |
           cd website
           pnpm install

@@ -41,5 +41,36 @@
     "type": "forward-array",
     "value": [{ "name": "demo", "port": "8888" }],
     "valid": false
+  },
+  { "type": "script", "value": "python train.py --epochs 3", "valid": true },
+  { "type": "script", "value": "export API_KEY=fake-value", "valid": false },
+  {
+    "type": "env-array",
+    "value": [{ "name": "OMP_NUM_THREADS", "value": "4" }],
+    "valid": true
+  },
+  {
+    "type": "env-array",
+    "value": [{ "name": "ACCESS_TOKEN", "value": "fake" }],
+    "valid": false
+  },
+  {
+    "type": "tensorboard-source-array",
+    "value": [
+      { "jobName": "train-a", "logDir": "/work/events-a" },
+      { "jobName": "train-b", "logDir": "/work/events-b" }
+    ],
+    "valid": true
+  },
+  { "type": "tensorboard-source-array", "value": [], "valid": true },
+  {
+    "type": "tensorboard-source-array",
+    "value": [{ "jobName": "train-a" }, { "jobName": "train-a" }],
+    "valid": false
+  },
+  {
+    "type": "tensorboard-source-array",
+    "value": [{ "jobName": "train-a", "logDir": "relative/events" }],
+    "valid": false
   }
 ]
