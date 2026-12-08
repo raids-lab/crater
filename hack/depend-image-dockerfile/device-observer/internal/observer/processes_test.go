@@ -58,6 +58,22 @@ func TestContainerProcessNotCountedAsBareHost(t *testing.T) {
 	}
 }
 
+func TestManagementAccessKeepsPhysicalDeviceEvidence(t *testing.T) {
+	bindings := []Binding{
+		{Source: "process", ProcessName: "nv-fabricmanage", Resource: "device-path", Selectors: []string{"/dev/nvidia0"}},
+		{Source: "process", ProcessName: "nvidia-smi", Resource: "device-path", Selectors: []string{"/dev/nvidia0"}},
+		{Source: "process", ProcessName: "npu-smi", Resource: "device-path", Selectors: []string{"/dev/nvidia0"}},
+		{Source: "docker", ProcessName: "nvidia-smi", Resource: "device-path", Selectors: []string{"/dev/nvidia0"}},
+	}
+	Resolve(bindings, []Device{{ID: "gpu", DevicePath: "/dev/nvidia0"}})
+	for i, want := range []string{ManagementAccessKind, ManagementAccessKind, ManagementAccessKind, "device-binding"} {
+		b := &bindings[i]
+		if b.Kind != want || len(b.DeviceIDs) != 1 || b.DeviceIDs[0] != "gpu" {
+			t.Fatalf("binding %d: expected %s mapped to gpu, got %+v", i, want, b)
+		}
+	}
+}
+
 func TestPodmanProcessesAreNotCountedAsBareHost(t *testing.T) {
 	id := strings.Repeat("b", 64)
 	for _, cgroup := range []string{

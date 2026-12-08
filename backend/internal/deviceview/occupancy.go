@@ -75,7 +75,7 @@ func attachOccupants(d *Device, bindings []Binding) {
 }
 
 func occupantKey(b *Binding) (key, kind string) {
-	if b.Kind == "broad-device-access" || b.Kind == "auxiliary-device" || managementAccess(b) {
+	if accessOnly(b.Kind) {
 		return "", ""
 	}
 	if b.Layer == layerKubernetes {
@@ -133,14 +133,9 @@ func containerRuntime(b *Binding) string {
 	}
 }
 
-func managementAccess(b *Binding) bool {
-	if b.Source != sourceProcess {
-		return false
-	}
-	switch b.ProcessName {
-	case "nvidia-persiste", "nvidia-persistenced", "nvidia-device-p", "nv-hostengine", "dcgm-exporter", "npu-exporter",
-		"nvml-exporter", "nv-fabricmanage", "nv-fabricmanager", "gpu-feature-dis", "ix-exporter", "ix-device-plugi",
-		"mt-hostengine", "mthreads-gpu-dc", "gpu-monitoring-":
+func accessOnly(kind string) bool {
+	switch kind {
+	case "broad-device-access", "auxiliary-device", "management-access":
 		return true
 	}
 	return false
@@ -163,7 +158,7 @@ func occupancyComplete(n *Node) bool {
 	}
 	for i := range n.Bindings {
 		b := &n.Bindings[i]
-		if b.Kind != "broad-device-access" && b.Kind != "auxiliary-device" && b.Resolution == "unresolved" && !managementAccess(b) {
+		if b.Resolution == "unresolved" && !accessOnly(b.Kind) {
 			return false
 		}
 	}

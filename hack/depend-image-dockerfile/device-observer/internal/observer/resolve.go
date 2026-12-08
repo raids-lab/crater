@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// ManagementAccessKind records device access that does not establish workload occupancy.
+const ManagementAccessKind = "management-access"
+
 var ascendDeviceID = regexp.MustCompile(`^Ascend(?:310P|310|910|910B)-(\d+)$`)
 var iluvatarReplicaID = regexp.MustCompile(`^(GPU-[^:]+)::[0-9]+$`)
 
@@ -16,6 +19,9 @@ func Resolve(bindings []Binding, devices []Device) {
 		b.Kind = "device-binding"
 		if b.Source == "process" {
 			b.Kind = "device-open"
+			if isManagementProcess(b.ProcessName) {
+				b.Kind = ManagementAccessKind
+			}
 		}
 		if b.Resource == "host-devices" || (b.Resource == "device-path" && len(b.Selectors) == 1 && b.Selectors[0] == "/dev") {
 			b.Kind = "broad-device-access"
@@ -52,6 +58,17 @@ func Resolve(bindings []Binding, devices []Device) {
 			}
 		}
 	}
+}
+
+func isManagementProcess(name string) bool {
+	// Linux exposes a short process name, which may be truncated to 15 bytes.
+	switch name {
+	case "nvidia-persiste", "nvidia-persistenced", "nvidia-device-p", "nv-hostengine", "dcgm-exporter", "npu-exporter",
+		"nvml-exporter", "nv-fabricmanage", "nv-fabricmanager", "gpu-feature-dis", "ix-exporter", "ix-device-plugi",
+		"mt-hostengine", "mthreads-gpu-dc", "gpu-monitoring-", "nvidia-smi", "npu-smi":
+		return true
+	}
+	return false
 }
 
 func auxiliaryDevice(path string) bool {

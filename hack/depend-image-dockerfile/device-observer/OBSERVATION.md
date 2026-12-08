@@ -26,7 +26,8 @@ Observer 负责采集 L1–L4 层数据，L5 层的平台身份则由 Crater 后
 | 进程访问、容器配置与作用域识别 | `internal/observer/processes.go`、`container_engine.go` |
 | Pod 来源元数据解析 | `internal/observer/workloads.go` |
 | 插件 ID、设备路径与物理身份关联 | `internal/observer/resolve.go` |
-| 外部占用筛选、管理进程排除 | `internal/reservation/view.go` |
+| 管理进程访问分类 | `internal/observer/resolve.go` |
+| 外部占用筛选 | `internal/reservation/view.go` |
 | 占位批次控制、故障判定与恢复 | `internal/reservation/` |
 
 ## 采集来源
@@ -165,7 +166,7 @@ Helm Chart 会生成并挂载对应 ConfigMap；卷内容更新后，下一轮�
 
 ## 已处理的厂商差异
 
-- **NVIDIA Fabric Manager**：`/proc/comm` 中的截断进程名为 `nv-fabricmanage`。该管理服务会打开 GPU 设备文件，早期版本曾将其误判为外部占用；当前控制模块将其作为管理进程排除，严格区分管理进程打开文件与真实业务占用。
+- **NVIDIA Fabric Manager**：`/proc/comm` 中的截断进程名为 `nv-fabricmanage`。该管理服务会打开 GPU 设备文件，早期版本曾将其误判为外部占用；Observer 将此类访问标记为 `management-access`，保留原始记录；平台与占位控制都依据该标记排除管理访问。启用独立部署时，应先升级到 Observer `v1.3.5`，使快照包含此分类。
 - **NVIDIA caps 节点**：`/dev/nvidia-caps/nvidia-cap1` 与 `nvidia-cap2` 属于共享管理设备，不能强制要求映射到单张物理卡；其他 caps 设备节点可能归属具体 MIG 实例，不能一概排除。
 - **天数智芯副本 ID**：设备插件可能上报形如 `GPU-<uuid>::0` 的 ID。自 v1.3.2 起，Observer 在 Iluvatar 资源族内对后缀执行归一化以完成身份匹配，同时 `Binding.Selectors` 与 `Card.PluginID` 始终保留原始插件 ID。当多个副本 ID 映射到同一实际设备时，控制模块拒绝套用一对一占位模型。相关回归测试位于 `internal/observer/vendors_test.go` 与 `internal/reservation/view_test.go`。
 - **自定义 NVIDIA 资源名**：按 `nvidia.com/` 资源族前缀识别，支持 `nvidia.com/a100` 等自定义资源名，实际设备关联仍以插件 ID 为准。

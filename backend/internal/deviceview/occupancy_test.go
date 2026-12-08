@@ -99,12 +99,18 @@ func TestUnmatchedIdentitiesDoNotInflateCardCount(t *testing.T) {
 func TestManagementAccessIsEvidenceNotWorkloadOccupancy(t *testing.T) {
 	n := observedNode()
 	n.Devices = []Device{{ID: "uuid", Presence: "present", DevicePath: "/dev/gpu0"}}
-	for _, name := range []string{"dcgm-exporter", "nvml-exporter", "nv-fabricmanage", "nv-fabricmanager", "gpu-feature-dis", "ix-exporter", "ix-device-plugi", "mt-hostengine", "mthreads-gpu-dc", "gpu-monitoring-"} {
-		n.Bindings = append(n.Bindings, Binding{Source: "process", ProcessName: name, Layer: 4, PodUID: name, DeviceIDs: []string{"uuid"}})
+	n.Bindings = []Binding{
+		{Source: "process", Kind: "management-access", Layer: 4, PodUID: "monitoring", DeviceIDs: []string{"uuid"}},
+		{Source: "process", Kind: "management-access", Resolution: "unresolved"},
 	}
 	assemble(&n, time.Now())
-	if n.Summary.Free != 1 || n.Summary.Occupied != 0 || len(n.Devices[0].Bindings) != 10 {
+	if n.Summary.Free != 1 || n.Summary.Occupied != 0 || len(n.Devices[0].Bindings) != 1 {
 		t.Fatalf("management access counted as a workload or discarded: %+v", n)
+	}
+	n.Bindings = append(n.Bindings, Binding{Source: "kubelet", Layer: 4, PodUID: "workload", DeviceIDs: []string{"uuid"}})
+	assemble(&n, time.Now())
+	if n.Summary.Kubernetes != 1 || n.Summary.Overlap != 0 {
+		t.Fatalf("management access changed the actual Kubernetes allocation: %+v", n.Summary)
 	}
 }
 

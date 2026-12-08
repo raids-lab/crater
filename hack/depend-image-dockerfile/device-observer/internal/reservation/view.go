@@ -128,7 +128,8 @@ func buildView(in Input, namespace string) (View, error) {
 	observer.Resolve(ext, in.Devices)
 	conflicts := map[string]bool{}
 	for _, b := range ext {
-		if b.Kind == "broad-device-access" || b.Kind == "auxiliary-device" || managementProcess(b) || containers[b.ContainerID] || b.Scope == "kubernetes" {
+		if b.Kind == "broad-device-access" || b.Kind == "auxiliary-device" || b.Kind == observer.ManagementAccessKind ||
+			containers[b.ContainerID] || b.Scope == "kubernetes" {
 			continue
 		}
 		if b.Source == "process" && b.Scope != "host" && b.Scope != "docker" && b.Scope != "podman" {
@@ -176,20 +177,6 @@ func completedInit(p core.Pod, name string) bool {
 		if s.Name == name && s.State.Terminated != nil && s.State.Terminated.ExitCode == 0 {
 			return true
 		}
-	}
-	return false
-}
-
-func managementProcess(b observer.Binding) bool {
-	if b.Source != "process" {
-		return false
-	}
-	// Same management processes excluded by the existing device-view occupancy
-	// model. /proc/comm truncates several of these executable names to 15 bytes.
-	switch b.ProcessName {
-	case "nvidia-persiste", "nvidia-persistenced", "nvidia-device-p", "nv-hostengine", "dcgm-exporter", "npu-exporter",
-		"nvml-exporter", "nv-fabricmanage", "nv-fabricmanager", "gpu-feature-dis", "ix-exporter", "ix-device-plugi", "mt-hostengine", "mthreads-gpu-dc", "gpu-monitoring-", "nvidia-smi", "npu-smi":
-		return true
 	}
 	return false
 }
