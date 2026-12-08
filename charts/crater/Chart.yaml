@@ -16,12 +16,12 @@ type: application
 # Agree on the release version with the team before changing either version field.
 # Bump once in the final release-preparation commit for accumulated changes.
 # Use X.Y.Z SemVer, keep appVersion identical, and publish only with the matching vX.Y.Z tag.
-version: 1.4.5
+version: 1.4.6
 
 # Keep this equal to version and unchanged in development PRs.
 # The maintenance team bumps both fields during formal release preparation.
 # Image tags are configured separately in values.yaml.
-appVersion: "1.4.5"
+appVersion: "1.4.6"
 
 # Additional metadata
 home: https://github.com/raids-lab/crater
