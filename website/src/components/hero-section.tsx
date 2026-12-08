@@ -18,16 +18,16 @@
 
 import { ArrowRight, BookOpenIcon } from "lucide-react";
 import Image from "next/image";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Link } from '@/i18n/navigation';
 import { useEffect, useState } from 'react';
 import { checkInternalNetwork } from '@/lib/utils';
+import { entryDocsVersion } from '@/lib/docs-version';
 
 const portalUrl = 'https://gpu.act.buaa.edu.cn/portal';
 
 export function HeroSection() {
   const t = useTranslations("HeroSection");
-  const lang = useLocale();
   const [portalAvailable, setPortalAvailable] = useState(false);
 
   useEffect(() => {
@@ -51,15 +51,15 @@ export function HeroSection() {
             {t('descriptionLine2')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4">
-            <a
-              href={portalAvailable ? portalUrl : `/${lang}/docs/admin/`}
+            <Link
+              href={portalAvailable ? portalUrl : `/docs/${entryDocsVersion}/admin/`}
               className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors"
             >
               {t("buttons.getStarted")}
               <ArrowRight size={18} />
-            </a>
+            </Link>
             <Link
-              href="/docs"
+              href={`/docs/${entryDocsVersion}/`}
               className="flex items-center justify-center gap-2 bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 px-6 py-3 rounded-lg transition-colors"
             >
               {t("buttons.readDocs")}

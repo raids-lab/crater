@@ -1,0 +1,18 @@
+{
+  "pages": [
+    "index",
+    "---インストールと展開---",
+    "quick-start",
+    "kind-start",
+    "deploy-on-cluster",
+    "deployment",
+    "---高度な設定---",
+    "chart",
+    "more",
+    "---その他---",
+    "learning"
+  ],
+  "icon": "UserRoundCog",
+  "title": "管理者ガイド",
+  "root": true
+}

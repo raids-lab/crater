@@ -1,0 +1,185 @@
+---
+title: "설정 안내"
+description: "Crater Helm Chart의 시나리오별 설정 가이드. 기본 접속, 스토리지 및 할당량, LDAP 인증, 기존 Grafana 프록시, Agent, TensorBoard, 스케줄러 확장을 다룹니다."
+---
+
+<ChartBadge />
+
+Crater는 Kubernetes용 AI 개발 및 스케줄링 플랫폼입니다. 이 문서는 `charts/crater`의 주요 설정 시나리오, 기본값 및 적용 조건을 안내합니다. `charts/crater/values.yaml`에서 `helm-docs`로 자동 생성된 전체 필드 레퍼런스는 [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)를 참조하십시오.
+
+**프로젝트 홈페이지:** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
+
+## 유지 관리자 및 전체 레퍼런스
+
+| 이름 | 이메일 | URL |
+| ---- | ---- | --- |
+| RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
+
+* 자동 생성 전체 파라미터 레퍼런스: [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* 기본 values 파일: [`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart 소스 디렉터리: [https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+
+## 1. 기본 접속, 데이터베이스 및 보안 시크릿
+
+초기 배포 시 접속 도메인, PostgreSQL 연결 정보, 무작위로 생성된 JWT 서명 시크릿을 반드시 지정해야 합니다.
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `host` | string | `"crater.example.com"` | 플랫폼 접속 도메인 또는 IP 주소(필수) |
+| `protocol` | string | `"http"` | 접속 프로토콜(`"http"` 또는 `"https"`). `"https"`일 때 Ingress TLS 및 리다이렉트 활성화 |
+| `firstUser.username` | string | `"crater-admin"` | 최초 DB 마이그레이션 시 생성되는 초기 관리자 사용자명 |
+| `firstUser.password` | string | `"Masked@Password"` | 초기 관리자 비밀번호. 배포 전 변경 필수(숫자만 사용 불가) |
+| `namespaces.create` | bool | `true` | 작업 및 이미지 빌드 네임스페이스 자동 생성 여부 |
+| `namespaces.job` | string | `"crater-workspace"` | 작업 Pod 및 스토리지 서버 실행 네임스페이스 |
+| `namespaces.image` | string | `"crater-images"` | 이미지 빌드 작업 실행 네임스페이스 |
+| `imagePullPolicy` | string | `"Always"` | Chart 워크로드 및 동적 TensorBoard 패널 이미지 풀 정책 |
+| `imagePullSecrets` | list | `[]` | 비공개 레지스트리 풀 시크릿. TensorBoard에 사용 시 `namespaces.job`에도 동일 시크릿 필요 |
+| `backendConfig.port` | string | `":8088"` | 백엔드 API 수신 포트(필수) |
+| `backendConfig.enableLeaderElection` | bool | `false` | 리더 선출 활성화. 스케줄러 확장기 사용 시 백엔드는 1개 복제본 유지 필요 |
+| `backendConfig.postgres.host` | string | `"crater-postgresql.crater-system.svc.cluster.local"` | PostgreSQL 서비스 주소(필수) |
+| `backendConfig.postgres.port` | int | `5432` | PostgreSQL 포트(필수) |
+| `backendConfig.postgres.dbname` | string | `"postgres"` | 데이터베이스 이름(필수) |
+| `backendConfig.postgres.user` | string | `"postgres"` | 데이터베이스 사용자명(필수) |
+| `backendConfig.postgres.password` | string | `"<MUSTEDIT>"` | 데이터베이스 비밀번호(필수, 실제 값으로 교체) |
+| `backendConfig.postgres.sslmode` | string | `"disable"` | PostgreSQL SSL 모드 |
+| `backendConfig.postgres.TimeZone` | string | `"Asia/Shanghai"` | PostgreSQL 데이터베이스 연결 시간대(백업 CronJob 스케줄링은 별도의 `dbBackup.timeZone` 사용) |
+| `backendConfig.auth.token.accessTokenSecret` | string | `""` | JWT Access Token 서명 키(필수, 공개 예시 값 거부) |
+| `backendConfig.auth.token.refreshTokenSecret` | string | `""` | JWT Refresh Token 서명 키(필수, 공개 예시 값 거부) |
+| `backendConfig.secrets.tlsSecretName` | string | `"crater-tls-secret"` | 기본 도메인 HTTPS 인증서 Secret 이름 |
+| `backendConfig.secrets.tlsForwardSecretName` | string | `"crater-tls-forward-secret"` | 서브도메인 포워딩 HTTPS 인증서 Secret 이름 |
+| `backendConfig.secrets.imagePullSecretName` | string | `""` | 작업 및 모델 다운로드 비공개 이미지 풀 Secret 이름 |
+| `tls.base.create` | bool | `false` | `true`일 때 릴리스 네임스페이스와 `namespaces.job`에 기본 TLS Secret 생성 |
+| `tls.base.cert` / `key` | string | `"<MASKED>"` | `tls.base.create=true`일 때 입력하는 평문 PEM 인증서/키(템플릿이 `b64enc` 처리) |
+| `tls.forward.create` | bool | `false` | `true`일 때 포워딩용 TLS Secret 생성 |
+| `tls.forward.cert` / `key` | string | `"<MASKED>"` | `tls.forward.create=true`일 때 입력하는 평문 PEM 인증서/키 |
+
+## 2. 모니터링 및 기존 Grafana 프록시
+
+Crater Chart 자체는 Prometheus나 Grafana를 배포하지 않으므로 클러스터에 별도로 먼저 설치해야 합니다([Prometheus 배포 가이드](./deployment/prometheus) 참조). 모니터링 연동 설정은 다음과 같습니다.
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `backendConfig.prometheusAPI` | string | `"http://192.168.0.1:12345"` | 백엔드가 GPU 사용률 등 지표를 조회할 Prometheus API URL. 비워 두면 비활성화 |
+| `grafanaProxy.enable` | bool | `false` | `true`일 때 클러스터 내 기존 Grafana 인스턴스를 위한 Nginx 리버스 프록시 및 Ingress 배포 |
+| `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | 클러스터 내 기존 Grafana Service 주소. `grafanaProxy.enable=true`일 때 적용 |
+| `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | 프록시 Ingress 도메인. `enable=false`여도 프론트엔드 대시보드 URL 조합에 사용 |
+| `grafanaProxy.token` | string | `"<MASKED>"` | Nginx `Authorization` 헤더에 주입할 읽기 전용 Grafana API Token 자리 표시자 |
+| `frontendConfig.version` | string | `"1.0.0"` | 프론트엔드 표시 버전 |
+| `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | 프론트엔드 문서 링크 기본 URL |
+| `frontendConfig.grafana.*` | string | 대시보드 상대 경로 | `grafanaProxy.host`와 결합하여 프론트엔드 Iframe 대시보드 URL 생성 |
+
+`grafanaProxy.enable=true` 설정 전 기존 Grafana에서 읽기 전용 Service Account Token을 발급받아 `grafanaProxy.token`을 교체하고 `grafanaProxy.host`가 Ingress로 라우팅되도록 구성하십시오.
+
+## 3. 스토리지, CephFS 할당량 및 데이터 회수
+
+공유 스토리지는 `ReadWriteMany` PVC가 필요합니다. CephFS 디렉터리 할당량과 유휴 데이터 회수 기능은 스토리지 백엔드 지원 여부에 따라 설정합니다.
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `storage.create` | bool | `true` | 기본 공유 PVC 생성 여부 |
+| `storage.request` | string | `"10Gi"` | `storage.create=true`일 때 PVC 요청 용량 |
+| `storage.storageClass` | string | `"nfs"` | `ReadWriteMany`를 지원하는 StorageClass 이름 |
+| `storage.pvcName` | string | `"crater-rw-storage"` | 스토리지 서버가 마운트하는 공유 PVC 이름(`storage.create=true`일 때 생성되는 PVC 이름으로도 사용). `backendConfig.storage.pvc.readWriteMany`와 별개 필드이며 기본값은 같지만 사용자 지정 시 동일한 공유 PVC 이름으로 맞춰야 합니다 |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | 백엔드가 작업의 공유 읽기/쓰기 PVC 마운트를 구성할 때 사용하는 PVC 이름(필수). 사용자 지정 시 `storage.pvcName`과 동일한 공유 PVC로 설정해야 합니다 |
+| `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | 선택적 읽기 전용 PVC. 모델이나 데이터셋을 강제로 읽기 전용으로 만들지 않으며, 소스·`editable`·접근 모드에 따라 이미 읽기 전용으로 판정된 마운트(및 TensorBoard 패널)에만 사용 |
+| `backendConfig.storage.prefix.user` | string | `"users"` | 사용자 공간 경로 접두사(필수) |
+| `backendConfig.storage.prefix.account` | string | `"accounts"` | 계정/큐 공유 공간 경로 접두사(필수) |
+| `backendConfig.storage.prefix.public` | string | `"public"` | 공용 리소스 경로 접두사(필수) |
+| `backendConfig.storage.blockedPublicPaths` | list | `[]` | 등록 및 마운트를 차단할 정확한 공용 컬렉션 경로 목록(하위 디렉터리는 허용) |
+| `backendConfig.storage.reclaim.enabled` | bool | `true` | DB 마이그레이션 및 백엔드/스토리지 서버 업그레이드 후 관리자 승인 유휴 데이터 회수 허용 |
+| `backendConfig.storage.reclaim.storageKey` | string | `"crater-idle-data-reclaim"` | 공유 스토리지 루트 식별자. 신규 요청 중단 시에도 값 유지 필요 |
+| `backendConfig.storage.reclaim.storageServerURL` | string | `""` | 빈 값이면 `http://webdav-service.<namespaces.job>.svc:7320` 사용 |
+| `backendConfig.storage.quota.enabled` | bool | `false` | CephFS 사용량 및 할당량 관리 활성화. NFS 환경은 `false` 유지 |
+| `backendConfig.storage.quota.provider` | string | `"auto"` | 할당량 공급자: `auto`(`storageServer` 우선, `toolbox` 폴백), `storageServer`, `toolbox`, `disabled` |
+| `backendConfig.storage.quota.rookNamespace` | string | `"rook-ceph"` | Rook Ceph 리소스 및 선택적 toolbox 네임스페이스 |
+| `quotaAgent.enabled` | bool | `false` | 전용 `crater-quota-agent` 배포. 활성화 시 `storage.quota.enabled=true` 및 `provider=storageServer` 자동 설정 |
+| `quotaAgent.existingClaim` | string | `""` | `quotaAgent.enabled=true` 시 필수. MDS `p` 권한이 있는 동일 서브볼륨 정적 CephFS PVC |
+| `quotaAgent.replicas` | int | `1` | `crater-quota-agent` 복제본 수 |
+
+기존 공유 PVC를 재사용할 때는 해당 PVC가 `namespaces.job`으로 지정된 작업 네임스페이스에 미리 존재하고 `ReadWriteMany` 접근 모드를 지원해야 하며, PVC 생성 옵션을 끈 상태에서 두 필드를 동일한 이름으로 지정해야 합니다:
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
+
+`storage.create: false`는 공유 PVC 생성만 건너뛰며 네임스페이스 템플릿은 제어하지 않습니다(`namespaces.create`가 작업 및 이미지 빌드 네임스페이스 템플릿을 함께 제어합니다). 최초 설치 시 네임스페이스가 관리자에 의해 미리 생성되었고 현재 Crater Helm 릴리스에서 관리되지 않는 경우 `namespaces.create: false`를 함께 설정하고 `namespaces.job` 및 `namespaces.image`에 해당하는 두 네임스페이스가 모두 이미 존재하는지 확인하십시오. 이미 동일한 릴리스에서 관리되고 있다면 기존 설정을 그대로 유지하십시오.
+
+스토리지 사전 요구 사항은 [스토리지 배포 가이드](./deployment/storage)를 참조하십시오.
+
+## 4. 인증
+
+최소 한 가지 로그인 방식은 활성화해야 하며(`auth.ldap.enable`과 `auth.normal.allowLogin`을 모두 `false`로 둘 수 없음), 로컬 회원가입 `allowRegister`는 `allowLogin=true`일 때만 허용됩니다.
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `backendConfig.auth.normal.allowLogin` | bool | `true` | 로컬 계정 비밀번호 로그인 허용 여부 |
+| `backendConfig.auth.normal.allowRegister` | bool | `true` | 로컬 사용자 자체 회원가입 허용 여부 |
+| `backendConfig.auth.ldap.enable` | bool | `false` | LDAP 통합 인증 활성화 여부 |
+| `backendConfig.auth.ldap.alias` | string | `""` | 로그인 화면 표시 별칭(예: `"ACT"`). 빈 값이면 `"LDAP"` 표시 |
+| `backendConfig.auth.ldap.help` | string | `""` | 로그인 방식 툴팁 안내 문구 |
+| `backendConfig.auth.ldap.server.address` | string | `"ldap://ldap.example.com:389"` | LDAP 서버 URL(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.server.bindDN` | string | `"cn=admin,dc=example,dc=org"` | 바인드 DN(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.server.bindPassword` | string | `"<MUSTEDIT>"` | 바인드 비밀번호(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.server.baseDN` | string | `"dc=example,dc=org"` | 검색 기준 DN(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.attributeMapping.username` | string | `"uid"` | 사용자명 LDAP 속성(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.attributeMapping.displayName` | string | `"cn"` | 표시 이름 LDAP 속성(LDAP 활성화 시 필수) |
+| `backendConfig.auth.ldap.attributeMapping.email` | string | `"mail"` | 이메일 LDAP 속성 |
+| `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 획득 방식: `default`(1001/1001), `rid`(AD `objectSid`), `ldap`(속성 직접 조회), `external`(사용 중단) |
+| `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 시 오프셋(양수) |
+| `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 시 필수인 UID/GID 속성명 |
+
+## 5. Crater-Agent, TensorBoard 및 스케줄러 확장
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `agent.enabled` | bool | `false` | 내부 `crater-agent` Deployment, Service, NetworkPolicy 배포 여부 |
+| `agent.replicas` | int | `1` | 무상태 Agent 복제본 수 |
+| `agent.existingSecretName` | string | `""` | `agent.enabled=true` 시 필수. `internal-token`, `context-signing-key`, `encryption-key` 포함 Secret |
+| `agent.secretRevision` | string | `""` | 외부 Secret 교체 후 값을 갱신하여 backend 및 Agent 롤링 재시작 |
+| `tensorboard.idleTimeoutSeconds` | int | `57600` | HTTP 요청 없을 시 자동 종료 시간(초, 양수) |
+| `tensorboard.ingressAuthEnabled` | bool | `true` | Crater 인증 콜백으로 TensorBoard Ingress 보호 |
+| `tensorboard.nodeSelector` | object | `{"kubernetes.io/arch": "amd64"}` | TensorBoard Pod 노드 셀렉터(`images.tensorboard` 아키텍처와 일치 필요) |
+| `tensorboard.tolerations` | list | `[]` | TensorBoard Pod 톨러레이션 |
+| `tensorboard.affinity` | object | GPU 미탑재 노드 선호 | `nvidia.com/gpu.present` 레이블이 없는 노드를 우선 스케줄링(`DoesNotExist`)하며, 조건을 충족하는 다른 노드 배치도 허용 |
+| `backendConfig.schedulerExtenderPort` | string | `":8089"` | `crater-volcano-extender-svc` 포트. 빈 값이면 비활성화. Volcano ConfigMap 연결 및 관리자 스위치 활성화 후 동작하며 백엔드 1개 복제본 유지 필요 |
+
+Chart에서 `agent`를 활성화해도 내부 런타임 서비스만 배포됩니다. 권한 및 감사 규칙은 [Crater-Agent 관리](./more/crater-agent), TensorBoard 운영은 [TensorBoard 패널](./more/tensorboard-panels), 스케줄러 확장은 [스케줄러 플러그인 설정](./more/scheduler-extender)을 참조하십시오.
+
+## 6. 모델 다운로드, 메타데이터 갱신 및 스토리지 거버넌스
+
+| 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
+| --- | --- | --- | --- |
+| `backendConfig.modelDownload.image` | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | 모델 및 데이터셋 다운로드 작업 이미지 |
+| `backendConfig.modelDownload.huggingFaceEndpoint` | string | `"https://huggingface.co"` | 다운로드 작업용 Hugging Face 엔드포인트 |
+| `backendConfig.modelDownload.modelScopeEndpoint` | string | `"https://modelscope.cn"` | 다운로드 작업용 ModelScope 엔드포인트 |
+| `backendConfig.modelMetadata.logoAllowedHosts` | list | `["huggingface.co", "cdn-avatars.huggingface.co", "resouces.modelscope.cn", "resources.modelscope.cn"]` | 소스 로고 캐싱이 허용된 정확한 HTTPS 호스트 목록(리다이렉트 시에도 검증) |
+| `modelMetadataRefresh.enabled` | bool | `true` | 주기적 메타데이터 갱신 CronJob 생성. 최초 실행 시 기존 `Ready` 기록 백필 |
+| `modelMetadataRefresh.apply` | bool | `true` | 데이터베이스 반영 여부(`false` 설정 시 로그만 출력하는 드라이런) |
+| `modelMetadataRefresh.schedule` | string | `"15 */6 * * *"` | 메타데이터 갱신 Cron 표현식 |
+| `modelMetadataRefresh.staleAfter` | string | `"168h"` | 이후 주기에서 재동기화 대상으로 삼는 경과 시간 |
+| `modelDatasetGovernance.enabled` | bool | `false` | 공용 스토리지와 DB 정합성 스캔 CronJob 생성 여부 |
+| `modelDatasetGovernance.apply` | bool | `false` | 최초 전체 스캔 시 `false`로 두고 로그 확인 후 적용 권장 |
+| `modelDatasetGovernance.modelsSubdirectories` | list | `[]` | 모델 하위 디렉터리 목록(비어 있지 않으면 `modelsSubdirectory` 덮어씀) |
+
+설정 변경 직후 즉시 메타데이터 백필을 실행하려면 CronJob에서 수동 Job을 생성할 수 있습니다(동일 이름 Job 존재 시 이름 변경).
+
+```bash
+kubectl create job --from=cronjob/model-metadata-refresh \
+  model-metadata-refresh-initial -n crater
+kubectl logs -n crater -f job/model-metadata-refresh-initial
+```
+
+미러나 신뢰할 수 있는 CDN에서 로고를 가져올 경우 `backendConfig.modelMetadata.logoAllowedHosts`에 정확한 HTTPS 호스트명을 추가하십시오.
+
+## 7. 정리 정책, DB 백업 및 이미지 빌드
+
+* **자동 정리 설정 현황**: `values.yaml`의 `cronjobConfig`(`lowGPUUtil`, `longTime`, `waitingJupyter`)를 참조하는 CronJob 템플릿은 `charts/crater/templates/cronjob/`에 존재하지 않습니다. 작업 자동 정리 정책은 관리자 운영 화면과 백엔드 순찰 설정에서 관리·실행됩니다.
+* **데이터베이스 백업(`dbBackup`)**: 기본 활성화(`dbBackup.enabled=true`)되며 `dbBackup.timeZone`(기본 `"Asia/Shanghai"`, `backendConfig.postgres.TimeZone`과 별도 설정) 기준으로 매일 `02:00`에 `pg_dump`를 수행하여 `pg-backup-pvc`의 `/backups`에 최근 `7`개 백업을 보관합니다.
+* **이미지 레지스트리 및 BuildKit(`backendConfig.registry`, `buildkitConfig`, `backendConfig.smtp`, `images`)**: `registry.enable=false`면 Harbor 연동을 비활성화하며, `true`면 `harbor.{server,user,password}`가 필수입니다. `registry.buildTools.proxyConfig`는 이미지 빌드와 Hugging Face 다운로드 작업 모두에 적용됩니다. `buildkitConfig.armConfig.enabled`는 ARM 노드가 있을 때만 활성화하십시오. 전체 기본값은 [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)를 참조하십시오.

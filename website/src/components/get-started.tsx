@@ -16,9 +16,11 @@
 
 "use client";
 
-import { FileText, Github, Mail } from "lucide-react";
+import { FileText, Mail } from "lucide-react";
+import { GithubIcon } from '@/components/github-icon';
 import { useTranslations } from "next-intl";
 import { Link } from '@/i18n/navigation';
+import { entryDocsVersion } from '@/lib/docs-version';
 
 export function GetStarted() {
   const t = useTranslations("GetStarted");
@@ -38,7 +40,7 @@ export function GetStarted() {
 
         <div className="grid md:grid-cols-3 gap-6">
           <Link
-            href="/docs/admin/"
+            href={`/docs/${entryDocsVersion}/admin/`}
             className="flex flex-col items-center bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm hover:shadow-md transition-shadow text-center"
           >
             <div className="p-3 bg-blue-100 dark:bg-blue-900/30 rounded-lg mb-4">
@@ -55,7 +57,7 @@ export function GetStarted() {
             className="flex flex-col items-center bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm hover:shadow-md transition-shadow text-center"
           >
             <div className="p-3 bg-blue-100 dark:bg-blue-900/30 rounded-lg mb-4">
-              <Github className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+              <GithubIcon className="h-6 w-6 text-blue-600 dark:text-blue-400" />
             </div>
             <h3 className="text-xl font-semibold mb-2">{t("cards.github.title")}</h3>
             <p className="text-gray-600 dark:text-gray-400">

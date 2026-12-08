@@ -1,0 +1,41 @@
+---
+title: 指标服务器部署指南
+description: metrics-server 为 Crater 中的监控、调度和前端可视化提供实时的 CPU 和内存使用数据。
+---
+
+## 概述
+
+`metrics-server` 是一个轻量级且可扩展的 Kubernetes 资源使用指标聚合器。在 Crater 平台上，它提供 **实时 CPU 和内存使用数据**，用于：
+
+- Pod 和 Node 资源监控
+- 作业调度决策
+- 前端可视化（例如，仪表盘、使用统计）
+
+Kubernetes 组件如 `kubectl top`、水平 Pod 自动扩展器（HPA）以及 Crater 的作业管理 UI **需要** Metrics Server。
+
+---
+
+## 依赖项
+
+必须在 Kubernetes 集群完全运行并且可以通过 kubelet 与节点组件通信 **之后** 部署指标服务器。
+
+不需要外部依赖项，但请确保：
+
+- 已启用 kubelet 的 `--read-only-port` 或 `--authentication-token-webhook` 设置。
+- 您的 Kubernetes 版本与所选 metrics-server 版本兼容。
+
+---
+
+## Crater 特定说明
+
+- Crater 在其 UI 的 **实时资源显示** 中使用 `metrics-server`。
+- 作业提交和资源预测模块也可能读取这些值以提高调度准确性。
+- 指标与 Prometheus 补充，但为短期 Pod 提供更快的采样速度。
+
+---
+
+## 安装
+
+我们建议使用官方 Helm chart 并结合 Crater 的值。
+
+[Crater 集群部署指南](../deploy-on-cluster.mdx)
