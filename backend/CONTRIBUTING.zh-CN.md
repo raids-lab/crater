@@ -39,6 +39,8 @@ Backend 使用：
   CRATER_BE_PORT=:8088
   ```
 
+本机代理使用 Fake-IP 时，可在 Backend 进程中设置 `CRATER_AGENT_PERSONAL_LLM_DNS` 为受信任 DNS 服务的 `host:port`，用于解析个人模型地址。连接仍按公网 IP 与 HTTPS 校验。
+
 ### 本地运行
 
 ```bash

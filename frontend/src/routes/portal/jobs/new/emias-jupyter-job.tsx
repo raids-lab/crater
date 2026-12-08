@@ -19,7 +19,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { LayoutGridIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -38,8 +38,7 @@ import { Input } from '@/components/ui/input'
 
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ForwardFormCard } from '@/components/form/forward-form-field'
 import { ImageFormField } from '@/components/form/image-form-field'
@@ -53,9 +52,10 @@ import { PublishConfigForm, publishValidateSearch } from '@/components/job/publi
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { JobType, apiJobTemplate, apiJupyterCreate } from '@/services/api/vcjob'
+import { JobType, apiJupyterCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
@@ -67,7 +67,6 @@ import {
   envsSchema,
   exportToJsonString,
   forwardsSchema,
-  importFromJsonString,
   jobNameSchema,
   nodeSelectorSchema,
   taskSchema,
@@ -178,39 +177,6 @@ function RouteComponent() {
     },
   })
 
-  const { mutate: fetchJobTemplate } = useMutation({
-    mutationFn: (jobName: string) => apiJobTemplate(jobName),
-    onSuccess: (response) => {
-      try {
-        const newData = dataProcessor(
-          importFromJsonString<FormSchema>(MetadataFormJupyterEmias, response.data)
-        )
-
-        form.reset(newData)
-
-        if (newData.envs.length > 0) {
-          setEnvOpen(true)
-        }
-        if (newData.nodeSelector.enable) {
-          setOtherOpen(true)
-        }
-      } catch (error) {
-        showErrorToast(error)
-      }
-    },
-    onError: (error) => {
-      showErrorToast(error)
-    },
-  })
-
-  useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    const fromJob = params.get('fromJob')
-    if (fromJob) {
-      fetchJobTemplate(fromJob)
-    }
-  }, [fetchJobTemplate])
-
   const form = useForm<FormSchema>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -247,7 +213,19 @@ function RouteComponent() {
     },
   })
 
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormJupyterEmias,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || !data.alertEnabled) setOtherOpen(true)
+    },
+  })
+
   const onSubmit = (values: FormSchema) => {
+    if (!template.isReady()) return
     if (isPending) {
       toast.info('请勿重复提交')
       return
@@ -267,13 +245,14 @@ function RouteComponent() {
           className="grid items-start gap-4 md:gap-6 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="新建协同 Jupyter"
             description="提供交互式的 Web 实验环境，可用于代码调试"
             className="lg:col-span-3"
             tipContent={`版本 ${MetadataFormJupyterEmias.version}`}
           >
             <div className="items-centor flex w-full flex-wrap justify-start gap-2 sm:w-fit sm:flex-nowrap sm:justify-end sm:gap-3">
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormJupyterEmias}
                 dataProcessor={dataProcessor}
                 form={form}
@@ -286,7 +265,6 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormJupyterEmias} form={form} />
               <PublishConfigForm
                 config={MetadataFormJupyterEmias}
                 configform={form}
@@ -328,25 +306,7 @@ function RouteComponent() {
                 <ImageFormField form={form} name="task.image" jobType={JobType.Jupyter} />
               </CardContent>
             </Card>
-            <TemplateInfo
-              form={form}
-              searchParams={searchParams}
-              metadata={MetadataFormJupyterEmias}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || data.alertEnabled === false,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={JupyterMarkdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={JupyterMarkdown} />
           </div>
           <div className="flex flex-col gap-4 md:gap-6">
             <VolumeMountsCard form={form} />

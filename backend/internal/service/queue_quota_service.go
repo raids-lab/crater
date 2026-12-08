@@ -493,12 +493,19 @@ func (s *QueueQuotaService) GetUserResourceUsageSummary(
 	accountID uint,
 	queueName string,
 ) (*UserResourceUsageSummary, error) {
+	summary, _, err := s.GetUserResourceUsageWithQuota(ctx, userID, accountID, queueName)
+	return summary, err
+}
+
+func (s *QueueQuotaService) GetUserResourceUsageWithQuota(
+	ctx context.Context, userID, accountID uint, queueName string,
+) (*UserResourceUsageSummary, *ResolvedQueueQuota, error) {
 	resolved, err := s.ResolveQueueQuota(ctx, userID, accountID, queueName)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	return s.getUserResourceUsageSummaryWithResolved(ctx, userID, accountID, resolved)
+	summary, err := s.getUserResourceUsageSummaryWithResolved(ctx, userID, accountID, resolved)
+	return summary, resolved, err
 }
 
 func (s *QueueQuotaService) getUserResourceUsageSummaryWithResolved(

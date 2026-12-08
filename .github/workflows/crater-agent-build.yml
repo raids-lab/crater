@@ -15,6 +15,8 @@ on:
       - "crater-agent/**"
       - "hack/local/**"
       - "hack/kind/**"
+      - "hack/build-dev-images.sh"
+      - "hack/set-build-version.sh"
       - ".github/workflows/crater-agent-build.yml"
   push:
     branches: [main]
@@ -24,6 +26,8 @@ on:
       - "crater-agent/**"
       - "hack/local/**"
       - "hack/kind/**"
+      - "hack/build-dev-images.sh"
+      - "hack/set-build-version.sh"
       - ".github/workflows/crater-agent-build.yml"
 
 env:
@@ -59,7 +63,7 @@ jobs:
         working-directory: .
         run: |
           set -euo pipefail
-          for script in hack/local/*.sh hack/kind/*.sh; do
+          for script in hack/local/*.sh hack/kind/*.sh hack/build-dev-images.sh hack/set-build-version.sh; do
             bash -n "$script"
           done
       - name: Validate local Compose configuration

@@ -44,8 +44,18 @@ type FacetResponse struct {
 	Facets map[string][]FacetItem `json:"facets"`
 }
 
+const responseCodeKey = "crater-response-code"
+
+// ResponseCode returns the business code sent by this request's handler.
+func ResponseCode(c *gin.Context) bizerr.BizCode {
+	value, _ := c.Get(responseCodeKey)
+	code, _ := value.(bizerr.BizCode)
+	return code
+}
+
 // emit 内部统一发送方法，接收基础 ErrorCode
 func emit(c *gin.Context, httpCode int, bizCode bizerr.BizCode, msg string, data any) {
+	c.Set(responseCodeKey, bizCode)
 	c.JSON(httpCode, Response[any]{
 		Code:    bizCode,
 		Data:    data,

@@ -49,6 +49,9 @@ export type TensorboardStatus =
 export type TensorboardStatusReason =
   | 'waiting_for_schedule'
   | 'pod_starting'
+  | 'image_pull_failed'
+  | 'pod_configuration_error'
+  | 'container_restart_backoff'
   | 'job_failed'
   | 'runtime_expired'
   | 'idle_expired'

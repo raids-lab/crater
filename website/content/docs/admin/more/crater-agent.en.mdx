@@ -1,6 +1,6 @@
 ---
 title: Crater-Agent Administration
-description: Configure the platform model and review Agent conversations
+description: Configure the platform model and execution policy, and review Agent conversations
 ---
 
 Crater-Agent uses the platform default LLM configuration for users without a personal model. Administrators maintain the OpenAI-compatible API base URL, model name, and API key under **Platform Settings / LLM Configuration**.
@@ -10,6 +10,12 @@ Crater-Agent uses the platform default LLM configuration for users without a per
 The platform default is available to every user. After a user saves a complete personal configuration, AI features in both portal and admin views prefer that configuration. Removing it restores the platform default.
 
 API keys are encrypted at rest and the complete value is not displayed again. Updating a model configuration affects subsequent requests and does not rewrite existing conversation messages.
+
+## Agent execution policy
+
+Under **Platform Settings → AI → Agent execution policy**, set the limits for model steps, read-only queries, repeated queries, concurrency, and time. New runs take the latest saved policy. Active runs keep the settings they started with. **Restore defaults** fills in the default values. Click **Save policy** to apply them.
+
+The defaults allow 10 model steps including the final answer, 20 platform queries, 2 executions of the same query, and 4 concurrent queries. The total timeout is 240 seconds and the step timeout is 90 seconds, with 40 seconds reserved for the final answer. When the query budget is exhausted, the Agent summarizes the evidence it has and identifies unfinished queries. Find changes in **Operation Logs** under **Save Agent execution policy**.
 
 ## Configuration change audit
 

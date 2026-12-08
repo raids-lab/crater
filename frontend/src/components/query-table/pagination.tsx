@@ -20,12 +20,12 @@ import { ChevronLeftIcon, ChevronRightIcon, RefreshCcw } from 'lucide-react'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import {
   Pagination,
   PaginationContent,
   PaginationEllipsis,
   PaginationItem,
-  PaginationLink,
 } from '@/components/ui/pagination'
 import {
   Select,
@@ -124,72 +124,80 @@ export function PaginationNav({
   currentPage,
   totalPages,
   onPageChange,
+  compact = false,
+  disabled = false,
 }: {
   currentPage: number
   totalPages: number
   onPageChange: (page: number) => void
+  compact?: boolean
+  disabled?: boolean
 }) {
   const { t } = useTranslation()
-  const paginationRange = usePagination({
-    currentPage,
-    totalPages,
-    siblingCount: 1,
-  })
+  const paginationRange = usePagination({ currentPage, totalPages })
 
   return (
-    <div className="flex max-w-full items-center overflow-x-auto sm:space-x-2">
+    <div className="flex max-w-full items-center overflow-x-auto">
       <Pagination>
         <PaginationContent>
           <PaginationItem>
-            <PaginationLink
-              aria-label={t('dataTablePagination.previousPage')}
+            <Button
+              type="button"
+              variant="ghost"
               size="icon"
-              className={
-                currentPage <= 1
-                  ? 'pointer-events-none cursor-not-allowed opacity-50'
-                  : 'cursor-pointer'
-              }
-              onClick={() => currentPage > 1 && onPageChange(currentPage - 1)}
+              className={compact ? 'size-7' : undefined}
+              aria-label={t('dataTablePagination.previousPage')}
+              disabled={disabled || currentPage <= 1}
+              onClick={() => onPageChange(currentPage - 1)}
             >
-              <ChevronLeftIcon className="size-4" />
-            </PaginationLink>
+              <ChevronLeftIcon />
+            </Button>
           </PaginationItem>
 
-          {paginationRange.map((pageNumber, index) => {
-            if (pageNumber === DOTS) {
-              return (
-                <PaginationItem key={`dots-${index}`}>
+          {compact ? (
+            <PaginationItem>
+              <span
+                className="text-muted-foreground px-0.5 text-xs whitespace-nowrap tabular-nums"
+                aria-label={t('pagination.currentPage', { currentPage, totalPages })}
+              >
+                {currentPage} / {totalPages}
+              </span>
+            </PaginationItem>
+          ) : (
+            paginationRange.map((pageNumber, index) =>
+              pageNumber === DOTS ? (
+                <PaginationItem key={'dots-' + index}>
                   <PaginationEllipsis />
                 </PaginationItem>
+              ) : (
+                <PaginationItem key={pageNumber}>
+                  <Button
+                    type="button"
+                    variant={pageNumber === currentPage ? 'outline' : 'ghost'}
+                    size="icon"
+                    aria-current={pageNumber === currentPage ? 'page' : undefined}
+                    disabled={disabled}
+                    onClick={() => onPageChange(pageNumber as number)}
+                  >
+                    {pageNumber}
+                  </Button>
+                </PaginationItem>
               )
-            }
-
-            return (
-              <PaginationItem key={pageNumber}>
-                <PaginationLink
-                  onClick={() => onPageChange(pageNumber as number)}
-                  isActive={pageNumber === currentPage}
-                  className="cursor-pointer"
-                >
-                  {pageNumber}
-                </PaginationLink>
-              </PaginationItem>
             )
-          })}
+          )}
 
           <PaginationItem>
-            <PaginationLink
-              aria-label={t('dataTablePagination.nextPage')}
+            <Button
+              type="button"
+              variant="ghost"
               size="icon"
-              className={
-                currentPage >= totalPages
-                  ? 'pointer-events-none cursor-not-allowed opacity-50'
-                  : 'cursor-pointer'
-              }
-              onClick={() => currentPage < totalPages && onPageChange(currentPage + 1)}
+              className={compact ? 'size-7' : undefined}
+              aria-label={t('dataTablePagination.nextPage')}
+              disabled={disabled || currentPage >= totalPages}
+              onClick={() => onPageChange(currentPage + 1)}
             >
-              <ChevronRightIcon className="size-4" />
-            </PaginationLink>
+              <ChevronRightIcon />
+            </Button>
           </PaginationItem>
         </PaginationContent>
       </Pagination>
@@ -228,7 +236,8 @@ export function DataTablePagination<TData>({
           })
         : '--'
 
-  const currentPage = table.getState().pagination.pageIndex + 1
+  const { pageIndex, pageSize } = table.getState().pagination
+  const currentPage = pageIndex + 1
   const totalPages = table.getPageCount()
   const total = table.options.manualPagination
     ? totalItems
@@ -243,6 +252,7 @@ export function DataTablePagination<TData>({
     <div
       className={cn(
         'flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
+        '[body:has([data-crater-agent-launcher])_&]:pe-20',
         className
       )}
     >
@@ -293,19 +303,24 @@ export function DataTablePagination<TData>({
           variant="outline"
           size="icon"
           className="size-9"
+          type="button"
+          aria-label={t('dataTablePagination.refresh')}
           tooltipContent={t('dataTablePagination.refresh')}
           onClick={refetch}
         >
           <RefreshCcw className="h-3.5 w-3.5" />
         </TooltipButton>
         <Select
-          value={`${table.getState().pagination.pageSize}`}
+          value={`${pageSize}`}
           onValueChange={(value) => {
             table.setPagination({ pageIndex: 0, pageSize: Number(value) })
           }}
         >
-          <SelectTrigger className="bg-background h-9 w-[100px] pr-2 pl-3 text-xs">
-            <SelectValue placeholder={table.getState().pagination.pageSize} />
+          <SelectTrigger
+            aria-label={t('dataTablePagination.itemsPerPage', { count: pageSize })}
+            className="bg-background h-9 w-[100px] pr-2 pl-3 text-xs"
+          >
+            <SelectValue placeholder={pageSize} />
           </SelectTrigger>
           <SelectContent side="top">
             {pageSizeOptions.map((pageSize) => (

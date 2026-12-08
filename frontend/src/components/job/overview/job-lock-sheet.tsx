@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 import { useQuery } from '@tanstack/react-query'
-import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ClockIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
@@ -26,31 +25,18 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 
+import {
+  jobLockReasonMaxLength,
+  jobLockRequestSchema,
+  useJobLockRequest,
+} from '@/components/approval-order/use-job-lock-request'
 import { DurationFields } from '@/components/form/duration-fields'
 import FormLabelMust from '@/components/form/form-label-must'
-import { MarkdownRenderer } from '@/components/form/markdown-renderer'
 import SandwichSheet, { SandwichLayout } from '@/components/sheet/sandwich-sheet'
 
-import {
-  ApprovalOrder,
-  createApprovalOrder,
-  listJobApprovalOrders,
-} from '@/services/api/approvalorder'
 import { NodeStatus } from '@/services/api/cluster'
 import { IJobInfo } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
-import { invalidateApprovalOrderLists } from '@/services/query/pagination-cache'
-
-import { useAuth } from '@/hooks/use-auth'
-
-const ExtensionMarkdown = `
-## 清理规则
-- 如果申请了 GPU 资源，当过去 2 个小时 GPU 利用率为 0，我们将尝试发送告警信息给用户，建议用户检查作业是否正常运行。若此后半小时 GPU 利用率仍为 0，系统将释放作业占用的资源。
-- 当作业运行超过 4 天，我们将尝试发送告警信息给用户，提醒用户作业运行时间过长；若此后一天内用户未联系管理员说明情况并锁定作业，系统将释放作业占用的资源。
-
-## 自动审批规则
-- 每隔2天，第一个不超过12小时的作业锁定工单，系统会直接审批通过
-`
 
 interface JobLockSheetProps {
   isOpen: boolean
@@ -59,8 +45,7 @@ interface JobLockSheetProps {
 }
 
 export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProps) => {
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const { user } = useAuth()
+  const { isSubmitting, submitJobLock } = useJobLockRequest()
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [duration, setDuration] = useState<{ days: number; hours: number; totalHours: number }>({
@@ -68,8 +53,9 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
     hours: 0,
     totalHours: 0,
   })
-  const queryClient = useQueryClient()
   const [reason, setReason] = useState('')
+  const request = { jobName, hours: duration.totalHours, reason }
+  const validRequest = jobLockRequestSchema.safeParse(request).success
 
   const commonReasons = ['模型训练尚未结束', '需要保留环境进行调试', '等待数据处理']
 
@@ -78,49 +64,8 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
     []
   )
   const handleSubmit = async () => {
-    const hours = duration.totalHours
-    if (!reason || reason.trim().length === 0) {
-      toast.error('请填写申请原因')
-      return
-    }
-    if (hours < 1) {
-      toast.error('锁定时长必须至少为 1 小时')
-      return
-    }
-
-    setIsSubmitting(true)
     try {
-      const reasonString = reason.trim()
-
-      try {
-        const myOrdersResp = await listJobApprovalOrders(jobName)
-        const duplicates = (myOrdersResp.data || []).filter(
-          (order: ApprovalOrder) => order.creatorID === user?.id && order.status === 'Pending'
-        )
-        const found = duplicates.some((o: ApprovalOrder) => {
-          const existing = (o.content?.approvalorderReason || '') as string
-          return existing === reasonString || existing.includes(reasonString)
-        })
-        if (found) {
-          const ok = window.confirm('检测到已有相似的申请（相同标题或理由），是否仍要继续提交？')
-          if (!ok) {
-            setIsSubmitting(false)
-            return
-          }
-        }
-      } catch (err) {
-        // eslint-disable-next-line no-console
-        console.warn('重复检测失败', err)
-      }
-
-      await createApprovalOrder({
-        name: jobName,
-        type: 'job',
-        status: 'Pending',
-        approvalorderTypeID: 1,
-        approvalorderReason: reasonString,
-        approvalorderExtensionHours: hours,
-      })
+      if (!(await submitJobLock(request))) return
       onOpenChange(false)
       setDuration({ days: 0, hours: 0, totalHours: 0 })
       setReason('')
@@ -130,11 +75,8 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
           onClick: () => void navigate({ to: '/portal/more/orders' }),
         },
       })
-      void invalidateApprovalOrderLists(queryClient)
-    } catch (error) {
-      toast.error('创建锁定申请失败:' + (error instanceof Error ? error.message : '未知错误'))
-    } finally {
-      setIsSubmitting(false)
+    } catch {
+      toast.error(t('craterAgent.approval.saveFailed'))
     }
   }
 
@@ -142,8 +84,8 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
     <SandwichSheet
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      title="申请作业锁定"
-      description={`为作业 “${jobName}” 申请锁定，需要管理员审批。`}
+      title={t('craterAgent.approval.new')}
+      description={t('jobLock.requestDescription', { jobName })}
       className="w-full sm:w-[25vw] sm:max-w-none sm:min-w-[600px]"
     >
       <SandwichLayout
@@ -152,17 +94,15 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
               取消
             </Button>
-            <Button
-              onClick={handleSubmit}
-              disabled={isSubmitting || duration.totalHours < 1 || !reason.trim()}
-            >
+            <Button onClick={handleSubmit} disabled={isSubmitting || !validRequest}>
               {isSubmitting ? '提交中...' : '提交申请'}
             </Button>
           </>
         }
       >
-        <div className="bg-muted/40 mt-4 rounded-md p-4">
-          <MarkdownRenderer>{ExtensionMarkdown}</MarkdownRenderer>
+        <div className="bg-muted/40 mt-4 space-y-2 rounded-md p-4 text-sm">
+          <p>{t('jobLock.cleanupPolicy')}</p>
+          <p>{t('jobLock.autoApprovalPolicy')}</p>
         </div>
 
         <div className="grid gap-6 py-6">
@@ -194,7 +134,8 @@ export const JobLockSheet = ({ isOpen, onOpenChange, jobName }: JobLockSheetProp
             <div>
               <Input
                 value={reason}
-                onChange={(e) => setReason((e.target as HTMLInputElement).value)}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={jobLockReasonMaxLength}
                 className="w-full"
                 placeholder="请输入申请原因"
               />

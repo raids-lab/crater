@@ -16,51 +16,19 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { runInNewContext } from 'node:vm'
-import ts from 'typescript'
 
-const compilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 }
-const capabilitySource = await readFile(
-  new URL('../src/components/agent/form-capabilities.ts', import.meta.url),
-  'utf8'
-)
-const { outputText } = ts.transpileModule(capabilitySource, { compilerOptions })
-const {
-  needsAgentFormOptions,
-  agentNavigationFormTarget,
-  isAgentNavigationBlocked,
-  isAgentNavigationDestination,
-  isAgentNavigationUnfinished,
-} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
-const panelSource = await readFile(
-  new URL('../src/components/agent/crater-agent-panel.tsx', import.meta.url),
-  'utf8'
-)
-const panelAST = ts.createSourceFile(
-  'panel.tsx',
-  panelSource,
-  ts.ScriptTarget.Latest,
-  true,
-  ts.ScriptKind.TSX
-)
+import { loadAgentModule } from './agent_test_module.mjs'
 
-// Exercise the production event handlers without mounting the entire chat panel.
-function panelHandler(name, dependencies) {
-  let initializer
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(panelAST) === name) {
-      initializer = node.initializer
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(panelAST)
-  assert.ok(initializer, name)
-  const compiled = ts.transpileModule(
-    `const implementation = ${initializer.getText(panelAST)}; implementation;`,
-    { compilerOptions }
-  )
-  return runInNewContext(compiled.outputText, { ...dependencies })
-}
+const status = await loadAgentModule('agent-tool-status')
+const catalog = JSON.parse(await readFile(new URL('../src/components/agent/form-capabilities.json', import.meta.url), 'utf8'))
+const capabilities = await loadAgentModule('form-capabilities', {
+  './agent-tool-status': status,
+  './form-capabilities.json': { default: catalog },
+})
+const { agentMessageNeedsConfirmation, agentNavigationFormTarget, isAgentNavigationBlocked, isAgentNavigationUnfinished,
+  needsAgentFormOptions } = capabilities
+const agentContext = await loadAgentModule('agent-context')
+const pageContext = await loadAgentModule('agent-page-context')
 
 const jupyter = '/portal/jobs/new/jupyter-job'
 const images = '/portal/env/images'
@@ -71,38 +39,92 @@ const navigation = (id, path, assistForm = false) => ({
   input: { path, assistForm },
 })
 
-function navigationHarness(parts, ready = true) {
+async function navigationHarness(parts, runtime) {
   const events = []
   const notices = []
-  const dependencies = {
-    messages: [{ id: 'answer', parts }],
-    t: (key) => key,
-    isAgentNavigationBlocked,
-    isAgentNavigationDestination,
-    needsAgentFormOptions,
-    agentNavigationFormTarget,
+  const effects = []
+  const continuations = []
+  const message = { id: 'answer', role: 'assistant', parts }
+  const route = { pathname: jupyter }
+  let now = 1000
+  let account = 'account-a'
+  let locked = false
+  let beforeSave = () => {}
+  const { useAgentActions } = await loadAgentModule('use-agent-actions', {
+    react: {
+      useRef: (current) => ({ current }),
+      useEffect: (effect) => effects.push(effect),
+    },
+    jotai: {
+      useAtomValue: () => undefined,
+      useSetAtom: () => () => {},
+      useStore: () => ({ get: () => runtime }),
+    },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    sonner: { toast: { error: (text) => notices.push(text), success: () => {} } },
+    '@tanstack/react-router': {
+      useNavigate: () => async ({ to }) => {
+        route.pathname = to
+        events.push('navigate:' + to)
+      },
+      useRouter: () => ({ state: { location: route } }),
+    },
+    '@/services/api/agent': {
+      apiSaveAgentToolOutput: async (_, _id, { toolCallId, output }) => {
+        beforeSave(output)
+        events.push('save:' + toolCallId)
+        const part = parts.find((candidate) => candidate.toolCallId === toolCallId)
+        part.state = 'output-available'
+        part.output = output
+        return { data: { message, output } }
+      },
+    },
+    '@/utils/store': {},
+    './agent-context': agentContext,
+    './agent-page-context': pageContext,
+    './agent-tool-card': {},
+    './agent-tool-status': status,
+    './form-capabilities': capabilities,
+    './use-agent-job-clone': {
+      cloneTarget: () => undefined,
+      useAgentJobClone: () => ({ advance: () => false, actions: () => undefined }),
+    },
+  }, 'ts', {
+    Date: { now: () => now },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  })
+  const actions = useAgentActions({
     identity: 'user',
-    formRuntimeRef: { current: undefined },
-    actionContextRef: { current: undefined },
-    pendingFormActionRef: { current: undefined },
-    clearActionContext: () => {},
-    withToolAction: (action) => action(),
-    navigate: async ({ to }) => {
-      events.push(`navigate:${to}`)
+    open: true,
+    pathname: jupyter,
+    formRuntime: runtime,
+    conversation: { currentID: () => 'conversation', isCurrent: () => true },
+    chat: {
+      messages: [message],
+      busy: false,
+      lock() {
+        if (locked) return
+        locked = true
+        return () => { locked = false }
+      },
+      isLocked: () => locked,
+      mergeToolMessage: () => {},
+      continueForm: (toolCallId) => { continuations.push(toolCallId); return true },
     },
-    waitForFormOptions: async () => {
-      events.push('wait')
-      return ready
-    },
-    toast: { error: (message) => notices.push(message) },
-    saveToolOutput: async (_, part, output) => {
-      events.push(`save:${part.toolCallId}`)
-      part.state = 'output-available'
-      part.output = output
+    currentScope: () => ({ userId: 1, account, conversationId: 'conversation' }),
+    pageContext: () => undefined,
+  })
+  return {
+    actions, events, notices, continuations,
+    navigate: actions.navigateFromTool,
+    setBeforeSave: (fn) => { beforeSave = fn },
+    switchAccount: () => { account = 'account-b' },
+    elapse: (delay) => { now += delay },
+    async poll() {
+      effects[0]()
+      await new Promise((resolve) => setImmediate(resolve))
     },
   }
-  dependencies.ensureNavigationOrder = panelHandler('ensureNavigationOrder', dependencies)
-  return { events, notices, dependencies, navigate: panelHandler('navigateFromTool', dependencies) }
 }
 
 test('pure Jupyter and image-list navigation skips unopened forms and preserves card order', async () => {
@@ -114,7 +136,7 @@ test('pure Jupyter and image-list navigation skips unopened forms and preserves 
     state: 'output-available',
     output: [{ name: 'worker' }],
   }
-  const harness = navigationHarness([readResult, first, second])
+  const harness = await navigationHarness([readResult, first, second])
   await assert.rejects(harness.navigate('answer', second, images), /navigationWaiting/)
   assert.deepEqual(harness.events, [])
   await harness.navigate('answer', first, jupyter)
@@ -131,7 +153,7 @@ test('pure Jupyter and image-list navigation skips unopened forms and preserves 
 test('old navigation cards without assistForm also skip form loading', async () => {
   const part = navigation('legacy', images)
   delete part.input.assistForm
-  const harness = navigationHarness([part])
+  const harness = await navigationHarness([part])
   await harness.navigate('answer', part, images)
   assert.deepEqual(harness.events, [`navigate:${images}`, 'save:legacy'])
   assert.deepEqual(harness.notices, [])
@@ -139,17 +161,16 @@ test('old navigation cards without assistForm also skip form loading', async () 
 
 test('form navigation saves a waiting action immediately without blocking the next readiness check', async () => {
   const part = navigation('assist', jupyter, true)
-  const harness = navigationHarness([part])
+  const harness = await navigationHarness([part])
   await harness.navigate('answer', part, jupyter)
   assert.deepEqual(harness.events, [`navigate:${jupyter}`, 'save:assist'])
   assert.equal(part.output.assistanceStatus, 'waiting')
-  assert.equal(harness.dependencies.pendingFormActionRef.current.toolCallID, 'assist')
   assert.deepEqual(harness.notices, [])
 })
 
 test('missing options leave the same action waiting rather than marking its assistance complete', async () => {
   const part = navigation('assist', jupyter, true)
-  const harness = navigationHarness([part], false)
+  const harness = await navigationHarness([part], false)
   await harness.navigate('answer', part, jupyter)
   assert.deepEqual(harness.notices, [])
   assert.equal(part.output.assistanceStatus, 'waiting')
@@ -161,7 +182,7 @@ test('image-build navigation never opens or waits for a form, including old card
   assert.equal(agentNavigationFormTarget({ assistForm: true }, path), undefined)
   for (const assistForm of [false, true]) {
     const part = navigation('build', path, assistForm)
-    const harness = navigationHarness([part])
+    const harness = await navigationHarness([part])
     await harness.navigate('answer', part, path)
     assert.deepEqual(harness.events, [`navigate:${path}`, 'save:build'])
     assert.deepEqual(harness.notices, [])
@@ -170,141 +191,87 @@ test('image-build navigation never opens or waits for a form, including old card
   }
 })
 
-function pollHarness(status = 'waiting') {
+async function pollHarness(status = 'waiting') {
   const first = navigation('first', jupyter, true)
   first.state = 'output-available'
   first.output = { status: 'accepted', path: jupyter, assistanceStatus: status }
   const second = navigation('second', images)
   let ready = false
-  let calls = 0
-  const dependencies = {
-    open: true,
-    busy: false,
-    messages: [{ id: 'answer', role: 'assistant', parts: [first, second] }],
-    interactionLockedRef: { current: false },
-    toolExecutingRef: { current: false },
-    isAgentNavigationUnfinished,
-    isRecord: (value) => typeof value === 'object' && value !== null,
-    agentNavigationFormTarget,
-    pendingFormActionRef: { current: undefined },
-    pathnameRef: { current: jupyter },
-    continuedNavigationRef: { current: new Set() },
-    continuationRef: { current: undefined },
-    formRuntimeRef: {
-      current: {
-        instanceId: 'form',
-        capability: { id: 'job.jupyter' },
-        optionsReady: () => ready,
-        optionsStatus: () => (ready ? 'ready' : 'loading'),
-      },
-    },
-    withToolAction: (action) => action(),
-    saveToolOutput: async (_, part, output) => {
-      part.output = output
-    },
-    toast: { error: () => {} },
-    setRequestLocked: () => {},
-    clearError: () => {},
-    setCancelled: () => {},
-    setResponseOutcome: () => {},
-    sendMessage: () => {
-      calls += 1
-    },
+  const runtime = {
+    instanceId: 'form',
+    account: 'account-a',
+    capability: { id: 'job.jupyter', route: jupyter },
+    optionsReady: () => ready,
+    optionsStatus: () => (ready ? 'ready' : 'loading'),
   }
-  let assignment
-  function visit(node) {
-    if (ts.isBinaryExpression(node) && node.left.getText(panelAST) === 'pollFormActionRef.current')
-      assignment = node.right
-    ts.forEachChild(node, visit)
-  }
-  visit(panelAST)
-  assert.ok(assignment)
-  const compiled = ts.transpileModule(`const poll = ${assignment.getText(panelAST)}; poll;`, {
-    compilerOptions,
-  })
-  const poll = runInNewContext(compiled.outputText, dependencies)
-  return {
-    first,
-    second,
-    dependencies,
-    poll,
-    ready: () => {
-      ready = true
-    },
-    calls: () => calls,
-  }
+  const harness = await navigationHarness([first, second], runtime)
+  return { ...harness, first, second, runtime, ready: () => { ready = true } }
 }
 
-test('first form resumes with a second unresolved navigation and only unlocks it after apply or skip', () => {
-  const h = pollHarness()
+test('first form resumes with a second unresolved navigation and only unlocks it after apply or skip', async () => {
+  const h = await pollHarness()
   h.ready()
-  h.poll()
-  assert.equal(h.calls(), 1)
-  assert.equal(h.dependencies.continuationRef.current, 'first')
+  await h.poll()
+  assert.deepEqual(h.continuations, ['first'])
   assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), true)
   h.first.output.assistanceStatus = 'completed'
   assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), false)
 })
 
-test('candidate timeout preserves retry and late readiness resumes the original action once', () => {
-  const h = pollHarness()
-  h.poll()
-  h.dependencies.pendingFormActionRef.current.startedAt = 0
-  h.poll()
+test('candidate timeout preserves retry and late readiness resumes the original action once', async () => {
+  const h = await pollHarness()
+  await h.poll()
+  h.elapse(9_000)
+  await h.poll()
   assert.equal(h.first.output.assistanceStatus, 'options-error')
-  assert.equal(h.calls(), 0)
+  assert.deepEqual(h.continuations, [])
   h.ready()
-  h.poll()
-  h.dependencies.interactionLockedRef.current = false
-  h.poll()
-  assert.equal(h.calls(), 1)
+  await h.poll()
+  await h.poll()
+  assert.deepEqual(h.continuations, ['first'])
 })
 
 test('candidate query errors keep a continue entry and do not generate with missing options', async () => {
-  const h = pollHarness()
-  h.dependencies.formRuntimeRef.current.optionsStatus = () => 'error'
-  h.poll()
+  const h = await pollHarness()
+  h.runtime.optionsStatus = () => 'error'
+  await h.poll()
   assert.equal(h.first.output.assistanceStatus, 'options-error')
-  assert.equal(h.calls(), 0)
+  assert.deepEqual(h.continuations, [])
   assert.equal(isAgentNavigationBlocked([h.first, h.second], 'second'), true)
   let refetches = 0
-  h.dependencies.formRuntimeRef.current.retryOptions = async () => {
-    refetches += 1
-    h.ready()
-  }
-  h.dependencies.withToolAction = (action) => action()
-  h.dependencies.ensureNavigationOrder = () => {}
-  h.dependencies.navigate = async () => {}
-  const retry = panelHandler('continueFormAction', h.dependencies)
-  await retry('answer', h.first)
+  h.runtime.retryOptions = async () => { refetches += 1; h.ready() }
+  await h.actions.continueFormAction('answer', h.first)
   assert.equal(refetches, 1)
-  h.poll()
-  assert.equal(h.calls(), 1)
+  await h.poll()
+  assert.deepEqual(h.continuations, ['first'])
 })
 
 for (const status of ['failed', 'canceled']) {
-  test(`${status}: no automatic retry loop; original card can be resumed explicitly`, () => {
-    const h = pollHarness(status)
+  test(status + ': no automatic retry loop; original card can be resumed explicitly', async () => {
+    const h = await pollHarness(status)
     h.ready()
-    h.poll()
-    assert.equal(h.calls(), 0)
-    h.dependencies.pendingFormActionRef.current.automatic = true
-    h.poll()
-    assert.equal(h.calls(), 1)
+    await h.poll()
+    assert.deepEqual(h.continuations, [])
+    await h.actions.continueFormAction('answer', h.first)
+    await h.poll()
+    assert.deepEqual(h.continuations, ['first'])
   })
 }
 
-test('matching route but different form capability cannot start a continuation', () => {
-  const h = pollHarness()
+test('matching route but different form capability cannot start a continuation', async () => {
+  const h = await pollHarness()
   h.ready()
-  h.dependencies.formRuntimeRef.current.capability.id = 'job.webide'
-  h.poll()
-  assert.equal(h.calls(), 0)
+  h.runtime.capability.id = 'job.webide'
+  await h.poll()
+  assert.deepEqual(h.continuations, [])
 })
 
 test('form application waits for durable confirmation and leaves all values untouched on 503', async () => {
+  let applied = 0
+  let confirmations = 0
   const runtime = {
     instanceId: 'instance',
+    account: 'account-a',
     capability: { id: 'job.jupyter', schemaVersion: 1 },
     apply: async (_patches, beforeApply) => {
       await beforeApply(['gpu'])
@@ -312,32 +279,36 @@ test('form application waits for durable confirmation and leaves all values unto
       return ['gpu']
     },
   }
-  let applied = 0
-  let fail = true
-  let switchAccount = false
-  const queueRef = { current: 'account-a' }
-  const apply = panelHandler('applyFormPatch', {
-    formRuntime: runtime,
-    formRuntimeRef: { current: runtime },
-    queueRef,
-    withToolAction: (action) => action(),
-    t: (key) => key,
-    toast: { success: () => {} },
-    saveToolOutput: async () => {
-      if (fail) throw new Error('503')
-      if (switchAccount) queueRef.current = 'account-b'
-      return { status: 'accepted' }
-    },
-  })
-  const part = { input: { instanceId: 'instance', capabilityId: 'job.jupyter', schemaVersion: 1 } }
-  await assert.rejects(apply('answer', part, []), /503/)
+  const part = {
+    toolCallId: 'patch', type: 'tool-propose_form_patch', state: 'input-available',
+    input: { instanceId: 'instance', capabilityId: 'job.jupyter', schemaVersion: 1 },
+  }
+  const h = await navigationHarness([part], runtime)
+  const apply = () => h.actions.applyFormPatch('answer', part, [])
+  h.setBeforeSave(() => { confirmations += 1; throw new Error('503') })
+  await assert.rejects(apply(), /503/)
   assert.equal(applied, 0)
-  fail = false
-  await apply('answer', part, [])
+  h.setBeforeSave(() => { confirmations += 1 })
+  await apply()
   assert.equal(applied, 1)
-  switchAccount = true
-  await assert.rejects(apply('answer', part, []), /formChanged/)
+  h.setBeforeSave(() => { confirmations += 1; h.switchAccount() })
+  await assert.rejects(apply(), /formChanged/)
   assert.equal(applied, 1, 'an account switch while saving must not apply an old proposal')
+  await assert.rejects(apply(), /formChanged/)
+  assert.equal(confirmations, 3, 'an old account proposal must not save another confirmation')
+})
+
+test('clone receipt phases order navigation while a consumed or unknown result leaves chat available', () => {
+  const clone = navigation('clone', jupyter, true)
+  clone.input.cloneJobName = 'jpt-user-261207-example'
+  clone.state = 'output-available'
+  const second = navigation('second', images)
+  for (const phase of ['prepared', 'confirmed', 'submitting', 'submitted', 'failed', 'unknown', 'canceled']) {
+    clone.output = { status: 'accepted', assistanceStatus: 'completed', submission: { phase } }
+    assert.equal(isAgentNavigationUnfinished(clone), ['prepared', 'confirmed'].includes(phase), phase)
+    assert.equal(isAgentNavigationBlocked([clone, second], 'second'), ['prepared', 'confirmed'].includes(phase), phase)
+    assert.equal(agentMessageNeedsConfirmation({ parts: [clone] }), false, phase)
+  }
 })
 
 test('image builds retain manual forms and template buttons without Agent registration', async () => {
@@ -355,7 +326,7 @@ test('image builds retain manual forms and template buttons without Agent regist
 
 test('navigation keeps identity checks and cannot open an administrator page as a user', async () => {
   const part = navigation('forbidden', '/admin/jobs')
-  const harness = navigationHarness([part])
+  const harness = await navigationHarness([part])
   await assert.rejects(harness.navigate('answer', part, '/admin/jobs'), /navigationNotAllowed/)
   assert.deepEqual(harness.events, [])
 })

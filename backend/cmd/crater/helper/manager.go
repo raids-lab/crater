@@ -58,7 +58,7 @@ func (ms *ManagerSetup) CreateCRDManager() (manager.Manager, error) {
 			BindAddress: "0",
 		},
 		HealthProbeBindAddress: "0",
-		LeaderElection:         ms.backendConfig.EnableLeaderElection,
+		LeaderElection:         ms.backendConfig.EnableLeaderElection && !ms.backendConfig.DisableBackgroundWorkers,
 		LeaderElectionID:       "0566f233.crater.raids-lab.github.io",
 	}
 
@@ -82,7 +82,7 @@ func (ms *ManagerSetup) SetupCustomCRDAddon(
 		return fmt.Errorf("create data reclaim client: %w", err)
 	}
 	registerConfig.DataReclaim = reclaim.NewService(registerConfig.KubeClient, dynamicClient)
-	if reclaim.Enabled() {
+	if reclaim.Enabled() && !ms.backendConfig.DisableBackgroundWorkers {
 		if err := mgr.Add(registerConfig.DataReclaim); err != nil {
 			return fmt.Errorf("register data reclaim worker: %w", err)
 		}
@@ -134,6 +134,10 @@ func (ms *ManagerSetup) setupEMIASJob(mgr manager.Manager, registerConfig *handl
 		if err != nil {
 			return fmt.Errorf("unable to set up task controller: %w", err)
 		}
+		if ms.backendConfig.DisableBackgroundWorkers {
+			registerConfig.AITaskCtrl = taskCtrl
+			return nil
+		}
 
 		// 2. init job controller
 		jobReconciler := reconciler.NewAIJobReconciler(
@@ -173,6 +177,11 @@ func (ms *ManagerSetup) setupSEACSJob(mgr manager.Manager) error {
 // setupImagePacker 设置ImagePacker相关组件
 func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *handler.RegisterConfig) error {
 	imageRegistry := imageregistry.NewImageRegistry()
+	registerConfig.ImagePacker = packer.GetImagePackerMgr(mgr.GetClient())
+	registerConfig.ImageRegistry = imageRegistry
+	if ms.backendConfig.DisableBackgroundWorkers {
+		return nil
+	}
 	buildkitReconciler := reconciler.NewBuildKitReconciler(
 		mgr.GetClient(),
 		mgr.GetScheme(),
@@ -182,9 +191,6 @@ func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *ha
 	if err != nil {
 		return fmt.Errorf("unable to set up buildkit controller: %w", err)
 	}
-	registerConfig.ImagePacker = packer.GetImagePackerMgr(mgr.GetClient())
-	registerConfig.ImageRegistry = imageRegistry
-
 	// Setup model download reconciler
 	modelDownloadReconciler := reconciler.NewModelDownloadReconciler(
 		mgr.GetClient(),
@@ -204,6 +210,15 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 	utilruntime.Must(scheduling.AddToScheme(mgr.GetScheme()))
 	utilruntime.Must(batch.AddToScheme(mgr.GetScheme()))
 
+	queueWarnings := extender.NewQueueWarnings(registerConfig.KubeClient, ms.backendConfig.Namespaces.Job)
+	if err := mgr.Add(queueWarnings); err != nil {
+		return fmt.Errorf("unable to add queue warnings informer: %w", err)
+	}
+	registerConfig.QueueWarnings = queueWarnings
+	if ms.backendConfig.DisableBackgroundWorkers {
+		return nil
+	}
+
 	vcjobReconciler := reconciler.NewVcJobReconciler(
 		mgr.GetClient(),
 		mgr.GetScheme(),
@@ -214,12 +229,6 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 	if err := vcjobReconciler.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to set up vcjob controller: %w", err)
 	}
-
-	queueWarnings := extender.NewQueueWarnings(registerConfig.KubeClient, ms.backendConfig.Namespaces.Job)
-	if err := mgr.Add(queueWarnings); err != nil {
-		return fmt.Errorf("unable to add queue warnings informer: %w", err)
-	}
-	registerConfig.QueueWarnings = queueWarnings
 
 	// No port means the endpoint stays off: answering volcano requires a matching configmap change.
 	if ms.backendConfig.SchedulerExtenderPort != "" {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	"github.com/raids-lab/crater/dao/model"
 )
 
@@ -112,6 +113,7 @@ func TestAgentActionValidatesAccountTargetAndSkip(t *testing.T) {
 	scope.PageContext.Form.CapabilityID = "job.webide"
 	_, err = s.PrepareRun(context.Background(), 1, AgentIdentityUser, id, &answer.ID, AgentRunModeContinue, answer, scope)
 	mustAgentTestError(t, err)
+	scope.PageContext.Form.CapabilityID = "job.jupyter"
 	saveAgentActionTest(t, s, id, "first", scope, `{"status":"accepted","path":"/portal/jobs/new/jupyter-job","assistanceStatus":"skipped"}`)
 	saveAgentActionTest(t, s, id, "second", scope, `{"status":"accepted","path":"/portal/env/images"}`)
 }

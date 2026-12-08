@@ -341,9 +341,9 @@ func (s *AgentPlatformReadService) GetClusterCapacity(ctx context.Context) (*Age
 
 //nolint:misspell // Volcano exposes this phase as "Cancelled".
 func validAgentJobStatus(status string) bool {
-	switch status {
-	case "Prequeue", "Pending", "Aborting", "Aborted", "Running", "Restarting", "Completing",
-		"Completed", "Terminating", "Terminated", "Failed", "Deleted", "Freed", "Cancelled":
+	switch batch.JobPhase(status) {
+	case model.Prequeue, batch.Pending, batch.Aborting, batch.Aborted, batch.Running, batch.Restarting, batch.Completing,
+		batch.Completed, batch.Terminating, batch.Terminated, batch.Failed, model.Deleted, model.Freed, "Cancelled":
 		return true
 	default:
 		return false

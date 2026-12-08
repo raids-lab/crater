@@ -34,6 +34,7 @@ const (
 var ErrReclaimBusy = errors.New("storage cleanup executor is busy")
 
 type Capabilities struct {
+	FileMetadata  bool     `json:"file_metadata,omitempty"`
 	UsageReadable bool     `json:"usage_readable"`
 	QuotaReadable bool     `json:"quota_readable"`
 	QuotaWritable bool     `json:"quota_writable"`
@@ -57,9 +58,13 @@ type Client struct {
 }
 
 func NewClient(baseURL, accessTokenSecret string) *Client {
+	token := strings.TrimSpace(os.Getenv(InternalTokenEnv))
+	if token == "" {
+		token = DeriveInternalToken(accessTokenSecret)
+	}
 	return &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		token:   DeriveInternalToken(accessTokenSecret),
+		token:   token,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},

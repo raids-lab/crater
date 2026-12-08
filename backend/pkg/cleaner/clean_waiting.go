@@ -17,6 +17,24 @@ import (
 type CancelWaitingJobsRequest struct {
 	WaitMinitues int             `json:"waitMinitues" form:"waitMinitues"`
 	JobTypes     []model.JobType `json:"jobTypes" form:"jobTypes"`
+	jobType      model.JobType
+}
+
+// EffectiveJobType returns the job type of the decoded waiting policy.
+func (req CancelWaitingJobsRequest) EffectiveJobType() model.JobType {
+	return req.jobType
+}
+
+func (req CancelWaitingJobsRequest) Validate() error {
+	if req.jobType == "" {
+		return fmt.Errorf("waiting policy job type is required")
+	}
+	return req.validate(req.jobType)
+}
+
+// WaitingCutoff returns the exclusive creation time limit for cleanup candidates.
+func (req CancelWaitingJobsRequest) WaitingCutoff(now time.Time) time.Time {
+	return now.Add(-time.Duration(req.WaitMinitues) * time.Minute)
 }
 
 func (req CancelWaitingJobsRequest) validate(jobType model.JobType) error {
@@ -45,7 +63,7 @@ func CleanWaitingJobs(
 		field.Or(j.LockedTimestamp.IsNull(), j.LockedTimestamp.Lte(now)),
 		j.Status.Eq(string(batch.Pending)),
 		j.JobType.Eq(string(jobType)),
-		j.CreationTimestamp.Lt(now.Add(-time.Duration(req.WaitMinitues)*time.Minute)),
+		j.CreationTimestamp.Lt(req.WaitingCutoff(now)),
 	).Find()
 	if err != nil {
 		return result, fmt.Errorf("list waiting jobs: %w", err)

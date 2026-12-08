@@ -116,6 +116,7 @@ const OPERATION_TYPE_BADGE_STYLES: Record<string, string> = {
   DrainNode: 'text-highlight-red bg-highlight-red/20',
   UpdateVPA: 'text-highlight-blue bg-highlight-blue/20',
   UpdateLLMConfig: 'text-highlight-blue bg-highlight-blue/20',
+  UpdateAgentExecutionPolicy: 'text-highlight-blue bg-highlight-blue/20',
   ResetLLMConfig: 'text-highlight-orange bg-highlight-orange/20',
 }
 
@@ -771,7 +772,11 @@ function OperationLogsPage() {
       DrainNode: t('operationLog.type.DrainNode', { defaultValue: '驱逐节点' }),
       UpdateVPA: t('operationLog.type.UpdateVPA', { defaultValue: '更新 VPA' }),
       UpdateLLMConfig: t('operationLog.type.UpdateLLMConfig'),
+      UpdateAgentExecutionPolicy: t('operationLog.type.UpdateAgentExecutionPolicy'),
       ResetLLMConfig: t('operationLog.type.ResetLLMConfig'),
+      SubmitApprovalOrder: t('operationLog.type.SubmitApprovalOrder'),
+      EditApprovalOrder: t('operationLog.type.EditApprovalOrder'),
+      WithdrawApprovalOrder: t('operationLog.type.WithdrawApprovalOrder'),
     }),
     [t]
   )

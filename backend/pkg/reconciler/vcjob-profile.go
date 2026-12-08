@@ -19,6 +19,8 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/pkg/monitor"
+
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 )
 
 const (
@@ -52,8 +54,11 @@ func observedVCJobSnapshot(key client.ObjectKey, saved, live *batch.Job, pods []
 	deletion := observedProfileDeletion(saved, live)
 	// Kubernetes events refer to the UID assigned when the Job is created.
 	uidChanged := live != nil && live.UID != "" && live.UID != saved.UID
+	annotation := vcjobservice.AnnotationKeyAgentJobCompleted
+	completedRevision := observedAgentCompletion(saved, live, uidChanged)
 	if saved != nil && !uidChanged && saved.Annotations[observedProfilePods] == observed &&
-		saved.Annotations[observedProfilePodStop] == stopped && saved.Annotations[observedProfileJobStop] == deletion {
+		saved.Annotations[observedProfilePodStop] == stopped && saved.Annotations[observedProfileJobStop] == deletion &&
+		saved.Annotations[annotation] == completedRevision {
 		return saved
 	}
 	snapshot := saved.DeepCopy()
@@ -69,7 +74,19 @@ func observedVCJobSnapshot(key client.ObjectKey, saved, live *batch.Job, pods []
 	setProfileAnnotation(snapshot.Annotations, observedProfilePods, observed)
 	setProfileAnnotation(snapshot.Annotations, observedProfilePodStop, stopped)
 	setProfileAnnotation(snapshot.Annotations, observedProfileJobStop, deletion)
+	setProfileAnnotation(snapshot.Annotations, annotation, completedRevision)
 	return snapshot
+}
+
+func observedAgentCompletion(saved, live *batch.Job, uidChanged bool) string {
+	annotation := vcjobservice.AnnotationKeyAgentJobCompleted
+	if live != nil && live.Annotations[annotation] != "" {
+		return live.Annotations[annotation]
+	}
+	if saved != nil && !uidChanged {
+		return saved.Annotations[annotation]
+	}
+	return ""
 }
 
 func observedProfileDeletion(saved, live *batch.Job) string {

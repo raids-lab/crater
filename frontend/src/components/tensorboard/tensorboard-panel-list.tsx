@@ -100,7 +100,7 @@ function OpenTensorboardButton({ board }: { board: TensorboardInfo }) {
   )
 }
 
-export default function TensorboardPanelList() {
+export default function TensorboardPanelList({ panelID }: { panelID?: string } = {}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -133,6 +133,7 @@ export default function TensorboardPanelList() {
     ['pending', 'starting', 'ready'].includes(board.status)
   ).length
   const hasReachedLimit = activeTensorboardCount >= MAX_ACTIVE_TENSORBOARDS
+  const selectedBoard = panelID && tensorboardsQuery.data?.find((board) => board.id === panelID)
 
   const columns = useMemo<ColumnDef<TensorboardInfo>[]>(
     () => [
@@ -230,6 +231,16 @@ export default function TensorboardPanelList() {
         </Button>
       </div>
 
+      {selectedBoard && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border p-3">
+          <span className="font-medium">{selectedBoard.name}</span>
+          <TensorboardStatusBadge
+            status={selectedBoard.status}
+            statusReason={selectedBoard.statusReason}
+          />
+          <OpenTensorboardButton board={selectedBoard} />
+        </div>
+      )}
       <DataTable<TensorboardInfo, unknown>
         storageKey="tensorboards"
         query={tensorboardsQuery}

@@ -132,6 +132,12 @@ Crater 部署时由多个运行在 Kubernetes 上的组件协作，但本地开�
 
 本地服务应通过运行配置连接项目已有的测试集群服务，例如 Kubernetes、PostgreSQL、存储、镜像仓库、网络或外部集成。除非任务明确要求做隔离的基础设施工作，否则不要另外启动本地数据库，也不要模拟完整集群。环境相关配置应由开发者或管理员提供，并且不得进入 Git。
 
+涉及 Agent 与 Portal 的交互、数据下载或文件访问时，联测应启动标准 Backend、Frontend、storage-server 和 Agent Runtime，并使用获准的 dev 服务及当前账户的数据。原生启动使用各模块的 `make run` 和 `make run-storage`。需要独立 Kubernetes 控制器时，可用 `hack/kind/crater-agent-up.sh` 部署完整栈及真实 PostgreSQL，按需通过 `CRATER_KIND_VALUES` 使用本地受保护的配置覆盖。两种路径使用与 CI 相同的版本解析脚本，开发构建会记录实际提交。
+
+Kind 默认会执行使用固定模型响应的冒烟测试。使用真实模型进行集成验收时，设置 `CRATER_KIND_RUN_SMOKE=false`，通过部署支持的配置设置模型，再用实际账户打开 Portal 检查。记录构建提交、服务来源、账户与功能开关，以及哪些结果使用了 Mock、真实服务或 dev 数据。
+
+本地 API 和存储进程连接已有 worker 的 dev 环境时，可配置 `disableBackgroundWorkers: true`，继续使用标准路由、Service 和权限校验。现有部署继续负责作业调度、下载控制器和定时清理。涉及这些 worker 的改动需要在能够运行目标版本 worker 的环境专项验收。
+
 ### 运行配置
 
 部分后端 / 前端运行配置与具体环境相关，可能需要管理员提供 Kubernetes 配置、数据库、网络或外部集成凭据。不要编造私有配置，也不要提交它们。

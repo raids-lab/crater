@@ -69,6 +69,7 @@ export interface Content {
 
 export interface ApprovalOrder {
   withdrawn?: boolean
+  editable?: boolean
   id: number
   name: string
   type: string

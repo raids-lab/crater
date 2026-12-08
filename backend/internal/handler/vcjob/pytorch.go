@@ -84,7 +84,7 @@ func (mgr *VolcanojobMgr) CreatePytorchJob(c *gin.Context) {
 	}
 
 	// Generate job name with type prefix (RFC 1035 compliant)
-	jobName := utils.GenerateJobName("pyt", token.Username)
+	jobName := jobSubmissionName(c, token, "pyt")
 	// baseURL for ingress paths (without type prefix)
 	baseURL := jobName[4:] // Remove "pyt-" prefix
 

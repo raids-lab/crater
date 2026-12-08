@@ -61,10 +61,12 @@ func setupRegularJobListDB(t *testing.T) *gorm.DB {
 			t.Fatal(err)
 		}
 	}
-	localQuery := query.Use(db)
+	localQuery, previous := query.Use(db), *query.Q
 	previousJob, previousUser, previousAccount := query.Job, query.User, query.Account
+	*query.Q = *localQuery
 	query.Job, query.User, query.Account = &localQuery.Job, &localQuery.User, &localQuery.Account
 	t.Cleanup(func() {
+		*query.Q = previous
 		query.Job, query.User, query.Account = previousJob, previousUser, previousAccount
 	})
 	return db
