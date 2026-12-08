@@ -319,17 +319,12 @@ func loadLoginContext(c context.Context, user *model.User, projectID uint) (Acco
 	if err != nil {
 		return accountContext, claims, loginQueueError(err)
 	}
-	publicAccess := model.AccessModeNA
-	if association.AccountID == model.DefaultAccountID {
-		publicAccess = association.AccessMode
-	} else {
-		publicAssociation, err := uq.WithContext(c).Where(uq.UserID.Eq(user.ID), uq.AccountID.Eq(model.DefaultAccountID)).First()
-		if err == nil {
-			publicAccess = publicAssociation.AccessMode
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	publicAccess := association.AccessMode
+	if association.AccountID != model.DefaultAccountID {
+		publicAccess, err = util.LoadPublicAccessMode(c, query.Q, user.ID)
+		if err != nil {
 			return accountContext, claims, bizerr.Internal.DatabaseError.Wrap(err, "Public project permissions could not be loaded. "+
-				"Retry or contact the platform "+
-				"administrator.")
+				"Retry or contact the platform administrator.")
 		}
 	}
 	accountContext = AccountContext{Queue: project.Name, RoleQueue: association.Role, RolePlatform: user.Role,

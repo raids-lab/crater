@@ -9,4 +9,4 @@ set -euo pipefail
 
 export PATH="${HOME}/.local/bin:${PATH}"
 
-kind delete cluster --name crater-agent-dev
+kind delete cluster --name "${CRATER_KIND_CLUSTER_NAME:-crater-agent-dev}"

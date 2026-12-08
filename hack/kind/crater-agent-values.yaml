@@ -17,6 +17,9 @@ images:
   frontend:
     repository: crater-frontend
     tag: dev
+  storage:
+    repository: crater-storage
+    tag: dev
 
 agent:
   enabled: true

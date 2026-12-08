@@ -15,8 +15,9 @@
  */
 
 import "../global.css";
-import { RootProvider } from "fumadocs-ui/provider";
+import { RootProvider } from "fumadocs-ui/provider/next";
 import type { ReactNode } from "react";
+import type { Metadata } from 'next';
 import {notFound} from 'next/navigation';
 import {NextIntlClientProvider, hasLocale, } from 'next-intl';
 import PagefindSearchDialog from "@/components/search/search";
@@ -25,6 +26,11 @@ import {routing} from '@/i18n/routing';
 import {setRequestLocale, getMessages} from 'next-intl/server';
 import { locales, localeNames } from '@/i18n/config';
 import { EmbeddedDocsNotice } from '@/components/embedded-docs-notice';
+import { getUITranslations } from '@/lib/i18n';
+
+export const metadata: Metadata = {
+  icons: { icon: { url: '/crater/crater.svg', type: 'image/svg+xml' } },
+};
 
 export function generateStaticParams() {
   return locales.map((lang) => ({ lang }));
@@ -60,7 +66,7 @@ export default async function Layout({
             i18n={{
               locale: lang,
               locales: fumadocsLocales,
-              translations: messages.Fumadocs
+              translations: getUITranslations(messages.Fumadocs)
             }}
 
           >

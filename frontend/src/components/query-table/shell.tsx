@@ -1,4 +1,4 @@
-import type { Table as TableInstance } from '@tanstack/react-table'
+import type { RowData, Table as TableInstance } from '@tanstack/react-table'
 import { flexRender } from '@tanstack/react-table'
 import { GridIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -22,6 +22,14 @@ import { cn } from '@/lib/utils'
 
 import { DataTablePagination, type MultipleHandler } from './pagination'
 import { DataTableToolbar, type DataTableToolbarConfig } from './toolbar'
+
+declare module '@tanstack/react-table' {
+  // TanStack requires the original type parameters when augmenting ColumnMeta.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  interface ColumnMeta<TData extends RowData, TValue> {
+    className?: string
+  }
+}
 
 interface DataTableShellProps<TData> {
   table: TableInstance<TData>
@@ -98,7 +106,10 @@ export function DataTableShell<TData>({
                     <TableHead
                       key={header.id}
                       colSpan={header.colSpan}
-                      className="text-muted-foreground px-4"
+                      className={cn(
+                        'text-muted-foreground px-4',
+                        header.column.columnDef.meta?.className
+                      )}
                     >
                       {header.isPlaceholder
                         ? null
@@ -119,7 +130,10 @@ export function DataTableShell<TData>({
                 table.getRowModel().rows.map((row) => (
                   <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
                     {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id} className="pl-4">
+                      <TableCell
+                        key={cell.id}
+                        className={cn('pl-4', cell.column.columnDef.meta?.className)}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </TableCell>
                     ))}

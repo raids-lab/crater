@@ -10,7 +10,10 @@ set -euo pipefail
 export PATH="${HOME}/.local/bin:${PATH}"
 
 readonly ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-readonly CLUSTER_NAME="crater-agent-dev"
+# shellcheck source=../build-dev-images.sh
+source "$ROOT_DIR/hack/build-dev-images.sh"
+
+readonly CLUSTER_NAME="${CRATER_KIND_CLUSTER_NAME:-crater-agent-dev}"
 readonly CONTEXT="kind-${CLUSTER_NAME}"
 readonly NAMESPACE="crater-system"
 readonly CREDENTIALS_SECRET="crater-agent-kind-credentials"
@@ -26,22 +29,11 @@ require_command() {
   fi
 }
 
-detect_go_arch() {
-  case "$(uname -m)" in
-    arm64 | aarch64) printf 'arm64\n' ;;
-    x86_64 | amd64) printf 'amd64\n' ;;
-    *)
-      printf 'Unsupported host architecture: %s\n' "$(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
 ensure_cluster() {
   if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
     kind create cluster \
       --name "$CLUSTER_NAME" \
-      --config "$ROOT_DIR/hack/kind/crater-agent-cluster.yaml"
+      --config "${CRATER_KIND_CONFIG:-$ROOT_DIR/hack/kind/crater-agent-cluster.yaml}"
   fi
   kubectl --context "$CONTEXT" cluster-info >/dev/null
 }
@@ -120,10 +112,9 @@ install_dependencies() {
       --output=jsonpath='{.spec.storageClassName}' 2>/dev/null || true
   )"
   if [[ -n "$current_storage_class" && "$current_storage_class" != "crater-kind-hostpath" ]]; then
-    kubectl --context "$CONTEXT" delete deployment webdav-deployment \
-      --namespace crater-workspace --ignore-not-found --wait=true
-    kubectl --context "$CONTEXT" delete pvc crater-rw-storage \
-      --namespace crater-workspace --ignore-not-found --wait=true
+    printf 'The storage claim uses %s. Select a different CRATER_KIND_CLUSTER_NAME for this setup.\n' \
+      "$current_storage_class" >&2
+    return 1
   fi
   kubectl --context "$CONTEXT" apply \
     -f "$ROOT_DIR/hack/kind/storage.yaml"
@@ -147,52 +138,24 @@ install_dependencies() {
     --timeout=2m
 }
 
-build_agent_image() {
-  pnpm --dir "$ROOT_DIR/crater-agent" install --frozen-lockfile
-  pnpm --dir "$ROOT_DIR/crater-agent" build
-  docker build --tag crater-agent:dev "$ROOT_DIR/crater-agent"
-}
-
-build_backend_image() {
-  local go_arch="$1"
-  local target_platform="linux/${go_arch}"
-  local binary_dir="$ROOT_DIR/backend/bin/kind/bin-linux_${go_arch}"
-
-  mkdir -p "$binary_dir"
-  (
-    cd "$ROOT_DIR/backend"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/migrate" cmd/gorm-gen/models/migrate.go
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/controller" cmd/crater/main.go
-    CGO_ENABLED=0 GOOS=linux GOARCH="$go_arch" go build \
-      -o "$binary_dir/model-metadata-refresh" cmd/model-metadata-refresh/main.go
-  )
-  docker buildx build --load \
-    --platform "$target_platform" \
-    --build-arg TARGETPLATFORM="$target_platform" \
-    --build-arg TARGETARCH="$go_arch" \
-    --build-arg BIN_DIR=bin/kind \
-    --tag crater-backend:dev \
-    "$ROOT_DIR/backend"
-}
-
-build_frontend_image() {
-  pnpm --dir "$ROOT_DIR/frontend" install --frozen-lockfile
-  pnpm --dir "$ROOT_DIR/frontend" build
-  docker build --tag crater-frontend:dev "$ROOT_DIR/frontend"
-}
-
 load_images() {
+  local tag="$1"
   kind load docker-image --name "$CLUSTER_NAME" \
-    crater-agent:dev crater-backend:dev crater-frontend:dev
+    "crater-agent:$tag" "crater-backend:$tag" "crater-frontend:$tag" "crater-storage:$tag"
 }
 
 install_crater() {
+  local tag="$1"
+  local -a values=(--values "$ROOT_DIR/hack/kind/crater-agent-values.yaml")
+  if [[ -n "${CRATER_KIND_VALUES:-}" ]]; then
+    values+=(--values "$CRATER_KIND_VALUES")
+  fi
   helm upgrade --install crater "$ROOT_DIR/charts/crater" \
     --kube-context "$CONTEXT" \
     --namespace "$NAMESPACE" \
-    --values "$ROOT_DIR/hack/kind/crater-agent-values.yaml" \
+    "${values[@]}" \
+    --set-string "images.agent.tag=$tag,images.backend.tag=$tag" \
+    --set-string "images.frontend.tag=$tag,images.storage.tag=$tag" \
     --set-string "agent.existingSecretName=$AGENT_SECRET" \
     --set-string "firstUser.password=$ADMIN_PASSWORD" \
     --set-string "backendConfig.postgres.password=$POSTGRES_PASSWORD" \
@@ -209,18 +172,19 @@ main() {
   install_ingress
   install_dependencies
 
-  local go_arch
-  go_arch="$(detect_go_arch)"
-  build_agent_image
-  build_backend_image "$go_arch"
-  build_frontend_image
-  load_images
-  install_crater
+  local version_env
+  version_env="$(cd "$ROOT_DIR" && bash hack/set-build-version.sh --local-env)"
+  eval "$version_env"
+  local image_tag="dev-${VITE_APP_COMMIT_SHA:0:12}"
+  build_dev_images "$image_tag" true
+  load_images "$image_tag"
+  install_crater "$image_tag"
 
-  CRATER_AGENT_SMOKE_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
-    "$ROOT_DIR/hack/kind/crater-agent-smoke.sh"
-  printf '\nCrater is available at http://crater.localhost:8080\n'
-  printf 'Local administrator: crater-admin / %s\n' "$ADMIN_PASSWORD"
+  if [[ "${CRATER_KIND_RUN_SMOKE:-true}" == true ]]; then
+    CRATER_AGENT_SMOKE_ADMIN_PASSWORD="$ADMIN_PASSWORD" "$ROOT_DIR/hack/kind/crater-agent-smoke.sh"
+  fi
+  printf '\nCrater is available at %s\n' "${CRATER_KIND_URL:-http://crater.localhost:8080}"
+  printf 'The local bootstrap credentials are in Secret %s/%s.\n' "$NAMESPACE" "$CREDENTIALS_SECRET"
 }
 
 main "$@"

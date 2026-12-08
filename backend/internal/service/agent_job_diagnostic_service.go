@@ -21,6 +21,8 @@ import (
 )
 
 const (
+	agentOOMKilled                     = "OOMKilled"
+	agentCompletedReason               = "Completed"
 	agentDiagnosticMaximumEvents       = 20
 	agentDiagnosticMaximumPods         = 20
 	agentDiagnosticMaximumEventMessage = 1_024
@@ -65,7 +67,7 @@ type AgentDiagnosticJob struct {
 type AgentDiagnosticEvent struct {
 	Reason     string    `json:"reason"`
 	Type       string    `json:"type"`
-	Message    string    `json:"message"`
+	Message    string    `json:"-"`
 	Count      int32     `json:"count"`
 	ObjectKind string    `json:"objectKind"`
 	ObservedAt time.Time `json:"observedAt,omitempty"`
@@ -168,6 +170,9 @@ func (s *AgentJobDiagnosticService) snapshotForJob(
 		}
 	}
 	snapshot.Findings = buildAgentDiagnosticFindings(snapshot)
+	for i := range snapshot.Events {
+		snapshot.Events[i].Reason = agentPublicEventReason(snapshot.Events[i].Reason)
+	}
 	return snapshot
 }
 
@@ -177,6 +182,8 @@ type AgentJobDiagnosticResult struct {
 	Data    *AgentJobDiagnosticSnapshot `json:"data,omitempty"`
 	Error   string                      `json:"error,omitempty"`
 }
+
+const agentDiagnosticItemError = "error"
 
 type AgentJobDiagnosticBatch struct {
 	Status    string                     `json:"status"`
@@ -215,7 +222,7 @@ func (s *AgentJobDiagnosticService) GetSnapshots(
 		item := AgentJobDiagnosticResult{JobName: name, Status: "success"}
 		job, err := s.getAuthorizedJob(ctx, userID, accountID, identity, name)
 		if err != nil {
-			item.Status = "error"
+			item.Status = agentDiagnosticItemError
 			item.Error = "job diagnostic data is unavailable or access is denied"
 			result.Failed++
 		} else {
@@ -263,8 +270,25 @@ func (s *AgentJobDiagnosticService) getAuthorizedJob(
 	identity AgentIdentity,
 	jobName string,
 ) (*model.Job, error) {
+	query, err := s.agentDiagnosticJobQuery(ctx, userID, accountID, identity)
+	if err != nil {
+		return nil, err
+	}
 	var job model.Job
-	query := s.db.WithContext(ctx).Preload("User").Preload("Account").Where("job_name = ?", jobName)
+	err = query.Preload("User").Preload("Account").Where("job_name = ?", jobName).First(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, bizerr.NotFound.DataBaseNotFound.New("job not found")
+	}
+	if err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load job diagnostics")
+	}
+	return &job, nil
+}
+
+func (s *AgentJobDiagnosticService) agentDiagnosticJobQuery(
+	ctx context.Context, userID, accountID uint, identity AgentIdentity,
+) (*gorm.DB, error) {
+	query := s.db.WithContext(ctx).Model(&model.Job{})
 	if identity == AgentIdentityUser {
 		if userID == 0 || accountID == 0 {
 			return nil, bizerr.Forbidden.PermissionDenied.New("active user and account are required")
@@ -273,14 +297,7 @@ func (s *AgentJobDiagnosticService) getAuthorizedJob(
 	} else if identity != AgentIdentityAdmin {
 		return nil, bizerr.Forbidden.PermissionDenied.New("Agent identity cannot access job diagnostics")
 	}
-	err := query.First(&job).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, bizerr.NotFound.DataBaseNotFound.New("job not found")
-	}
-	if err != nil {
-		return nil, bizerr.Internal.DatabaseError.Wrap(err, "failed to load job diagnostics")
-	}
-	return &job, nil
+	return query, nil
 }
 
 func (s *AgentJobDiagnosticService) collectLiveEvents(
@@ -471,8 +488,10 @@ func (collector *agentDiagnosticFindingCollector) addTerminations(
 ) {
 	for index := range terminations {
 		state := &terminations[index]
-		if state.Reason == "OOMKilled" {
-			collector.add("oom-killed", "confirmed", "container termination reason is OOMKilled")
+		if state.Reason == agentOOMKilled {
+			collector.add("oom-killed", "confirmed",
+				"container termination reason is OOMKilled. Recorded job resources are requests. "+
+					"Container limit and memory peak are unknown from these fields.")
 		} else if state.ExitCode == agentExitCodeSIGKILL {
 			collector.add("sigkill-exit", "observed", "container exited with code 137; this alone does not establish OOM")
 		}
@@ -490,7 +509,7 @@ func (collector *agentDiagnosticFindingCollector) addEvents(events []AgentDiagno
 		event := &events[index]
 		message := strings.ToLower(event.Message)
 		reason := strings.ToLower(event.Reason)
-		evidence := event.Reason + ": " + event.Message
+		evidence := agentPublicEventReason(event.Reason) + " event"
 		if strings.Contains(reason, "failedscheduling") {
 			if strings.Contains(message, "insufficient") {
 				collector.add("insufficient-resources", "confirmed", evidence)
@@ -540,4 +559,15 @@ func truncateAgentDiagnosticText(value string, maximum int) string {
 		return value
 	}
 	return string([]rune(value)[:maximum]) + "..."
+}
+
+func agentPublicEventReason(reason string) string {
+	switch reason {
+	case "Scheduled", "FailedScheduling", "Unschedulable", "FailedMount", "FailedAttachVolume",
+		"ErrImagePull", "ImagePullBackOff", "Failed", "Evicted", "Killing", "BackOff", "Unhealthy",
+		"Pulled", "Pulling", "Started", "Created", agentCompletedReason, "Preempted", "DeadlineExceeded":
+		return reason
+	default:
+		return "Other"
+	}
 }

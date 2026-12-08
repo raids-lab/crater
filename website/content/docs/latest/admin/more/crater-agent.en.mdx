@@ -1,0 +1,40 @@
+---
+title: Crater-Agent Administration
+description: Configure the platform model and execution policy, and review Agent conversations
+---
+
+Crater-Agent uses the platform default LLM configuration for users without a personal model. Administrators maintain the OpenAI-compatible API base URL, model name, and API key under **Platform Settings / LLM Configuration**.
+
+## Configuration precedence
+
+The platform default is available to every user. After a user saves a complete personal configuration, AI features in both portal and admin views prefer that configuration. Removing it restores the platform default.
+
+API keys are encrypted at rest and the complete value is not displayed again. Updating a model configuration affects subsequent requests and does not rewrite existing conversation messages.
+
+## Agent execution policy
+
+Under **Platform Settings → AI → Agent execution policy**, set the limits for model steps, read-only queries, repeated queries, concurrency, and time. New runs take the latest saved policy. Active runs keep the settings they started with. **Restore defaults** fills in the default values. Click **Save policy** to apply them.
+
+The defaults allow 10 model steps including the final answer, 20 platform queries, 2 executions of the same query, and 4 concurrent queries. The total timeout is 240 seconds and the step timeout is 90 seconds, with 40 seconds reserved for the final answer. When the query budget is exhausted, the Agent summarizes the evidence it has and identifies unfinished queries. Find changes in **Operation Logs** under **Save Agent execution policy**.
+
+## Configuration change audit
+
+Operation Logs records saves and removals of personal model configurations, and saves and resets of the platform default. Filter by **Save model configuration** or **Remove model configuration**. Entries include the operator, time, scope, outcome, and the owner user ID for personal configurations. Save entries also indicate whether a new key was submitted; reusing the stored key is recorded as no. Failed changes are recorded too; viewing settings or testing a connection alone is not a configuration change.
+
+Only allowlisted metadata is retained: no key plaintext, prefixes, suffixes, ciphertext, endpoint URLs, model names, request bodies, or raw errors. Audit-write failures are logged on the server and do not undo a successful configuration save. These logs are not configuration backups.
+
+## Conversation review
+
+**Intelligent Operations / Agent Conversations** first groups records by user and identity, showing only users with recorded conversations. Filter by username, nickname, user ID, or identity; select a user to browse their conversations, then open one to inspect messages and read-only tool records.
+
+Portal and admin conversations belonging to the same login user remain separate and are labeled with their identity scope. Review access is read-only; it does not let an administrator continue or alter a conversation as its owner.
+
+Agent conversations may contain user input and model output. Access them only for platform administration, troubleshooting, or compliance in accordance with organizational data-access policies.
+
+## Deployment requirement
+
+Run database migrations through the existing deployment procedure before upgrading the backend. They store each action's originating account, identifier, and form context. Old conversations without an originating account require a new form-assistance request; their history remains readable. Upgrade backend and Agent together where possible. The new Agent accepts legacy requests without an identity field only as portal-user requests, never as administrator requests.
+
+The administrator assistant can query platform-wide jobs by owner, read diagnostics, and inspect node capacity. Navigation stays within administrator pages; opening a specific job goes directly to its administrator detail page, never the portal. Page context identifies the current object without granting additional permissions.
+
+The Helm Chart deploys Crater-Agent as a cluster-internal service that accepts authenticated requests only from the Crater backend. Backend and Agent must share the same internal token, which must never be exposed to browsers or platform users.

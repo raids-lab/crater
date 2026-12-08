@@ -203,6 +203,7 @@ func seedApprovalOrderVisibility(t *testing.T, name, deletedJobName string) {
 	if err := db.AutoMigrate(&model.ApprovalOrder{}, &model.Dataset{}, &model.UserDataset{}, &model.AccountDataset{}); err != nil {
 		t.Fatal(err)
 	}
+	useApprovalOrderTestAudit(t, db)
 	if err := db.Exec(`CREATE TABLE jobs (id INTEGER PRIMARY KEY, job_name TEXT UNIQUE, user_id INTEGER, account_id INTEGER, deleted_at DATETIME)`).Error; err != nil {
 		t.Fatal(err)
 	}

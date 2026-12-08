@@ -1,5 +1,5 @@
 {
-  "Links": {  
+  "Links": {
     "userGuide": "User Guide",
     "adminGuide": "Admin Guide",
     "getStarted": "Get Started",
@@ -254,7 +254,19 @@
     "fallback": "Unable to obtain the version automatically. Please check <link>Chart.yaml</link> to ensure version consistency."
   },
   "EmbeddedDocsNotice": {
-    "description": "This documentation is deployed with the current system. The latest online documentation may contain updates but may differ from the current system version.",
-    "viewLatest": "View latest online documentation"
+    "description": "Online documentation may target a different software version.",
+    "viewLatest": "View latest online documentation",
+    "buildVersion": "Software: {version}; bundled documentation: {docs}.",
+    "missingSnapshot": "No separate documentation snapshot exists for software {version}. Showing {fallback} from this image’s source checkout."
+  },
+  "DocsVersion": {
+    "stable": "Stable",
+    "archived": "Archived",
+    "development": "Development",
+    "developmentNotice": "Development documentation tracks main and may include unreleased features.",
+    "releaseNotice": "This documentation applies to Crater {version}.",
+    "missingPage": "The selected version does not have this page; opened its documentation homepage instead.",
+    "latest": "View latest release",
+    "searchScope": "Search {version} docs"
   }
 }

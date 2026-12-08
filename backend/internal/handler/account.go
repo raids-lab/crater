@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
-	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -185,8 +184,8 @@ func (mgr *AccountMgr) UserListAccounts(c *gin.Context) {
 
 	// Get all projects for the user
 	var projects []AccountResp
-	err := ua.WithContext(c).Where(ua.UserID.Eq(token.UserID)).Select(a.Name, a.Nickname, ua.Role, ua.AccessMode, a.ExpiredAt).
-		Join(a, a.ID.EqCol(ua.AccountID)).Order(a.ID.Desc()).Scan(&projects)
+	err := listUserAccountMemberships(c.Request.Context(), token.UserID).
+		Select(a.Name, a.Nickname, ua.Role, ua.AccessMode, a.ExpiredAt).Order(a.ID.Desc()).Scan(&projects)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to list accounts for user"))
 		return
@@ -368,8 +367,7 @@ func (mgr *AccountMgr) AdminListAccounts(c *gin.Context) {
 	a := query.Account
 	db := a.WithContext(c.Request.Context())
 	if request.Search != "" {
-		pattern := util.ContainsPattern(request.Search)
-		db = db.Where(field.Or(a.Name.Lower().Like(pattern), a.Nickname.Lower().Like(pattern)))
+		db = db.Where(nameOrNicknameSearch(&a.Name, &a.Nickname, request.Search))
 	}
 	offset, limit := pagination.Bounds(c.Request.URL.Query(), request.Page, request.PageSize)
 	if limit < 0 && c.Query("sort") == "" && request.Search == "" {

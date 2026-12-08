@@ -127,11 +127,21 @@ func GetCephDirectorySize(
 	namespace, logicalPath string,
 	prefixConfig StoragePrefixConfig,
 ) (int64, error) {
+	return GetCephDirectorySizeContext(context.Background(), clientset, config, namespace, logicalPath, prefixConfig)
+}
+
+func GetCephDirectorySizeContext(
+	ctx context.Context,
+	clientset kubernetes.Interface,
+	config *rest.Config,
+	namespace, logicalPath string,
+	prefixConfig StoragePrefixConfig,
+) (int64, error) {
 	relativePath, err := logicalPathToStorageRelativePath(logicalPath, prefixConfig)
 	if err != nil {
 		return 0, err
 	}
-	return getDirectoryUsage(clientset, config, namespace, relativePath)
+	return getDirectoryUsage(ctx, clientset, config, namespace, relativePath)
 }
 
 // GetCephDirectoryQuota returns the quota enforced by CephFS for a logical path.
@@ -142,11 +152,21 @@ func GetCephDirectoryQuota(
 	namespace, logicalPath string,
 	prefixConfig StoragePrefixConfig,
 ) (int64, error) {
+	return GetCephDirectoryQuotaContext(context.Background(), clientset, config, namespace, logicalPath, prefixConfig)
+}
+
+func GetCephDirectoryQuotaContext(
+	ctx context.Context,
+	clientset kubernetes.Interface,
+	config *rest.Config,
+	namespace, logicalPath string,
+	prefixConfig StoragePrefixConfig,
+) (int64, error) {
 	relativePath, err := logicalPathToStorageRelativePath(logicalPath, prefixConfig)
 	if err != nil {
 		return 0, err
 	}
-	return getDirectoryQuota(clientset, config, namespace, relativePath)
+	return getDirectoryQuota(ctx, clientset, config, namespace, relativePath)
 }
 
 func SetCephDirectoryQuota(
@@ -164,6 +184,7 @@ func SetCephDirectoryQuota(
 }
 
 func getDirectoryUsage(
+	ctx context.Context,
 	clientset kubernetes.Interface,
 	config *rest.Config,
 	namespace, relativePath string,
@@ -175,7 +196,7 @@ func getDirectoryUsage(
 
 	var storageServerErr error
 	if provider == storagequota.ProviderAuto || provider == storagequota.ProviderStorageServer {
-		usage, err := storageQuotaClient().GetUsage(context.Background(), relativePath)
+		usage, err := storageQuotaClient().GetUsage(ctx, relativePath)
 		if err == nil {
 			return usage.Bytes, nil
 		}
@@ -185,7 +206,7 @@ func getDirectoryUsage(
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), toolboxOperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, toolboxOperationTimeout)
 	defer cancel()
 	usage, toolboxErr := getToolboxUsage(ctx, clientset, config, namespace, relativePath)
 	if toolboxErr == nil {
@@ -198,6 +219,7 @@ func getDirectoryUsage(
 }
 
 func getDirectoryQuota(
+	ctx context.Context,
 	clientset kubernetes.Interface,
 	config *rest.Config,
 	namespace, relativePath string,
@@ -209,7 +231,7 @@ func getDirectoryQuota(
 
 	var storageServerErr error
 	if provider == storagequota.ProviderAuto || provider == storagequota.ProviderStorageServer {
-		quota, err := storageQuotaClient().GetQuota(context.Background(), relativePath)
+		quota, err := storageQuotaClient().GetQuota(ctx, relativePath)
 		if err == nil {
 			return normalizeCephQuota(quota.MaxBytes), nil
 		}
@@ -219,7 +241,7 @@ func getDirectoryQuota(
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), toolboxOperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, toolboxOperationTimeout)
 	defer cancel()
 	quota, toolboxErr := getToolboxQuota(ctx, clientset, config, namespace, relativePath)
 	if toolboxErr == nil {

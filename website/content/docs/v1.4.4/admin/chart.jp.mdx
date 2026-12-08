@@ -1,0 +1,181 @@
+---
+title: "設定の説明"
+description: "Crater Helm Chart の用途別設定ガイド。基本アクセス、ストレージ・クオータ、LDAP 認証、既存 Grafana プロキシ、Agent、TensorBoard、スケジューラ拡張を説明します。"
+---
+
+<ChartBadge />
+
+Crater は Kubernetes 向けの AI 開発・スケジューリングプラットフォームです。本ページでは `charts/crater` の主な設定シナリオ、デフォルト値、有効化条件を説明します。`charts/crater/values.yaml` から `helm-docs` で自動生成された全パラメータ一覧は [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) を参照してください。
+
+**プロジェクトホームページ：** [https://github.com/raids-lab/crater](https://github.com/raids-lab/crater)
+
+## メンテナと完全リファレンス
+
+| 名前 | メール | URL |
+| ---- | ---- | --- |
+| RAIDS Lab |  | [https://github.com/raids-lab](https://github.com/raids-lab) |
+
+* 自動生成された完全リファレンス：[`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md)
+* デフォルト設定ファイル：[`charts/crater/values.yaml`](https://github.com/raids-lab/crater/blob/main/charts/crater/values.yaml)
+* Chart ディレクトリ：[https://github.com/raids-lab/crater/tree/main/charts/crater](https://github.com/raids-lab/crater/tree/main/charts/crater)
+
+## 1. 基本アクセス・データベース・セキュリティシークレット
+
+初回デプロイでは、アクセス用ドメイン名、PostgreSQL 接続情報、およびランダム生成した JWT 署名シークレットの設定が必要です。
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `host` | string | `"crater.example.com"` | プラットフォームにアクセスするドメイン名または IP（必須） |
+| `protocol` | string | `"http"` | アクセスプロトコル（`"http"` または `"https"`）。`"https"` 指定時に Ingress で TLS とリダイレクトを有効化 |
+| `firstUser.username` | string | `"crater-admin"` | 初回データベースマイグレーション時に作成される管理者ユーザー名 |
+| `firstUser.password` | string | `"Masked@Password"` | 初期管理者パスワード。デプロイ前に必ず変更し、数字のみは不可 |
+| `namespaces.create` | bool | `true` | インストール時にジョブ用・イメージビルド用名前空間を自動作成するかどうか |
+| `namespaces.job` | string | `"crater-workspace"` | ジョブおよびストレージサーバーを実行する名前空間 |
+| `namespaces.image` | string | `"crater-images"` | イメージビルドを実行する名前空間 |
+| `imagePullPolicy` | string | `"Always"` | Chart コンポーネントと動的 TensorBoard パネルのイメージプルポリシー |
+| `imagePullSecrets` | list | `[]` | プライベートレジストリ用 Secret。TensorBoard で使用する場合は `namespaces.job` にも配置が必要 |
+| `backendConfig.port` | string | `":8088"` | バックエンド API の待受ポート（必須） |
+| `backendConfig.enableLeaderElection` | bool | `false` | リーダー選出の有効化。スケジューラ拡張使用時はバックエンドを 1 レプリカに維持 |
+| `backendConfig.postgres.host` | string | `"crater-postgresql.crater-system.svc.cluster.local"` | PostgreSQL サービスアドレス（必須） |
+| `backendConfig.postgres.port` | int | `5432` | PostgreSQL ポート（必須） |
+| `backendConfig.postgres.dbname` | string | `"postgres"` | データベース名（必須） |
+| `backendConfig.postgres.user` | string | `"postgres"` | データベースユーザー名（必須） |
+| `backendConfig.postgres.password` | string | `"<MUSTEDIT>"` | データベースパスワード（必須、実環境値へ置換） |
+| `backendConfig.postgres.sslmode` | string | `"disable"` | PostgreSQL SSL モード |
+| `backendConfig.postgres.TimeZone` | string | `"Asia/Shanghai"` | PostgreSQL データベース接続タイムゾーン（バックアップ CronJob のスケジュールは別設定の `dbBackup.timeZone` を使用） |
+| `backendConfig.auth.token.accessTokenSecret` | string | `""` | JWT アクセストークン署名キー（必須、公開サンプル値は拒否） |
+| `backendConfig.auth.token.refreshTokenSecret` | string | `""` | JWT リフレッシュトークン署名キー（必須、公開サンプル値は拒否） |
+| `backendConfig.secrets.tlsSecretName` | string | `"crater-tls-secret"` | メインドメイン用 HTTPS 証明書 Secret 名 |
+| `backendConfig.secrets.tlsForwardSecretName` | string | `"crater-tls-forward-secret"` | サブドメイン転送用 HTTPS 証明書 Secret 名 |
+| `backendConfig.secrets.imagePullSecretName` | string | `""` | ジョブおよびモデルダウンロード用プライベートイメージプル Secret 名 |
+| `tls.base.create` | bool | `false` | `true` のときリリース名前空間と `namespaces.job` に基本 TLS Secret を作成 |
+| `tls.base.cert` / `key` | string | `"<MASKED>"` | `tls.base.create=true` 時に指定する平文 PEM 証明書・秘密鍵（テンプレートが `b64enc` を適用） |
+| `tls.forward.create` | bool | `false` | `true` のとき転送用 TLS Secret を作成 |
+| `tls.forward.cert` / `key` | string | `"<MASKED>"` | `tls.forward.create=true` 時に指定する平文 PEM 証明書・秘密鍵 |
+
+## 2. 監視と既存 Grafana プロキシ
+
+Crater Chart 自体は Prometheus や Grafana をデプロイしません。事前に別途インストールしてください（[Prometheus デプロイガイド](./deployment/prometheus)参照）。監視連携のパラメータは次のとおりです。
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `backendConfig.prometheusAPI` | string | `"http://192.168.0.1:12345"` | バックエンドが GPU 利用率等の指標を取得する Prometheus API URL。空の場合は無効化 |
+| `grafanaProxy.enable` | bool | `false` | `true` のとき既存 Grafana インスタンス向けの Nginx リバースプロキシと Ingress をデプロイ |
+| `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | クラスタ内の既存 Grafana Service アドレス。`grafanaProxy.enable=true` 時に有効 |
+| `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | プロキシ Ingress 用ドメイン名。`enable=false` でもフロントエンドのパネル URL 生成に使用 |
+| `grafanaProxy.token` | string | `"<MASKED>"` | Nginx が `Authorization` ヘッダーに付与する読み取り専用 Grafana API Token のプレースホルダ |
+| `frontendConfig.version` | string | `"1.0.0"` | フロントエンド表示バージョン |
+| `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | フロントエンド内ドキュメントリンクのベース URL |
+| `frontendConfig.grafana.*` | string | 各ダッシュボードの相対パス | `grafanaProxy.host` と結合してフロントエンド埋め込み URL を生成 |
+
+`grafanaProxy.enable=true` を有効化する前に、既存 Grafana で読み取り専用の Service Account Token を発行して `grafanaProxy.token` を置き換え、`grafanaProxy.host` をクラスタの Ingress に向けてください。
+
+## 3. ストレージと CephFS クオータ
+
+共有ストレージには `ReadWriteMany` 対応の PVC が必要です。CephFS ディレクトリクオータはバックエンドストレージの構成に応じて設定します。
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `storage.create` | bool | `true` | 基本共有 PVC を作成するかどうか |
+| `storage.request` | string | `"10Gi"` | `storage.create=true` 時の PVC 容量要求 |
+| `storage.storageClass` | string | `"nfs"` | `ReadWriteMany` 対応の StorageClass 名 |
+| `storage.pvcName` | string | `"crater-rw-storage"` | ストレージサーバーがマウントする共有 PVC 名（`storage.create=true` 時は新規作成名にも使用）。`backendConfig.storage.pvc.readWriteMany` とは独立した設定項目であり、既定値は同じですが変更時は同一の共有 PVC 名を設定してください |
+| `backendConfig.storage.pvc.readWriteMany` | string | `"crater-rw-storage"` | バックエンドがジョブ向けに共有読み書き PVC マウントを設定するための PVC 名（必須）。カスタム時は `storage.pvcName` と同じ共有 PVC 名を指定してください |
+| `backendConfig.storage.pvc.readOnlyMany` | nullable string | `null` | 任意の読み取り専用 PVC。モデルやデータセットを強制的に読み取り専用にするものではなく、ソース・`editable`・アクセスモードからすでに読み取り専用と判定されたマウント（および TensorBoard パネル）にのみ使用 |
+| `backendConfig.storage.prefix.user` | string | `"users"` | ユーザー領域のパスプレフィックス（必須） |
+| `backendConfig.storage.prefix.account` | string | `"accounts"` | アカウント／キュー領域のパスプレフィックス（必須） |
+| `backendConfig.storage.prefix.public` | string | `"public"` | 公開リソース領域のパスプレフィックス（必須） |
+| `backendConfig.storage.quota.enabled` | bool | `false` | CephFS 使用量・クオータ管理を有効化。NFS では `false` のまま維持 |
+| `backendConfig.storage.quota.provider` | string | `"auto"` | クオータプロバイダ：`auto`（`storageServer` 優先、フォールバック `toolbox`）、`storageServer`、`toolbox`、`disabled` |
+| `backendConfig.storage.quota.rookNamespace` | string | `"rook-ceph"` | Rook Ceph リソースおよび toolbox が存在する名前空間 |
+| `quotaAgent.enabled` | bool | `false` | 専用 `crater-quota-agent` をデプロイ。有効時は `storage.quota.enabled=true` と `provider=storageServer` を自動設定 |
+| `quotaAgent.existingClaim` | string | `""` | `quotaAgent.enabled=true` 時に必須。MDS `p` 権限を持つ同一サブボリュームの静的 CephFS PVC |
+| `quotaAgent.replicas` | int | `1` | `crater-quota-agent` のレプリカ数 |
+
+既存の共有 PVC を再利用する場合は、`namespaces.job` が指すジョブ用名前空間に `ReadWriteMany` 対応の PVC をあらかじめ作成し、作成フラグを無効化したうえで両方の PVC 名を同じ値に設定します：
+
+```yaml
+storage:
+  create: false
+  pvcName: crater-shared
+
+backendConfig:
+  storage:
+    pvc:
+      readWriteMany: crater-shared
+```
+
+`storage.create: false` は共有 PVC の作成のみをスキップし、名前空間テンプレートには影響しません（`namespaces.create` はジョブ用とイメージビルド用の両方の名前空間テンプレートを制御します）。初回インストール時に、名前空間が管理者によって事前作成されており現在の Crater Helm リリースで管理されていない場合は、あわせて `namespaces.create: false` を設定し、`namespaces.job` と `namespaces.image` で指定する両方の名前空間がすでに存在することを確認してください。同じリリースですでに管理されている場合は、既存の設定をそのまま維持してください。
+
+ストレージ構築の前提条件は [ストレージデプロイガイド](./deployment/storage) を参照してください。
+
+## 4. 認証
+
+少なくとも 1 つのログイン方式を有効にする必要があります（`auth.ldap.enable` と `auth.normal.allowLogin` を両方 `false` にはできません）。ローカル登録 `allowRegister` には `allowLogin=true` が必要です。
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `backendConfig.auth.normal.allowLogin` | bool | `true` | ローカルアカウントのログインを許可 |
+| `backendConfig.auth.normal.allowRegister` | bool | `true` | ローカルユーザーの自己登録を許可 |
+| `backendConfig.auth.ldap.enable` | bool | `false` | LDAP 認証を有効化 |
+| `backendConfig.auth.ldap.alias` | string | `""` | ログイン画面の表示短縮名（例 `"ACT"`）。空時は `"LDAP"` を表示 |
+| `backendConfig.auth.ldap.help` | string | `""` | ログイン方式のツールチップ説明文 |
+| `backendConfig.auth.ldap.server.address` | string | `"ldap://ldap.example.com:389"` | LDAP サーバー URL（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.server.bindDN` | string | `"cn=admin,dc=example,dc=org"` | バインド DN（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.server.bindPassword` | string | `"<MUSTEDIT>"` | バインドパスワード（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.server.baseDN` | string | `"dc=example,dc=org"` | 検索ベース DN（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.attributeMapping.username` | string | `"uid"` | ユーザー名属性（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.attributeMapping.displayName` | string | `"cn"` | 表示名属性（LDAP 有効時必須） |
+| `backendConfig.auth.ldap.attributeMapping.email` | string | `"mail"` | メールアドレス用 LDAP 属性 |
+| `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 取得元：`default`（1001/1001）、`rid`（AD `objectSid`）、`ldap`（属性取得）、`external`（非推奨） |
+| `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 時のオフセット値（正数） |
+| `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 時に必須となる UID/GID 属性名 |
+
+## 5. Crater-Agent・TensorBoard・スケジューラ拡張
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `agent.enabled` | bool | `false` | 内部 `crater-agent` Deployment、Service、NetworkPolicy をデプロイ |
+| `agent.replicas` | int | `1` | ステートレス Agent のレプリカ数 |
+| `agent.existingSecretName` | string | `""` | `agent.enabled=true` 時に必須。`internal-token`、`context-signing-key`、`encryption-key` を含む Secret |
+| `agent.secretRevision` | string | `""` | 外部 Secret ローテーション後に値を更新して backend と Agent をローリング再起動 |
+| `tensorboard.idleTimeoutSeconds` | int | `57600` | HTTP アクセスがない場合の自動停止時間（秒、正数） |
+| `tensorboard.ingressAuthEnabled` | bool | `true` | Crater 認証コールバックで TensorBoard Ingress を保護 |
+| `tensorboard.nodeSelector` | object | `{"kubernetes.io/arch": "amd64"}` | TensorBoard Pod 用ノードセレクタ（`images.tensorboard` のアーキテクチャと一致させる） |
+| `tensorboard.tolerations` | list | `[]` | TensorBoard Pod 用トレレーション |
+| `tensorboard.affinity` | object | GPU 非搭載ノード優先 | `nvidia.com/gpu.present` ラベルを持たないノードを優先（`DoesNotExist`）しつつ、条件を満たす他ノードへのスケジュールも許可 |
+| `backendConfig.schedulerExtenderPort` | string | `":8089"` | `crater-volcano-extender-svc` 用ポート。空文字で無効化。Volcano ConfigMap 側の設定と管理画面スイッチ有効化後に動作し、バックエンドは単一レプリカを維持 |
+
+Chart で `agent` を有効化しても内部サービスのみが起動します。権限管理と監査要件は [Crater-Agent 管理](./more/crater-agent)、TensorBoard 運用は [TensorBoard パネル](./more/tensorboard-panels)、スケジューラ拡張は [スケジューラプラグイン設定](./more/scheduler-extender) を参照してください。
+
+## 6. モデルダウンロード・メタデータ更新・ストレージガバナンス
+
+| パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
+| --- | --- | --- | --- |
+| `backendConfig.modelDownload.image` | string | `"ghcr.io/raids-lab/crater-model-downloader:v1.0.0"` | モデル・データセットダウンロードジョブ用イメージ |
+| `backendConfig.modelDownload.huggingFaceEndpoint` | string | `"https://huggingface.co"` | ダウンロードジョブ用 Hugging Face エンドポイント |
+| `backendConfig.modelDownload.modelScopeEndpoint` | string | `"https://modelscope.cn"` | ダウンロードジョブ用 ModelScope エンドポイント |
+| `backendConfig.modelMetadata.logoAllowedHosts` | list | `["huggingface.co", "cdn-avatars.huggingface.co", "resouces.modelscope.cn", "resources.modelscope.cn"]` | ロゴキャッシュを許可する HTTPS ホスト許可リスト（リダイレクト先も検証） |
+| `modelMetadataRefresh.enabled` | bool | `true` | 定期メタデータ更新 CronJob を作成。初回実行で既存の `Ready` 記録をバックフィル |
+| `modelMetadataRefresh.apply` | bool | `true` | データベースへ反映するかどうか（`false` でログ出力のみのドライラン） |
+| `modelMetadataRefresh.schedule` | string | `"15 */6 * * *"` | メタデータ更新の Cron スケジュール |
+| `modelMetadataRefresh.staleAfter` | string | `"168h"` | 次回以降に更新対象とする経過時間 |
+| `modelDatasetGovernance.enabled` | bool | `false` | 公開ストレージと DB の整合性スキャン CronJob を作成 |
+| `modelDatasetGovernance.apply` | bool | `false` | 初回フルスキャン時は `false` のままログを確認してから有効化を推奨 |
+| `modelDatasetGovernance.modelsSubdirectories` | list | `[]` | 複数モデルサブディレクトリ一覧（空でない場合は `modelsSubdirectory` を上書き） |
+
+設定変更後すぐに初回バックフィルを実行する場合は、CronJob から手動で Job を作成できます（同名 Job がある場合は名前を変更してください）。
+
+```bash
+kubectl create job --from=cronjob/model-metadata-refresh \
+  model-metadata-refresh-initial -n crater
+kubectl logs -n crater -f job/model-metadata-refresh-initial
+```
+
+ミラーや独自 CDN からロゴを取得する場合は、`backendConfig.modelMetadata.logoAllowedHosts` に正確な HTTPS ホスト名を追加してください。
+
+## 7. クリーンアップ方針・DB バックアップ・イメージビルド
+
+* **自動クリーンアップ設定の状況**：`values.yaml` の `cronjobConfig`（`lowGPUUtil`、`longTime`、`waitingJupyter`）を参照する CronJob テンプレートは `charts/crater/templates/cronjob/` に存在しません。ジョブの自動クリーンアップ方針は管理画面およびバックエンドの巡回設定から管理・実行されます。
+* **データベースバックアップ（`dbBackup`）**：デフォルト有効（`dbBackup.enabled=true`）で、`dbBackup.timeZone`（既定 `"Asia/Shanghai"`、`backendConfig.postgres.TimeZone` とは別設定）に基づき毎日 `02:00` に `pg_dump` を実行し、`pg-backup-pvc` の `/backups` に最新 `7` 世代を保持します。
+* **レジストリと BuildKit（`backendConfig.registry`、`buildkitConfig`、`backendConfig.smtp`、`images`）**：`registry.enable=false` で Harbor 連携を無効化し、`true` の場合は `harbor.{server,user,password}` が必須です。`registry.buildTools.proxyConfig` はイメージビルドと Hugging Face ダウンロードジョブの両方に適用されます。`buildkitConfig.armConfig.enabled` は ARM ノードがある場合のみ有効化してください。全項目のデフォルト値は [`charts/crater/README.md`](https://github.com/raids-lab/crater/blob/main/charts/crater/README.md) を参照してください。

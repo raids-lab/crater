@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
 import { t } from 'i18next'
@@ -42,14 +42,15 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
+import { tensorflowJobFormFields } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
+import { useAgentJobSubmission } from '@/components/agent/use-agent-job-submission'
 import { VolumeMountsCard } from '@/components/form/data-mount-form-field'
 import { EnvFormCard } from '@/components/form/env-form-field'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormConfigMenu } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageFormField } from '@/components/form/image-form-field'
 import { OtherOptionsFormCard } from '@/components/form/other-options-form-field'
@@ -64,15 +65,16 @@ import { PublishConfigForm } from '@/components/job/publish'
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
-import { apiTensorflowCreate } from '@/services/api/vcjob'
+import { type ConfirmJobSubmission, apiTensorflowCreate } from '@/services/api/vcjob'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
+import { useTemplateLoader } from '@/hooks/use-template-loader'
 
 import {
   NodeSelectorMode,
   VolumeMountType,
   buildNodeSelectors,
-  convertToResourceList,
+  convertToTaskRequest,
   defaultResource,
   ensureImageCompatibility,
   envsSchema,
@@ -84,7 +86,6 @@ import {
 } from '@/utils/form'
 import { atomUserInfo } from '@/utils/store'
 import { getDefaultTensorboardLogDir, withTensorboardLogDirEnv } from '@/utils/tensorboard'
-import { showErrorToast } from '@/utils/toast'
 
 export const Route = createFileRoute('/portal/jobs/new/tensorflow-ps-job')({
   validateSearch: publishValidateSearch,
@@ -251,111 +252,7 @@ const formSchema = z.object({
 
 type FormSchema = z.infer<typeof formSchema>
 
-const agentFields = defineAgentFormFields<FormSchema>()([
-  {
-    path: 'jobName',
-    label: 'craterAgent.formFields.jobName',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'ps.replicas',
-    label: 'craterAgent.formFields.psReplicas',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'ps.image.imageLink',
-    label: 'craterAgent.formFields.psImage',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'ps.resource.cpu',
-    label: 'craterAgent.formFields.psCpu',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'ps.resource.memory',
-    label: 'craterAgent.formFields.psMemory',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'ps.command',
-    label: 'craterAgent.formFields.psCommand',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.replicas',
-    label: 'craterAgent.formFields.workerReplicas',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.image.imageLink',
-    label: 'craterAgent.formFields.workerImage',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.resource.cpu',
-    label: 'craterAgent.formFields.workerCpu',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.resource.memory',
-    label: 'craterAgent.formFields.workerMemory',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.resource.gpu.count',
-    label: 'craterAgent.formFields.workerAcceleratorCount',
-    valueType: 'number',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.resource.gpu.model',
-    label: 'craterAgent.formFields.workerAcceleratorModel',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'worker.command',
-    label: 'craterAgent.formFields.workerCommand',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'volumeMounts',
-    label: 'craterAgent.formFields.volumeMounts',
-    valueType: 'volume-mount-array',
-  },
-  { path: 'forwards', label: 'craterAgent.formFields.portForwarding', valueType: 'forward-array' },
-  {
-    path: 'alertEnabled',
-    label: 'craterAgent.formFields.alerts',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.enable',
-    label: 'craterAgent.formFields.restrictNodes',
-    valueType: 'boolean',
-    includeCurrentValue: true,
-  },
-  {
-    path: 'nodeSelector.mode',
-    label: 'craterAgent.formFields.nodeMode',
-    valueType: 'string',
-    includeCurrentValue: true,
-  },
-  { path: 'nodeSelector.nodes', label: 'craterAgent.formFields.nodes', valueType: 'string-array' },
-])
+const agentFields = defineAgentFormFields<FormSchema>()(tensorflowJobFormFields)
 
 const dataProcessor = (data: FormSchema) => {
   // 处理镜像字段兼容性
@@ -402,60 +299,45 @@ function RouteComponent() {
   const [envOpen, setEnvOpen] = useState<boolean>(false)
   const [otherOpen, setOtherOpen] = useState<boolean>(false)
   const router = useRouter()
-  const queryClient = useQueryClient()
   const user = useAtomValue(atomUserInfo)
   const { billingBlockDialogOpen, setBillingBlockDialogOpen, handleJobCreateError } =
     useJobCreateBillingBlockDialog()
 
-  const { mutate: createTask, isPending } = useMutation({
-    mutationFn: (values: FormSchema) => {
+  const jobSubmission = useAgentJobSubmission({
+    handleJobCreateError,
+    afterCreate: () => router.history.back(),
+  })
+  const {
+    mutateAsync: createTask,
+    isPending,
+    status,
+    error,
+  } = useMutation({
+    ...jobSubmission.callbacks,
+    mutationFn: ({
+      values,
+      confirmation,
+    }: {
+      values: FormSchema
+      confirmation?: ConfirmJobSubmission
+    }) => {
       const defaultLogDir = getDefaultTensorboardLogDir(`/home/${user?.name ?? ''}`)
       const tensorboardLogDir = values.tensorboardLogDir?.trim() || defaultLogDir
 
-      return apiTensorflowCreate({
-        name: values.jobName,
-        sysAdminEnabled: values.sysAdminEnabled,
-        tasks: [
-          {
-            name: values.ps.taskName,
-            replicas: values.ps.replicas,
-            resource: convertToResourceList(values.ps.resource),
-            image: values.ps.image,
-            command: values.ps.command,
-            workingDir: values.ps.workingDir,
-            ports: values.ps.ports,
-          },
-          {
-            name: values.worker.taskName,
-            replicas: values.worker.replicas,
-            resource: convertToResourceList(values.worker.resource),
-            image: values.worker.image,
-            command: values.worker.command,
-            workingDir: values.worker.workingDir,
-            ports: values.worker.ports,
-          },
-        ],
-        volumeMounts: values.volumeMounts,
-        envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
-        alertEnabled: values.alertEnabled,
-        selectors: buildNodeSelectors(values.nodeSelector),
-        template: exportToJsonString(MetadataFormTensorflow, values),
-        forwards: values.forwards,
-      })
-    },
-    onSuccess: async (_, { jobName: taskname }) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['job'] }),
-        queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
-      ])
-      toast.success(`作业 ${taskname} 创建成功`)
-      router.history.back()
-    },
-    onError: (error) => {
-      if (handleJobCreateError(error)) {
-        return
-      }
-      showErrorToast(error)
+      return apiTensorflowCreate(
+        {
+          name: values.jobName,
+          sysAdminEnabled: values.sysAdminEnabled,
+          tasks: [convertToTaskRequest(values.ps), convertToTaskRequest(values.worker)],
+          volumeMounts: values.volumeMounts,
+          envs: withTensorboardLogDirEnv(values.envs, tensorboardLogDir),
+          alertEnabled: values.alertEnabled,
+          selectors: buildNodeSelectors(values.nodeSelector),
+          template: exportToJsonString(MetadataFormTensorflow, values),
+          forwards: values.forwards,
+        },
+        confirmation
+      )
     },
   })
 
@@ -522,20 +404,38 @@ function RouteComponent() {
     control: form.control,
   })
 
+  const template = useTemplateLoader({
+    form,
+    searchParams,
+    metadata: MetadataFormTensorflow,
+    dataProcessor,
+    onSuccess: (data) => {
+      if (data.envs.length > 0) setEnvOpen(true)
+      if (data.nodeSelector.enable || data.alertEnabled) setOtherOpen(true)
+    },
+  })
+
   useAgentFormCapability({
     capability: agentFormCapabilities.tensorflowJob,
     fields: agentFields,
     form,
+    submission: { status, error },
+    submitAdapter: searchParams.fromJob
+      ? {
+          sourceJob: searchParams.fromJob,
+          loadId: template.requestId,
+          status: template.status,
+          isReady: template.isReady,
+          baseline: template.baseline,
+          retry: template.retry,
+          validate: (values) => validateJobSubmit(values),
+          submit: (values, confirmation) => onSubmit(values, confirmation),
+        }
+      : undefined,
   })
 
   // 2. Define a submit handler.
-  const onSubmit = (values: FormSchema) => {
-    // Do something with the form values.
-    // ✅ This will be type-safe and validated.
-    if (isPending) {
-      toast.info('请勿重复提交')
-      return
-    }
+  const validateJobSubmit = (values: FormSchema) => {
     if (
       values.ps.resource.network.enabled !== values.worker.resource.network.enabled ||
       (values.ps.resource.network.enabled &&
@@ -549,9 +449,19 @@ function RouteComponent() {
         type: 'manual',
         message: 'RDMA 资源配置必须在所有角色中保持一致',
       })
+      return false
+    }
+    return true
+  }
+
+  const onSubmit = (values: FormSchema, confirmation?: ConfirmJobSubmission) => {
+    if (!template.isReady()) return
+    if (isPending) {
+      toast.info('请勿重复提交')
       return
     }
-    createTask(values)
+    if (!validateJobSubmit(values)) return
+    return jobSubmission.manageJobSubmission(() => createTask({ values, confirmation }))
   }
 
   return (
@@ -562,10 +472,13 @@ function RouteComponent() {
       />
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit((values) => {
+            void onSubmit(values)?.catch(() => undefined)
+          })}
           className="grid flex-1 items-start gap-4 md:gap-x-6 lg:col-span-3 lg:grid-cols-3"
         >
           <PageTitle
+            wrapActions
             title="TensorFlow PS 作业"
             description="创建基于 Tensorflow 框架的分布式训练任务"
             className="lg:col-span-3"
@@ -582,7 +495,7 @@ function RouteComponent() {
                   capabilityId: agentFormCapabilities.tensorflowJob.id,
                 }}
               />
-              <FormImportButton
+              <FormConfigMenu
                 metadata={MetadataFormTensorflow}
                 dataProcessor={dataProcessor}
                 form={form}
@@ -595,13 +508,12 @@ function RouteComponent() {
                   }
                 }}
               />
-              <FormExportButton metadata={MetadataFormTensorflow} form={form} />
               <PublishConfigForm
                 config={MetadataFormTensorflow}
                 configform={form}
                 fromTemplate={searchParams.fromTemplate}
               />
-              <JobSubmitButton isLoading={isPending} />
+              <JobSubmitButton isLoading={isPending} disabled={template.status !== 'ready'} />
             </div>
           </PageTitle>
 
@@ -909,25 +821,7 @@ function RouteComponent() {
                 </div>
               </CardContent>
             </Card>
-            <TemplateInfo
-              form={form}
-              metadata={MetadataFormTensorflow}
-              searchParams={searchParams}
-              uiStateUpdaters={[
-                {
-                  condition: (data) => data.envs.length > 0,
-                  setter: setEnvOpen,
-                  value: true,
-                },
-                {
-                  condition: (data) => data.nodeSelector.enable || data.alertEnabled,
-                  setter: setOtherOpen,
-                  value: true,
-                },
-              ]}
-              dataProcessor={dataProcessor}
-              defaultMarkdown={markdown}
-            />
+            <TemplateInfo template={template} defaultMarkdown={markdown} />
           </div>
           <div className="flex flex-col gap-6">
             <VolumeMountsCard form={form} />

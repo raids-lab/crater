@@ -32,7 +32,7 @@ func TestReclaimParentCannotTraverseSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if parent, err := openReclaimParent(root, "incoming/Models/linked"); err == nil {
+	if parent, err := openStorageRootNoSymlinks(root, "incoming/Models/linked"); err == nil {
 		parent.Close()
 		t.Fatal("reclaim must refuse a symlinked parent directory")
 	}

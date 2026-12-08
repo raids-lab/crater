@@ -1,6 +1,6 @@
 import {
   CheckIcon,
-  HistoryIcon,
+  CopyIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -29,9 +29,15 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 
+import { PaginationNav } from '@/components/query-table/pagination'
+
 import type { AgentConversation } from '@/services/api/agent'
 
+import { useClampPageIndex } from '@/hooks/use-remote-table-state'
+
 import { cn } from '@/lib/utils'
+
+const historyPageSize = 10
 
 type ConversationSidebarProps = {
   conversations: AgentConversation[]
@@ -41,6 +47,7 @@ type ConversationSidebarProps = {
   onSelect: (conversation: AgentConversation) => void
   onRename: (conversationID: string, title: string) => void
   onDelete: (conversationID: string) => void
+  onCopyID: (conversationID: string) => void
 }
 
 export function ConversationSidebar({
@@ -51,16 +58,21 @@ export function ConversationSidebar({
   onSelect,
   onRename,
   onDelete,
+  onCopyID,
 }: ConversationSidebarProps) {
   const { t } = useTranslation()
   const [editingID, setEditingID] = useState<string>()
   const [editingTitle, setEditingTitle] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<AgentConversation>()
   const [menuOpenID, setMenuOpenID] = useState<string>()
+  const [pageIndex, setPageIndex] = useState(0)
+  useClampPageIndex(pageIndex, historyPageSize, conversations.length, setPageIndex)
+  const offset = pageIndex * historyPageSize
+  const untitled = t('craterAgent.untitledConversation')
 
   const beginRename = (conversation: AgentConversation) => {
     setEditingID(conversation.id)
-    setEditingTitle(conversation.title || t('craterAgent.newConversation'))
+    setEditingTitle(conversation.title)
   }
 
   const cancelRename = () => {
@@ -77,28 +89,31 @@ export function ConversationSidebar({
   }
 
   return (
-    <aside className="bg-muted/25 flex h-full w-52 shrink-0 flex-col border-r">
-      <div className="flex h-12 items-center justify-between gap-2 border-b px-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-          <HistoryIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="truncate">{t('craterAgent.history')}</span>
-        </div>
+    <aside className="bg-muted/45 flex h-full w-full shrink-0 flex-col border-r">
+      <div className="flex h-11 items-center justify-between gap-1.5 px-2.5">
+        <span className="text-muted-foreground min-w-0 truncate text-xs font-medium">
+          {t('craterAgent.history')}
+        </span>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0"
+          className="text-muted-foreground size-7 shrink-0"
           disabled={busy}
           aria-label={t('craterAgent.newConversation')}
-          onClick={onCreate}
+          title={t('craterAgent.newConversation')}
+          onClick={() => {
+            setPageIndex(0)
+            onCreate()
+          }}
         >
           <PlusIcon className="size-4" />
         </Button>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="w-full min-w-0 space-y-1 p-2">
+      <div key={pageIndex} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="w-full min-w-0 space-y-0.5 px-2 pb-2">
           {!conversations.some((conversation) => conversation.id === activeConversationID) && (
-            <div className="bg-accent text-accent-foreground truncate rounded-lg px-2 py-2.5 text-xs">
+            <div className="bg-accent text-accent-foreground truncate rounded-md px-2 py-2 text-xs font-medium">
               {t('craterAgent.newConversation')}
             </div>
           )}
@@ -107,7 +122,7 @@ export function ConversationSidebar({
               {t('craterAgent.emptyHistory')}
             </p>
           )}
-          {conversations.map((conversation) =>
+          {conversations.slice(offset, offset + historyPageSize).map((conversation) =>
             editingID === conversation.id ? (
               <form
                 key={conversation.id}
@@ -152,20 +167,21 @@ export function ConversationSidebar({
               <div
                 key={conversation.id}
                 className={cn(
-                  'group relative flex items-center rounded-lg transition-colors',
+                  'group relative flex items-center rounded-md transition-colors',
                   conversation.id === activeConversationID
-                    ? 'bg-accent text-accent-foreground'
-                    : 'hover:bg-accent/60'
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/70 hover:text-accent-foreground'
                 )}
               >
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate py-2.5 pr-10 pl-2 text-left text-xs"
+                  className="focus-visible:ring-ring min-w-0 flex-1 truncate rounded-md py-2 pr-8 pl-2 text-left text-xs focus-visible:ring-2 focus-visible:ring-inset"
                   disabled={busy}
-                  title={conversation.title || t('craterAgent.newConversation')}
+                  aria-current={conversation.id === activeConversationID ? 'true' : undefined}
+                  title={conversation.title || untitled}
                   onClick={() => onSelect(conversation)}
                 >
-                  {conversation.title || t('craterAgent.newConversation')}
+                  {conversation.title || untitled}
                 </button>
                 <DropdownMenu
                   open={menuOpenID === conversation.id}
@@ -179,7 +195,7 @@ export function ConversationSidebar({
                       variant="ghost"
                       size="icon"
                       className={cn(
-                        'bg-accent pointer-events-none absolute right-1 z-20 size-7 shrink-0 opacity-0',
+                        'bg-accent pointer-events-none absolute right-0.5 z-20 size-6 shrink-0 opacity-0',
                         'transition-opacity group-hover:pointer-events-auto group-hover:opacity-100',
                         'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
                         'focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2',
@@ -197,6 +213,10 @@ export function ConversationSidebar({
                       <PencilIcon />
                       {t('common.rename')}
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onCopyID(conversation.id)}>
+                      <CopyIcon />
+                      {t('craterAgent.copyConversationID')}
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       variant="destructive"
                       onSelect={() => setDeleteTarget(conversation)}
@@ -211,6 +231,17 @@ export function ConversationSidebar({
           )}
         </div>
       </div>
+      {conversations.length > historyPageSize && (
+        <div className="border-t p-1">
+          <PaginationNav
+            compact
+            disabled={busy}
+            currentPage={pageIndex + 1}
+            totalPages={Math.ceil(conversations.length / historyPageSize)}
+            onPageChange={(page) => setPageIndex(page - 1)}
+          />
+        </div>
+      )}
       <AlertDialog
         open={deleteTarget !== undefined}
         onOpenChange={(dialogOpen) => {
@@ -222,7 +253,7 @@ export function ConversationSidebar({
             <AlertDialogTitle>{t('craterAgent.deleteConversationTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {t('craterAgent.deleteConversationDescription', {
-                title: deleteTarget?.title || t('craterAgent.newConversation'),
+                title: deleteTarget?.title || untitled,
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>

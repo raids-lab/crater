@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode/utf16"
 
@@ -31,13 +32,16 @@ var validAgentActions = map[string]struct{}{
 }
 
 var validAgentFieldTypes = map[string]struct{}{
-	"string":             {},
-	"number":             {},
-	"boolean":            {},
-	"string-array":       {},
-	"option-array":       {},
-	"volume-mount-array": {},
-	"forward-array":      {},
+	"string":                   {},
+	"number":                   {},
+	"boolean":                  {},
+	"string-array":             {},
+	"option-array":             {},
+	"volume-mount-array":       {},
+	"forward-array":            {},
+	"env-array":                {},
+	"script":                   {},
+	"tensorboard-source-array": {},
 }
 
 type AgentPageContext struct {
@@ -60,18 +64,22 @@ type AgentResourceContext struct {
 }
 
 type AgentFormContext struct {
-	InstanceID    string                        `json:"instanceId"`
-	CapabilityID  string                        `json:"capabilityId"`
-	SchemaVersion uint                          `json:"schemaVersion"`
-	Title         string                        `json:"title"`
-	Fields        []AgentFormFieldDescriptor    `json:"fields"`
-	CurrentValues map[string]json.RawMessage    `json:"currentValues"`
-	Options       map[string]AgentFormOptionSet `json:"options,omitempty"`
+	InstanceID        string                        `json:"instanceId"`
+	CapabilityID      string                        `json:"capabilityId"`
+	SchemaVersion     uint                          `json:"schemaVersion"`
+	Title             string                        `json:"title"`
+	Fields            []AgentFormFieldDescriptor    `json:"fields"`
+	CurrentValues     map[string]json.RawMessage    `json:"currentValues"`
+	DefaultValuePaths []string                      `json:"defaultValuePaths,omitempty"`
+	Options           map[string]AgentFormOptionSet `json:"options,omitempty"`
+	Feedback          *AgentFormFeedback            `json:"feedback,omitempty"`
 }
 
 type AgentFormOptionSet struct {
-	Items []AgentFormOption `json:"items"`
-	Total int               `json:"total"`
+	Items   []AgentFormOption `json:"items"`
+	Total   int               `json:"total"`
+	HasMore bool              `json:"hasMore,omitempty"`
+	Status  string            `json:"status,omitempty"`
 }
 
 type AgentFormOption struct {
@@ -81,10 +89,23 @@ type AgentFormOption struct {
 }
 
 type AgentFormFieldDescriptor struct {
-	Path        string `json:"path"`
-	Label       string `json:"label"`
-	ValueType   string `json:"valueType"`
-	Description string `json:"description,omitempty"`
+	Path         string                     `json:"path"`
+	Label        string                     `json:"label"`
+	ValueType    string                     `json:"valueType"`
+	Description  string                     `json:"description,omitempty"`
+	UsageGuide   string                     `json:"usageGuide,omitempty"`
+	Examples     []string                   `json:"examples,omitempty"`
+	Constraints  *AgentFormFieldConstraints `json:"constraints,omitempty"`
+	Dependencies string                     `json:"dependencies,omitempty"`
+}
+
+// AgentFormFieldConstraints describes the page's field validation for guidance.
+type AgentFormFieldConstraints struct {
+	Minimum *float64 `json:"minimum,omitempty"`
+	Maximum *float64 `json:"maximum,omitempty"`
+	Integer bool     `json:"integer,omitempty"`
+	Unit    string   `json:"unit,omitempty"`
+	Format  string   `json:"format,omitempty"`
 }
 
 func ValidateAgentPageContext(context *AgentPageContext, identity AgentIdentity) error {
@@ -112,13 +133,25 @@ func ValidateAgentPageContext(context *AgentPageContext, identity AgentIdentity)
 	if context.Action == "diagnose-job" && context.Resource == nil {
 		return bizerr.BadRequest.ParameterError.New("Agent diagnostic resource is required")
 	}
-	if context.Form != nil {
-		if err := validateAgentFormContext(context.Form); err != nil {
-			return err
-		}
+	if err := validateAgentPageForm(context.Form, context.Route); err != nil {
+		return err
 	}
 	if context.Resource != nil {
 		return validateAgentResourceContext(context.Resource)
+	}
+	return nil
+}
+
+func validateAgentPageForm(form *AgentFormContext, route string) error {
+	if form == nil {
+		return nil
+	}
+	if err := validateAgentFormContext(form); err != nil {
+		return err
+	}
+	capability, known := agentFormCapabilities[form.CapabilityID]
+	if !known || form.SchemaVersion != 1 || !capability.matches(route) {
+		return bizerr.BadRequest.ParameterError.New("Agent form is not registered for this page")
 	}
 	return nil
 }
@@ -157,11 +190,68 @@ func validateAgentFormContext(form *AgentFormContext) error {
 			return bizerr.BadRequest.ParameterError.New("Agent form field is duplicated")
 		}
 		paths[field.Path] = struct{}{}
+		if field.ValueType == "env-array" || field.ValueType == "script" {
+			delete(form.CurrentValues, field.Path)
+		}
 	}
 	if err := validateAgentCurrentValues(form.CurrentValues, paths); err != nil {
 		return err
 	}
-	return validateAgentFormOptions(form.Options, paths)
+	omitSensitiveApprovalReason(form)
+	if err := validateAgentFormOptions(form.Options, paths); err != nil {
+		return err
+	}
+	omitUnsafeAgentImageReferences(form)
+	if err := validateAgentDefaultValuePaths(form); err != nil {
+		return err
+	}
+	return validateAgentFormFeedback(form.Feedback, paths)
+}
+
+func omitUnsafeAgentImageReferences(form *AgentFormContext) {
+	for i := range form.Fields {
+		path := form.Fields[i].Path
+		if !strings.HasSuffix(path, ".image.imageLink") {
+			continue
+		}
+		if raw, exists := form.CurrentValues[path]; exists {
+			var ref string
+			if json.Unmarshal(raw, &ref) != nil || AgentImageReference(ref) == "" {
+				delete(form.CurrentValues, path)
+			}
+		}
+		if set, exists := form.Options[path]; exists {
+			retained := set.Items[:0]
+			for _, option := range set.Items {
+				if AgentImageReference(option.Value) != "" {
+					retained = append(retained, option)
+				}
+			}
+			set.Total -= len(set.Items) - len(retained)
+			set.Items = retained
+			form.Options[path] = set
+		}
+	}
+}
+
+func validateAgentDefaultValuePaths(form *AgentFormContext) error {
+	if len(form.DefaultValuePaths) > agentMaximumContextFields {
+		return bizerr.BadRequest.ParameterError.New("Agent form default value paths are invalid")
+	}
+	seen := make(map[string]struct{}, len(form.DefaultValuePaths))
+	retained := form.DefaultValuePaths[:0]
+	for _, path := range form.DefaultValuePaths {
+		if _, duplicate := seen[path]; duplicate {
+			return bizerr.BadRequest.ParameterError.New("Agent form default value paths are invalid")
+		}
+		seen[path] = struct{}{}
+		// Current values may have been removed above, including sensitive text.
+		if _, present := form.CurrentValues[path]; present {
+			retained = append(retained, path)
+		}
+	}
+	form.DefaultValuePaths = retained
+	return nil
 }
 
 func validateAgentFormOptions(options map[string]AgentFormOptionSet, paths map[string]struct{}) error {
@@ -172,6 +262,9 @@ func validateAgentFormOptions(options map[string]AgentFormOptionSet, paths map[s
 	for path, set := range options {
 		if _, allowed := paths[path]; !allowed || len(set.Items) > agentMaximumOptionsPerField || set.Total < len(set.Items) {
 			return bizerr.BadRequest.ParameterError.New("Agent form options are invalid")
+		}
+		if set.Status != "" && ((set.Status != "loading" && set.Status != "error") || set.Total != 0 || set.HasMore) {
+			return bizerr.BadRequest.ParameterError.New("Agent form option status is invalid")
 		}
 		seen := make(map[string]struct{}, len(set.Items))
 		for _, option := range set.Items {
@@ -211,7 +304,26 @@ func validAgentFormField(field *AgentFormFieldDescriptor) bool {
 	_, validType := validAgentFieldTypes[field.ValueType]
 	return field.Path != "" && len(field.Path) <= 128 && field.Label != "" &&
 		agentTextLength(field.Label) <= agentMaximumContextText &&
-		agentTextLength(field.Description) <= agentMaximumContextText && validType
+		agentTextLength(field.Description) <= agentMaximumContextText && validType &&
+		validAgentFieldGuidance(field)
+}
+
+func validAgentFieldGuidance(field *AgentFormFieldDescriptor) bool {
+	const maximumExamples, maximumExampleLength, maximumUnitLength = 4, 128, 64
+	if agentTextLength(field.UsageGuide) > agentMaximumContextText ||
+		agentTextLength(field.Dependencies) > agentMaximumContextText || len(field.Examples) > maximumExamples {
+		return false
+	}
+	for _, example := range field.Examples {
+		if agentTextLength(example) > maximumExampleLength {
+			return false
+		}
+	}
+	rules := field.Constraints
+	return rules == nil ||
+		(agentTextLength(rules.Unit) <= maximumUnitLength &&
+			agentTextLength(rules.Format) <= agentMaximumContextText &&
+			(rules.Minimum == nil || rules.Maximum == nil || *rules.Minimum <= *rules.Maximum))
 }
 
 // Match JavaScript string.length and Zod limits; payload budgets remain bytes.
@@ -236,4 +348,20 @@ func validateAgentCurrentValues(
 		}
 	}
 	return nil
+}
+
+var agentCredentialMarker = regexp.MustCompile(
+	`(?i)(sk-[a-z0-9_-]{10,}|(?:gh[pousr]|github_pat|hf)_[a-z0-9_]{10,}|eyJ[a-z0-9_-]{10,}\.[a-z0-9_-]+\.[a-z0-9_-]+|` +
+		`(?:password|secret|token|api[ _-]?key|access[ _-]?key|authorization|密码|密钥|凭据|令牌)\s*[:=：]|bearer\s+[a-z0-9_-]{10,})`,
+)
+
+func omitSensitiveApprovalReason(form *AgentFormContext) {
+	if form.CapabilityID != "approval.job-request" && form.CapabilityID != "approval.order-edit" {
+		return
+	}
+	var reason string
+	if raw, present := form.CurrentValues["reason"]; present &&
+		(json.Unmarshal(raw, &reason) != nil || agentCredentialMarker.MatchString(reason)) {
+		delete(form.CurrentValues, "reason")
+	}
 }

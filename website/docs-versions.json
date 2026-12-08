@@ -1,0 +1,27 @@
+{
+  "defaultVersion": "v1.4.5",
+  "versions": [
+    {
+      "id": "v1.4.5",
+      "ref": "v1.4.5",
+      "commit": "a9b8b6a6759b2325ed22b724b98c4278cfd6b7a9",
+      "docsRef": "v1.4.5",
+      "docsCommit": "a9b8b6a6759b2325ed22b724b98c4278cfd6b7a9",
+      "chartVersion": "1.4.5",
+      "appVersion": "1.4.5"
+    },
+    {
+      "id": "v1.4.4",
+      "ref": "v1.4.4",
+      "commit": "ce2950c7e62507b4fb69741da84b5ae76f858b32",
+      "docsRef": "v1.4.4",
+      "docsCommit": "ce2950c7e62507b4fb69741da84b5ae76f858b32",
+      "chartVersion": "1.4.4",
+      "appVersion": "1.4.4"
+    },
+    {
+      "id": "latest",
+      "ref": "main"
+    }
+  ]
+}

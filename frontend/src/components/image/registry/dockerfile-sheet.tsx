@@ -32,8 +32,7 @@ import {
 import { Input } from '@/components/ui/input'
 
 import LoadableButton from '@/components/button/loadable-button'
-import FormExportButton from '@/components/form/form-export-button'
-import FormImportButton from '@/components/form/form-import-button'
+import { FormExportButton, FormImportButton } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
 import { MetadataFormDockerfile } from '@/components/form/types'
