@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Select,
@@ -28,8 +29,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import { ContainerInfo, apiGetPodContainers } from '@/services/api/tool'
+import { ContainerInfo } from '@/services/api/tool'
+import { getApiErrorData } from '@/services/client'
+import { type PodNamespacedName, type PodQueryScope } from '@/services/query/pod'
 
+import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useNamespacedState from '@/hooks/use-namespaced-state'
 
 import { shortenImageName, shortestImageName } from '@/utils/formatter'
@@ -41,11 +45,9 @@ import ResourceBadges from '../badge/resource-badges'
 import TipBadge from '../badge/tip-badge'
 import { TimeDistance } from '../custom/time-distance'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
+import { usePodContainerSelection } from './use-pod-container-selection'
 
-export interface PodNamespacedName {
-  namespace: string
-  name: string
-}
+export type { PodNamespacedName } from '@/services/query/pod'
 
 export type NamespacedName = PodNamespacedName | undefined
 
@@ -72,7 +74,7 @@ export function ContainerSelect({
 }) {
   return (
     <Select
-      defaultValue={currentContainer.name}
+      value={currentContainer.name}
       onValueChange={(name) => {
         const container = containers.find((container) => container.name === name)
         if (container) {
@@ -228,74 +230,134 @@ export const TableCellForm = ({
   )
 }
 
-function Content({
+export function PodContainerLoadState({
+  className,
+  error,
+  isFetching,
+  waiting = true,
+  onRefresh,
+}: {
+  className?: string
+  error: Error | null
+  isFetching: boolean
+  waiting?: boolean
+  onRefresh?: () => void
+}) {
+  const { t } = useTranslation()
+  const errorMessage = getApiErrorData(error)?.msg
+  return (
+    <div className={cn('flex w-full flex-col items-center justify-center gap-3', className)}>
+      {error ? (
+        <p role="alert" className="text-muted-foreground text-sm">
+          {t('jobs.logs.containerLoadError')}
+          {errorMessage && <span className="block">{errorMessage}</span>}
+        </p>
+      ) : isFetching || waiting ? (
+        <LoadingCircleIcon />
+      ) : (
+        <p role="status" className="text-muted-foreground text-sm">
+          {t('jobs.logs.empty')}
+        </p>
+      )}
+      {onRefresh && (
+        <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={onRefresh}>
+          {t(error ? 'dataList.retry' : 'jobs.logs.refreshContainers')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export interface PodContainerActionProps {
+  namespacedName: PodNamespacedName
+  selectedContainer: ContainerInfo
+  terminal: boolean
+  containerError: Error | null
+  account: PodQueryScope
+}
+
+export function PodContainerPanel({
   namespacedName,
   ActionComponent,
+  type = 'log',
+  terminal = false,
+  children,
+  appendInfos,
+  className,
+  infoClassName,
 }: {
   namespacedName?: PodNamespacedName
-  ActionComponent: React.ComponentType<{
-    namespacedName: PodNamespacedName
-    selectedContainer: ContainerInfo
-  }>
+  ActionComponent: React.ComponentType<PodContainerActionProps>
+  type?: 'shell' | 'log'
+  terminal?: boolean
+  children?: React.ReactNode
+  appendInfos?: React.ComponentProps<typeof TableCellForm>['appendInfos']
+  className: string
+  infoClassName: string
 }) {
+  const { t } = useTranslation()
+  const account = useAccountListScope()
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
+  const watchStartup = type === 'log' && !terminal
+  const { containers, selectedContainer, setSelectedContainer, error, isFetching, refetch } =
+    usePodContainerSelection(namespace, podName, {
+      watchStartup,
+      allowInitFallback: type === 'log',
+      account,
+    })
 
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  if (!namespacedName || !containers || !selectedContainer) {
+    return (
+      <PodContainerLoadState
+        className={className}
+        error={error}
+        isFetching={isFetching}
+        waiting={watchStartup}
+        onRefresh={namespace && podName ? () => void refetch() : undefined}
+      />
+    )
+  }
 
   return (
-    <>
-      {!containers || !selectedContainer ? (
-        <div className="flex h-[calc(100vh_-190px)] w-full items-center justify-center">
-          <LoadingCircleIcon />
-        </div>
-      ) : (
-        <div className="grid h-[calc(100vh_-190px)] w-full min-w-0 gap-6 md:grid-cols-3 xl:grid-cols-4">
-          {namespacedName && selectedContainer && (
-            <ActionComponent
-              namespacedName={namespacedName}
-              selectedContainer={selectedContainer}
-            />
+    <div className={cn('grid w-full min-w-0 gap-6 md:grid-cols-3 xl:grid-cols-4', className)}>
+      <ActionComponent
+        namespacedName={namespacedName}
+        selectedContainer={selectedContainer}
+        terminal={terminal}
+        containerError={error}
+        account={account}
+      />
+      <div className="space-y-4">
+        {(containers.length > 1 || !children) && (
+          <ContainerSelect
+            currentContainer={selectedContainer}
+            setCurrentContainer={setSelectedContainer}
+            containers={containers}
+          />
+        )}
+        {children}
+        <fieldset
+          className={cn(
+            'border-input hidden max-h-full gap-6 overflow-y-auto rounded-lg border p-4 shadow-xs md:grid',
+            infoClassName
           )}
-          <div className="space-y-4">
-            <ContainerSelect
-              currentContainer={selectedContainer}
-              setCurrentContainer={setSelectedContainer}
-              containers={containers}
-            />
-            <fieldset className="border-input hidden h-[calc(100vh_-264px)] max-h-full gap-6 overflow-y-auto rounded-lg border p-4 shadow-xs md:grid">
-              <legend className="-ml-1 px-2 text-sm font-medium">
-                {selectedContainer.isInitContainer ? '初始化容器' : '容器信息'}
-              </legend>
-              <TableCellForm
-                namespace={namespace}
-                podName={podName}
-                selectedContainer={selectedContainer}
-              />
-            </fieldset>
-          </div>
-        </div>
-      )}
-    </>
+        >
+          <legend className="-ml-1 px-2 text-sm font-medium">
+            {t(
+              selectedContainer.isInitContainer
+                ? 'jobs.logs.initContainer'
+                : 'jobs.logs.containerInfo'
+            )}
+          </legend>
+          <TableCellForm
+            namespace={namespace}
+            podName={podName}
+            selectedContainer={selectedContainer}
+            appendInfos={appendInfos}
+          />
+        </fieldset>
+      </div>
+    </div>
   )
 }
 
@@ -305,12 +367,11 @@ export function PodContainerDialog({
   setNamespacedName,
   ActionComponent,
   type,
+  terminal = false,
 }: PodContainerDialogProps & {
-  ActionComponent: React.ComponentType<{
-    namespacedName: PodNamespacedName
-    selectedContainer: ContainerInfo
-  }>
+  ActionComponent: React.ComponentType<PodContainerActionProps>
   type: 'shell' | 'log'
+  terminal?: boolean
 }) {
   const [isOpen, setIsOpen] = useNamespacedState(namespacedName, setNamespacedName)
 
@@ -325,13 +386,6 @@ export function PodContainerDialog({
             e.preventDefault()
           }
         }}
-        // onPointerDownOutside={(e) => {
-        //   // 当类型为 shell 时，阻止点击外部关闭对话框
-        //   if (type === "shell") {
-        //     toast.warning("请使用右上角关闭按钮，手动关闭终端");
-        //     e.preventDefault();
-        //   }
-        // }}
       >
         <DialogHeader>
           <DialogTitle className="flex flex-row items-center gap-1.5 font-semibold">
@@ -339,7 +393,14 @@ export function PodContainerDialog({
             <TipBadge title={type} className="uppercase" />
           </DialogTitle>
         </DialogHeader>
-        <Content namespacedName={namespacedName} ActionComponent={ActionComponent} />
+        <PodContainerPanel
+          namespacedName={namespacedName}
+          ActionComponent={ActionComponent}
+          type={type}
+          terminal={terminal}
+          className="h-[calc(100vh_-190px)]"
+          infoClassName="h-[calc(100vh_-264px)]"
+        />
       </DialogContent>
     </Dialog>
   )

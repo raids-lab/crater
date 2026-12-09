@@ -2,150 +2,153 @@ package tool
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
-	"fmt"
+	"errors"
 	"io"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/rest"
+	"k8s.io/klog/v2"
 
-	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
-	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/internal/service"
 )
 
-// 实现流式日志函数
-func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
-	var req PodContainerLogURIReq
-	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
+type podContainerLogQuery struct {
+	TailLines  *int64 `form:"tailLines" binding:"omitempty,min=0"`
+	Timestamps bool   `form:"timestamps"`
+	Follow     bool   `form:"follow"`
+	Previous   bool   `form:"previous"`
+}
+
+func (mgr *APIServerMgr) preparePodLog(c *gin.Context, stream bool) (*rest.Request, error) {
+	var uri podContainerURI
+	if err := c.ShouldBindUri(&uri); err != nil {
+		return nil, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide a namespace, Pod and container")
 	}
-
-	var param PodContainerLogQueryReq
-	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
+	var params podContainerLogQuery
+	if err := c.ShouldBindQuery(&params); err != nil {
+		return nil, bizerr.BadRequest.ParameterError.Wrap(err, "Provide valid log options and a nonnegative tailLines count")
 	}
-
-	token := util.GetToken(c)
-	if token.RolePlatform != model.RoleAdmin && !strings.Contains(req.PodName, token.Username) {
-		resputil.Error(c, "user not allowed to visit pod log", resputil.UserNotAllowed)
-		return
-	}
-
-	actualPodName := req.PodName
-
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
-	}
-
-	// 设置流式响应头
-	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Transfer-Encoding", "chunked")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-
-	// 创建日志请求，强制设置Follow为true
-	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
-		Container:  req.ContainerName,
-		Follow:     true, // 强制为true
-		Timestamps: param.Timestamps,
-		TailLines:  param.TailLines,
-	})
-
-	// 使用流式方式获取日志
-	stream, err := logReq.Stream(c)
+	pod, err := mgr.readPodForLogs(c, uri.Namespace, uri.PodName)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log stream: %v", err), resputil.NotSpecified)
+		return nil, err
+	}
+	if !podHasContainer(pod, uri.ContainerName) {
+		return nil, bizerr.BadRequest.ParameterError.New("Select a container in this Pod")
+	}
+	options := v1.PodLogOptions{
+		Container: uri.ContainerName, Follow: stream || params.Follow,
+		Timestamps: params.Timestamps, TailLines: params.TailLines, Previous: params.Previous,
+	}
+	return mgr.kubeClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &options), nil
+}
+
+func podLogError(err error) error {
+	if apierrors.IsBadRequest(err) {
+		// The Pod, container name and log options were validated before the kubelet request.
+		return bizerr.Conflict.ResourceStatusError.Wrap(err, "Logs are unavailable for the current container state. Refresh to retry")
+	}
+	return service.PodReadError(err)
+}
+
+// StreamPodContainerLog godoc
+//
+//	@Summary		Follow the logs of an authorized Pod container
+//	@Tags			Pod
+//	@Produce		application/octet-stream
+//	@Security		Bearer
+//	@Param			namespace	path		string	true	"Pod namespace"
+//	@Param			name		path		string	true	"Pod name, or a legacy Job name with one Pod"
+//	@Param			container	path		string	true	"Container name"
+//	@Param			tailLines	query		int		false	"Number of trailing log lines"
+//	@Param			timestamps	query		bool	false	"Include timestamps"
+//	@Param			previous	query		bool	false	"Read the previous container instance"
+//	@Success		200			{string}	string	"Base64 frames separated by newlines"
+//	@Failure		400,403,404,409,429,500,503,504	{object}	resputil.Response[any]
+//	@Router			/v1/namespaces/{namespace}/pods/{name}/containers/{container}/log/stream [get]
+func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
+	request, err := mgr.preparePodLog(c, true)
+	if err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	defer stream.Close()
-
-	// 设置连接关闭检测
 	ctx := c.Request.Context()
-	go func() {
-		<-ctx.Done()
-		stream.Close()
-	}()
-
-	// 读取并发送日志
-	reader := bufio.NewReader(stream)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			if err != io.EOF {
-				// 发送错误信息（可选）
-				fmt.Fprintf(c.Writer, "ERROR: %v\n", err)
-			}
-			break
-		}
-
-		// 将日志行编码为base64并添加换行符，方便前端解析
-		encoded := base64.StdEncoding.EncodeToString(line)
-		_, _ = c.Writer.WriteString(encoded + "\n")
-		c.Writer.Flush()
+	stream, err := request.Stream(ctx)
+	if err != nil {
+		resputil.HandleError(c, podLogError(err))
+		return
 	}
+	defer func() { _ = stream.Close() }()
+
+	c.Header("Content-Type", "application/octet-stream")
+	c.Header("Cache-Control", "no-cache")
+	if err := writeLogFrames(ctx, stream, c.Writer); err != nil && ctx.Err() == nil {
+		if !c.Writer.Written() {
+			c.Writer.Header().Del("Content-Type")
+			resputil.HandleError(c, podLogError(err))
+			return
+		}
+		klog.ErrorS(err, "Pod log stream ended before completion")
+	}
+}
+
+func writeLogFrames(ctx context.Context, stream io.Reader, writer interface {
+	io.StringWriter
+	Flush()
+}) error {
+	reader := bufio.NewReader(stream)
+	for ctx.Err() == nil {
+		line, readErr := reader.ReadBytes('\n')
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(line) > 0 {
+			if _, err := writer.WriteString(base64.StdEncoding.EncodeToString(line) + "\n"); err != nil {
+				return err
+			}
+			writer.Flush()
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+	return ctx.Err()
 }
 
 // GetPodContainerLog godoc
 //
-//	@Summary		获取Pod容器日志
-//	@Description	获取Pod容器日志
+//	@Summary		Get the logs of an authorized Pod container
 //	@Tags			Pod
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			namespace	path		string					true	"命名空间"
-//	@Param			name		path		string					true	"Pod名称"
-//	@Param			container	path		string					true	"容器名称"
-//	@Param			page		query		int						true	"页码"
-//	@Param			size		query		int						true	"每页数量"
-//	@Success		200			{object}	resputil.Response[any]	"Pod容器日志"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			namespace	path		string	true	"Pod namespace"
+//	@Param			name		path		string	true	"Pod name, or a legacy Job name with one Pod"
+//	@Param			container	path		string	true	"Container name"
+//	@Param			tailLines	query		int		false	"Number of trailing log lines"
+//	@Param			timestamps	query		bool	false	"Include timestamps"
+//	@Param			follow		query		bool	false	"Follow logs"
+//	@Param			previous	query		bool	false	"Read the previous container instance"
+//	@Success		200			{object}	resputil.Response[string]	"Base64-encoded log content"
+//	@Failure		400,403,404,409,429,500,503,504	{object}	resputil.Response[any]
 //	@Router			/v1/namespaces/{namespace}/pods/{name}/containers/{container}/log [get]
 func (mgr *APIServerMgr) GetPodContainerLog(c *gin.Context) {
-	// Implementation for fetching and returning the pod container log
-	var req PodContainerLogURIReq
-	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-	var param PodContainerLogQueryReq
-	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
-		return
-	}
-
-	actualPodName := req.PodName
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
-	}
-
-	// 获取指定 Pod 的日志请求
-	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
-		Container:  req.ContainerName,
-		Follow:     param.Follow,
-		TailLines:  param.TailLines,
-		Timestamps: param.Timestamps,
-		Previous:   param.Previous,
-	})
-
-	// 获取日志内容
-	logData, err := logReq.DoRaw(c)
+	request, err := mgr.preparePodLog(c, false)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log: %v", err), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
-
-	resputil.Success(c, logData)
+	data, err := request.DoRaw(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, podLogError(err))
+		return
+	}
+	resputil.Success(c, data)
 }

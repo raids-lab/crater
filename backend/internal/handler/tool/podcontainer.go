@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
@@ -712,108 +712,67 @@ type (
 	PodContainersResp struct {
 		Containers []ContainerStatus `json:"containers"`
 	}
+
+	podContainerURI struct {
+		PodContainerReq
+		ContainerName string `uri:"container" binding:"required"`
+	}
 )
 
 // GetPodContainers godoc
 //
-//	@Summary		获取Pod的容器列表
-//	@Description	获取Pod的容器列表
+//	@Summary		List observed containers in an authorized Pod
 //	@Tags			Pod
-//	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			namespace	path		string					true	"命名空间"
-//	@Param			name		path		string					true	"Pod名称"
-//	@Success		200			{object}	resputil.Response[any]	"Pod容器列表"
-//	@Failure		400			{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500			{object}	resputil.Response[any]	"Other errors"
+//	@Param			namespace	path		string	true	"Pod namespace"
+//	@Param			name		path		string	true	"Pod name, or a legacy Job name with one Pod"
+//	@Success		200			{object}	resputil.Response[any]	"Observed containers"
+//	@Failure		400,403,404,429,500,503,504	{object}	resputil.Response[any]
 //	@Router			/v1/namespaces/{namespace}/pods/{name}/containers [get]
 func (mgr *APIServerMgr) GetPodContainers(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide a namespace and Pod"))
 		return
 	}
-
-	var pod v1.Pod
-	// 首先尝试作为Pod名称直接查询
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		// 如果失败,尝试作为Job名称查询
-		pods, listErr := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-			LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-		})
-		if listErr == nil && len(pods.Items) > 0 {
-			pod = pods.Items[0]
-		} else if strings.Contains(err.Error(), "unknown namespace") {
-			// try to get the pod from the kube client
-			if podPtr, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).Get(c, req.PodName, metav1.GetOptions{}); err != nil {
-				resputil.Error(c, err.Error(), resputil.NotSpecified)
-				return
-			} else {
-				pod = *podPtr
-			}
-		} else {
-			resputil.Error(c, err.Error(), resputil.NotSpecified)
-			return
-		}
+	pod, err := mgr.readPodForLogs(c, req.Namespace, req.PodName)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
 	}
-
-	// TODO(liyilong): Check if the user has permission to view the pod.
-
-	var resourceRequestMap = make(map[string]v1.ResourceList)
-	for i := range pod.Spec.InitContainers {
-		container := &pod.Spec.InitContainers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
-	}
-	for i := range pod.Spec.Containers {
-		container := &pod.Spec.Containers[i]
-		resourceRequestMap[container.Name] = container.Resources.Requests
-	}
-
-	containers := make([]ContainerStatus, len(pod.Spec.Containers)+len(pod.Spec.InitContainers))
-	for i := range pod.Status.InitContainerStatuses {
-		cs := &pod.Status.InitContainerStatuses[i]
-		containers[i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: true,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	for i := range pod.Status.ContainerStatuses {
-		cs := &pod.Status.ContainerStatuses[i]
-		containers[len(pod.Spec.InitContainers)+i] = ContainerStatus{
-			Name:            cs.Name,
-			Image:           cs.Image,
-			State:           cs.State,
-			Resources:       resourceRequestMap[cs.Name],
-			RestartCount:    cs.RestartCount,
-			IsInitContainer: false,
-			Node:            pod.Spec.NodeName,
-		}
-	}
-	resputil.Success(c, PodContainersResp{Containers: containers})
+	resputil.Success(c, PodContainersResp{Containers: podContainerStatuses(pod)})
 }
 
-type (
-	PodContainerLogURIReq struct {
-		// from uri
-		Namespace     string `uri:"namespace" binding:"required"`
-		PodName       string `uri:"name" binding:"required"`
-		ContainerName string `uri:"container" binding:"required"`
+func podContainerStatuses(pod *v1.Pod) []ContainerStatus {
+	containers := make([]ContainerStatus, 0, len(pod.Status.InitContainerStatuses)+len(pod.Status.ContainerStatuses))
+	for _, group := range []struct {
+		spec     []v1.Container
+		statuses []v1.ContainerStatus
+		init     bool
+	}{
+		{spec: pod.Spec.InitContainers, statuses: pod.Status.InitContainerStatuses, init: true},
+		{spec: pod.Spec.Containers, statuses: pod.Status.ContainerStatuses},
+	} {
+		requests := make(map[string]v1.ResourceList, len(group.spec))
+		for i := range group.spec {
+			spec := &group.spec[i]
+			requests[spec.Name] = spec.Resources.Requests
+		}
+		for i := range group.statuses {
+			status := &group.statuses[i]
+			if status.Name == "" {
+				continue
+			}
+			containers = append(containers, ContainerStatus{
+				Name: status.Name, Image: status.Image, State: status.State,
+				Resources: requests[status.Name], RestartCount: status.RestartCount,
+				IsInitContainer: group.init, Node: pod.Spec.NodeName,
+			})
+		}
 	}
-
-	PodContainerLogQueryReq struct {
-		// from query
-		TailLines  *int64 `form:"tailLines"`
-		Timestamps bool   `form:"timestamps"`
-		Follow     bool   `form:"follow"`
-		Previous   bool   `form:"previous"`
-	}
-)
+	return containers
+}
 
 // GetPodEvents godoc
 //

@@ -1137,39 +1137,36 @@ func (mgr *VolcanojobMgr) GetJobBillingDetail(c *gin.Context) {
 //	@Security		Bearer
 //	@Param			name	path		string					true	"Job Name"
 //	@Success		200		{object}	resputil.Response[any]	"Pod列表"
-//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
-//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Failure		400,404,409,429,500,503,504	{object}	resputil.Response[any]
 //	@Router			/v1/vcjobs/{name}/pods [get]
 func (mgr *VolcanojobMgr) GetJobPods(c *gin.Context) {
 	var req JobActionReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide a job name"))
 		return
 	}
 
 	token := util.GetToken(c)
-
-	// find from db
-	job, err := getJob(c.Request.Context(), req.JobName, &token)
-	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	job, err := vcjobservice.VisibleJobByName(c.Request.Context(), req.JobName, token).
+		Select(query.Job.Attributes).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "Job not found in the current scope"))
 		return
 	}
-
-	// every pod has label crater.raids.io/base-url: tf-liyilong-1314c
-	// get pods with label selector
-	vcjob := job.Attributes.Data()
-	var podList = &v1.PodList{}
-	if value, ok := vcjob.Labels[crclient.LabelKeyBaseURL]; !ok {
-		resputil.Error(c, "label not found", resputil.NotSpecified)
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Unable to look up the job"))
 		return
-	} else {
-		labels := client.MatchingLabels{crclient.LabelKeyBaseURL: value}
-		err = mgr.client.List(c, podList, client.InNamespace(vcjob.Namespace), labels)
-		if err != nil {
-			resputil.Error(c, err.Error(), resputil.NotSpecified)
-			return
-		}
+	}
+	vcjob := job.Attributes.Data()
+	if vcjob == nil || vcjob.Namespace == "" || vcjob.Labels[crclient.LabelKeyBaseURL] == "" {
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("This job has no Pod list available"))
+		return
+	}
+	podList := &v1.PodList{}
+	selector := client.MatchingLabels{crclient.LabelKeyBaseURL: vcjob.Labels[crclient.LabelKeyBaseURL]}
+	if err := mgr.client.List(c.Request.Context(), podList, client.InNamespace(vcjob.Namespace), selector); err != nil {
+		resputil.HandleError(c, service.PodReadError(err))
+		return
 	}
 
 	PodDetails := []PodDetail{}
@@ -1180,8 +1177,10 @@ func (mgr *VolcanojobMgr) GetJobPods(c *gin.Context) {
 		resources := utils.CalculateRequsetsByContainers(pod.Spec.Containers)
 
 		portStr := ""
-		for _, port := range pod.Spec.Containers[0].Ports {
-			portStr += fmt.Sprintf("%s:%d,", port.Name, port.ContainerPort)
+		if len(pod.Spec.Containers) > 0 {
+			for _, port := range pod.Spec.Containers[0].Ports {
+				portStr += fmt.Sprintf("%s:%d,", port.Name, port.ContainerPort)
+			}
 		}
 		if portStr != "" {
 			portStr = portStr[:len(portStr)-1]
