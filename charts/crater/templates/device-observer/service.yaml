@@ -1,0 +1,32 @@
+{{- if .Values.deviceObserver.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: crater-device-observer
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  selector:
+    app: crater-device-observer
+  ports:
+    - name: http
+      port: 9408
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crater-device-observer-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: crater-device-observer
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 9408
+{{- end }}

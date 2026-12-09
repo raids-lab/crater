@@ -2183,6 +2183,57 @@
                 }
             }
         },
+        "/v1/admin/devices": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "返回节点设备、健康证据与完整占用身份。可按节点过滤；未启用或采集不完整时通过 sources 和 stale 标明。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Device"
+                ],
+                "summary": "管理员获取加速卡占用与健康状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点名称；省略时返回所有观测节点",
+                        "name": "node",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/gpu-analysis": {
             "get": {
                 "security": [
@@ -8749,6 +8800,51 @@
                     },
                     "500": {
                         "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/devices": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "按真实设备 ID 汇总节点观测。普通用户仅可查看自己的作业详情，账户管理员可查看当前账户的作业详情；其他占用保留计数并隐藏身份。未启用或采集不完整时通过 sources 和 stale 标明。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Device"
+                ],
+                "summary": "获取加速卡占用与健康状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点名称；省略时返回所有观测节点",
+                        "name": "node",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -15428,6 +15524,446 @@
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_deviceview.Binding": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "containerId": {
+                    "type": "string"
+                },
+                "crater": {
+                    "type": "boolean"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "deviceIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "effectiveUID": {
+                    "type": "string"
+                },
+                "job": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Job"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "layer": {
+                    "type": "integer"
+                },
+                "loginUID": {
+                    "type": "string"
+                },
+                "loginUser": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "ownerEvidence": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                },
+                "pod": {
+                    "type": "string"
+                },
+                "podUID": {
+                    "type": "string"
+                },
+                "processName": {
+                    "type": "string"
+                },
+                "redacted": {
+                    "type": "boolean"
+                },
+                "resolution": {
+                    "type": "string"
+                },
+                "resource": {
+                    "type": "string"
+                },
+                "runAs": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "selectors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
+                },
+                "workload": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Condition": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "evidenceKind": {
+                    "type": "string"
+                },
+                "metric": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Counts": {
+            "type": "object",
+            "properties": {
+                "crater": {
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "docker": {
+                    "type": "integer"
+                },
+                "free": {
+                    "type": "integer"
+                },
+                "host": {
+                    "type": "integer"
+                },
+                "kubernetes": {
+                    "type": "integer"
+                },
+                "occupied": {
+                    "type": "integer"
+                },
+                "overlap": {
+                    "type": "integer"
+                },
+                "podman": {
+                    "type": "integer"
+                },
+                "unclassified": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "type": "integer"
+                },
+                "unmatched": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Device": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bindings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding"
+                    }
+                },
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Condition"
+                    }
+                },
+                "devicePath": {
+                    "type": "string"
+                },
+                "driver": {
+                    "type": "string"
+                },
+                "firstSeen": {
+                    "type": "string"
+                },
+                "health": {
+                    "type": "string"
+                },
+                "healthEvidence": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Metric"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "identitySource": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "string"
+                },
+                "inventoryStatus": {
+                    "type": "string"
+                },
+                "lastSeen": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "observation": {
+                    "type": "string"
+                },
+                "occupancy": {
+                    "type": "string"
+                },
+                "occupants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Occupant"
+                    }
+                },
+                "overlap": {
+                    "type": "boolean"
+                },
+                "pciAddress": {
+                    "type": "string"
+                },
+                "pciDeviceId": {
+                    "type": "string"
+                },
+                "pciVendorId": {
+                    "type": "string"
+                },
+                "presence": {
+                    "type": "string"
+                },
+                "reserved": {
+                    "description": "A holder Pod has a kubelet allocation on this device.",
+                    "type": "boolean"
+                },
+                "unavailableMetrics": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Event": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "metric": {
+                    "type": "string"
+                },
+                "observedAt": {
+                    "type": "string"
+                },
+                "previousValue": {
+                    "type": "number"
+                },
+                "sequence": {
+                    "type": "integer"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Job": {
+            "type": "object",
+            "properties": {
+                "accountID": {
+                    "type": "integer"
+                },
+                "accountName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "jobName": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "queue": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "userID": {
+                    "type": "integer"
+                },
+                "userName": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Metric": {
+            "type": "object",
+            "properties": {
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Node": {
+            "type": "object",
+            "properties": {
+                "bindings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding"
+                    }
+                },
+                "collectedAt": {
+                    "type": "string"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Device"
+                    }
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Event"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Source"
+                    }
+                },
+                "stale": {
+                    "type": "boolean"
+                },
+                "summary": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Counts"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Occupant": {
+            "type": "object",
+            "properties": {
+                "bindings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding"
+                    }
+                },
+                "kind": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.Source": {
+            "type": "object",
+            "properties": {
+                "collectedAt": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "records": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_deviceview.View": {
+            "type": "object",
+            "properties": {
+                "collectedAt": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Node"
+                    }
+                },
+                "sources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Source"
+                    }
+                },
+                "summary": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.Counts"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_handler_vcjob.DatasetMount": {
             "type": "object",
             "properties": {
@@ -16579,6 +17115,21 @@
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_deviceview.View"
                 },
                 "msg": {
                     "type": "string"

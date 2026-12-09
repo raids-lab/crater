@@ -1,0 +1,13 @@
+{{- if .Values.deviceObserver.enabled }}
+{{- $rules := list -}}
+{{- range $vendor, $override := .Values.deviceObserver.exporters -}}
+{{- $rules = append $rules (mergeOverwrite (deepCopy $override) (dict "vendor" $vendor)) -}}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crater-device-observer
+  namespace: {{ .Release.Namespace }}
+data:
+  config.json: {{ dict "exporters" $rules | toJson | quote }}
+{{- end }}

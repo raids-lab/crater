@@ -1,0 +1,269 @@
+---
+title: "设备感知：可见与可调度"
+description: "通过五层设备观测、宿主机分配摘要和精确卡号占位，让 Kubernetes 感知外部占用与硬件故障。"
+---
+
+设备感知包含两个层次：**可见性（Visibility）**提供设备标识、使用主体及健康状态的统一视图；**可调度性（Scheduling）**将已确认的外部占用或设备故障转化为 Kubernetes 可识别的资源约束。`crater-device-observer` 以节点 `DaemonSet` 形式运行，负责设备状态采集、向宿主机输出分配摘要以及可选的占位控制。Crater 负责汇总展示与归属核验，Volcano 与原厂 Device Plugin 继续承担原有的调度与设备分配。
+
+## 五层可见性
+
+<img src="/crater/device-awareness/layers.zh.svg" alt="五层设备感知：Observer 汇集硬件、进程、容器和 Kubernetes 信息，Crater 核验作业归属，节点文本向下提供分配信息。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+| 层级 | 观测内容 | 数据来源与采集方式 |
+| --- | --- | --- |
+| L5 · Crater 平台层 | 作业、用户与账户归属<br />平台作业与设备的关联关系 | Crater 后端数据库<br />Kubernetes ownerReferences 核验 |
+| L4 · Kubernetes 层 | Pod 与容器的设备分配<br />实际设备标识与分配关系 | Kubernetes API<br />kubelet PodResources API |
+| L3 · 主机容器层 | Docker / Podman 容器直接占用<br />容器与加速卡的绑定关系 | Docker / Podman API<br />容器枚举与配置检查（List / Inspect） |
+| L2 · 裸机进程层 | 访问加速卡的进程<br />进程标识、用户身份与设备关联 | /proc/PID/fd 文件描述符<br />cgroup 与挂载命名空间 |
+| L1 · 设备硬件层 | 设备标识与物理存在状态<br />健康状态与故障信息 | 厂商 Exporter<br />sysfs 与驱动信息 |
+
+五层描述同一组硬件在不同维度上的使用关系。单个容器可以使用多张卡，同一张卡也可能被多个主体同时使用；Observer 按真实设备 ID 关联并保留这些关系，统计卡数时按实际设备去重。
+
+### 设备占用判定
+
+运行中的 Docker / Podman 容器显式绑定设备时，即构成占用证据，包括容器内暂未运行计算进程的情况。裸机进程以打开设备文件为占用证据；仅设置 `CUDA_VISIBLE_DEVICES` 等环境变量不足以确认实际设备访问。已识别的容器进程会归入对应的容器或 Pod，系统管理进程与共享控制设备单独处理。
+
+`privileged` 特权模式或整目录 `/dev` 挂载属于宽泛访问权限；仅指定数量、未关联实际 device ID 的资源申请同样无法对应到具体卡号。这类情形会记录为相应证据或未解析条目，不会直接折算为全部设备已被占用。
+
+### Kubernetes 与 Crater 作业归属识别
+
+Observer 读取 Pod 上的 Crater 标签、名称注解以及直接所属的 Volcano Job，提供来源提示（即元数据声明）。平台后端则进一步核对 `batch.volcano.sh/v1alpha1` Job owner、数据库作业名、Job UID 与 namespace，以确认 Crater 作业归属。宿主机分配摘要采用前者的元数据声明；平台侧的身份展示与权限控制以后端的数据库核验为准。
+
+界面中的 `kubectl` 类别表示未关联到 Crater 的 Kubernetes 占用，涵盖通过 Helm、Operator 或直接调用 API 创建的工作负载。存在 owner 时显示其类型与名称，否则显示 Pod 名称；元数据不足时保留实际设备分配记录，并提示归属未知。
+
+### 向宿主机提供分配信息
+
+Observer 将排版后的 UTF-8 文本写入宿主机路径：
+
+```text
+/var/lib/crater-device-observer/allocations.txt
+```
+
+SSH 登录用户可直接查看：
+
+```bash
+cat /var/lib/crater-device-observer/allocations.txt
+```
+
+宿主机摘要的表格包含 `Job`（作业名）、`Source`（来源）和 `Devices`（设备）三列。表末注明所列设备已被占用，如需使用请联系对应作业负责人。作业优先使用平台展示名；设备显示实际设备路径，缺少路径时使用厂商与已知卡号，无法解析时标记为 `Unresolved`。同一作业的设备合并展示，无分配记录时文件为空。文件以 `0644` 权限原子更新，默认每 `30s` 刷新一次。所有厂商共用同一格式，终端集成由运维仓库维护。
+
+## 可调度：按真实卡号占位
+
+调度设计以**避免外部任务与 Kubernetes 作业意外共用同一设备**为首要目标，并允许占位协调引入短暂调度延迟。十秒等待是这一设计取舍的示例；实际协调耗时取决于采样周期、API 响应、设备插件分配及容器启动速度。
+
+标准 Device Plugin 的 Pod 资源申请仅指定设备数量（requests），不提供通用的目标设备 ID 选择机制。kubelet 与设备插件完成分配后，PodResources 才会提供实际分配的 device ID。在现有 Device Plugin 架构下，Observer 并发申请剩余候选设备、核验实际分配结果，再释放非目标设备，将外部占用转化为标准 Pod requests。该方式会临时预留额外的候选资源，能够兼容现有的 Volcano 调度器与厂商插件。
+
+<img src="/crater/device-awareness/reservations.zh.svg" alt="精准占位流程：8 张卡中外部使用 4、5 号，临时屏障后并发创建 8 个单卡 holder，通过 PodResources 找到对应设备，保留 4、5 号并释放其他卡。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+1. **计算目标**：从真实设备集合中扣除已分配给 Kubernetes 业务的卡，将已确认的外部占用和符合策略的严重故障卡列为占位目标。同一张卡上的多个外部主体只生成一个目标。
+2. **暂缓新调度**：为节点添加自有 taint `crater.raids.io/device-reservation=<namespace>:NoSchedule`，等待已观测到的在途分配进入稳定窗口。
+3. **并发申请候选设备**：为尚未分配给真实业务的候选卡并发创建单卡 holder Pod，通过 `spec.nodeName` 直接绑定到本节点。各 holder 的实际设备分配由 kubelet 和原厂插件完成。
+4. **核验与保留**：读取 kubelet PodResources 返回的实际 device IDs，仅保留对应目标卡的 holder；删除其余多余 holder 并等待设备释放。
+5. **恢复调度**：解除自有 taint。当某张卡的外部使用者全部退出后，释放对应的外部占位；故障占位在健康采样确认恢复后自动释放。
+
+例如，某节点共有 8 张卡，外部任务占用了 4、5 号卡且暂无 Kubernetes 业务时，Observer 会先并发创建 8 个单卡 holder，核验卡号后仅保留实际分配至 4、5 号卡的两个 holder。采用单卡 Pod 可实现设备粒度的独立释放；单个申请 8 卡的 Pod 无法逐卡撤销资源申请。若 Kubernetes 业务已使用 4、5 号卡，而外部容器的配置覆盖了全部 8 张卡，Observer 只对其余 6 张卡进行占位，并将 4、5 号卡记录为重叠告警。
+
+控制循环内置于 Observer 中，负责 holder 的创建、回收、超时处理及重启接管。holder 与 Observer 位于同一 namespace，并以 Node UID 作为 owner。Observer 自身创建的占位经过 namespace、owner 和管理标签核验后，会归入快照独立的 `reservations` 字段中，避免被回采为新的外部占用；在节点的 Pod 列表中，这些 holder 仍正常显示。
+
+### 容量与故障
+
+| 情况 | Capacity | Allocatable | 资源占用表示 |
+| --- | --- | --- | --- |
+| 8 张健康卡，外部占 2 张 | 8 | 8 | holder requests 为 2，其他 Pod 可申请剩余 6 张 |
+| 插件保留 8 个 ID，其中 1 张真实故障并报 `Unhealthy` | 8 | 7 | 插件已排除坏卡，无需再为该卡占位 |
+
+`Allocatable` 表示节点可分配容量上限，实际调度余量需在此基础上扣除已有 Pod requests。外部占用始终通过 holder requests 表达，不会伪装成硬件故障。
+
+自动故障占位采信最近两分钟内采集到的严重故障证据：NVIDIA Xid `48/79/94/95` 或行重映射失败；Ascend health 为 `0`；Metax state 为 `0`；Iluvatar DBE 状态大于 `0`。Xid `13/31/43/45/68` 归为应用类告警，累计 ECC 计数主要用于展示。需注意，Xid 的采集时间戳不代表原始硬件错误发生的精确时刻。 摩尔线程当前提供健康证据展示，尚未纳入自动故障隔离策略。
+
+故障记录会持久化保存。当故障卡仍处于可分配状态且无业务使用时，Observer 会尝试对其占位；若设备插件已将其移出健康池，则由插件直接阻止新分配；若故障卡正被既有业务使用，则保留当前运行作业。当坏卡导致插件 `Allocate` 或设备注入失败时，占位流程将因无法确认卡号而超时，并报告 `unprotected`，此时需由厂商插件按设备 ID 进行隔离。
+
+### 时间窗口与异常处理
+
+- `NoSchedule` taint 与采样周期共同构成协调屏障，但仍存在在途绑定窗口；容忍该 taint、直接指定 `nodeName` 的工作负载，以及拥有宿主机管理权限的用户均可绕过此屏障。已经发生的设备共用会产生告警，无法通过事后占位消除。
+- Docker、Podman 或进程等来源缺失时，Observer 会继续处理已确认的占用并标出来源缺失提示。某来源消失且没有其他占用证据时，对应的外部占位可释放；缺少信息本身不触发节点禁调。
+- 当 Kubernetes API、kubelet 或设备清单不可用时，Observer 暂停新建占位、保留已有 holder 并解除自有 taint，同时将状态标记为 `degraded`。
+- 每批占位操作默认超时时间为 `2m`；超时后清理多余或未确认的 holder，保留仍需维持的已确认占位，解除自有 taint 并进入 `reservation-failed` 状态。待目标集合、健康池状态或人工重试注解发生变化后，系统会重新发起尝试。
+- 精确卡号占位要求一个插件设备 ID 对应一张物理设备。MIG、时间片共享、多副本及其他虚拟化设备需要各自对应的分配模型；未来接入 DRA 时可直接替换占位执行路径，并复用现有的五层观测与身份关联能力。
+
+## 安装准备
+
+部署前需准备 Linux 节点、具备集群访问权限的 `kubectl`、Helm，以及允许创建 DaemonSet、RBAC、Service 和 NetworkPolicy 的集群权限。节点上应已安装设备驱动与对应 Device Plugin；启用占位控制还要求 kubelet PodResources `v1` 接口的 `List` 与 `GetAllocatableResources` 方法可用。厂商 Exporter 用于补充健康状态证据，Docker / Podman 则按节点实际运行环境提供运行时 API。
+
+安装提供以下两种方式（二选一）：独立试用采用 **apply** 方式；与平台统一管理采用 **Helm** 方式。同一节点应仅由一个 Observer 实例管理，避免独立部署与平台部署并存冲突。
+
+### 共用配置
+
+将以下内容保存为 `observer-values.yaml`，并将镜像仓库与标签替换为已发布且可拉取的版本。本文对应 Observer `v1.3.6` 功能；Observer 镜像版本与 Crater Chart 版本分别独立管理，源码中声明的版本号不代表该镜像已推送至所选仓库。
+
+```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
+deviceObserver:
+  enabled: true
+  interval: 30s
+  reservations:
+    enabled: false
+    image: registry.aliyuncs.com/google_containers/pause:3.10
+    interval: 2s
+    settle: 5s
+    timeout: 2m
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity: {}
+  tolerations: []
+```
+
+将 `reservations.enabled` 设为 `true` 即可启用调度占位。参数需满足 `timeout > settle >= interval > 0`（上述三项均为 `reservations` 下的控制参数）。占位镜像必须支持 `/pause -v` 与默认常驻入口，并匹配目标节点架构；DaemonSet 的 init container 会预先缓存该镜像。若使用私有 Observer 镜像，需在 Chart 顶层配置 `imagePullSecrets`，该配置会自动传递给 holder Pod。
+
+### 独立部署：渲染并 apply
+
+使用包含设备感知模板的 Crater 源码版本，在仓库根目录执行以下命令。此处 Helm 仅用于将四个 Observer 模板渲染为标准 YAML，不会在集群中创建 Helm release。后续升级时请保持 `context`、namespace 与 release 名称一致。
+
+```bash
+OBSERVER_CONTEXT=<context>
+OBSERVER_NAMESPACE=crater-device-observer
+OBSERVER_RELEASE=crater-device-observer
+
+kubectl --context "$OBSERVER_CONTEXT" create namespace "$OBSERVER_NAMESPACE" \
+  --dry-run=client -o yaml | kubectl --context "$OBSERVER_CONTEXT" apply -f -
+
+helm template "$OBSERVER_RELEASE" charts/crater \
+  --namespace "$OBSERVER_NAMESPACE" -f observer-values.yaml \
+  --show-only templates/device-observer/configmap.yaml \
+  --show-only templates/device-observer/rbac.yaml \
+  --show-only templates/device-observer/daemonset.yaml \
+  --show-only templates/device-observer/service.yaml \
+  > observer-manifest.yaml
+
+kubectl --context "$OBSERVER_CONTEXT" apply -f observer-manifest.yaml
+kubectl --context "$OBSERVER_CONTEXT" -n "$OBSERVER_NAMESPACE" \
+  rollout status daemonset/crater-device-observer --timeout=5m
+```
+
+渲染生成的清单包含 Observer 所需的 ServiceAccount、RBAC、ConfigMap、DaemonSet、Service 与 NetworkPolicy。应用前请核对 `observer-manifest.yaml` 中的镜像地址与节点调度范围，并妥善保存该清单文件以便后续更新或卸载。
+
+### 平台统一部署：Helm
+
+在包含设备感知模板的 Chart 版本中，可将配置合入现有平台 values，或作为第二个 values 文件进行覆盖。`crater-values.yaml` 应包含平台完整的数据库、存储、域名等配置；以下命令将安装或升级完整的 Crater release。
+
+<CraterChartVersionNotice />
+
+```bash
+helm upgrade --install crater oci://ghcr.io/raids-lab/crater \
+  --version <chart-version> --kube-context <context> \
+  --namespace <release-namespace> --create-namespace \
+  -f crater-values.yaml -f observer-values.yaml
+```
+
+若正式发布的 OCI Chart 尚未包含相关模板，可将命令中的 OCI 地址替换为本地源码目录 `charts/crater`，并去掉 `--version` 参数以使用本地 Chart。Helm 会自动创建 release namespace 并管理全部所需权限，无需手工逐项创建 Observer 的 Role。若需将已有的独立 apply 部署迁移至 Helm 管理，应提前规划资源所有权与节点覆盖范围的平滑交接。
+
+### 接入 Crater 与 Exporter
+
+在同一 release 中部署时，Chart 会自动为后端注入 `CRATER_DEVICE_OBSERVER_ENABLED=true`，后端据此发现各节点上的 Observer Pod 并访问其 `9408` 端口。独立部署的 Observer 可单独完成设备观测、宿主机分配摘要输出与占位控制；若需接入平台展示，还需在后端启用对应配置，并在跨 namespace 部署时放行后端至 Observer 的网络访问（默认 NetworkPolicy 仅允许同 namespace 内的 Pod 访问 `9408` 端口）。
+
+平台后端提供带鉴权的查询接口：`GET /api/v1/devices?node=<node>` 与 `GET /api/v1/admin/devices?node=<node>`。普通用户仅可见本人作业的身份信息，账户管理员可见本账户下作业的身份，平台管理员可见完整身份；对于权限范围以外的占用，接口保留设备号与占用来源类型，隐藏具体归属。
+
+Observer 默认按以下规则自动发现同节点 Exporter：
+
+| 厂商 | namespace | Pod selector | 端口 |
+| --- | --- | --- | --- |
+| NVIDIA | `nvidia-gpu-operator` | `app=nvidia-dcgm-exporter` | 9400 |
+| Ascend | `npu-exporter` | `app=npu-exporter` | 8082 |
+| Iluvatar | `kube-system` | `app.kubernetes.io/name=ix-exporter` | 32021 |
+| Metax | `metax-monitor` | `app.kubernetes.io/name=mx-exporter` | 8000 |
+| MThreads | `mt-gpu-operator` | `app=mt-dcgm-exporter` | 9400 |
+
+如实际部署与默认规则存在差异，可通过 values 覆盖，例如：
+
+```yaml
+deviceObserver:
+  exporters:
+    nvidia:
+      namespace: monitoring
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+    ascend:
+      disabled: true
+```
+
+### 权限与节点生命周期
+
+| 项目 | 用途 |
+| --- | --- |
+| 集群级 `pods list` | 按节点查询工作负载与 Exporter |
+| 占位启用后 `nodes get/patch` | 读取节点资源容量并维护自有 taint |
+| 占位启用后同 namespace `pods create/delete` | 创建与回收 holder Pod |
+| 主机 `/proc`、`/sys`、`/run`、`/etc/passwd`、PodResources socket | 获取设备、进程、容器运行时与实际分配证据 |
+| `/var/lib/crater-device-observer` | 可写状态目录，Pod 重建后保留清单、事件、分配文本与占位状态 |
+
+容器以 root 身份运行，并配置 `SYS_PTRACE`、`DAC_READ_SEARCH` 能力及相应的主机路径访问策略。需注意，只读挂载容器运行时 socket 并不限制可调用的 API 方法，镜像与部署配置的变更权限应由集群管理员严格管控。此外，原生 RBAC 无法将 `nodes patch` 权限限定为“仅操作自有 taint”，Observer 在程序内部通过核验 Node UID、`resourceVersion` 及管理标记来约束操作范围。
+
+新增匹配 `nodeSelector`、`affinity` 与 `tolerations` 的节点会自动调度运行 Observer；若使用 hostname 白名单管理范围，需同步更新对应清单。节点离线或 Pod 被驱逐后由 DaemonSet 自动补建，恢复进度取决于节点本身、本地磁盘与容器运行时的可用状态。节点上没有 Kubernetes 可分配加速卡资源时，占位状态会返回 `not-applicable`，但基础硬件观测功能仍正常运行。
+
+## 验证、升级与恢复
+
+通过以下命令检查 DaemonSet、Pod 状态并建立端口转发：
+
+```bash
+kubectl --context <context> -n <observer-namespace> get daemonset crater-device-observer
+kubectl --context <context> -n <observer-namespace> get pods -l app=crater-device-observer -o wide
+kubectl --context <context> -n <observer-namespace> port-forward pod/<observer-pod> 9408:9408
+```
+
+在另一个终端查询该 Pod 所在节点的服务状态与数据接口：
+
+```bash
+curl -fsS http://127.0.0.1:9408/healthz
+curl -fsS http://127.0.0.1:9408/readyz
+curl -fsS http://127.0.0.1:9408/v1/snapshot
+# 占位启用后
+curl -fsS http://127.0.0.1:9408/v1/reservations
+```
+
+正常情况下，DaemonSet 的 desired、updated 与 ready 副本数应收敛一致。`/readyz` 用于检查观测服务就绪状态，数据源完整性可查看 snapshot 中的 `sources` 字段；占位控制进展可查看 reservations 返回的 `phase`、`barrier`、`targetDeviceIds`、`heldDeviceIds`、`warnings` 与 `faults`。其中 `ready` 表示本轮占位目标已收敛，`degraded` 表示关键证据不可用，`reservation-failed` 表示本批次占位失败并等待重试。也可执行 `kubectl describe node <node>`，核查节点容量、Pod requests 与临时 taint 是否符合预期。
+
+升级时只需更新镜像配置：apply 部署路径重新渲染并执行 apply；Helm 部署路径重新执行 `helm upgrade` 并传入完整 values。只要保持 namespace、Node 身份与宿主机状态目录的连续性，Observer 重启后会自动接管经过核验的已有 holder。
+
+### 故障恢复与重试
+
+当曾触发隔离的所有指标在至少相隔一分钟的两次有效采样中都恢复正常时，Observer 自动释放故障占位。指标缺失、过期或故障复发时重新计时。故障与恢复写入日志；最近 128 条恢复记录可在 `/v1/reservations` 的 `recoveredFaults` 中查看。
+
+若因调度或插件原因导致分配失败，在排除故障因素后，可通过更新重试注解触发新一轮占位尝试：
+
+```bash
+kubectl --context <context> annotate node <node> \
+  crater.raids.io/reservation-retry="$(date -u +%Y%m%dT%H%M%SZ)" --overwrite
+```
+
+### 停用与卸载
+
+卸载前应先结束外部占用并妥善处理故障卡隔离，使各节点状态收敛为 `phase=ready`、`pods=0`、`barrier=false`（无设备资源的节点可为 `not-applicable`）。随后将 `reservations.enabled` 设为 `false` 并更新部署。
+
+独立 apply 部署使用此前保存的清单文件删除资源：
+
+```bash
+kubectl --context <context> delete -f observer-manifest.yaml
+```
+
+Helm 部署可将 `deviceObserver.enabled` 设为 `false` 后执行升级；仅在准备移除整个 Crater release 时才执行 `helm uninstall`。由于 holder Pod 由 Node 持有，关闭 Observer 不会自动删除已有的 holder 或自有 taint，宿主机上的状态目录也会保留。若在异常状态下停用，应逐项核实残留占位与 taint 的成因，确认外部任务已结束、故障卡已修复或已有其他隔离手段后再行清理。独立部署使用的 namespace 需确认无其他业务资源后再删除。
+
+## 厂商适配与已处理的细节
+
+| 场景 | 处理与观察要点 |
+| --- | --- |
+| NVIDIA Fabric Manager | `nv-fabricmanage` 为截断后的进程名；该服务会打开多张卡的设备文件，Observer 已将其识别为管理进程，避免误判为整机外部占用 |
+| NVIDIA 辅助节点 | `/dev/nvidia-caps/nvidia-cap1/2` 属于共享管理节点，不视为具体 GPU 卡；其他 caps 路径可能对应 MIG 实例，需结合实际模型解析 |
+| NVIDIA 自定义资源名 | 支持同厂商下的自定义资源族（如 `nvidia.com/a100`），通过设备 UUID 关联，不依赖固定的 `nvidia.com/gpu` 资源名 |
+| NVIDIA DCGM | 可见的故障证据取决于 DCGM 指标配置；ECC 未启用时对应字段显示缺项，Xid 应用告警与自动隔离策略分开处理 |
+| Ascend 910 / 310 / 310P | 采用实际逻辑 ID、`vdie_id` 与 `/dev/davinci*` 进行关联；310P 等多芯片形态可能共享同一 PCI 地址，芯片数与板卡数需分别理解，不按枚举顺序猜测卡号 |
+| Iluvatar（天数智芯） | v1.3.2 支持插件 `GPU-…::0` 形式：归一化后关联 UUID，并保留原始插件 ID 用于分配核验；多副本映射同一物理设备时不进入单卡占位模型 |
+| Iluvatar PCI 与设备文件 | 通过驱动 `minor` 编号及 `/sys/class/iluvatar-sys/` 关联 PCI 设备、设备节点与 Exporter UUID |
+| Metax / MThreads | Metax 原始 RAS 寄存器值非零不直接判定为故障；MThreads 通过 PCI / DRM 链接关联 `/dev/mtgpu.*` 设备节点 |
+| Jetson / Orin | 具备集成 GPU 不代表节点提供了 Kubernetes 可分配加速卡资源；节点无对应插件资源时自动跳过占位 |
+| Docker / Podman | 两者独立记录观测状态；Podman 支持标准 rootful / rootless socket 并进行去重，缺失的可选容器引擎会输出提示 |
+| 寒武纪、昆仑芯及虚拟设备 | 可保留符合条件的基础 PCI 设备记录；各厂商健康指标适配及对应分配模型仍需进一步实现与验证 |
+
+在首次采集前便已消失的设备，需结合历史库存或资产台账才能确认归属；采样间隔内结束的短生命周期进程可能未被观测到。界面中呈现的故障记录、来源缺失提示与未解析绑定条目，应结合各自的原始证据进行排查。

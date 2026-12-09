@@ -67,6 +67,7 @@ import {
   apiDrainNode,
   apichangeNodeScheduling,
 } from '@/services/api/cluster'
+import { useDeviceView } from '@/services/api/devices'
 import { queryAdminAccounts, selectNodeOccupationAccounts } from '@/services/query/account'
 import { queryNodes } from '@/services/query/node'
 import { queryResources } from '@/services/query/resource'
@@ -200,6 +201,7 @@ function NodesForAdmin() {
   })
 
   const nodeQuery = useQuery(queryNodes())
+  const occupancyQuery = useDeviceView()
   const accounts = useQuery({
     ...queryAdminAccounts(),
     enabled: open && isOccupation,
@@ -277,9 +279,10 @@ function NodesForAdmin() {
       (name: string) => getNicknameByName(name) || '',
       resources,
       true,
-      getDateLocale()
+      getDateLocale(),
+      occupancyQuery.data
     )
-  }, [getNicknameByName, resources, i18n.language]) // 依赖项确保列定义稳定
+  }, [getNicknameByName, resources, i18n.language, occupancyQuery.data]) // 依赖项确保列定义稳定
 
   const columns = useMemo(
     () => [

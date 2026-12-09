@@ -10,6 +10,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/deviceview"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/pkg/config"
@@ -96,6 +97,12 @@ func (ci *ConfigInitializer) InitializeRegisterConfig() (*handler.RegisterConfig
 // SetupManagerDependencies 设置管理器依赖项
 func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) error {
 	registerConfig.Client = mgr.GetClient()
+	if os.Getenv("CRATER_DEVICE_OBSERVER_ENABLED") == "true" {
+		registerConfig.DeviceService = deviceview.New(registerConfig.KubeClient, query.GetDB())
+		if err := mgr.Add(registerConfig.DeviceService); err != nil {
+			return err
+		}
+	}
 
 	registerConfig.ConfigService = service.NewConfigService(query.Q)
 	registerConfig.AgentConfigService = service.NewAgentConfigService(query.GetDB(), registerConfig.ConfigService)

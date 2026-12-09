@@ -653,6 +653,296 @@ definitions:
       username:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_deviceview.Binding:
+    properties:
+      container:
+        type: string
+      containerId:
+        type: string
+      crater:
+        type: boolean
+      detail:
+        type: string
+      deviceIds:
+        items:
+          type: string
+        type: array
+      effectiveUID:
+        type: string
+      job:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Job'
+      kind:
+        type: string
+      layer:
+        type: integer
+      loginUID:
+        type: string
+      loginUser:
+        type: string
+      namespace:
+        type: string
+      owner:
+        type: string
+      ownerEvidence:
+        type: string
+      pid:
+        type: integer
+      pod:
+        type: string
+      podUID:
+        type: string
+      processName:
+        type: string
+      redacted:
+        type: boolean
+      resolution:
+        type: string
+      resource:
+        type: string
+      runAs:
+        type: string
+      scope:
+        type: string
+      selectors:
+        items:
+          type: string
+        type: array
+      source:
+        type: string
+      uid:
+        type: string
+      workload:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Condition:
+    properties:
+      code:
+        type: string
+      detail:
+        type: string
+      evidenceKind:
+        type: string
+      metric:
+        type: string
+      severity:
+        type: string
+      value:
+        type: number
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Counts:
+    properties:
+      crater:
+        type: integer
+      devices:
+        type: integer
+      docker:
+        type: integer
+      free:
+        type: integer
+      host:
+        type: integer
+      kubernetes:
+        type: integer
+      occupied:
+        type: integer
+      overlap:
+        type: integer
+      podman:
+        type: integer
+      unclassified:
+        type: integer
+      unknown:
+        type: integer
+      unmatched:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Device:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      bindings:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding'
+        type: array
+      conditions:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Condition'
+        type: array
+      devicePath:
+        type: string
+      driver:
+        type: string
+      firstSeen:
+        type: string
+      health:
+        type: string
+      healthEvidence:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Metric'
+        type: array
+      id:
+        type: string
+      identitySource:
+        type: string
+      index:
+        type: string
+      inventoryStatus:
+        type: string
+      lastSeen:
+        type: string
+      model:
+        type: string
+      observation:
+        type: string
+      occupancy:
+        type: string
+      occupants:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Occupant'
+        type: array
+      overlap:
+        type: boolean
+      pciAddress:
+        type: string
+      pciDeviceId:
+        type: string
+      pciVendorId:
+        type: string
+      presence:
+        type: string
+      reserved:
+        description: A holder Pod has a kubelet allocation on this device.
+        type: boolean
+      unavailableMetrics:
+        items:
+          type: string
+        type: array
+      vendor:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Event:
+    properties:
+      code:
+        type: string
+      detail:
+        type: string
+      deviceId:
+        type: string
+      metric:
+        type: string
+      observedAt:
+        type: string
+      previousValue:
+        type: number
+      sequence:
+        type: integer
+      severity:
+        type: string
+      value:
+        type: number
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Job:
+    properties:
+      accountID:
+        type: integer
+      accountName:
+        type: string
+      id:
+        type: integer
+      jobName:
+        type: string
+      name:
+        type: string
+      queue:
+        type: string
+      status:
+        type: string
+      type:
+        type: string
+      userID:
+        type: integer
+      userName:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Metric:
+    properties:
+      labels:
+        additionalProperties:
+          type: string
+        type: object
+      name:
+        type: string
+      value:
+        type: number
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Node:
+    properties:
+      bindings:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding'
+        type: array
+      collectedAt:
+        type: string
+      devices:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Device'
+        type: array
+      events:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Event'
+        type: array
+      node:
+        type: string
+      sources:
+        additionalProperties:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Source'
+        type: object
+      stale:
+        type: boolean
+      summary:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Counts'
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Occupant:
+    properties:
+      bindings:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Binding'
+        type: array
+      kind:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.Source:
+    properties:
+      collectedAt:
+        type: string
+      containers:
+        type: integer
+      error:
+        type: string
+      message:
+        type: string
+      records:
+        type: integer
+      status:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_deviceview.View:
+    properties:
+      collectedAt:
+        type: string
+      nodes:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Node'
+        type: array
+      sources:
+        additionalProperties:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Source'
+        type: object
+      summary:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.Counts'
+    type: object
   github_com_raids-lab_crater_internal_handler_vcjob.DatasetMount:
     properties:
       datasetID:
@@ -1436,6 +1726,16 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.ResourceVGPU'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_deviceview.View'
       msg:
         type: string
     type: object
@@ -7811,6 +8111,38 @@ paths:
       summary: 管理员对用户分享数据集
       tags:
       - Dataset
+  /v1/admin/devices:
+    get:
+      description: 返回节点设备、健康证据与完整占用身份。可按节点过滤；未启用或采集不完整时通过 sources 和 stale 标明。
+      parameters:
+      - description: 节点名称；省略时返回所有观测节点
+        in: query
+        name: node
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 管理员获取加速卡占用与健康状态
+      tags:
+      - Device
   /v1/admin/gpu-analysis:
     get:
       description: 按创建时间降序列出所有 GPU 分析记录，并附带关联作业的类型、资源和节点信息
@@ -12003,6 +12335,35 @@ paths:
       summary: 更新数据集
       tags:
       - Dataset
+  /v1/devices:
+    get:
+      description: 按真实设备 ID 汇总节点观测。普通用户仅可查看自己的作业详情，账户管理员可查看当前账户的作业详情；其他占用保留计数并隐藏身份。未启用或采集不完整时通过
+        sources 和 stale 标明。
+      parameters:
+      - description: 节点名称；省略时返回所有观测节点
+        in: query
+        name: node
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_deviceview_View'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 获取加速卡占用与健康状态
+      tags:
+      - Device
   /v1/images/account:
     get:
       consumes:

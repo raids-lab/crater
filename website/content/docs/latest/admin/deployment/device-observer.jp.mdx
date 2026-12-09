@@ -1,0 +1,267 @@
+---
+title: "デバイス認識：可視性とスケジューリング"
+description: "5 層のデバイス観測、ホストへの割り当て通知、正確なカード番号によるリザーベーションにより、Kubernetes が外部占有とハードウェア障害を認識できるようにします。"
+---
+
+デバイス認識は 2 つの層に分かれます。**可視性**はデバイスの識別情報、利用主体、および健全性を統合的に把握するための情報を提供し、**スケジューリング**は確認済みの外部占有や障害を Kubernetes が認識できるリソース制約へと変換します。`crater-device-observer` はノード上の `DaemonSet` として動作し、情報収集、ホストへの割り当て情報の出力、およびオプションのリザーベーション制御を担当します。Crater は集約結果の表示とジョブの帰属確認を担当し、Volcano とベンダー純正の Device Plugin が引き続き従来のスケジューリングとデバイス割り当てを担います。
+
+## 5 層の可視性
+
+<img src="/crater/device-awareness/layers.jp.svg" alt="5 層のデバイス認識：Observer がハードウェア、プロセス、コンテナ、Kubernetes の情報を集約し、Crater がジョブの帰属を照合して、ノード上のテキストファイルからホストへ割り当て情報を提供します。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+| 階層 | 観測内容 | データソースと収集方式 |
+| --- | --- | --- |
+| L5 · Crater プラットフォーム層 | ジョブ・ユーザー・アカウント帰属<br />ジョブとデバイスの関連付け | Crater バックエンドデータベース<br />Kubernetes ownerReferences 検証 |
+| L4 · Kubernetes 層 | Pod・コンテナへのデバイス割当<br />実デバイス識別子と割当関係 | Kubernetes API<br />kubelet PodResources API |
+| L3 · ホストコンテナ層 | ホスト Docker/Podman カード直接占有<br />コンテナとアクセラレータの対応 | Docker / Podman API<br />コンテナ列挙と設定確認（List/Inspect） |
+| L2 · ベアメタルプロセス層 | アクセラレータへのアクセス元<br />プロセスID・ユーザー・デバイス関連 | /proc/PID/fd ファイル記述子<br />cgroup とマウント名前空間 |
+| L1 · デバイスハードウェア層 | デバイス識別情報と存在状態<br />健全性状態と障害情報 | ベンダー Exporter<br />sysfs とドライバ情報 |
+
+これら 5 層は同一のハードウェア群に対する異なる利用形態を表します。1 つのコンテナが複数カードを使用することも、1 枚のカードが複数の主体に使用されることもあります。Observer は実際のデバイス ID に基づいてこれらの関連付けと保持を行い、カード数はデバイス単位で重複排除して集計します。
+
+### 占有とみなされる条件
+
+実行中の Docker / Podman コンテナがデバイスを明示的にバインドしている場合、一時的に計算プロセスが存在しなくても占有の根拠となります。ベアメタルプロセスはデバイスファイルを開いていることを根拠とし、`CUDA_VISIBLE_DEVICES` などの環境変数を設定しているだけでは実際のカード使用を確認する根拠になりません。識別されたコンテナプロセスは該当するコンテナまたは Pod に帰属させ、管理プロセスと共有制御デバイスは別途処理します。
+
+`privileged` や `/dev` ディレクトリ全体のマウントは広範なアクセス権限に該当し、数量のみ指定して実際のデバイス ID がない要求でもカード番号を特定できません。これらは該当する根拠または未解決レコードとして表示され、「全カードが占有済み」と直接みなすことはできません。
+
+### Kubernetes と Crater の区別方法
+
+Observer は Pod 上の Crater ラベル、名前アノテーション、および直接属する Volcano Job によってソースヒントを提供します。プラットフォームバックエンドはさらに `batch.volcano.sh/v1alpha1` の Job owner、データベース上のジョブ名、Job UID、および namespace を照合し、Crater への帰属を確定します。ホスト上のサマリーは前者のメタデータ宣言を使用し、プラットフォームの ID・権限判定は後者の照合結果を正とします。
+
+画面上の `kubectl` カテゴリは Crater に関連付けられていない Kubernetes による占有を示し、Helm、Operator、または API の直接呼び出しによって作成されたワークロードも含まれます。owner がある場合はその種別と名前を表示し、ない場合は Pod を表示します。メタデータが不足している場合は実際の割り当てを保持したまま帰属不明として表示します。
+
+### ホストへの割り当て情報の提供
+
+Observer は整形済みの UTF-8 テキストをホスト上に書き込みます。
+
+```text
+/var/lib/crater-device-observer/allocations.txt
+```
+
+SSH ユーザーは直接確認できます。
+
+```bash
+cat /var/lib/crater-device-observer/allocations.txt
+```
+
+ホストサマリーの表には、`Job`（ジョブ名）、`Source`（ソース）、`Devices`（デバイス）の3列があります。表の下には、記載のデバイスが使用中であり、利用を希望する場合は該当ジョブの担当者に連絡するよう案内を表示します。ジョブ名にはプラットフォームの表示名を優先して使用し、デバイスには実際のデバイスパスを表示します。パスがない場合はベンダーと既知のカード番号を使用し、解決できない場合は `Unresolved`（未識別）と表示します。同一ジョブのデバイスはまとめて表示し、割り当て記録がない場合は空のファイルを出力します。ファイルは `0644` 権限でアトミックに更新し、デフォルトで `30s` ごとに更新します。すべてのベンダーで共通の形式を使用し、ターミナルとの連携は運用リポジトリで管理します。
+
+## スケジューリング：実カード番号によるリザーベーション
+
+設計上の最優先事項は、**外部タスクと Kubernetes ジョブが意図せず同じカードを共有することを防ぐ**ことです。調整を完了するため、新しいジョブには十秒程度の一時的な待機を許容します。実際の所要時間はサンプリング、API、Device Plugin、およびコンテナ起動に依存するため、10 秒は固定の完了期限ではありません。
+
+標準の Device Plugin のリソース要求は数量のみを指定し、対象デバイス ID を選択する汎用的な仕組みを提供していません。実際のデバイス ID は、割り当て完了後に kubelet PodResources から取得できます。この構成では、Observer が残りの候補デバイスを並列に要求し、割り当て結果を照合して対象外のデバイスを解放することで、外部占有を標準の Pod requests として表現します。一時的に追加の候補リソースを確保する方式であり、既存の Volcano とベンダープラグインに対応します。
+
+<img src="/crater/device-awareness/reservations.jp.svg" alt="正確なリザーベーションのフロー：8 枚のカードのうち外部が 4 番・5 番を使用している場合、一時的なバリアの後に 1 カード用の holder を 8 個並列作成し、PodResources を通じて対応するデバイスを特定して、4 番・5 番を保持しつつ他のカードを解放します。" width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+1. **ターゲットの算出**：実デバイスの集合から Kubernetes ワークロードに割り当て済みのカードを除外し、確認可能な外部占有およびポリシーに該当する重大障害カードをターゲットとしてリストアップします。同一カード上の複数の外部主体からは 1 つのターゲットのみを生成します。
+2. **新規スケジューリングの一時停止**：独自の `crater.raids.io/device-reservation=<namespace>:NoSchedule` taint を付与し、観測済みの進行中割り当てと安定化ウィンドウの経過を待ちます。
+3. **候補カードの並列確保**：まだ実ワークロードに割り当てられていない候補カード向けに、1 カード用の holder Pod を並列作成し、`spec.nodeName` を指定して自ノードに配置します。実際のカード番号は kubelet とベンダー純正プラグインによって割り当てられます。
+4. **照合と保持**：PodResources から実際の device IDs を読み取り、ターゲットカードに対応する holder のみを保持します。残りの holder は削除し、デバイスの解放を待ちます。
+5. **スケジューリングの再開**：独自の taint を解除します。外部利用者がすべて終了すると対応するリザーベーションを解放し、障害によるリザーベーションは、健全性データで復旧が確認されると自動的に解放されます。
+
+例えば、8 枚のカードのうち外部が 4 番・5 番を使用しており、Kubernetes ワークロードがまだない場合、最初に 1 カード用の holder を 8 個並列作成し、最終的に 4 番・5 番のカードを取得した 2 個を残します。複数の 1 カード Pod を使用するのは、8 カードを要求する 1 つの Pod ではカード単位でリソース要求を削除できないためです。もし Kubernetes がすでに 4 番・5 番を使用している状態で、外部コンテナの設定が全 8 カードを対象としている場合は、残りの 6 カードのみをリザーベーションし、4 番・5 番は重複アラートとして記録します。
+
+制御ループは Observer に内蔵されており、作成、回収、タイムアウト、および再起動後の引き継ぎを担当します。holder は Observer と同じ namespace に属し、Node UID を owner とします。自身が生成したリザーベーションは namespace、owner、および管理ラベルによる照合を経たうえでスナップショットの独立した `reservations` フィールドに格納され、新たな外部占有として誤って再収集されるのを防ぎます。ノードの Pod 一覧にはこれらの Pod も通常どおり表示されます。
+
+### 容量と障害
+
+| 状況 | Capacity | Allocatable | 占有の表現方法 |
+| --- | --- | --- | --- |
+| 正常カード 8 枚、外部が 2 枚を占有 | 8 | 8 | holder requests が 2 となり、他の Pod は残りの 6 枚を要求可能 |
+| プラグインが 8 個の ID を保持し、うち 1 枚が実際に障害を起こして `Unhealthy` を報告 | 8 | 7 | プラグインがすでに障害カードを除外しているため、そのカードへのリザーベーションは不要 |
+
+`Allocatable` は容量の上限を示し、スケジューリング可能な残余量はこの値から既存の Pod requests を差し引く必要があります。外部占有をハードウェア障害として偽装することはありません。
+
+自動障害リザーベーションは直近 2 分以内に収集された重大な障害根拠を採用します。具体的には、NVIDIA の Xid `48/79/94/95` または Row Remapping 失敗、Ascend の health が `0`、Metax の state が `0`、Iluvatar の DBE ステータスが `0` より大きい場合です。Xid `13/31/43/45/68` はアプリケーション関連アラートに分類され、累積 ECC カウントは主に表示用途となります。なお、Xid の収集時刻は元のエラー発生時刻と同一ではありません。 MThreads の健全性情報は表示されますが、現在の自動障害隔離ポリシーには含まれていません。
+
+障害レコードは永続化されます。障害カードが依然として割り当て可能でワークロードに使用されていない場合はリザーベーションを試行し、すでに正常プールから除外されている場合はプラグインが新規割り当てを阻止します。すでにワークロードで使用されている場合は既存ジョブを保持します。障害カードによって `Allocate` やデバイス注入が失敗しリザーベーションを完了できない場合は、タイムアウト後に `unprotected` を報告するため、ベンダープラグイン側でデバイス ID 単位の隔離を行う必要があります。
+
+### タイムウィンドウと例外処理
+
+- `NoSchedule` とサンプリングによって調整バリアを構成していますが、進行中のバインドによる時間窓は残ります。この taint を tolerate するワークロード、`nodeName` を直接指定するタスク、およびホスト管理権限を持つユーザーはこのバリアをバイパスできます。すでに発生した共有はアラートを出力しますが、事後のリザーベーションによって解消することはできません。
+- Docker、Podman、プロセスなどのソースが欠損している場合でも、確認済みの占有に対する処理は継続し、ソース欠損のヒントを提示します。あるソースが消失し他に占有の根拠がない場合、対応する外部リザーベーションは解放可能となります。情報の欠如自体はノードのスケジューリング禁止をトリガーしません。
+- Kubernetes、kubelet、またはデバイス一覧が利用できない場合は、新規リザーベーションを一時停止し、既存の holder を保持したまま独自の taint を解除し、ステータスは `degraded` となります。
+- 各バッチのデフォルトタイムアウトは `2m` です。タイムアウト時は余剰または未確認の holder をクリーンアップし、引き続き必要な確認済みリザーベーションを保持して独自の taint を解除し、`reservation-failed` 状態へ移行します。ターゲット、正常プール、または手動リトライマーカーが変化すると再試行が可能になります。
+- 正確なリザーベーションには、1 つのプラグインデバイスが 1 つの実デバイスに対応している必要があります。MIG、タイムシェアリング、マルチレプリカ、およびその他の仮想デバイスにはそれぞれ対応した割り当てモデルが必要です。今後の DRA 連携ではリザーベーション経路を置き換えつつ、既存の観測および ID 関連付けを再利用できます。
+
+## インストールの前提条件
+
+Linux ノード、クラスターへアクセス可能な `kubectl`、Helm、および DaemonSet、RBAC、Service、NetworkPolicy の作成を許可するインストール権限が必要です。デバイスドライバと Device Plugin はあらかじめインストールされている必要があります。リザーベーション制御を行う場合は、さらに kubelet PodResources `v1` の `List` と `GetAllocatableResources` が利用可能である必要があります。ベンダー Exporter は健全性根拠の補完に使用され、Docker / Podman はノード上の実際の利用状況に応じて API を提供します。
+
+インストール方法は次の 2 通りから 1 つを選択します。単体での試用には下記の **apply** を、プラットフォームと統合管理する場合は **Helm** を使用してください。単一ノードは 1 つの Observer インスタンスのみが担当するようにし、単体デプロイとプラットフォームデプロイが重複しないようにしてください。
+
+### 共通設定
+
+以下の内容を `observer-values.yaml` として保存し、イメージリポジトリとタグを公開済みでプル可能なバージョンに置き換えてください。本ガイドは Observer `v1.3.6` の機能に対応しています。Observer のバージョンと Crater Chart のバージョンは別々に管理されており、ソースコード内にバージョン番号が存在していても、選択したリポジトリにそのイメージが公開済みであるとは限りません。
+
+```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
+deviceObserver:
+  enabled: true
+  interval: 30s
+  reservations:
+    enabled: false
+    image: registry.aliyuncs.com/google_containers/pause:3.10
+    interval: 2s
+    settle: 5s
+    timeout: 2m
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity: {}
+  tolerations: []
+```
+
+`reservations.enabled` を `true` に変更するとスケジューリング用リザーベーションが有効になります。`timeout > settle >= interval > 0` を満たす必要があり、ここでの後ろ 3 項目はいずれも `reservations` 内の制御パラメータを指します。リザーベーション用イメージは `/pause -v` とデフォルトの常駐エントリポイントをサポートし、対象ノードのアーキテクチャに対応している必要があります（init container がこのイメージを事前キャッシュします）。プライベートな Observer イメージに必要な `imagePullSecrets` は Chart のトップレベルに設定し、holder にも引き継がれます。
+
+### 単体デプロイ：マニフェスト生成と apply
+
+デバイス認識テンプレートを含む Crater ソースコードのバージョンを使用し、リポジトリのルートディレクトリで実行します。ここでは Helm は 4 つの Observer テンプレートを YAML にレンダリングするのみで、release は作成しません。アップグレード時には `context`、namespace、および release 名を一貫して同じ値に保ってください。
+
+```bash
+OBSERVER_CONTEXT=<context>
+OBSERVER_NAMESPACE=crater-device-observer
+OBSERVER_RELEASE=crater-device-observer
+
+kubectl --context "$OBSERVER_CONTEXT" create namespace "$OBSERVER_NAMESPACE" \
+  --dry-run=client -o yaml | kubectl --context "$OBSERVER_CONTEXT" apply -f -
+
+helm template "$OBSERVER_RELEASE" charts/crater \
+  --namespace "$OBSERVER_NAMESPACE" -f observer-values.yaml \
+  --show-only templates/device-observer/configmap.yaml \
+  --show-only templates/device-observer/rbac.yaml \
+  --show-only templates/device-observer/daemonset.yaml \
+  --show-only templates/device-observer/service.yaml \
+  > observer-manifest.yaml
+
+kubectl --context "$OBSERVER_CONTEXT" apply -f observer-manifest.yaml
+kubectl --context "$OBSERVER_CONTEXT" -n "$OBSERVER_NAMESPACE" \
+  rollout status daemonset/crater-device-observer --timeout=5m
+```
+
+生成されるマニフェストには Observer の ServiceAccount、RBAC、ConfigMap、DaemonSet、Service、および NetworkPolicy が含まれます。インストール前に `observer-manifest.yaml` のイメージと対象ノード範囲を確認し、今後の更新や削除に備えてこのファイルを保管してください。
+
+### プラットフォーム統合デプロイ：Helm
+
+デバイス認識テンプレートを含む Chart バージョンにおいて、既存プラットフォームの values に設定を統合するか、2 つ目の values ファイルで上書きします。`crater-values.yaml` にはプラットフォームのデータベース、ストレージ、ドメインなどの完全な設定が含まれている必要があります。以下でインストールされるのは完全な Crater release です。
+
+<CraterChartVersionNotice />
+
+```bash
+helm upgrade --install crater oci://ghcr.io/raids-lab/crater \
+  --version <chart-version> --kube-context <context> \
+  --namespace <release-namespace> --create-namespace \
+  -f crater-values.yaml -f observer-values.yaml
+```
+
+公式 Chart にこれらのテンプレートがまだ含まれていない場合は、コマンド内の OCI アドレスをソースコードの `charts/crater` に置き換え、`--version` を外してローカル Chart を使用できます。Helm が release namespace を作成して必要な権限を管理するため、Observer の Role を個別に手動作成する必要はありません。既存の apply デプロイから Helm へ移行する場合は、事前にリソースの所有権と対象ノード範囲の引き継ぎを計画してください。
+
+### Crater および Exporter との連携
+
+同一 release としてデプロイする場合、Chart はバックエンドに `CRATER_DEVICE_OBSERVER_ENABLED=true` を設定し、バックエンドは Observer Pod を検出して `9408` ポートを読み取ります。単体デプロイでも観測、ホスト通知、およびリザーベーションを単独で完結できますが、プラットフォームと連携する場合はバックエンド設定を有効にし、namespace をまたぐ構成ではバックエンドから Observer へのネットワーク通信を許可する必要があります。デフォルトの NetworkPolicy は同一 namespace 内の Pod からのアクセスのみをこのポートに対して許可します。
+
+バックエンドは認証付きの `GET /api/v1/devices?node=<node>` および `GET /api/v1/admin/devices?node=<node>` を提供します。一般ユーザーは自身のジョブ識別情報のみ、アカウント管理者は自アカウントの識別情報のみ、プラットフォーム管理者は完全な識別情報を閲覧できます。その他の占有についてはデバイスとソースを保持しつつ、具体的な帰属は非表示となります。
+
+デフォルトでは自ノード上の以下の Exporter を自動検出します。
+
+| ベンダー | namespace | Pod selector | ポート |
+| --- | --- | --- | --- |
+| NVIDIA | `nvidia-gpu-operator` | `app=nvidia-dcgm-exporter` | 9400 |
+| Ascend | `npu-exporter` | `app=npu-exporter` | 8082 |
+| Iluvatar | `kube-system` | `app.kubernetes.io/name=ix-exporter` | 32021 |
+| Metax | `metax-monitor` | `app.kubernetes.io/name=mx-exporter` | 8000 |
+| MThreads | `mt-gpu-operator` | `app=mt-dcgm-exporter` | 9400 |
+
+環境による差異は次のように values で上書きします。
+
+```yaml
+deviceObserver:
+  exporters:
+    nvidia:
+      namespace: monitoring
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+    ascend:
+      disabled: true
+```
+
+### 権限とノードのライフサイクル
+
+| 項目 | 用途 |
+| --- | --- |
+| クラスターレベルの `pods list` | ノードごとのワークロードおよび Exporter の照会 |
+| リザーベーション有効化後の `nodes get/patch` | リソースの読み取りと独自 taint の管理 |
+| リザーベーション有効化後の同一 namespace 内 `pods create/delete` | holder Pod の管理 |
+| ホストの `/proc`、`/sys`、`/run`、`/etc/passwd`、PodResources socket | デバイス、プロセス、ランタイムおよび割り当て根拠の取得 |
+| `/var/lib/crater-device-observer` | 書き込み可能な状態ディレクトリ。Pod 再作成後もデバイス一覧、イベント、割り当てテキスト、リザーベーション状態を保持 |
+
+コンテナは root で実行され、`SYS_PTRACE`、`DAC_READ_SEARCH` および対応するホストパスアクセスポリシーを使用します。ランタイム socket を読み取り専用でマウントしても API メソッド自体は制限されないため、イメージおよびデプロイの変更権限はクラスター管理者が管理する必要があります。RBAC 自体では `nodes patch` を「自ノード上の独自 taint のみ」に限定できないため、プログラム側で Node UID、resourceVersion、および管理マーカーによって操作対象を検証します。
+
+`nodeSelector`、`affinity`、`tolerations` に一致するノードを追加すると、自動的に Observer が配置されます。hostname のホワイトリストを使用している場合はリストもあわせて更新してください。ノードのオフラインや Pod の退避（Eviction）後は DaemonSet によって再作成されますが、実際の復旧はノード、ディスク、ランタイムが利用可能であることに依存します。Kubernetes 上で割り当て可能なアクセラレータリソースを持たないノードは `not-applicable` を返しますが、基本的なハードウェア観測は引き続き提供されます。
+
+## 検証、アップグレード、および復旧
+
+```bash
+kubectl --context <context> -n <observer-namespace> get daemonset crater-device-observer
+kubectl --context <context> -n <observer-namespace> get pods -l app=crater-device-observer -o wide
+kubectl --context <context> -n <observer-namespace> port-forward pod/<observer-pod> 9408:9408
+```
+
+別のターミナルで、該当 Pod が配置されているノードのエンドポイントを照会します。
+
+```bash
+curl -fsS http://127.0.0.1:9408/healthz
+curl -fsS http://127.0.0.1:9408/readyz
+curl -fsS http://127.0.0.1:9408/v1/snapshot
+# リザーベーション有効化後
+curl -fsS http://127.0.0.1:9408/v1/reservations
+```
+
+DaemonSet の desired、updated、ready が収束している必要があります。`/readyz` は観測サービスを確認し、データの完全性は snapshot の `sources` で、制御の進捗は reservations の `phase`、`barrier`、`targetDeviceIds`、`heldDeviceIds`、`warnings`、および `faults` で確認します。`ready` は現在のサイクルのターゲットが収束したことを、`degraded` は主要な根拠が利用不可であることを、`reservation-failed` はバッチが失敗してリトライ待ちであることを示します。ノードの `kubectl describe node <node>` では、容量、Pod requests、および一時的な taint が想定どおりか確認できます。
+
+アップグレード時はイメージ設定を変更し、apply 方式の場合は再レンダリングして apply を実行し、Helm 方式の場合は完全な values を保持したまま upgrade コマンドを再度実行します。namespace、Node の識別情報、およびホスト上の状態ディレクトリの連続性を維持することで、Observer の再起動後も検証済みの既存 holder を引き継ぐことができます。
+
+### 障害復旧とリトライ
+
+隔離の原因となったすべての指標が、1 分以上離れた新しいサンプルで正常値を示した場合、Observer は障害リザーベーションを自動的に解放します。指標データの欠落や期限切れ、障害の再発があった場合は、復旧の確認をやり直します。障害の検知と復旧はログに記録され、直近 128 件の復旧履歴は `/v1/reservations` の `recoveredFaults` で確認できます。
+
+割り当て失敗の原因を修復した後は、リトライアノテーションを更新して再試行できます。
+
+```bash
+kubectl --context <context> annotate node <node> \
+  crater.raids.io/reservation-retry="$(date -u +%Y%m%dT%H%M%SZ)" --overwrite
+```
+
+### 無効化とアンインストール
+
+まず外部占有を終了して障害の隔離対応を完了し、各ノードが `phase=ready`、`pods=0`、`barrier=false` の状態になるようにします（デバイスリソースのないノードでは `not-applicable` となる場合があります）。その後、`reservations.enabled=false` を設定してデプロイを更新します。
+
+単体 apply デプロイの場合は、保管しておいたマニフェストを使用してリソースを削除します。
+
+```bash
+kubectl --context <context> delete -f observer-manifest.yaml
+```
+
+Helm デプロイの場合は `deviceObserver.enabled=false` に設定してアップグレードします。Crater release 全体を削除する場合にのみ `helm uninstall` を実行してください。holder は Node が所有しているため、Observer を停止しても holder や独自の taint は自動削除されず、ホスト上の状態ディレクトリも残ります。異常停止や手順外の無効化を行った場合は、残存するリザーベーションと taint の原因を 1 つずつ確認し、外部タスクの終了や障害カードの修復・別途隔離を確かめたうえでクリーンアップしてください。単体 namespace は他にリソースが存在しないことを確認してから削除してください。
+
+## ベンダー対応と実装上の考慮事項
+
+| シナリオ | 処理内容と確認ポイント |
+| --- | --- |
+| NVIDIA Fabric Manager | `nv-fabricmanage` は切り詰められたプロセス名です。このサービスは複数カードのデバイスファイルを開きますが、管理プロセスとして識別済みであり、マシン上の全カードを外部占有として誤集計しないようになっています |
+| NVIDIA 補助ノード | `/dev/nvidia-caps/nvidia-cap1/2` は共有管理ノードであり、特定の GPU として扱うことはできません。その他の caps パスは MIG に関連する可能性があり、実際のモデルに応じて解析する必要があります |
+| NVIDIA カスタムリソース名 | 同一ベンダー配下の `nvidia.com/a100` のようなリソースファミリーに対応しており、固定の `nvidia.com/gpu` 名に依存せず UUID で関連付けます |
+| NVIDIA DCGM | メトリクス設定によって可視化される障害根拠が決まります。ECC が無効な場合は該当項目が欠損表示となり、Xid のアプリケーションアラートと自動隔離ポリシーは分離して扱われます |
+| Ascend 910 / 310 / 310P | 実際の論理 ID、`vdie_id`、および `/dev/davinci*` を使用します。310P では複数チップが PCI を共有する場合があるため、チップ数とボード数を区別して扱い、列挙順からカード番号を推測しません |
+| Iluvatar（天数智芯） | v1.3.2 ではプラグインの `GPU-…::0` 形式に対応しています。UUID を正規化して関連付けつつ、元のプラグイン ID を割り当て照合のために保持します。複数のレプリカが同一の実デバイスにマッピングされる場合は、シングルカードのリザーベーションモデルに入りません |
+| Iluvatar PCI とデバイスファイル | ドライバの `minor` および `/sys/class/iluvatar-sys/` を通じて PCI、デバイスノード、Exporter UUID を関連付けます |
+| Metax / MThreads | Metax の生データである RAS が非ゼロであっても直ちに障害とはみなしません。MThreads は PCI / DRM リンクを用いて `/dev/mtgpu.*` を関連付けます |
+| Jetson / Orin | 統合 GPU が存在しても Kubernetes のアクセラレータリソースが提供されているとは限りません。プラグインリソースがない場合はリザーベーションをスキップします |
+| Docker / Podman | 両者は独立して状態を記録します。Podman は標準の rootful / rootless socket に対応して重複排除を行い、未導入のオプションエンジンについてはヒントを表示します |
+| Cambricon（寒武紀）・Kunlunxin（昆侖芯）および仮想デバイス | 条件を満たす基本的な PCI レコードは保持できますが、ベンダー別の健全性対応および対応する割り当てモデルについてはさらなる実装と検証が必要です |
+
+初回収集前にすでに消失したデバイスを確認するには過去のインベントリや資産記録が必要であり、サンプリング間隔内の短命なプロセスは観測されない場合があります。画面に表示される障害、ソース欠損、および未解決のバインドについては、それぞれの根拠と併せて確認してください。

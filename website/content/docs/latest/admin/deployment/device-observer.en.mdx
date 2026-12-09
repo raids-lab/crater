@@ -1,0 +1,267 @@
+---
+title: "Device Awareness: Visibility and Scheduling"
+description: "Make Kubernetes aware of external device occupancy and hardware faults through five-layer observation, host allocation summaries, and device-ID-accurate reservations."
+---
+
+Device awareness comprises two layers: **Visibility** provides a unified view of device identities, usage, and health while **Scheduling** converts confirmed external occupancy or hardware faults into resource constraints that Kubernetes can enforce. `crater-device-observer` runs as a node `DaemonSet` to collect device telemetry, write allocation summaries to the host, and optionally manage reservation holders. Crater aggregates visibility data and verifies job ownership, while Volcano and vendor Device Plugins continue to handle standard scheduling and device allocation.
+
+## Five-Layer Visibility
+
+<img src="/crater/device-awareness/layers.en.svg" alt="Five-layer device awareness: Observer aggregates hardware, process, container, and Kubernetes signals, Crater verifies job ownership, and a host text file provides allocation summaries down to the node." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+| Layer | Observed Information | Data Sources & Collection |
+| --- | --- | --- |
+| L5 · Crater Platform | Job ownership, users, and accounts<br />Platform job-to-device mapping | Crater backend database<br />Kubernetes ownerReferences check |
+| L4 · Kubernetes | Pod & container device allocation<br />Actual device IDs & allocations | Kubernetes API<br />kubelet PodResources API |
+| L3 · Host Containers | Docker/Podman device occupancy<br />Direct container-device bindings | Docker / Podman API<br />Container enumeration & inspection |
+| L2 · Bare-Metal Processes | Processes accessing accelerators<br />Process, user, and device mapping | /proc/PID/fd file descriptors<br />cgroup & mount namespaces |
+| L1 · Device Hardware | Device ID & physical presence<br />Health status & fault details | Vendor Exporter<br />sysfs & driver information |
+
+The five layers describe different dimensions of usage on the same hardware. A single container can use multiple devices, and a single device can be shared by multiple subjects; Observer correlates and preserves these relationships by actual device ID, deduplicating device counts per physical card.
+
+### Device Occupancy Criteria
+
+A running Docker / Podman container with an explicit device mount constitutes occupancy evidence, even if no compute process is currently active inside it. Bare-metal processes are evidenced by open device files; setting environment variables such as `CUDA_VISIBLE_DEVICES` alone does not confirm actual device usage. Identified container processes are attributed to their corresponding container or Pod, while system management processes and shared control devices are handled separately.
+
+`privileged` mode and full `/dev` directory mounts grant broad access rather than pinned device allocations; resource requests that specify only a count without actual device IDs likewise cannot be mapped to specific card indices. Such cases are recorded as corresponding evidence or unresolved entries rather than treated as all devices being occupied.
+
+### Distinguishing Kubernetes and Crater Workloads
+
+Observer inspects Crater labels, name annotations, and direct Volcano Job references on Pods to provide source hints (metadata claims). The platform backend further cross-checks the `batch.volcano.sh/v1alpha1` Job owner, database job name, Job UID, and namespace to verify Crater ownership. The host summary relies on the former's metadata claims, whereas platform identity display and access control rely on the latter's database verification.
+
+In the UI, the `kubectl` category represents Kubernetes workloads not linked to Crater, including workloads created via Helm, Operators, or direct API calls. When an owner exists, its kind and name are shown; otherwise, the Pod name is displayed. When metadata is insufficient, actual device allocations are preserved and ownership is marked as unknown.
+
+### Exposing Allocation Information to the Host
+
+Observer writes a formatted UTF-8 text file to the host at:
+
+```text
+/var/lib/crater-device-observer/allocations.txt
+```
+
+SSH users can inspect it directly:
+
+```bash
+cat /var/lib/crater-device-observer/allocations.txt
+```
+
+The host summary table has three columns: `Job`, `Source`, and `Devices`. A note below the table tells readers that the listed devices are in use and to contact the corresponding job owner for access. Jobs use the platform display name when available; devices show the actual device path, use the vendor and known card number when the path is missing, and are marked as `Unresolved` when unresolvable. Devices for the same job are merged in the display, and the file is empty when there are no allocation records. The file is updated atomically with `0644` permissions and refreshes every `30s` by default. All vendors share the same format, and terminal integration is maintained by the operations repository.
+
+## Scheduling: Reserving by Actual Device ID
+
+The design prioritizes **preventing unintended device sharing between external tasks and Kubernetes jobs**, accepting a brief scheduling delay for reservation coordination. A ten-second wait illustrates this trade-off; actual coordination latency depends on sampling intervals, API responsiveness, device allocation, and container startup.
+
+Standard Device Plugin Pod resource requests specify a quantity and provide no generic mechanism for selecting target device IDs. kubelet PodResources exposes actual device IDs after allocation. Within this architecture, Observer concurrently requests the remaining candidate devices, verifies the allocation results, and releases non-target devices, representing external occupancy through standard Pod requests. This temporarily reserves additional candidate capacity and works with existing Volcano and vendor Device Plugins.
+
+<img src="/crater/device-awareness/reservations.en.svg" alt="Device-ID-accurate reservation workflow: out of 8 devices, external tasks use 4 and 5; after placing a temporary barrier, 8 single-device holders are created concurrently, mapped via PodResources, and only holders for 4 and 5 are retained." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+1. **Compute targets**: Exclude devices already allocated to Kubernetes workloads from the physical device set, and mark confirmed external occupancy and policy-qualifying severe fault devices as reservation targets. Multiple external subjects on the same device produce a single target.
+2. **Pause new scheduling**: Add the dedicated taint `crater.raids.io/device-reservation=<namespace>:NoSchedule` to the node and wait for observed in-flight allocations to settle.
+3. **Concurrently claim candidate devices**: Launch single-device holder Pods concurrently for unallocated candidate devices, pinned to the node via `spec.nodeName`. Actual device assignments are determined by kubelet and the vendor Device Plugin.
+4. **Verify and retain**: Query kubelet PodResources for the actual device IDs assigned to each holder, keep only holders matching target devices, delete the rest, and wait for released devices to return to allocatable capacity.
+5. **Resume scheduling**: Remove the dedicated taint. Once all external users on a device exit, its corresponding reservation is released; fault reservations are released automatically once healthy samples confirm recovery.
+
+For example, on an 8-device node where external tasks occupy cards 4 and 5 and no Kubernetes workload is running, Observer concurrently creates 8 single-device holders and retains only the two assigned cards 4 and 5. Multiple single-device Pods are used because a single 8-device Pod cannot release resource requests card by card. If Kubernetes workloads already occupy cards 4 and 5 while an external container is configured to expose all 8 cards, Observer reserves only the remaining 6 devices and logs an overlap warning for cards 4 and 5.
+
+The control loop is built into Observer to manage holder creation, reclamation, timeouts, and restart adoption. Holders reside in the same namespace as Observer and use the Node UID as their owner reference. After verifying namespace, owner, and management labels, self-managed reservations are placed in a dedicated `reservations` field in the snapshot so they are not re-detected as external occupancy; these Pods still appear normally in the node's Pod list.
+
+### Capacity and Faults
+
+| Scenario | Capacity | Allocatable | How Occupancy Is Represented |
+| --- | --- | --- | --- |
+| 8 healthy devices, 2 occupied externally | 8 | 8 | Holder requests equal 2; other Pods can request the remaining 6 |
+| Plugin retains 8 IDs, 1 has a confirmed fault and reports `Unhealthy` | 8 | 7 | Plugin has excluded the faulty device; no reservation is needed for it |
+
+`Allocatable` represents the upper capacity limit, and remaining schedulable capacity must still deduct existing Pod requests. External occupancy is always represented through holder requests rather than disguised as a hardware fault.
+
+Automatic fault reservation accepts severe fault evidence collected within the last two minutes: NVIDIA Xid `48/79/94/95` or row remapping failure; Ascend health equal to `0`; Metax state equal to `0`; or Iluvatar DBE status greater than `0`. Xid `13/31/43/45/68` are classified as application-level alerts, and cumulative ECC counts are primarily for display. Note that the Xid collection timestamp does not necessarily match the original occurrence time of the hardware error. MThreads health evidence is displayed but is not currently included in automatic fault isolation.
+
+Fault records are persisted. When a faulty device remains allocatable and idle, Observer attempts to reserve it; once the Device Plugin removes it from the healthy pool, the plugin blocks new allocations directly; if the device is already in use by a running workload, existing jobs are preserved. If a faulty device causes `Allocate` or device injection to fail, the reservation cannot be confirmed, times out with status `unprotected`, and requires vendor plugin isolation by device ID.
+
+### Timing Windows and Exception Handling
+
+- The `NoSchedule` taint and sampling interval form a coordination barrier, but an in-flight binding window still exists; workloads that tolerate the taint, specify `nodeName` directly, or users with host administrative privileges can bypass it. Co-allocation that has already occurred generates a warning and cannot be undone retroactively by reservations.
+- When sources such as Docker, Podman, or host processes are missing, Observer continues processing confirmed occupancy and surfaces missing-source hints. When a source disappears and no other occupancy evidence remains, the corresponding external reservation can be released; missing information alone does not prevent node scheduling.
+- When the Kubernetes API, kubelet, or device inventory becomes unavailable, Observer pauses new reservations, retains existing holders, removes its own taint, and enters the `degraded` state.
+- Each reservation batch defaults to a `2m` timeout; upon timeout, Observer cleans up extra or unconfirmed holders, retains confirmed reservations that are still required, removes its own taint, and enters `reservation-failed`. Retries are triggered when target devices, the healthy pool, or the manual retry annotation change.
+- Device-ID-accurate reservation requires a 1:1 mapping between a plugin device ID and a physical device. MIG, time-slicing, multi-instance, and other virtualized devices require corresponding allocation models; future DRA integration can replace the reservation execution path while reusing existing observation and identity correlation.
+
+## Installation Prerequisites
+
+Deployment requires Linux nodes, `kubectl` with cluster access, Helm, and cluster permissions to create DaemonSets, RBAC resources, Services, and NetworkPolicies. Device drivers and vendor Device Plugins must already be installed; reservation control also requires kubelet PodResources `v1` `List` and `GetAllocatableResources` endpoints. Vendor Exporters supply supplementary health evidence, and Docker / Podman provide runtime APIs depending on node configuration.
+
+Choose one of two installation paths: **apply** for standalone evaluation, or **Helm** for unified platform deployment. Only one Observer instance should manage a given node to avoid overlap between standalone and platform deployments.
+
+### Shared Configuration
+
+Save the following configuration as `observer-values.yaml`, replacing the image repository and tag with a published, pullable version. This guide corresponds to Observer `v1.3.6` capabilities; Observer image versions and Crater Chart versions are managed independently, and a version appearing in source code does not guarantee that the image is published in the chosen registry.
+
+```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
+deviceObserver:
+  enabled: true
+  interval: 30s
+  reservations:
+    enabled: false
+    image: registry.aliyuncs.com/google_containers/pause:3.10
+    interval: 2s
+    settle: 5s
+    timeout: 2m
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity: {}
+  tolerations: []
+```
+
+Set `reservations.enabled` to `true` to enable scheduling reservations. Parameters must satisfy `timeout > settle >= interval > 0`, where the last three refer to settings under `reservations`. The pause image must support `/pause -v` and the default resident entrypoint for the target node architecture; an init container pre-caches this image. If using a private Observer image, configure `imagePullSecrets` at the Chart top level, which will be propagated to holder Pods.
+
+### Standalone Deployment: Render and Apply
+
+Run the following commands from the repository root using a Crater source version that includes the device-awareness templates. Here, Helm only renders the four Observer templates into YAML without creating a release. Keep `context`, namespace, and release name consistent across upgrades.
+
+```bash
+OBSERVER_CONTEXT=<context>
+OBSERVER_NAMESPACE=crater-device-observer
+OBSERVER_RELEASE=crater-device-observer
+
+kubectl --context "$OBSERVER_CONTEXT" create namespace "$OBSERVER_NAMESPACE" \
+  --dry-run=client -o yaml | kubectl --context "$OBSERVER_CONTEXT" apply -f -
+
+helm template "$OBSERVER_RELEASE" charts/crater \
+  --namespace "$OBSERVER_NAMESPACE" -f observer-values.yaml \
+  --show-only templates/device-observer/configmap.yaml \
+  --show-only templates/device-observer/rbac.yaml \
+  --show-only templates/device-observer/daemonset.yaml \
+  --show-only templates/device-observer/service.yaml \
+  > observer-manifest.yaml
+
+kubectl --context "$OBSERVER_CONTEXT" apply -f observer-manifest.yaml
+kubectl --context "$OBSERVER_CONTEXT" -n "$OBSERVER_NAMESPACE" \
+  rollout status daemonset/crater-device-observer --timeout=5m
+```
+
+The generated manifest includes the Observer ServiceAccount, RBAC, ConfigMap, DaemonSet, Service, and NetworkPolicy. Verify the image reference and node scope in `observer-manifest.yaml` before applying, and retain the file for future updates or removal.
+
+### Platform-Wide Deployment: Helm
+
+For Chart versions that include the device-awareness templates, merge this configuration into your existing platform values or pass it as a second override file. `crater-values.yaml` should contain complete platform settings for databases, storage, domains, and related components; the command below installs or upgrades the full Crater release.
+
+<CraterChartVersionNotice />
+
+```bash
+helm upgrade --install crater oci://ghcr.io/raids-lab/crater \
+  --version <chart-version> --kube-context <context> \
+  --namespace <release-namespace> --create-namespace \
+  -f crater-values.yaml -f observer-values.yaml
+```
+
+If the published OCI Chart does not yet include these templates, replace the OCI URI with the local `charts/crater` path and omit `--version`. Helm creates the release namespace and manages all required permissions without needing to manually create Observer Roles one by one. When migrating an existing standalone apply deployment to Helm, plan the handoff of resource ownership and node scope in advance.
+
+### Integrating with Crater and Exporters
+
+When deployed within the same release, the Chart sets `CRATER_DEVICE_OBSERVER_ENABLED=true` on the backend, allowing it to discover Observer Pods and query port `9408`. A standalone Observer can handle telemetry collection, host summaries, and reservations independently; to integrate it with the Crater platform, enable the backend configuration and allow network traffic from the backend to Observer across namespaces (the default NetworkPolicy permits port `9408` access only from Pods in the same namespace).
+
+The backend exposes authenticated endpoints `GET /api/v1/devices?node=<node>` and `GET /api/v1/admin/devices?node=<node>`. Standard users see identity details only for their own jobs, account administrators see identities within their account, and platform administrators see full identities; for other occupancy, the endpoints preserve device IDs and occupancy sources while hiding specific owners.
+
+Observer automatically discovers the following local node Exporters by default:
+
+| Vendor | Namespace | Pod Selector | Port |
+| --- | --- | --- | --- |
+| NVIDIA | `nvidia-gpu-operator` | `app=nvidia-dcgm-exporter` | 9400 |
+| Ascend | `npu-exporter` | `app=npu-exporter` | 8082 |
+| Iluvatar | `kube-system` | `app.kubernetes.io/name=ix-exporter` | 32021 |
+| Metax | `metax-monitor` | `app.kubernetes.io/name=mx-exporter` | 8000 |
+| MThreads | `mt-gpu-operator` | `app=mt-dcgm-exporter` | 9400 |
+
+Override defaults via values when your deployment differs, for example:
+
+```yaml
+deviceObserver:
+  exporters:
+    nvidia:
+      namespace: monitoring
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+    ascend:
+      disabled: true
+```
+
+### Permissions and Node Lifecycle
+
+| Item | Purpose |
+| --- | --- |
+| Cluster-wide `pods list` | Query workloads and Exporters per node |
+| `nodes get/patch` (when reservations enabled) | Read node resources and manage Observer's own taint |
+| Same-namespace `pods create/delete` (when reservations enabled) | Manage holder Pods |
+| Host `/proc`, `/sys`, `/run`, `/etc/passwd`, PodResources socket | Collect device, process, runtime, and allocation evidence |
+| `/var/lib/crater-device-observer` | Writable state directory preserving inventory, events, allocation text, and reservation state across Pod restarts |
+
+The container runs as root with `SYS_PTRACE`, `DAC_READ_SEARCH`, and corresponding host path access policies. Mounting container runtime sockets read-only does not restrict API methods, so cluster administrators should restrict permissions to modify images and deployments. Native RBAC cannot scope `nodes patch` to "only Observer's own node taint"; Observer enforces target validation internally using Node UID, `resourceVersion`, and management labels.
+
+Newly added nodes matching `nodeSelector`, `affinity`, and `tolerations` automatically receive Observer; update hostname allowlists in sync if used. After node downtime or Pod eviction, the DaemonSet recreates the Pod once the node, disk, and container runtime recover. Nodes without Kubernetes-allocatable accelerator resources return `not-applicable` for reservations while continuing to provide baseline hardware visibility.
+
+## Verification, Upgrades, and Recovery
+
+```bash
+kubectl --context <context> -n <observer-namespace> get daemonset crater-device-observer
+kubectl --context <context> -n <observer-namespace> get pods -l app=crater-device-observer -o wide
+kubectl --context <context> -n <observer-namespace> port-forward pod/<observer-pod> 9408:9408
+```
+
+In another terminal, query the node where the Pod is running:
+
+```bash
+curl -fsS http://127.0.0.1:9408/healthz
+curl -fsS http://127.0.0.1:9408/readyz
+curl -fsS http://127.0.0.1:9408/v1/snapshot
+# When reservations are enabled
+curl -fsS http://127.0.0.1:9408/v1/reservations
+```
+
+Desired, updated, and ready counts on the DaemonSet should converge. `/readyz` checks observation service readiness, while `sources` in `/v1/snapshot` reflects data completeness. Control progress is exposed in `/v1/reservations` via `phase`, `barrier`, `targetDeviceIds`, `heldDeviceIds`, `warnings`, and `faults`: `ready` indicates the current targets have converged, `degraded` indicates critical evidence is unavailable, and `reservation-failed` indicates the batch failed and is awaiting retry. Run `kubectl describe node <node>` to verify node capacity, Pod requests, and temporary taints.
+
+To upgrade, update the image configuration and either re-render and apply (for standalone deployments) or re-run `helm upgrade` with complete values (for Helm deployments). Preserving the namespace, Node identity, and host state directory allows Observer to adopt verified existing holders upon restart.
+
+### Fault Recovery and Retries
+
+Observer automatically releases fault reservations once all triggering metrics are normal in fresh samples at least one minute apart. Missing or stale metrics and recurring faults restart the recovery window. The Observer logs fault detection and recovery, and exposes the last 128 recovered faults in `recoveredFaults` on `/v1/reservations`.
+
+After resolving an allocation failure, trigger a retry by updating the retry annotation:
+
+```bash
+kubectl --context <context> annotate node <node> \
+  crater.raids.io/reservation-retry="$(date -u +%Y%m%dT%H%M%SZ)" --overwrite
+```
+
+### Disabling and Uninstalling
+
+First terminate external occupancy and resolve fault isolations so each node reaches `phase=ready`, `pods=0`, and `barrier=false` (nodes without device resources may report `not-applicable`). Then set `reservations.enabled=false` and update the deployment.
+
+For standalone apply deployments, delete resources using the saved manifest:
+
+```bash
+kubectl --context <context> delete -f observer-manifest.yaml
+```
+
+For Helm deployments, set `deviceObserver.enabled=false` and run `helm upgrade`; run `helm uninstall` only when removing the entire Crater release. Because holders are owned by the Node, stopping Observer does not automatically delete existing holders or its dedicated taint, and the host state directory persists. If disabling under abnormal conditions, inspect the cause of any remaining holders or taints and confirm that external tasks have exited and faulty devices are repaired or otherwise isolated before cleaning up. Delete standalone namespaces only after confirming no other resources remain.
+
+## Vendor Adaptation and Handled Edge Cases
+
+| Scenario | Handling and Observation Notes |
+| --- | --- |
+| NVIDIA Fabric Manager | `nv-fabricmanage` is the truncated process name; the service opens device files for multiple GPUs and is recognized as a management process to avoid miscounting all node GPUs as external occupancy |
+| NVIDIA Auxiliary Nodes | `/dev/nvidia-caps/nvidia-cap1/2` are shared management nodes and are not treated as individual GPUs; other caps paths may map to MIG instances and require model-specific parsing |
+| NVIDIA Custom Resource Names | Supports vendor-specific resource families such as `nvidia.com/a100` via UUID correlation rather than hardcoding `nvidia.com/gpu` |
+| NVIDIA DCGM | Visible fault evidence depends on DCGM metric configuration; disabled ECC reports missing fields, and Xid application alerts are separated from automatic isolation policies |
+| Ascend 910 / 310 / 310P | Correlates via actual logical ID, `vdie_id`, and `/dev/davinci*`; multi-chip 310P cards can share a PCI address, so chip counts and board counts are tracked distinctly without guessing IDs by enumeration order |
+| Iluvatar | v1.3.2 supports `GPU-…::0` plugin IDs: normalizes to correlate UUIDs while preserving raw plugin IDs for allocation verification; multiple replicas mapped to the same physical device are excluded from single-card reservation |
+| Iluvatar PCI and Device Files | Correlates PCI devices, device nodes, and Exporter UUIDs via driver `minor` numbers and `/sys/class/iluvatar-sys/` |
+| Metax / MThreads | Non-zero raw RAS register values on Metax do not directly constitute a fault; MThreads correlates `/dev/mtgpu.*` via PCI / DRM links |
+| Jetson / Orin | Having an integrated GPU does not imply Kubernetes-allocatable accelerator resources; reservation is skipped when no plugin resources exist |
+| Docker / Podman | Tracks each runtime's state independently; Podman supports standard rootful and rootless sockets with deduplication, surfacing hints when optional runtimes are absent |
+| Cambricon, Kunlunxin, and Virtual Devices | Qualifying baseline PCI records are retained; vendor health adaptation and corresponding allocation models require further implementation and validation |
+
+Devices that disappear before the first collection cycle require historical inventory or asset records to confirm; short-lived processes completing within a sampling interval may not be observed. Faults, missing-source hints, and unresolved bindings shown in the UI should be interpreted alongside their underlying evidence.

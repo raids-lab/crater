@@ -15,13 +15,11 @@
  */
 import {
   ActivityIcon,
-  Cable,
   CpuIcon,
   HardDriveIcon,
   LucideIcon,
   MemoryStick,
   ServerIcon,
-  Zap,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -31,15 +29,12 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
-import AcceleratorBadge from '@/components/badge/accelerator-badge'
+import { DevicePanel } from '@/components/devices/device-panel'
 
 import { IClusterNodeDetail, IClusterNodeGPU } from '@/services/api/cluster'
 
 import { convertKResourceToResource } from '@/utils/resource'
-
-import { cn } from '@/lib/utils'
 
 type NodeInfoTabProps = {
   nodeDetail?: IClusterNodeDetail
@@ -125,9 +120,6 @@ export const NodeInfoTab = ({ nodeDetail, gpuDetail }: NodeInfoTabProps) => {
   const diskCapacityGi = nodeDetail.capacity?.['ephemeral-storage']
     ? convertKResourceToResource('memory', nodeDetail.capacity['ephemeral-storage'])
     : undefined
-
-  // GPU ID 到作业名称列表的映射
-  const relateJobsMap: Record<string, string[]> = gpuDetail?.relateJobs || {}
 
   const CHART_COLORS = {
     used: 'var(--primary)',
@@ -283,160 +275,9 @@ export const NodeInfoTab = ({ nodeDetail, gpuDetail }: NodeInfoTabProps) => {
           </CardContent>
         </Card>
 
-        {gpuDetail?.haveGPU && (
-          <div className="min-w-0 space-y-4 @min-[56rem]/node-info:col-span-2">
-            {gpuDetail.gpuDevices?.map((device, deviceIdx) => {
-              let gpuStartIdx = 0
-              for (let i = 0; i < deviceIdx; i++) {
-                gpuStartIdx += gpuDetail.gpuDevices?.[i]?.count || 0
-              }
-              const gpuEndIdx = gpuStartIdx + device.count
-
-              let deviceUsedCount = 0
-              for (let i = gpuStartIdx; i < gpuEndIdx; i++) {
-                const gpuId = i.toString()
-                const jobs = relateJobsMap[gpuId] || []
-                const isAllocated = jobs.length > 0
-                if (isAllocated) {
-                  deviceUsedCount++
-                }
-              }
-              const deviceUnusedCount = device.count - deviceUsedCount
-
-              return (
-                <Card key={deviceIdx} className="@container/gpu min-w-0">
-                  <CardHeader>
-                    <CardTitle className="flex items-start gap-2 text-base">
-                      <Zap className="size-4 shrink-0" />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {t('nodeDetail.info.acceleratorInfo')} - {device.label.toUpperCase()}
-                      </span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="min-w-0">
-                    <div className="grid min-w-0 grid-cols-1 gap-6 @min-[56rem]/gpu:grid-cols-2">
-                      <div className="min-w-0 space-y-6">
-                        <div>
-                          <div className="bg-muted text-foreground flex min-w-0 flex-wrap items-center gap-3 rounded-md px-4 py-3">
-                            <AcceleratorBadge acceleratorString={device.resourceName} />
-                            <span className="min-w-0 text-base font-semibold tracking-tight [overflow-wrap:anywhere]">
-                              {device.product?.toUpperCase()}
-                            </span>
-                          </div>
-                        </div>
-
-                        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4">
-                          {[
-                            {
-                              icon: Cable,
-                              label: t('nodeDetail.gpu.driverVersion'),
-                              value: device.driver || '-',
-                            },
-                            {
-                              icon: ActivityIcon,
-                              label: device.vendorDomain?.includes('nvidia')
-                                ? `CUDA ${t('nodeDetail.info.version')}`
-                                : device.vendorDomain?.includes('amd')
-                                  ? `ROCm ${t('nodeDetail.info.version')}`
-                                  : t('nodeDetail.info.version'),
-                              value: device.runtimeVersion || '-',
-                            },
-                            {
-                              icon: MemoryStick,
-                              label: t('nodeDetail.gpu.memory'),
-                              value: device.memory ? `${parseInt(device.memory) / 1024} GB` : '-',
-                            },
-                            {
-                              icon: CpuIcon,
-                              label: t('nodeDetail.gpu.architecture'),
-                              value: device.arch || '-',
-                            },
-                          ].map(({ icon: Icon, label, value }, idx) => (
-                            <NodeInfoField key={idx} icon={Icon} label={label} value={value} />
-                          ))}
-                        </dl>
-                      </div>
-
-                      <div className="min-w-0 border-t pt-6 @min-[56rem]/gpu:border-t-0 @min-[56rem]/gpu:border-l @min-[56rem]/gpu:pt-0 @min-[56rem]/gpu:pl-6">
-                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                          <div className="text-muted-foreground text-xs font-bold tracking-wider uppercase">
-                            {t('nodeDetail.gpu.allocationStatus')}
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Badge
-                              variant="outline"
-                              className="border-primary/20 bg-primary/10 text-primary h-5 px-2 text-[10px]"
-                            >
-                              {t('nodeDetail.gpu.allocatedCount', { count: deviceUsedCount })}
-                            </Badge>
-                            <Badge
-                              variant="outline"
-                              className="border-border bg-muted text-muted-foreground h-5 px-2 text-[10px]"
-                            >
-                              {t('nodeDetail.gpu.unallocatedCount', {
-                                count: deviceUnusedCount,
-                              })}
-                            </Badge>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5rem),1fr))] gap-3">
-                          {Array.from({ length: device.count }).map((_, i) => {
-                            const gpuId = (gpuStartIdx + i).toString()
-                            const jobs = relateJobsMap[gpuId] || []
-                            const isAllocated = jobs.length > 0
-                            const displayJobs = jobs.filter((job) => !job.startsWith('__'))
-                            const hasDisplayJobs = displayJobs.length > 0
-
-                            const gpuCard = (
-                              <div
-                                key={gpuId}
-                                className={cn(
-                                  'group bg-card relative flex flex-col items-center justify-center gap-2 rounded-lg border p-3 shadow-sm transition-all hover:shadow-md',
-                                  isAllocated && 'border-primary/30'
-                                )}
-                              >
-                                <div
-                                  className={`rounded-full p-2 ${isAllocated ? 'bg-primary/10' : 'bg-muted'}`}
-                                >
-                                  <Zap
-                                    className={`size-4 ${isAllocated ? 'text-primary fill-primary' : 'text-muted-foreground'}`}
-                                  />
-                                </div>
-                                <div className="text-muted-foreground font-mono text-xs font-medium">
-                                  GPU-{gpuId}
-                                </div>
-                              </div>
-                            )
-
-                            if (hasDisplayJobs) {
-                              return (
-                                <Tooltip key={gpuId}>
-                                  <TooltipTrigger asChild>{gpuCard}</TooltipTrigger>
-                                  <TooltipContent side="top" className="max-w-xs">
-                                    <div className="space-y-0.5">
-                                      {displayJobs.map((job, idx) => (
-                                        <div key={idx} className="text-xs">
-                                          {job}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </TooltipContent>
-                                </Tooltip>
-                              )
-                            }
-
-                            return gpuCard
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-        )}
+        <div className="min-w-0 @min-[56rem]/node-info:col-span-2">
+          <DevicePanel node={nodeDetail.name} gpuDetail={gpuDetail} />
+        </div>
       </div>
     </div>
   )

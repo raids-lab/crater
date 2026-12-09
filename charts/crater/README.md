@@ -16,6 +16,16 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 * <https://github.com/raids-lab/crater/tree/main/charts/crater>
 
+## Device Observer
+
+The optional `crater-device-observer` DaemonSet provides accelerator identities,
+health evidence and occupancy from kubelet, containers and host processes.
+`deviceObserver.enabled` also enables device reads in the main backend; namespaced
+Observer resources use the release namespace. Reservation control is a separate
+opt-in and creates holder Pods in that namespace. See the
+[administrator guide](https://raids-lab.github.io/crater/en/docs/latest/admin/deployment/device-observer)
+for prerequisites, permissions, verification and removal.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -179,6 +189,18 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | dbBackup.schedule | string | `"0 2 * * *"` | Cron schedule for running the backup job Default: runs daily at 02:00 AM (Shanghai time) |
 | dbBackup.successfulJobsHistoryLimit | int | `3` | Number of successful jobs to retain in history |
 | dbBackup.timeZone | string | `"Asia/Shanghai"` | Time zone used for cron scheduling |
+| deviceObserver.enabled | bool | `false` | Deploy the Observer and enable the main backend's device API reader |
+| deviceObserver.interval | string | `"30s"` | Full observation and health collection interval |
+| deviceObserver.reservations.enabled | bool | `false` | Enable external occupancy and supported fault reservations; adds Pod write and Node patch RBAC |
+| deviceObserver.reservations.image | string | `"registry.aliyuncs.com/google_containers/pause:3.10"` | Public holder image, pre-cached using `/pause -v` |
+| deviceObserver.reservations.interval | string | `"2s"` | Reservation reconciliation interval |
+| deviceObserver.reservations.settle | string | `"5s"` | Stable allocation window before acquiring holders |
+| deviceObserver.reservations.timeout | string | `"2m"` | Maximum reservation batch duration before cleanup and explicit retry |
+| deviceObserver.exporters | object | `{}` | Per-vendor exporter discovery overrides |
+| deviceObserver.nodeSelector | object | `{"kubernetes.io/os":"linux"}` | Select nodes for the DaemonSet |
+| deviceObserver.affinity | object | `{}` | Additional DaemonSet node affinity |
+| deviceObserver.tolerations | list | `[]` | Tolerations for custom node taints; the reservation taint is added automatically |
+| deviceObserver.resources | object | `{"requests":{"cpu":"20m","memory":"32Mi"},"limits":{"cpu":"200m","memory":"128Mi"}}` | Observer resource requests and limits |
 | firstUser | object | `{"password":"Masked@Password","username":"crater-admin"}` | First user configuration When connecting to the database for the first time, creates the first user account with administrator privileges |
 | firstUser.password | string | `"Masked@Password"` | Password for the first administrator user (Please reset this password, can not be only number) |
 | firstUser.username | string | `"crater-admin"` | Username for the first administrator user |
@@ -204,7 +226,7 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |
 | imagePullPolicy | string | `"Always"` | Image pull policy for chart workloads and dynamically created TensorBoard panels Allowed values: "Always", "IfNotPresent", or "Never" |
 | imagePullSecrets | list | `[]` | Image pull secrets for chart workloads and dynamically created TensorBoard panels TensorBoard secrets must also exist in namespaces.job |
-| images | object | `{"agent":{"repository":"ghcr.io/raids-lab/crater-agent","tag":"latest"},"backend":{"repository":"ghcr.io/raids-lab/crater-backend","tag":"latest"},"buildkit":{"repository":"docker.io/moby/buildkit","tag":"v0.23.1"},"buildx":{"repository":"ghcr.io/raids-lab/buildx-client","tag":"latest"},"cronjob":{"repository":"docker.io/badouralix/curl-jq","tag":"latest"},"dbBackup":{"repository":"docker.io/library/postgres","tag":"16.4"},"envd":{"repository":"ghcr.io/raids-lab/envd-client","tag":"latest"},"frontend":{"repository":"ghcr.io/raids-lab/crater-frontend","tag":"latest"},"grafanaProxy":{"repository":"docker.io/library/nginx","tag":"1.27.3-bookworm"},"nerdctl":{"repository":"ghcr.io/raids-lab/nerdctl-client","tag":"latest"},"storage":{"repository":"ghcr.io/raids-lab/storage-server","tag":"latest"},"tensorboard":{"repository":"docker.io/tensorflow/tensorflow","tag":"2.20.0"}}` | Container images configuration |
+| images | object | `{"agent":{"repository":"ghcr.io/raids-lab/crater-agent","tag":"latest"},"backend":{"repository":"ghcr.io/raids-lab/crater-backend","tag":"latest"},"buildkit":{"repository":"docker.io/moby/buildkit","tag":"v0.23.1"},"buildx":{"repository":"ghcr.io/raids-lab/buildx-client","tag":"latest"},"cronjob":{"repository":"docker.io/badouralix/curl-jq","tag":"latest"},"dbBackup":{"repository":"docker.io/library/postgres","tag":"16.4"},"deviceObserver":{"repository":"ghcr.io/raids-lab/crater-device-observer","tag":"latest"},"envd":{"repository":"ghcr.io/raids-lab/envd-client","tag":"latest"},"frontend":{"repository":"ghcr.io/raids-lab/crater-frontend","tag":"latest"},"grafanaProxy":{"repository":"docker.io/library/nginx","tag":"1.27.3-bookworm"},"nerdctl":{"repository":"ghcr.io/raids-lab/nerdctl-client","tag":"latest"},"storage":{"repository":"ghcr.io/raids-lab/storage-server","tag":"latest"},"tensorboard":{"repository":"docker.io/tensorflow/tensorflow","tag":"2.20.0"}}` | Container images configuration |
 | images.agent.repository | string | `"ghcr.io/raids-lab/crater-agent"` | Crater-Agent AI SDK runtime image repository |
 | images.agent.tag | string | `"latest"` | Crater-Agent image tag |
 | images.backend.repository | string | `"ghcr.io/raids-lab/crater-backend"` | Backend service image repository |
@@ -217,6 +239,8 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | images.cronjob.tag | string | `"latest"` | Cronjob image tag |
 | images.dbBackup.repository | string | `"docker.io/library/postgres"` | DBBackup image repository |
 | images.dbBackup.tag | string | `"16.4"` | DBBackup image tag |
+| images.deviceObserver.repository | string | `"ghcr.io/raids-lab/crater-device-observer"` | Observer image repository |
+| images.deviceObserver.tag | string | `"latest"` | Observer image tag |
 | images.envd.repository | string | `"ghcr.io/raids-lab/envd-client"` | Envd image repository for environment-based development builds |
 | images.envd.tag | string | `"latest"` | Envd image tag |
 | images.frontend.repository | string | `"ghcr.io/raids-lab/crater-frontend"` | Frontend service image repository |

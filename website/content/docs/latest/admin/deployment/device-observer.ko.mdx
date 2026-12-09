@@ -1,0 +1,267 @@
+---
+title: "장치 인식: 가시성과 스케줄링"
+description: "5계층 장치 관측, 호스트 할당 안내 및 정확한 카드 번호 기반 예약을 통해 Kubernetes가 외부 점유와 하드웨어 장애를 인식하도록 합니다."
+---
+
+장치 인식은 두 가지 계층으로 나뉩니다. **가시성**은 장치 식별 정보, 사용 주체 및 상태에 대한 통합 뷰를 제공하고, **스케줄링**은 확인된 외부 점유 또는 장애를 Kubernetes가 식별할 수 있는 리소스 제약 조건으로 변환합니다. `crater-device-observer`는 노드 `DaemonSet`으로 실행되며 데이터 수집, 호스트로의 할당 정보 출력 및 선택적 예약 제어를 담당합니다. Crater는 집계 결과 표시와 작업 귀속 검증을 담당하고, Volcano와 벤더 기본 Device Plugin은 기존 스케줄링 및 장치 할당을 계속 담당합니다.
+
+## 5계층 가시성
+
+<img src="/crater/device-awareness/layers.ko.svg" alt="5계층 장치 인식: Observer는 하드웨어, 프로세스, 컨테이너 및 Kubernetes 정보를 수집하고, Crater는 작업 소유권을 검증하며, 노드 텍스트 파일로 할당 정보를 제공합니다." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+| 계층 | 관측 내용 | 데이터 출처 및 수집 방식 |
+| --- | --- | --- |
+| L5 · Crater 플랫폼 계층 | 작업, 사용자 및 계정 소속<br />플랫폼 작업과 장치 간 연관 관계 | Crater 백엔드 데이터베이스<br />Kubernetes ownerReferences 검증 |
+| L4 · Kubernetes 계층 | Pod 및 컨테이너 장치 할당<br />실제 장치 식별자 및 할당 관계 | Kubernetes API<br />kubelet PodResources API |
+| L3 · 호스트 컨테이너 계층 | 호스트 Docker/Podman 가속 카드 직접 점유<br />컨테이너와 가속 카드 바인딩 관계 | Docker / Podman API<br />컨테이너 열거 및 설정 검사 (List/Inspect) |
+| L2 · 베어메탈 프로세스 계층 | 가속 카드 접근 프로세스<br />프로세스 식별자, 사용자 및 장치 연관 | /proc/PID/fd 파일 디스크립터<br />cgroup 및 마운트 네임스페이스 |
+| L1 · 장치 하드웨어 계층 | 장치 식별자 및 물리 장착 상태<br />상태 정상 여부 및 장애 정보 | 제조사 Exporter<br />sysfs 및 드라이버 정보 |
+
+5개 계층은 동일한 하드웨어 집합의 서로 다른 사용 방식을 설명합니다. 하나의 컨테이너가 여러 카드를 사용할 수 있고, 하나의 카드가 여러 주체에 의해 사용될 수도 있습니다. Observer는 실제 장치 ID를 기준으로 이러한 관계를 연결 및 유지하며, 카드 수는 장치 단위로 중복을 제거하여 집계합니다.
+
+### 점유로 간주되는 기준
+
+실행 중인 Docker / Podman 컨테이너가 장치를 명시적으로 바인딩하면 당장 연산 프로세스가 없더라도 점유 근거로 인정됩니다. 베어메탈 프로세스는 장치 파일을 연 것을 근거로 삼으며, `CUDA_VISIBLE_DEVICES` 등 환경 변수만 설정한 것으로는 실제 카드 사용을 확인할 수 없습니다. 식별된 컨테이너 프로세스는 해당 컨테이너 또는 Pod에 귀속되며, 관리 프로세스와 공유 제어 장치는 별도로 처리됩니다.
+
+`privileged` 권한이나 `/dev` 전체 디렉터리 마운트는 광범위한 접근 권한에 해당하며, 실제 장치 ID 없이 수량만 지정한 요청 역시 카드 번호를 특정할 수 없습니다. 이러한 항목은 해당 근거 또는 미확인(unresolved) 기록으로 표시되며, "모든 카드가 점유됨"으로 직접 환산하지 않습니다.
+
+### Kubernetes와 Crater의 구분 방식
+
+Observer는 Pod의 Crater 레이블, 이름 어노테이션 및 직접 소속된 Volcano Job을 통해 출처 힌트를 제공합니다. 플랫폼 백엔드는 `batch.volcano.sh/v1alpha1` Job owner, 데이터베이스 작업명, Job UID 및 namespace를 추가로 대조하여 Crater 귀속 여부를 확정합니다. 호스트 요약 정보에는 전자의 메타데이터 선언이 사용되며, 플랫폼 신원 및 권한 판별은 후자의 검증 결과를 기준으로 합니다.
+
+UI에서 `kubectl` 범주는 Crater와 연결되지 않은 Kubernetes 점유를 의미하며, Helm, Operator 또는 API를 직접 호출해 생성한 워크로드도 포함됩니다. owner가 있으면 해당 리소스 유형과 이름을 표시하고, 없으면 Pod를 표시합니다. 메타데이터가 부족한 경우 실제 할당 정보는 유지하되 소유권 미상(unknown)으로 안내합니다.
+
+### 호스트에 할당 정보 제공
+
+Observer는 포맷팅된 UTF-8 텍스트를 호스트에 기록합니다.
+
+```text
+/var/lib/crater-device-observer/allocations.txt
+```
+
+SSH 사용자는 직접 확인할 수 있습니다.
+
+```bash
+cat /var/lib/crater-device-observer/allocations.txt
+```
+
+호스트 요약 표에는 `Job`(작업명), `Source`(출처), `Devices`(장치)의 세 열이 있습니다. 표 아래에는 나열된 장치가 사용 중이며 이용하려면 해당 작업 담당자에게 문의하라는 안내가 표시됩니다. 작업은 플랫폼 표시 이름을 우선 표시하고, 장치는 실제 장치 경로를 표시하며 경로가 없으면 벤더와 알려진 카드 번호를 사용하고 해석할 수 없는 경우 `Unresolved`(미인식)으로 표시합니다. 동일 작업의 장치는 병합해 표시하며, 할당 기록이 없으면 파일은 비어 있습니다. 파일은 `0644` 권한으로 원자적으로 업데이트되며 기본적으로 `30s`마다 새로 고침됩니다. 모든 벤더가 동일한 형식을 공유하며, 터미널 통합은 운영 저장소에서 유지 관리합니다.
+
+## 스케줄링: 실제 카드 번호 기반 예약
+
+설계 우선순위는 **외부 작업과 Kubernetes 작업이 의도치 않게 동일한 카드를 공유하지 않도록 방지하는 것**입니다. 조정을 완료하기 위해 새 작업이 잠시 대기(예: 10초 추가 대기)하는 것은 허용됩니다. 실제 소요 시간은 샘플링, API, Device Plugin 및 컨테이너 기동 속도에 따라 달라지며, 10초는 고정된 완료 기한이 아닙니다.
+
+표준 Device Plugin 리소스 요청은 수량만 지정하며 대상 장치 ID를 선택하는 범용 메커니즘을 제공하지 않습니다. 실제 장치 ID는 할당 완료 후 kubelet PodResources에서 확인할 수 있습니다. 이 구조에서 Observer는 남은 후보 장치를 병렬로 요청하고, 실제 할당 결과를 검증한 뒤 대상이 아닌 장치를 해제하여 외부 점유를 표준 Pod requests로 표현합니다. 이 방식은 추가 후보 리소스를 일시적으로 예약하며 기존 Volcano 및 벤더 플러그인과 호환됩니다.
+
+<img src="/crater/device-awareness/reservations.ko.svg" alt="정확한 예약 흐름: 8장의 카드 중 외부에서 4, 5번을 사용 중일 때, 임시 배리어를 설정한 뒤 8개의 단일 카드 holder를 병렬 생성하고 PodResources를 통해 해당 장치를 찾아 4, 5번만 유지하고 나머지는 해제합니다." width={1440} height={1020} style={{ width: "100%", height: "auto" }} />
+
+1. **대상 계산**: 실제 장치 집합에서 Kubernetes 워크로드에 이미 할당된 카드를 제외하고, 확인 가능한 외부 점유와 정책 기준에 부합하는 심각한 장애 카드를 대상으로 선정합니다. 동일 카드에 여러 외부 주체가 있더라도 대상은 하나만 생성됩니다.
+2. **신규 스케줄링 일시 보류**: 자체 taint인 `crater.raids.io/device-reservation=<namespace>:NoSchedule`을 추가하고, 관측된 진행 중(in-flight) 할당과 안정화 윈도우가 지나기를 기다립니다.
+3. **후보 카드 병렬 점유**: 실제 워크로드에 아직 할당되지 않은 후보 카드 수만큼 단일 카드 holder Pod를 병렬로 생성하여 `spec.nodeName`을 통해 해당 노드에 배치합니다. 실제 카드 번호는 kubelet과 벤더 기본 플러그인이 할당합니다.
+4. **검증 및 유지**: PodResources에서 실제 device IDs를 읽어 대상 카드에 해당하는 holder만 유지하고, 나머지 holder는 삭제한 뒤 장치가 해제되기를 기다립니다.
+5. **스케줄링 재개**: 자체 taint를 제거합니다. 외부 사용자가 모두 종료되면 해당 예약을 해제하며, 장애 예약은 상태 샘플에서 복구를 확인하면 자동으로 해제합니다.
+
+예를 들어 8장의 카드 중 외부에서 4, 5번을 사용 중이고 Kubernetes 워크로드가 아직 없는 경우, 먼저 8개의 단일 카드 holder를 병렬 생성한 뒤 최종적으로 4, 5번 카드를 할당받은 2개만 남깁니다. 여러 개의 단일 카드 Pod를 사용하는 이유는 8장을 요청한 단일 Pod에서는 카드별로 리소스 요청을 개별 삭제할 수 없기 때문입니다. 만약 Kubernetes가 이미 4, 5번 카드를 사용 중인데 외부 컨테이너 설정이 전체 8장을 포함하는 경우, 나머지 6장에 대해서만 예약을 수행하고 4, 5번은 중복(overlap) 경고로 기록합니다.
+
+제어 루프는 Observer에 내장되어 있으며 생성, 회수, 타임아웃 및 재시작 후 인계를 담당합니다. holder는 Observer와 동일한 namespace에 생성되며 Node UID를 owner로 가집니다. 자체적으로 파생된 예약 Pod는 namespace, owner 및 관리 레이블 검증을 거친 뒤 스냅샷의 별도 `reservations` 필드에 기록되어 새로운 외부 점유로 재수집되는 것을 방지합니다. 노드 Pod 목록에는 이 Pod들이 정상적으로 표시됩니다.
+
+### 용량과 장애
+
+| 상황 | Capacity | Allocatable | 점유 표현 방식 |
+| --- | --- | --- | --- |
+| 정상 카드 8장, 외부 점유 2장 | 8 | 8 | holder requests가 2이며, 다른 Pod는 나머지 6장을 요청 가능 |
+| 플러그인이 8개 ID를 유지하되, 1장이 실제 장애로 `Unhealthy` 보고 | 8 | 7 | 플러그인이 이미 불량 카드를 제외했으므로 해당 카드에 대한 추가 예약 불필요 |
+
+`Allocatable`은 용량 상한을 나타내며, 실제 스케줄링 가용량은 기존 Pod requests를 차감해야 합니다. 외부 점유를 하드웨어 장애로 위장하지 않습니다.
+
+자동 장애 예약은 최근 2분 이내에 수집된 심각한 장애 근거를 채택합니다. 기준은 NVIDIA Xid `48/79/94/95` 또는 row remapping 실패, Ascend health `0`, Metax state `0`, Iluvatar DBE 상태 `0` 초과입니다. Xid `13/31/43/45/68`은 애플리케이션성 경고로 분류되며, 누적 ECC 카운트는 주로 모니터링 표시용으로 사용됩니다. Xid 수집 시각은 원래 오류가 발생한 시각과 동일하지 않습니다. MThreads의 상태 증거는 표시되지만 현재 자동 장애 격리 정책에는 포함되지 않습니다.
+
+장애 기록은 영구 저장됩니다. 불량 카드가 여전히 할당 가능 상태이고 사용 중인 워크로드가 없으면 예약을 시도하고, 이미 정상 풀에서 제외된 경우에는 플러그인이 신규 할당을 차단하며, 이미 워크로드가 사용 중인 경우에는 기존 작업을 유지합니다. 불량 카드로 인해 `Allocate` 또는 장치 주입이 실패하여 예약을 완료할 수 없는 경우 타임아웃 후 `unprotected`로 보고되며, 벤더 플러그인에서 장치 ID 기준으로 격리해야 합니다.
+
+### 시간 윈도우 및 예외 처리
+
+- `NoSchedule`과 샘플링이 조정 배리어를 구성하지만 진행 중 바인딩(in-flight binding) 윈도우는 여전히 존재합니다. 해당 taint를 tolerate하거나 `nodeName`을 직접 지정하는 작업, 그리고 호스트 관리 권한을 가진 사용자는 이 배리어를 우회할 수 있습니다. 이미 발생한 공동 사용은 경고를 생성하며, 사후 예약으로 해소할 수 없습니다.
+- Docker, Podman, 프로세스 등 일부 출처가 누락된 경우에도 확인된 점유는 계속 처리하고 출처 안내를 제공합니다. 특정 출처가 사라지고 다른 점유 근거가 없으면 해당 외부 예약은 해제할 수 있으며, 정보 누락 자체가 노드 스케줄링 금지를 유발하지는 않습니다.
+- Kubernetes, kubelet 또는 장치 목록을 사용할 수 없는 경우 신규 예약을 일시 중지하고 기존 holder를 유지하며 자체 taint를 해제하고 상태를 `degraded`로 표시합니다.
+- 배치당 기본 타임아웃은 `2m`입니다. 타임아웃 시 불필요하거나 미확인된 holder를 정리하고, 계속 사용해야 하는 확인된 예약은 유지한 채 자체 taint를 해제하며 `reservation-failed` 상태로 전환합니다. 대상, 정상 풀 또는 수동 재시도 마커가 변경되면 다시 시도할 수 있습니다.
+- 정확한 예약을 위해서는 하나의 플러그인 장치가 하나의 실제 장치에 대응해야 합니다. MIG, 타임 슬라이싱(time-slicing), 다중 복제본 및 기타 가상 장치에는 그에 맞는 할당 모델이 필요하며, 향후 DRA 연동 시 기존 관측 및 신원 연결 기능을 재사용하면서 예약 경로를 대체할 수 있습니다.
+
+## 설치 준비
+
+Linux 노드, 클러스터에 접근 가능한 `kubectl`, Helm 및 DaemonSet, RBAC, Service, NetworkPolicy 생성을 허용하는 설치 권한이 필요합니다. 장치 드라이버와 Device Plugin이 사전에 설치되어 있어야 하며, 예약 제어를 사용하려면 kubelet PodResources `v1`의 `List` 및 `GetAllocatableResources`가 사용 가능해야 합니다. 벤더 Exporter는 상태 근거 보완에 사용되며, Docker / Podman은 노드의 실제 사용 환경에 따라 API를 제공합니다.
+
+설치 경로는 두 가지 중 하나를 선택합니다. 독립 평가/테스트에는 아래의 **apply** 방식을 사용하고, 플랫폼 통합 관리에는 **Helm** 방식을 사용합니다. 독립 배포와 플랫폼 배포가 중복되지 않도록 동일 노드는 하나의 Observer 인스턴스만 담당해야 합니다.
+
+### 공통 설정
+
+아래 내용을 `observer-values.yaml`로 저장하고, 이미지 저장소와 태그를 이미 배포되어 pull 가능한 버전으로 교체하세요. 본 문서는 Observer `v1.3.6` 기능을 기준으로 하며, Observer 버전과 Crater Chart 버전은 별도로 관리됩니다. 소스 코드에 버전 번호가 존재한다고 해서 해당 이미지가 선택한 저장소에 배포되어 있음을 의미하지는 않습니다.
+
+```yaml
+images:
+  deviceObserver:
+    repository: <observer-image-repository>
+    tag: latest
+deviceObserver:
+  enabled: true
+  interval: 30s
+  reservations:
+    enabled: false
+    image: registry.aliyuncs.com/google_containers/pause:3.10
+    interval: 2s
+    settle: 5s
+    timeout: 2m
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity: {}
+  tolerations: []
+```
+
+`reservations.enabled`를 `true`로 변경하면 스케줄링 예약이 활성화됩니다. `timeout > settle >= interval > 0` 조건을 만족해야 하며, 여기서 뒤의 세 항목은 모두 `reservations` 내부의 제어 파라미터를 가리킵니다. 예약 이미지는 `/pause -v` 및 기본 상주 엔트리포인트를 지원하고 대상 노드 아키텍처와 일치해야 하며, init container가 해당 이미지를 사전 캐시합니다. 비공개 Observer 이미지에 필요한 `imagePullSecrets`는 Chart 최상위에 설정하며 holder에도 전달됩니다.
+
+### 독립 배포: 렌더링 및 apply
+
+장치 인식 템플릿이 포함된 Crater 소스 버전을 사용하여 저장소 루트 디렉터리에서 실행합니다. 여기서 Helm은 네 개의 Observer 템플릿을 YAML로 렌더링만 할 뿐 release를 생성하지 않습니다. 업그레이드 시 `context`, namespace 및 release 이름은 동일하게 유지해야 합니다.
+
+```bash
+OBSERVER_CONTEXT=<context>
+OBSERVER_NAMESPACE=crater-device-observer
+OBSERVER_RELEASE=crater-device-observer
+
+kubectl --context "$OBSERVER_CONTEXT" create namespace "$OBSERVER_NAMESPACE" \
+  --dry-run=client -o yaml | kubectl --context "$OBSERVER_CONTEXT" apply -f -
+
+helm template "$OBSERVER_RELEASE" charts/crater \
+  --namespace "$OBSERVER_NAMESPACE" -f observer-values.yaml \
+  --show-only templates/device-observer/configmap.yaml \
+  --show-only templates/device-observer/rbac.yaml \
+  --show-only templates/device-observer/daemonset.yaml \
+  --show-only templates/device-observer/service.yaml \
+  > observer-manifest.yaml
+
+kubectl --context "$OBSERVER_CONTEXT" apply -f observer-manifest.yaml
+kubectl --context "$OBSERVER_CONTEXT" -n "$OBSERVER_NAMESPACE" \
+  rollout status daemonset/crater-device-observer --timeout=5m
+```
+
+생성된 매니페스트에는 Observer의 ServiceAccount, RBAC, ConfigMap, DaemonSet, Service 및 NetworkPolicy가 포함됩니다. 설치 전에 `observer-manifest.yaml`의 이미지와 노드 범위를 확인하고, 이후 업데이트 및 삭제에 사용할 수 있도록 해당 파일을 보관하세요.
+
+### 플랫폼 통합 배포: Helm
+
+장치 인식 템플릿이 포함된 Chart 버전에서는 설정을 기존 플랫폼 values에 병합하거나 두 번째 values 파일로 덮어씁니다. `crater-values.yaml`에는 데이터베이스, 스토리지, 도메인 등 플랫폼 전체 설정이 포함되어야 하며, 아래 명령은 전체 Crater release를 설치합니다.
+
+<CraterChartVersionNotice />
+
+```bash
+helm upgrade --install crater oci://ghcr.io/raids-lab/crater \
+  --version <chart-version> --kube-context <context> \
+  --namespace <release-namespace> --create-namespace \
+  -f crater-values.yaml -f observer-values.yaml
+```
+
+공식 Chart에 해당 템플릿이 아직 포함되지 않은 경우, 명령어의 OCI 주소를 소스 코드의 `charts/crater`로 바꾸고 `--version`을 제거하여 로컬 Chart를 사용할 수 있습니다. Helm이 release namespace를 생성하고 필요한 권한을 관리하므로 Observer의 Role을 일일이 수동으로 생성할 필요가 없습니다. 기존 apply 배포를 Helm으로 마이그레이션할 때는 먼저 리소스 소유권과 노드 범위의 인계 계획을 수립해야 합니다.
+
+### Crater 및 Exporter 연동
+
+동일 release로 배포하면 Chart가 백엔드에 `CRATER_DEVICE_OBSERVER_ENABLED=true`를 설정하며, 백엔드는 Observer Pod를 탐색해 `9408` 포트를 조회합니다. 독립 배포만으로도 관측, 호스트 안내 및 예약 기능을 단독으로 수행할 수 있지만, 플랫폼에 연동하려면 백엔드 설정을 추가로 활성화하고 서로 다른 namespace 환경에서는 백엔드에서 Observer로의 네트워크 접근을 허용해야 합니다. 기본 NetworkPolicy는 동일 namespace 내의 Pod만 해당 포트에 접근하도록 허용합니다.
+
+백엔드는 인증이 적용된 `GET /api/v1/devices?node=<node>` 및 `GET /api/v1/admin/devices?node=<node>`를 제공합니다. 일반 사용자는 본인 작업의 신원 정보만 볼 수 있고, 계정 관리자는 소속 계정의 신원 정보를, 플랫폼 관리자는 전체 신원 정보를 조회할 수 있습니다. 그 밖의 점유는 장치와 출처 정보는 유지하되 구체적인 귀속 정보는 숨깁니다.
+
+기본적으로 동일 노드에서 다음 Exporter를 자동 탐색합니다.
+
+| 벤더 | namespace | Pod selector | 포트 |
+| --- | --- | --- | --- |
+| NVIDIA | `nvidia-gpu-operator` | `app=nvidia-dcgm-exporter` | 9400 |
+| Ascend | `npu-exporter` | `app=npu-exporter` | 8082 |
+| Iluvatar | `kube-system` | `app.kubernetes.io/name=ix-exporter` | 32021 |
+| Metax | `metax-monitor` | `app.kubernetes.io/name=mx-exporter` | 8000 |
+| MThreads | `mt-gpu-operator` | `app=mt-dcgm-exporter` | 9400 |
+
+차이가 있는 항목은 values를 통해 덮어쓸 수 있습니다. 예:
+
+```yaml
+deviceObserver:
+  exporters:
+    nvidia:
+      namespace: monitoring
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+    ascend:
+      disabled: true
+```
+
+### 권한 및 노드 수명 주기
+
+| 항목 | 용도 |
+| --- | --- |
+| 클러스터 범위 `pods list` | 노드별 워크로드 및 Exporter 조회 |
+| 예약 활성화 후 `nodes get/patch` | 리소스 조회 및 자체 taint 관리 |
+| 예약 활성화 후 동일 namespace `pods create/delete` | holder Pod 관리 |
+| 호스트 `/proc`, `/sys`, `/run`, `/etc/passwd`, PodResources socket | 장치, 프로세스, 런타임 및 할당 근거 수집 |
+| `/var/lib/crater-device-observer` | 쓰기 가능한 상태 디렉터리로, Pod 재시작 후에도 목록, 이벤트, 할당 텍스트 및 예약 상태 유지 |
+
+컨테이너는 root로 실행되며 `SYS_PTRACE`, `DAC_READ_SEARCH` 및 해당 호스트 경로 접근 정책을 사용합니다. 런타임 socket을 읽기 전용으로 마운트하더라도 API 메서드가 제한되지는 않으므로, 이미지 및 배포 수정 권한은 클러스터 관리자가 통제해야 합니다. RBAC 자체만으로는 `nodes patch`를 "자체 노드 taint만" 수정하도록 제한할 수 없으며, 프로그램이 Node UID, resourceVersion 및 관리 마커를 기준으로 조작 대상을 검증합니다.
+
+`nodeSelector`, `affinity`, `tolerations` 조건과 일치하는 노드가 새로 추가되면 자동으로 Observer가 배포되며, hostname 화이트리스트를 사용하는 경우 목록을 함께 갱신해야 합니다. 노드 오프라인이나 Pod 축출(eviction) 이후에는 DaemonSet이 자동으로 재배포하며, 실제 복구 여부는 노드, 디스크 및 런타임의 가용성에 따라 달라집니다. Kubernetes에서 할당 가능한 가속기 리소스가 없는 노드는 `not-applicable`을 반환하지만 기본 하드웨어 관측은 계속 제공할 수 있습니다.
+
+## 검증, 업그레이드 및 복구
+
+```bash
+kubectl --context <context> -n <observer-namespace> get daemonset crater-device-observer
+kubectl --context <context> -n <observer-namespace> get pods -l app=crater-device-observer -o wide
+kubectl --context <context> -n <observer-namespace> port-forward pod/<observer-pod> 9408:9408
+```
+
+다른 터미널에서 해당 Pod가 위치한 노드를 조회합니다.
+
+```bash
+curl -fsS http://127.0.0.1:9408/healthz
+curl -fsS http://127.0.0.1:9408/readyz
+curl -fsS http://127.0.0.1:9408/v1/snapshot
+# 예약 활성화 후
+curl -fsS http://127.0.0.1:9408/v1/reservations
+```
+
+DaemonSet의 desired, updated, ready 수치가 수렴해야 합니다. `/readyz`는 관측 서비스를 점검하고, 데이터 완전성은 snapshot의 `sources`로 확인하며, 제어 진행 상황은 reservations의 `phase`, `barrier`, `targetDeviceIds`, `heldDeviceIds`, `warnings` 및 `faults`로 확인합니다. `ready`는 이번 라운드의 대상이 수렴되었음을, `degraded`는 핵심 근거를 사용할 수 없음을, `reservation-failed`는 배치가 실패하여 재시도를 대기 중임을 의미합니다. 노드에서 `kubectl describe node <node>`를 실행하면 용량, Pod requests 및 임시 taint가 예상대로 적용되었는지 확인할 수 있습니다.
+
+업그레이드 시에는 이미지 설정을 수정한 뒤 apply 경로에서는 다시 렌더링하여 apply하고, Helm 경로에서는 전체 values를 유지한 채 upgrade 명령을 반복 실행합니다. namespace, Node 신원 및 호스트 상태 디렉터리를 일관되게 유지하면 Observer 재시작 후에도 검증된 기존 holder를 인계받아 계속 관리합니다.
+
+### 장애 복구 및 재시도
+
+격리를 유발한 모든 지표가 1분 이상 간격을 둔 최신 샘플에서 정상인 경우 Observer가 장애 예약을 자동으로 해제합니다. 지표가 누락되거나 만료되거나 장애가 재발하면 복구 확인을 다시 시작합니다. 장애 감지와 복구는 로그에 기록되며, 최근 128건의 복구 기록은 `/v1/reservations`의 `recoveredFaults`에서 확인할 수 있습니다.
+
+할당 실패 원인을 해결한 뒤에는 재시도 어노테이션 값을 변경하여 다시 시도할 수 있습니다.
+
+```bash
+kubectl --context <context> annotate node <node> \
+  crater.raids.io/reservation-retry="$(date -u +%Y%m%dT%H%M%SZ)" --overwrite
+```
+
+### 비활성화 및 제거
+
+먼저 외부 점유를 종료하고 장애 격리를 처리하여 각 노드가 `phase=ready`, `pods=0`, `barrier=false` 상태에 도달하도록 합니다. 장치 리소스가 없는 노드는 `not-applicable` 상태일 수 있습니다. 이후 `reservations.enabled=false`로 설정하고 배포를 업데이트합니다.
+
+독립 apply 배포는 보관해 둔 매니페스트를 사용하여 리소스를 삭제합니다.
+
+```bash
+kubectl --context <context> delete -f observer-manifest.yaml
+```
+
+Helm 배포는 `deviceObserver.enabled=false`로 변경한 뒤 업그레이드하며, 전체 Crater release를 제거하려는 경우에만 `helm uninstall`을 실행합니다. holder는 Node가 소유하므로 Observer를 종료하더라도 holder나 자체 taint가 자동으로 삭제되지 않으며 호스트 상태 디렉터리도 유지됩니다. 비정상 종료 시에는 남아 있는 예약과 taint의 원인을 항목별로 확인하고, 외부 작업 종료 및 장애 카드 복구 또는 별도 격리가 완료되었는지 검증한 후 정리해야 합니다. 독립 namespace는 다른 리소스가 남아 있지 않은지 확인한 뒤 삭제하세요.
+
+## 벤더별 지원 및 세부 처리 사항
+
+| 시나리오 | 처리 및 관측 포인트 |
+| --- | --- |
+| NVIDIA Fabric Manager | `nv-fabricmanage`는 잘린(truncated) 프로세스 이름입니다. 이 서비스는 여러 카드의 장치 파일을 열지만 관리 프로세스로 식별하여 노드 전체 카드가 외부 점유로 오인되지 않도록 방지합니다. |
+| NVIDIA 보조 노드 | `/dev/nvidia-caps/nvidia-cap1/2`는 공유 관리 노드이므로 특정 GPU로 간주해서는 안 됩니다. 다른 caps 경로는 MIG와 관련될 수 있으므로 실제 모델에 따라 해석해야 합니다. |
+| NVIDIA 사용자 정의 리소스 이름 | 동일 벤더의 `nvidia.com/a100`과 같은 리소스 패밀리를 지원하며, 고정된 `nvidia.com/gpu` 이름에 의존하지 않고 UUID를 통해 연결합니다. |
+| NVIDIA DCGM | 지표 설정에 따라 관측 가능한 장애 근거가 결정됩니다. ECC가 비활성화된 경우 해당 항목이 누락으로 표시되며, Xid 애플리케이션 경고는 자동 격리 정책과 분리됩니다. |
+| Ascend 910 / 310 / 310P | 실제 논리 ID, `vdie_id` 및 `/dev/davinci*`를 사용합니다. 310P 다중 칩은 PCI를 공유할 수 있으므로 칩 수와 보드 수를 구분해 이해해야 하며, 열거 순서로 카드 번호를 추측하지 않습니다. |
+| Iluvatar | v1.3.2에서는 플러그인의 `GPU-…::0` 형식을 지원합니다. UUID로 정규화하여 연결하고 할당 검증을 위해 원본 플러그인 ID를 보존합니다. 여러 복제본이 동일한 실제 장치에 매핑되는 경우에는 단일 카드 예약 모델에 포함하지 않습니다. |
+| Iluvatar PCI 및 장치 파일 | 드라이버 `minor` 및 `/sys/class/iluvatar-sys/`를 통해 PCI, 장치 노드 및 Exporter UUID를 연결합니다. |
+| Metax / MThreads | Metax의 원시 RAS 값이 0이 아니라고 해서 곧바로 장애를 의미하지는 않습니다. MThreads는 PCI / DRM 링크를 사용해 `/dev/mtgpu.*`와 연결합니다. |
+| Jetson / Orin | 내장 GPU가 있다고 해서 Kubernetes 가속기 리소스가 제공되는 것은 아니며, 플러그인 리소스가 없으면 예약을 건너뜁니다. |
+| Docker / Podman | 두 런타임의 상태를 독립적으로 기록합니다. Podman은 표준 rootful / rootless socket을 지원하고 중복을 제거하며, 누락된 선택적 엔진은 안내를 표시합니다. |
+| Cambricon, Kunlunxin 및 가상 장치 | 조건을 충족하는 기본 PCI 기록은 유지할 수 있으며, 벤더별 상태 연동과 해당 할당 모델은 추가 구현 및 검증이 필요합니다. |
+
+최초 수집 이전에 이미 사라진 장치는 과거 인벤토리나 자산 기록이 있어야 확인할 수 있으며, 샘플링 간격 내의 단기 프로세스는 관측되지 않을 수 있습니다. UI에 표시되는 장애, 출처 누락 및 미확인(unresolved) 바인딩은 각각의 근거와 함께 확인해야 합니다.

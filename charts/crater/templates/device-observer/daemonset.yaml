@@ -1,0 +1,175 @@
+{{- if .Values.deviceObserver.enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: crater-device-observer
+  namespace: {{ .Release.Namespace }}
+spec:
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: crater-device-observer
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        app: crater-device-observer
+    spec:
+      serviceAccountName: crater-device-observer
+      terminationGracePeriodSeconds: 10
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deviceObserver.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deviceObserver.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if or .Values.deviceObserver.tolerations .Values.deviceObserver.reservations.enabled }}
+      tolerations:
+        {{- with .Values.deviceObserver.tolerations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.deviceObserver.reservations.enabled }}
+        - key: crater.raids.io/device-reservation
+          operator: Equal
+          value: {{ .Release.Namespace | quote }}
+          effect: NoSchedule
+        {{- end }}
+      {{- end }}
+      {{- if .Values.deviceObserver.reservations.enabled }}
+      initContainers:
+        - name: cache-reservation-image
+          image: {{ .Values.deviceObserver.reservations.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/pause", "-v"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 2Mi
+            limits:
+              memory: 8Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65535
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+      {{- end }}
+      containers:
+        - name: device-observer
+          image: "{{ .Values.images.deviceObserver.repository }}:{{ .Values.images.deviceObserver.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - --config=/etc/device-observer/config.json
+            - --interval={{ .Values.deviceObserver.interval }}
+            - --host-summary=/var/lib/crater-device-observer/allocations.txt
+            {{- if .Values.deviceObserver.reservations.enabled }}
+            - --reservations
+            - --reservation-image={{ .Values.deviceObserver.reservations.image }}
+            - --reservation-interval={{ .Values.deviceObserver.reservations.interval }}
+            - --reservation-settle={{ .Values.deviceObserver.reservations.settle }}
+            - --reservation-timeout={{ .Values.deviceObserver.reservations.timeout }}
+            {{- end }}
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if .Values.deviceObserver.reservations.enabled }}
+            - name: RESERVATION_IMAGE_PULL_SECRETS
+              value: {{ .Values.imagePullSecrets | default list | toJson | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 9408
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.deviceObserver.resources | nindent 12 }}
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [SYS_PTRACE, DAC_READ_SEARCH]
+            seccompProfile:
+              type: RuntimeDefault
+            appArmorProfile:
+              type: Unconfined
+          volumeMounts:
+            - name: config
+              mountPath: /etc/device-observer
+              readOnly: true
+            - name: pod-resources
+              mountPath: /host-pod-resources
+              readOnly: true
+            - name: run
+              mountPath: /host-run
+              readOnly: true
+            - name: sysfs
+              mountPath: /host-sys
+              readOnly: true
+            - name: host-proc
+              mountPath: /host-proc
+              readOnly: true
+            - name: host-passwd
+              mountPath: /host-etc/passwd
+              readOnly: true
+            - name: observer-state
+              mountPath: /var/lib/crater-device-observer
+      volumes:
+        - name: config
+          configMap:
+            name: crater-device-observer
+        - name: pod-resources
+          hostPath:
+            path: /var/lib/kubelet/pod-resources
+            type: Directory
+        - name: run
+          hostPath:
+            path: /run
+            type: Directory
+        - name: sysfs
+          hostPath:
+            path: /sys
+            type: Directory
+        - name: host-proc
+          hostPath:
+            path: /proc
+            type: Directory
+        - name: host-passwd
+          hostPath:
+            path: /etc/passwd
+            type: File
+        - name: observer-state
+          hostPath:
+            path: /var/lib/crater-device-observer
+            type: DirectoryOrCreate
+{{- end }}

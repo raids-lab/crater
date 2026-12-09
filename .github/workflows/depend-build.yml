@@ -24,6 +24,7 @@ on:
     paths:
       - ".github/workflows/depend-build.yml"
       - "hack/depend-image-dockerfile/model-downloader/**"
+      - "hack/depend-image-dockerfile/device-observer/**"
 
 env:
   REGISTRY: ghcr.io
@@ -36,15 +37,20 @@ env:
   NERDCTL_VERSION: v2.1.2
   MODEL_DOWNLOADER: crater-model-downloader
   MODEL_DOWNLOADER_VERSION: v1.0.0
+  DEVICE_OBSERVER: crater-device-observer
 
 jobs:
   detect-changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       buildx-client: ${{ steps.changes.outputs.buildx-client }}
       envd-client: ${{ steps.changes.outputs.envd-client }}
       nerdctl-client: ${{ steps.changes.outputs.nerdctl-client }}
       model-downloader: ${{ steps.changes.outputs.model-downloader }}
+      device-observer: ${{ steps.changes.outputs.device-observer }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -64,6 +70,54 @@ jobs:
               - 'hack/depend-image-dockerfile/nerdctl-client/**'
             model-downloader:
               - 'hack/depend-image-dockerfile/model-downloader/**'
+            device-observer:
+              - 'hack/depend-image-dockerfile/device-observer/**'
+              - '.github/workflows/depend-build.yml'
+
+  build-device-observer:
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    if: needs.detect-changes.outputs.device-observer == 'true'
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: hack/depend-image-dockerfile/device-observer
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.1"
+          cache-dependency-path: hack/depend-image-dockerfile/device-observer/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: make test
+      - id: version
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.REPOSITORY }}/${{ env.DEVICE_OBSERVER }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.version.outputs.version }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: hack/depend-image-dockerfile/device-observer
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   build-buildx-client:
     runs-on: ubuntu-latest
