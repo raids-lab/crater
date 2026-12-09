@@ -201,12 +201,30 @@ func (s *Service) read(ctx context.Context, p *corev1.Pod) (Node, error) {
 	if resp.StatusCode != http.StatusOK {
 		return n, fmt.Errorf("observer returned HTTP %d", resp.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, maxSnapshotBytes)).Decode(&n)
+	snapshot := struct {
+		*Node
+		Reservations []struct {
+			Source    string   `json:"source"`
+			DeviceIDs []string `json:"deviceIds"`
+		} `json:"reservations"`
+	}{Node: &n}
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxSnapshotBytes)).Decode(&snapshot)
 	if err != nil {
 		return n, err
 	}
 	if n.Node != p.Spec.NodeName || n.Sources == nil || n.CollectedAt.IsZero() {
 		return n, fmt.Errorf("invalid observer identity or snapshot")
+	}
+	reserved := make(map[string]bool)
+	for _, binding := range snapshot.Reservations {
+		if binding.Source == "kubelet" {
+			for _, id := range binding.DeviceIDs {
+				reserved[id] = true
+			}
+		}
+	}
+	for i := range n.Devices {
+		n.Devices[i].Reserved = reserved[n.Devices[i].ID]
 	}
 	return n, nil
 }

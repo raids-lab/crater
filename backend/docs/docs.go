@@ -15772,6 +15772,10 @@ const docTemplate = `{
                 "presence": {
                     "type": "string"
                 },
+                "reserved": {
+                    "description": "A holder Pod has a kubelet allocation on this device.",
+                    "type": "boolean"
+                },
                 "unavailableMetrics": {
                     "type": "array",
                     "items": {

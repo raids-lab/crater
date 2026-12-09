@@ -62,22 +62,32 @@ export function nodeResourceOccupancy(
   resourceName: string,
   resourceNames: string[],
   observation?: DeviceNode
-): OccupancyBreakdown | undefined {
-  if (!observation || observation.stale) return undefined
+): OccupancyBreakdown {
+  const allocatable = Number(node.allocatable?.[resourceName] ?? 0)
+  let unclassifiedRequests = Math.min(allocatable, Number(node.used?.[resourceName] ?? 0))
+  let remainingExternal = allocatable - unclassifiedRequests
+  const result = emptyOccupancy()
+  const add = (kinds: OccupancyKind[], value: number) => {
+    const count = emptyOccupancy()
+    count.used = value
+    for (const kind of kinds) count[kind] = value
+    count.segments = [{ kinds, value }]
+    addOccupancy(result, count)
+  }
+
   const names = resourceNames.filter(
     (name) =>
       Math.max(Number(node.capacity?.[name] ?? 0), Number(node.allocatable?.[name] ?? 0)) > 0
   )
-  const devices = observation.devices.filter(
-    (device) =>
-      device.inventoryStatus === 'identified' && deviceResourceName(device, names) === resourceName
-  )
-  if (!devices.length) return undefined
-  const result = emptyOccupancy()
+  const devices = observation?.stale ? [] : (observation?.devices ?? [])
   for (const device of devices) {
-    if (device.occupancy !== 'occupied') continue
+    if (
+      device.inventoryStatus !== 'identified' ||
+      deviceResourceName(device, names) !== resourceName
+    )
+      continue
     const sources = new Set<OccupancyKind>()
-    for (const occupant of device.occupants) {
+    for (const occupant of device.occupancy === 'occupied' ? device.occupants : []) {
       if (occupant.kind === 'kubernetes') {
         sources.add(occupant.bindings.some((binding) => binding.crater) ? 'allocated' : 'kubectl')
       } else if (occupant.kind === 'docker' || occupant.kind === 'podman') {
@@ -86,12 +96,26 @@ export function nodeResourceOccupancy(
         sources.add('direct')
       }
     }
-    const kinds = occupancyKinds.filter((kind) => sources.has(kind))
-    const current = emptyOccupancy()
-    current.used = 1
-    for (const kind of kinds) current[kind] = 1
-    current.segments = [{ kinds, value: 1 }]
-    addOccupancy(result, current)
+    // Actual allocations identify requests already counted by Kubernetes, including holders.
+    if (
+      unclassifiedRequests > 0 &&
+      (device.reserved || sources.has('allocated') || sources.has('kubectl'))
+    ) {
+      if (!sources.size) sources.add('allocated')
+      add(
+        occupancyKinds.filter((kind) => sources.has(kind)),
+        1
+      )
+      unclassifiedRequests--
+    } else if (remainingExternal > 0) {
+      const kinds = occupancyKinds.filter(
+        (kind) => kind !== 'allocated' && kind !== 'kubectl' && sources.has(kind)
+      )
+      if (!kinds.length) continue
+      add(kinds, 1)
+      remainingExternal--
+    }
   }
+  if (unclassifiedRequests > 0) add(['allocated'], unclassifiedRequests)
   return result
 }

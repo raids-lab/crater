@@ -76,6 +76,7 @@ export interface ObservedDevice {
   firstSeen: string
   lastSeen: string
   overlap: boolean
+  reserved?: boolean
   bindings: DeviceBinding[]
   conditions: {
     code: string

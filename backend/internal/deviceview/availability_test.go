@@ -3,12 +3,45 @@ package deviceview
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/raids-lab/crater/internal/util"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
+
+type observerTransport func(*http.Request) (*http.Response, error)
+
+func (f observerTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestObserverHoldersExposeOnlyTheirAllocatedDevice(t *testing.T) {
+	s := &Service{http: &http.Client{Transport: observerTransport(func(_ *http.Request) (*http.Response, error) {
+		body := `{"node":"node-a","collectedAt":"2026-12-09T00:00:00Z","sources":{},
+			"devices":[{"id":"held"},{"id":"access-only"}],
+			"reservations":[{"source":"kubelet","pod":"private-holder","deviceIds":["held"]},
+				{"source":"process","pod":"private-holder","deviceIds":["access-only"]}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	pod := &corev1.Pod{
+		Spec:   corev1.PodSpec{NodeName: "node-a"},
+		Status: corev1.PodStatus{PodIP: "192.0.2.1", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	node, err := s.read(context.Background(), pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !node.Devices[0].Reserved || node.Devices[1].Reserved || len(node.Bindings) != 0 {
+		t.Fatal("only an actual holder allocation should mark a device reserved")
+	}
+	wire, err := json.Marshal(node)
+	if err != nil || strings.Contains(string(wire), "private-holder") {
+		t.Fatalf("unexpected view encoding: %v", err)
+	}
+}
 
 func TestStartingOrAbsentObserversReturnInformationalViews(t *testing.T) {
 	s := New(fake.NewSimpleClientset(), nil)

@@ -126,6 +126,7 @@ type Device struct {
 	Conditions         []Condition `json:"conditions"`
 	Bindings           []Binding   `json:"bindings"`
 	Overlap            bool        `json:"overlap"`
+	Reserved           bool        `json:"reserved,omitempty"` // A holder Pod has a kubelet allocation on this device.
 }
 
 type Node struct {

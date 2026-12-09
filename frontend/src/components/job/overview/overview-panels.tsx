@@ -32,7 +32,6 @@ import type { Resource } from '@/services/api/resource'
 import type { JobDisplayPhaseValue } from '@/services/api/vcjob'
 import { queryJobQueue } from '@/services/query/job-queue'
 
-import { convertKResourceToResource } from '@/utils/resource'
 import { atomUserContext, atomUserInfo } from '@/utils/store'
 
 import { cn } from '@/lib/utils'
@@ -274,33 +273,20 @@ export function getAcceleratorAllocations(
   resources: Resource[],
   observations?: DeviceView
 ) {
+  const resourceNames = resources.map(({ name }) => name)
   return resources.flatMap(({ name }): AcceleratorAllocation[] => {
     let total = 0
     let schedulable = 0
     const occupancy = emptyOccupancy()
     for (const node of nodes) {
-      const allocatable =
-        convertKResourceToResource('accelerator', node.allocatable?.[name] ?? '0') ?? 0
-      const capacity = convertKResourceToResource('accelerator', node.capacity?.[name] ?? '0') ?? 0
+      const allocatable = Number(node.allocatable?.[name] ?? 0)
+      const capacity = Number(node.capacity?.[name] ?? 0)
       total += Math.max(capacity, allocatable)
       if (!node.schedulableForAccount) continue
-      const requested = convertKResourceToResource('accelerator', node.used?.[name] ?? '0') ?? 0
       schedulable += allocatable
-      const observed = nodeResourceOccupancy(
-        node,
-        name,
-        resources.map((resource) => resource.name),
-        findDeviceNode(observations, node.name)
-      )
-      const allocated = Math.min(allocatable, requested)
       addOccupancy(
         occupancy,
-        observed ?? {
-          ...emptyOccupancy(),
-          used: allocated,
-          allocated,
-          segments: [{ kinds: ['allocated'], value: allocated }],
-        }
+        nodeResourceOccupancy(node, name, resourceNames, findDeviceNode(observations, node.name))
       )
     }
     return total > 0 ? [{ name, total, schedulable, ...occupancy }] : []
