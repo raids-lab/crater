@@ -92,14 +92,6 @@ preview: ## 👀 Preview production build
 	pnpm preview
 
 ## 🧪 Testing & Quality Assurance
-.PHONY: test-model-download
-test-model-download: ## Check shared model/dataset download result warnings.
-	node --test hack/model_download_result.test.mjs
-
-.PHONY: test-tensorboard-templates
-test-tensorboard-templates: ## Check saved job template compatibility, including TensorBoard log directories.
-	node --test hack/tensorboard_template_migration.test.mjs
-
 .PHONY: lint
 lint: ## 🔍 Run ESLint and TypeScript checks
 	@echo "$(YELLOW)Running TypeScript checks...$(RESET)"
@@ -108,7 +100,7 @@ lint: ## 🔍 Run ESLint and TypeScript checks
 	pnpm eslint .
 
 .PHONY: pre-commit-check
-pre-commit-check: test-model-download test-tensorboard-templates test-job-phases ## Run pre-commit checks (tests, lint and lint-staged).
+pre-commit-check: test ## Run pre-commit checks (tests, lint and lint-staged).
 	@echo "$(BLUE)Checking translation file format...$(RESET)"
 	@if [ -z "$(PYTHON)" ]; then \
 		echo "$(RED)❌ Python interpreter not found (python3/python).$(RESET)"; \
@@ -171,11 +163,9 @@ format-translation: ## 🌐 Format translation files
 	fi
 
 .PHONY: test
-test: ## 🧪 Run tests
+test: ## 🧪 Run frontend regression and unit tests
 	@echo "$(CYAN)Running tests...$(RESET)"
 	pnpm test
-	pnpm test:data-list
-	pnpm test:pagination
 
 ## 🛡️  Code Generation & Backend Integration
 .PHONY: generate-error-code
@@ -213,7 +203,3 @@ backend-help: ## ❓ Show backend server startup instructions
 
 # 默认目标
 .DEFAULT_GOAL := help
-
-.PHONY: test-job-phases
-test-job-phases: ## Verify shared job-phase fixtures, metadata reuse and request encoding.
-	node --test hack/job_phase_filter.test.mjs

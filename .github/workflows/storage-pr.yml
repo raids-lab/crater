@@ -55,14 +55,9 @@ jobs:
           go env -w GOPROXY=https://goproxy.cn,direct
           go mod download
 
-      - name: Prepare upstream base for lint-diff
-        run: |
-          if ! git remote get-url upstream >/dev/null 2>&1; then
-            git remote add upstream https://github.com/raids-lab/crater.git
-          fi
-          git fetch upstream main --depth=1
-
       - name: Run make lint
+        env:
+          LINT_BASE_REF: ${{ github.event.pull_request.base.sha }}
         run: make lint
 
   resumable-upload-postgres:
