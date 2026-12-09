@@ -26,3 +26,17 @@ func LoadPlatformUser(ctx context.Context, q *query.Query, userID uint) (*model.
 	}
 	return user, nil
 }
+
+// LoadPublicAccessMode reads the public project grant used by file access.
+func LoadPublicAccessMode(ctx context.Context, db *query.Query, userID uint) (model.AccessMode, error) {
+	members := db.UserAccount
+	grant, err := members.WithContext(ctx).Select(members.AccessMode).
+		Where(members.UserID.Eq(userID), members.AccountID.Eq(model.DefaultAccountID)).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.AccessModeNA, nil
+	}
+	if err != nil {
+		return model.AccessModeNA, err
+	}
+	return grant.AccessMode, nil
+}

@@ -126,8 +126,10 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	registerConfig.ConfigService.SetCronJobManager(registerConfig.CronJobManager)
 	registerConfig.BillingService.SetCronJobManager(registerConfig.CronJobManager)
 
-	if err := mgr.Add(registerConfig.CronJobManager); err != nil {
-		return fmt.Errorf("unable to add cron job scheduler: %w", err)
+	if !ci.backendConfig.DisableBackgroundWorkers {
+		if err := mgr.Add(registerConfig.CronJobManager); err != nil {
+			return fmt.Errorf("unable to add cron job scheduler: %w", err)
+		}
 	}
 
 	// 初始化 ServiceManager

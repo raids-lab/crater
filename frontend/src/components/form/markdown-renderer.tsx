@@ -33,18 +33,21 @@ const highlightCache = new Map<string, any[]>()
 interface MarkdownRendererProps {
   children: string
   components?: Components
+  className?: string
 }
 
 // 使用React.memo来避免不必要的重渲染
-export const MarkdownRenderer = React.memo(({ children, components }: MarkdownRendererProps) => {
-  return (
-    <div className="space-y-3">
-      <Markdown remarkPlugins={[remarkGfm]} components={{ ...COMPONENTS, ...components }}>
-        {children}
-      </Markdown>
-    </div>
-  )
-})
+export const MarkdownRenderer = React.memo(
+  ({ children, components, className }: MarkdownRendererProps) => {
+    return (
+      <div className={cn('space-y-3', className)}>
+        <Markdown remarkPlugins={[remarkGfm]} components={{ ...COMPONENTS, ...components }}>
+          {children}
+        </Markdown>
+      </div>
+    )
+  }
+)
 MarkdownRenderer.displayName = 'MarkdownRenderer'
 
 interface HighlightedPreProps extends React.HTMLAttributes<HTMLPreElement> {

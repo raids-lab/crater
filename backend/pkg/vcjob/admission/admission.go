@@ -40,7 +40,7 @@ func quantityRatio(numerator, denominator apiresource.Quantity) float64 {
 	return numerator.AsApproximateFloat64() / denominator.AsApproximateFloat64()
 }
 
-func CheckJobAdmission(ctx context.Context, k8sClient client.Client, job *batch.Job) (*Result, error) {
+func CheckJobAdmission(ctx context.Context, k8sClient client.Reader, job *batch.Job) (*Result, error) {
 	if job == nil {
 		return nil, fmt.Errorf("invalid job: nil")
 	}

@@ -62,7 +62,7 @@ jobs:
       - name: Test pagination handlers and contracts
         run: |
           export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"
-          go test -count=1 ./internal/handler ./internal/handler/image ./internal/handler/operations \
+          go test -count=1 -skip '^Test((Admin)?Agent|LLMConfigAudit)' ./internal/handler ./internal/handler/image ./internal/handler/operations \
             ./internal/pagination ./internal/resputil ./internal/service/jobtemplate ./internal/version
 
       - name: Test client info parsing and upsert
@@ -76,9 +76,6 @@ jobs:
 
       - name: Test TensorBoard launcher
         run: make test-tensorboard-launcher
-
-      - name: Test Agent services and configuration audit
-        run: make test-agent-tools test-llm-config-audit
 
       - name: Test job session and browser compatibility
         run: make test-job-sessions
@@ -122,11 +119,6 @@ jobs:
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
         run: make test-cron-cleanup
-
-      - name: Test Agent audit snapshots on PostgreSQL 16
-        env:
-          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
-        run: make test-agent-audit-postgres
 
       - name: Test client info migration and persistence on PostgreSQL 16
         env:

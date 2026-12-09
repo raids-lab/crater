@@ -26,6 +26,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/comp
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 
+import { jobFormGuidance } from '@/components/agent/job-form-guidance'
 import AccordionCard from '@/components/form/accordion-card'
 import FormLabelMust from '@/components/form/form-label-must'
 
@@ -68,6 +69,7 @@ export function EnvFormCard<
       className={className}
     >
       <div className="mt-3 space-y-5">
+        <p className="text-muted-foreground text-xs">{t(jobFormGuidance.environment.usageGuide)}</p>
         {envFields.map((field, index) => (
           <div key={field.id}>
             <Separator className={cn('mb-5', index === 0 && 'hidden')} />

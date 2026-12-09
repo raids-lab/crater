@@ -21,6 +21,7 @@ const (
 )
 
 func RegisterQuotaRoutes(r *gin.Engine) {
+	registerFileMetadataRoutes(r)
 	group := r.Group("/internal/storage", requireInternalStorageToken())
 	group.GET("/capabilities", GetQuotaCapabilities)
 	group.GET("/usage", GetDirectoryUsage)
@@ -54,6 +55,7 @@ func requireInternalStorageToken() gin.HandlerFunc {
 
 func GetQuotaCapabilities(c *gin.Context) {
 	capabilities := inspectXattrCapabilities(storageRootDir)
+	capabilities.FileMetadata = true
 	c.JSON(http.StatusOK, capabilities)
 }
 

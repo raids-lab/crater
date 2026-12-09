@@ -1,0 +1,16 @@
+{
+  "pages": [
+    "login",
+    "user-account",
+    "interactive",
+    "batchprocess",
+    "job-configuration",
+    "job-lifecycle",
+    "pytorch-ddp",
+    "tensorflow-ps",
+    "jobtemplate"
+  ],
+  "title": "빠른 시작",
+  "description": "빠른 시작",
+  "Icon": "UserIcon"
+}

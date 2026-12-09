@@ -10,7 +10,7 @@ set -euo pipefail
 export PATH="${HOME}/.local/bin:${PATH}"
 
 readonly ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-readonly CLUSTER_NAME="crater-agent-dev"
+readonly CLUSTER_NAME="${CRATER_KIND_CLUSTER_NAME:-crater-agent-dev}"
 readonly CONTEXT="kind-${CLUSTER_NAME}"
 readonly NAMESPACE="crater-system"
 readonly MODEL_STUB="crater-agent-smoke-model"

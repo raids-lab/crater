@@ -36,6 +36,7 @@ func TestGPUUsageWindowPromQL(t *testing.T) {
 		gpuSeries("jobs", "unavailable", "0", "a", unavailable),
 		gpuSeries("jobs", "invalid", "0", "a", gpuPoints(0, 120, 10, 200)),
 		gpuSeries("jobs", "stale", "0", "a", gpuPoints(0, 95, 5, 0)),
+		gpuSeries("jobs", "stale-start", "0", "a", append(gpuPoints(0, 30, 10, 0), gpuPoints(70, 120, 10, 0)...)),
 		gpuSeries("other", "elsewhere", "0", "a", gpuPoints(0, 120, 10, 0)),
 	}
 	queryable := &storage.MockQueryable{MockQuerier: &storage.MockQuerier{
@@ -45,25 +46,32 @@ func TestGPUUsageWindowPromQL(t *testing.T) {
 	}}
 	at := time.Unix(120, 0)
 	engine := promql.NewEngine(promql.EngineOpts{MaxSamples: 10000, Timeout: time.Second, LookbackDelta: 5 * time.Minute})
-	query, err := engine.NewInstantQuery(t.Context(), queryable, nil, gpuUsageWindowExpression("jobs", 1), at)
-	if err != nil {
-		t.Fatal(err)
+	observe := func(pods []string) GPUUsageWindow {
+		query, err := engine.NewInstantQuery(t.Context(), queryable, nil, gpuUsageWindowExpression("jobs", pods, 1), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer query.Close()
+		vector, err := query.Exec(t.Context()).Vector()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var samples model.Vector
+		for _, sample := range vector {
+			metric := make(model.Metric)
+			sample.Metric.Range(func(label labels.Label) {
+				metric[model.LabelName(label.Name)] = model.LabelValue(label.Value)
+			})
+			samples = append(samples, &model.Sample{Metric: metric, Value: model.SampleValue(sample.F)})
+		}
+		return observedGPUUsage(samples, time.Minute, 0, at,
+			map[scrapeTarget]time.Duration{{job: "dcgm", instance: "a"}: 10 * time.Second})
 	}
-	defer query.Close()
-	result := query.Exec(t.Context())
-	vector, err := result.Vector()
-	if err != nil {
-		t.Fatal(err)
+	observed := observe(nil)
+	scoped := observe([]string{"low", "gap", "stale", "stale-start", "unknown-cadence"})
+	if len(scoped) != 1 || !slices.Equal(scoped["low"], observed["low"]) {
+		t.Fatalf("scoped evaluation differs from the cleaner: %v", scoped)
 	}
-	var samples model.Vector
-	for _, sample := range vector {
-		metric := make(model.Metric)
-		sample.Metric.Range(func(label labels.Label) {
-			metric[model.LabelName(label.Name)] = model.LabelValue(label.Value)
-		})
-		samples = append(samples, &model.Sample{Metric: metric, Value: model.SampleValue(sample.F)})
-	}
-	observed := observedGPUUsage(samples, time.Minute, 0, at, map[scrapeTarget]time.Duration{{job: "dcgm", instance: "a"}: 10 * time.Second})
 	for _, tc := range []struct {
 		pod            string
 		wantLow, total int
@@ -74,6 +82,7 @@ func TestGPUUsageWindowPromQL(t *testing.T) {
 		{pod: "gap"},
 		{pod: "new"},
 		{pod: "stale"},
+		{pod: "stale-start"},
 		{pod: "unavailable"},
 		{pod: "unknown-cadence"},
 		{pod: "invalid"},

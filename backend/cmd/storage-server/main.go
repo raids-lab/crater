@@ -121,9 +121,11 @@ func main() {
 	if mode == storageModeQuotaAgent {
 		storage.RegisterQuotaRoutes(r)
 	} else {
-		go storage.StartCheckSpace()
-		go storage.StartResumableUploadCleanup()
-		go storage.RunUploadVerifications()
+		if !config.GetConfig().DisableBackgroundWorkers {
+			go storage.StartCheckSpace()
+			go storage.StartResumableUploadCleanup()
+			go storage.RunUploadVerifications()
+		}
 		storage.RegisterRoutes(r)
 	}
 

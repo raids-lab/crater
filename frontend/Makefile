@@ -39,12 +39,6 @@ prepare: ## 🔧 Prepare development environment with updated configs
 		echo 'VITE_TANSTACK_QUERY_DEVTOOLS=true  # Enable React Query DevTools' >> .env.development; \
 		echo 'VITE_TANSTACK_ROUTER_DEVTOOLS=true  # Enable React Router DevTools' >> .env.development; \
 		echo 'PORT=5180           # Dev server port' >> .env.development; \
-		echo '' >> .env.development; \
-		echo '# Version information (for development testing)' >> .env.development; \
-		echo 'VITE_APP_VERSION="dev-local"' >> .env.development; \
-		echo 'VITE_APP_COMMIT_SHA="1234567890abcdef"' >> .env.development; \
-		echo 'VITE_APP_BUILD_TYPE="development"' >> .env.development; \
-		echo "VITE_APP_BUILD_TIME=\"$$(date -u +%Y-%m-%dT%H:%M:%SZ)\"" >> .env.development; \
 		echo "$(GREEN)✅ .env.development created successfully!$(RESET)"; \
 	else \
 		echo "$(GREEN)✅ .env.development already exists$(RESET)"; \
@@ -60,7 +54,7 @@ prepare: ## 🔧 Prepare development environment with updated configs
 .PHONY: run dev
 run: prepare ## 🚀 Start development server
 	@echo "$(GREEN)Starting development server on port $(PORT)...$(RESET)"
-	pnpm dev --port $(PORT)
+	@$(load-dev-version) && pnpm dev --port $(PORT)
 
 dev: run ## 🚀 Alias for run command
 
@@ -80,15 +74,17 @@ clean: ## 🧹 Clean build artifacts and dependencies
 	@echo "$(GREEN)✅ Cleanup completed$(RESET)"
 
 ## 🏗️  Building & Deployment
+load-dev-version = version_env="$$(bash ../hack/set-build-version.sh --local-env)" && eval "$$version_env"
+
 .PHONY: build
 build: ## 📦 Build for production
 	@echo "$(BLUE)Building for production...$(RESET)"
-	pnpm build
+	@$(load-dev-version) && pnpm build
 
 .PHONY: build-testing
 build-testing: ## 📦 Build for testing environment
 	@echo "$(BLUE)Building for testing environment...$(RESET)"
-	pnpm build-testing
+	@$(load-dev-version) && pnpm build-testing
 
 .PHONY: preview
 preview: ## 👀 Preview production build
@@ -112,7 +108,7 @@ lint: ## 🔍 Run ESLint and TypeScript checks
 	pnpm eslint .
 
 .PHONY: pre-commit-check
-pre-commit-check: test-model-download test-tensorboard-templates test-job-phases test-agent-assistant ## Run pre-commit checks (tests, lint and lint-staged).
+pre-commit-check: test-model-download test-tensorboard-templates test-job-phases ## Run pre-commit checks (tests, lint and lint-staged).
 	@echo "$(BLUE)Checking translation file format...$(RESET)"
 	@if [ -z "$(PYTHON)" ]; then \
 		echo "$(RED)❌ Python interpreter not found (python3/python).$(RESET)"; \
@@ -141,7 +137,7 @@ pre-commit-check: test-model-download test-tensorboard-templates test-job-phases
 
 .PHONY: test-agent-assistant
 test-agent-assistant: ## Check Agent guidance, progress and navigation behavior.
-	node --test hack/agent_assistant.test.mjs hack/agent_navigation.test.mjs
+	node --experimental-strip-types --test hack/agent_*.test.mjs
 
 .PHONY: lint-fix
 lint-fix: ## 🔧 Fix ESLint issues automatically

@@ -20,6 +20,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
+	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -201,18 +202,7 @@ func applyJobFilters(
 	j := query.Job
 	u := query.User
 	a := query.Account
-	q := j.WithContext(ctx).
-		Select(j.ALL).
-		Where(j.JobType.Neq(string(model.JobTypeTensorboard))).
-		LeftJoin(u, j.UserID.EqCol(u.ID)).
-		LeftJoin(a, j.AccountID.EqCol(a.ID))
-
-	if scope.UserID != nil {
-		q = q.Where(j.UserID.Eq(*scope.UserID))
-	}
-	if scope.AccountID != nil {
-		q = q.Where(j.AccountID.Eq(*scope.AccountID))
-	}
+	q := vcjobservice.ListableJobs(ctx, query.Q, scope.AccountID, scope.UserID)
 	if days := request.days(defaultDays); days != -1 {
 		withinRange := j.CreationTimestamp.Gte(time.Now().AddDate(0, 0, -days))
 		if request.IncludeRunning {
@@ -231,7 +221,7 @@ func applyJobFilters(
 		for i, phase := range request.Phases {
 			values[i] = sql.NullString{String: phase, Valid: true}
 		}
-		q = q.Where(jobFilterPhaseExpr().In(values...))
+		q = q.Where(vcjobservice.JobFilterPhaseExpr().In(values...))
 	}
 	if request.Node != nil {
 		q = q.Where(gen.Cond(datatypes.JSONArrayQuery("nodes").Contains(*request.Node))...)

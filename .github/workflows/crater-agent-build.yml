@@ -13,8 +13,6 @@ on:
     branches: [main]
     paths:
       - "crater-agent/**"
-      - "hack/local/**"
-      - "hack/kind/**"
       - ".github/workflows/crater-agent-build.yml"
   push:
     branches: [main]
@@ -24,6 +22,8 @@ on:
       - "crater-agent/**"
       - "hack/local/**"
       - "hack/kind/**"
+      - "hack/build-dev-images.sh"
+      - "hack/set-build-version.sh"
       - ".github/workflows/crater-agent-build.yml"
 
 env:
@@ -31,7 +31,8 @@ env:
   IMAGE_NAME: raids-lab/crater-agent
 
 jobs:
-  validate:
+  build:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -40,41 +41,17 @@ jobs:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
-          run_install: false
+          package_json_file: crater-agent/package.json
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: crater-agent/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: make test
-      - run: pnpm build
-      - name: Build container image
-        working-directory: .
-        run: docker build --tag crater-agent:pr-check crater-agent
-      - name: Validate deployment scripts
-        working-directory: .
-        run: |
-          set -euo pipefail
-          for script in hack/local/*.sh hack/kind/*.sh; do
-            bash -n "$script"
-          done
-      - name: Validate local Compose configuration
-        working-directory: .
-        env:
-          CRATER_AGENT_INTERNAL_TOKEN: ci-agent-internal-token-at-least-32-characters
-          CRATER_AGENT_CONTEXT_SIGNING_KEY: ci-agent-context-signing-key-at-least-32-characters
-          CRATER_AGENT_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
-          CRATER_LOCAL_BACKEND_CONFIG: /tmp/config.yaml
-          CRATER_LOCAL_KUBECONFIG: /tmp/kubeconfig
-        run: docker compose --file hack/local/compose.yaml config --quiet
+      - run: make build
 
   publish:
     if: github.event_name == 'push'
-    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: read

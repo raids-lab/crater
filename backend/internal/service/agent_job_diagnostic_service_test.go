@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -25,7 +26,8 @@ func newAgentDiagnosticTestDB(t *testing.T) *gorm.DB {
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nickname TEXT, deleted_at DATETIME)`,
 		`CREATE TABLE accounts (id INTEGER PRIMARY KEY, deleted_at DATETIME)`,
 		`CREATE TABLE jobs (id INTEGER PRIMARY KEY, user_id INTEGER, account_id INTEGER, job_name TEXT,
-		name TEXT, status TEXT, attributes TEXT, resources TEXT, events TEXT, terminated_states TEXT, deleted_at DATETIME)`,
+		name TEXT, status TEXT, attributes TEXT, resources TEXT, events TEXT, terminated_states TEXT,
+		creation_timestamp DATETIME, completed_timestamp DATETIME, deleted_at DATETIME)`,
 		`INSERT INTO users(id, name) VALUES(1, 'alice'), (2, 'bob')`,
 		`INSERT INTO accounts(id) VALUES(1), (2)`,
 	} {
@@ -123,6 +125,11 @@ func TestBuildAgentDiagnosticFindingsUsesRecordedEvidence(t *testing.T) {
 	for _, finding := range findings {
 		if _, wanted := wantCodes[finding.Code]; wanted {
 			wantCodes[finding.Code] = true
+		}
+		if finding.Code == "oom-killed" &&
+			(len(finding.Evidence) != 1 ||
+				!strings.Contains(finding.Evidence[0], "Container limit and memory peak are unknown")) {
+			t.Errorf("OOM finding must confirm the recorded termination without inferring a limit or peak: %+v", finding)
 		}
 	}
 	for code, found := range wantCodes {

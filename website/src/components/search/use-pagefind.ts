@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { SortedResult } from 'fumadocs-core/server';
+import type { SortedResult } from 'fumadocs-core/search';
 
-// ... 你的接口定义保持不变 ...
 interface PagefindSearchResult {
   results: {
     id: string;
@@ -24,56 +23,55 @@ interface PagefindResultData {
   }[];
 }
 
-// [!code ++] 新增选项接口
 interface PagefindOptions {
-  lang?: string;
+  lang: string;
+  version: string;
 }
 
-let lastLang: string | undefined;
+interface PagefindInstance {
+  init: () => Promise<void>;
+  search: (term: string, options: { filters: Record<string, string> }) => Promise<PagefindSearchResult>;
+}
 
-// [!code warning] 修改函数签名，增加 options 参数
-export function usePagefindSearch(search: string, options?: PagefindOptions) {
+// Each instance retains its language index when another language is opened.
+const instances = new Map<string, PagefindInstance>();
+
+export function usePagefindSearch(search: string, { lang, version }: PagefindOptions) {
+  const key = JSON.stringify([lang, version, search]);
   const [query, setQuery] = useState<{
+    key?: string;
     isLoading: boolean;
     data: SortedResult[] | 'empty' | undefined;
+    error?: Error;
   }>({ isLoading: false, data: undefined });
 
   useEffect(() => {
-    // 如果没有搜索词，清空
-    if (!search) {
-      setQuery({ isLoading: false, data: undefined });
-      return;
-    }
-
+    if (!search) return;
+    let active = true;
     const timer = setTimeout(async () => {
-      setQuery((prev) => ({ ...prev, isLoading: true }));
+      setQuery({ key, data: undefined, isLoading: true });
 
       try {
         const basePath = '/crater'; 
-        const pagefind = await import(/* webpackIgnore: true */ `${basePath}/pagefind/pagefind.js`);
-
-        if (lastLang && lastLang !== options?.lang) {
-          console.log('Language changed from', lastLang, 'to', options?.lang, ', reinitializing Pagefind.');
-
-          await pagefind.destroy();
+        const pagefindModule = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ `${basePath}/pagefind/pagefind.js`);
+        if (!active) return;
+        let pagefind = instances.get(lang);
+        if (!pagefind) {
+          pagefind = pagefindModule.createInstance({
+            ranking: { termFrequency: 0.5, pageLength: 0.75 },
+            excerptLength: 30,
+          }) as PagefindInstance;
+          instances.set(lang, pagefind);
         }
-
-        await pagefind.options({
-          ranking: { termFrequency: 0.5, pageLength: 0.75 },
-          excerptLength: 30,
-        });
-
         await pagefind.init();
-        lastLang = options?.lang;
-
-        const searchResult: PagefindSearchResult = await pagefind.search(search);
-        // [!code highlight:end]
+        if (!active) return;
+        const searchResult = await pagefind.search(search, { filters: { lang, version } });
+        if (!active) return;
 
         if (searchResult.results.length === 0) {
-          setQuery({ isLoading: false, data: 'empty' });
+          setQuery({ key, isLoading: false, data: 'empty' });
           return;
         }
-        console.log('Pagefind raw results:', searchResult);
 
         const pages = await Promise.all(
           searchResult.results.slice(0, 5).map((r) => r.data())
@@ -127,16 +125,17 @@ export function usePagefindSearch(search: string, options?: PagefindOptions) {
           });
         });
 
-        setQuery({ isLoading: false, data: formatted });
+        if (active) setQuery({ key, isLoading: false, data: formatted });
       } catch (e) {
-        console.error('Pagefind error:', e);
-        setQuery({ isLoading: false, data: 'empty' });
+        if (active) setQuery({ key, isLoading: false, data: undefined, error: e instanceof Error ? e : new Error(String(e)) });
       }
     }, 200);
 
-    return () => clearTimeout(timer);
-  // [!code warning] 别忘了把 options.lang 加入依赖数组，这样切换语言时会重新搜索
-  }, [search, options?.lang]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, lang, version, key]);
 
-  return query;
+  return search && query.key === key ? query : { isLoading: !!search, data: undefined, error: undefined };
 }

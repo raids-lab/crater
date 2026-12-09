@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dialog'
 
 import { ApprovalOrderDataTable } from '@/components/approval-order/approval-order-data-table'
+import { ApprovalOrderDraft } from '@/components/approval-order/approval-order-draft'
 import {
   ApprovalOrderOperations,
   createViewOnlyConfig,
@@ -57,11 +58,15 @@ import {
 export const Route = createFileRoute('/portal/more/orders/')({
   beforeLoad: () => migrateApprovalOrderSorting('portal'),
   component: RouteComponent,
+  validateSearch: (search: Record<string, unknown>): { requestLock?: boolean } => ({
+    requestLock: search.requestLock === true ? true : undefined,
+  }),
 })
 
 function RouteComponent() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { requestLock } = Route.useSearch()
   const [urgentApprovalOrder, setUrgentApprovalOrder] = useState<ApprovalOrder | null>(null)
   const tableState = useRemoteTableState(approvalOrderTableKeys.portal, approvalOrderListDefaults)
 
@@ -131,6 +136,21 @@ function RouteComponent() {
 
   return (
     <>
+      {requestLock ? (
+        <ApprovalOrderDraft
+          onClose={() => void navigate({ to: '/portal/more/orders', search: {} })}
+        />
+      ) : (
+        <div className="mb-3 flex justify-end">
+          <Button
+            onClick={() =>
+              void navigate({ to: '/portal/more/orders', search: { requestLock: true } })
+            }
+          >
+            {t('craterAgent.approval.new')}
+          </Button>
+        </div>
+      )}
       <ApprovalOrderDataTable
         query={query}
         remoteState={tableState}

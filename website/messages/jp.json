@@ -254,7 +254,19 @@
     "fallback": "バージョン番号を自動的に取得できません。バージョンの一致を確認するには、<link>Chart.yaml</link> を参照してください。"
   },
   "EmbeddedDocsNotice": {
-    "description": "このドキュメントは現在のシステムとともにデプロイされています。最新のオンラインドキュメントには更新内容が含まれる場合がありますが、現在のシステムバージョンとは異なる場合があります。",
-    "viewLatest": "最新のオンラインドキュメントを見る"
+    "description": "オンライン版は現在のソフトウェアバージョンと異なる場合があります。",
+    "viewLatest": "最新のオンラインドキュメントを見る",
+    "buildVersion": "ソフトウェア：{version}、同梱ドキュメント：{docs}。",
+    "missingSnapshot": "ソフトウェア {version} の独立したドキュメントスナップショットがないため、このイメージのソースに同梱された {fallback} を表示しています。"
+  },
+  "DocsVersion": {
+    "stable": "安定版",
+    "archived": "過去のバージョン",
+    "development": "開発版",
+    "developmentNotice": "開発版ドキュメントは main に追従して更新されるため、未リリースの機能が含まれる場合があります。",
+    "releaseNotice": "このドキュメントは Crater {version} 向けです。",
+    "missingPage": "選択したバージョンには該当ページがないため、そのバージョンのドキュメントトップページを開きました。",
+    "latest": "最新リリースを見る",
+    "searchScope": "{version} のドキュメントを検索"
   }
 }

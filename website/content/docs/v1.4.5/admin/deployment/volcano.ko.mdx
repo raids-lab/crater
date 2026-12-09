@@ -1,0 +1,65 @@
+---
+title: Volcano 통합 가이드
+description: Crater가 Volcano 스케줄러와 Queue, Job CRD를 사용하여 다중 계정 GPU 스케줄링과 분산 워크로드를 관리하는 방법.
+---
+
+## 개요
+
+[Volcano](https://volcano.sh/en/)는 Kubernetes용 배치 스케줄링 시스템입니다. Crater는 Volcano의 `Queue` 및 `Job` CRD를 사용하여 다중 계정 GPU 자원 배분, 공정 공유, 선점 스케줄링, 분산 학습 작업을 관리합니다.
+
+저장소의 배포 매니페스트 [`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md)와 [`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml)는 **Volcano 1.10.0**(`image_tag_version: "v1.10.0"`) 배포를 기준으로 합니다. 백엔드 Go 모듈이 참조하는 `volcano.sh/apis v1.13.4`는 클라이언트 API 타입 버전이며 클러스터에 설치된 Volcano 버전과는 별개입니다.
+
+## 계정 기반 큐 계층 설계
+
+Crater는 **계정(Account)**과 **사용자(User)**를 스케줄링 및 할당량 단위로 사용하며, 백엔드가 `scheduling.volcano.sh/v1beta1` `Queue` CRD를 자동으로 생성하고 동기화합니다.
+
+* **기본 `default` 계정**: 작업이 `default` Volcano `Queue`로 직접 제출됩니다.
+* **일반 계정 및 하위 큐**:
+  * 계정 논리 상위 큐: `q-a<accountID>`. 계정의 `Guarantee`, `Deserved`, `Capability` 값을 반영합니다.
+  * 계정 및 사용자 리프 큐: 계정 생성 시 해당 상위 큐 아래에 계정 리프 큐(`q-<accountID>`, `spec.parent: q-a<accountID>`)도 함께 생성되며, 계정 내 사용자별 리프 큐 `q-a<accountID>-u<userID>`(`spec.parent: q-a<accountID>`, 사용자-계정 할당량의 `Guarantee`, `Deserved`, `Capability` 반영)가 생성됩니다. 사용자가 해당 계정에서 제출한 작업은 사용자 리프 큐로 들어갑니다.
+* **자원 공유 및 선점**: Volcano `capacity` 플러그인과 `reclaim` 액션을 통해 각 큐의 보장 용량과 상한을 지키면서 유휴 자원을 공유하고 경합 시 자원을 회수합니다.
+
+큐 내 사용자별 자원 상한 및 대기 시간 초과 차단이 필요하면 Crater 스케줄러 확장기를 활성화하십시오([스케줄러 플러그인 설정](../more/scheduler-extender) 참조).
+
+## 스케줄러 Actions 및 Plugins
+
+[`backend/deployments/volcano/values.yaml`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/values.yaml)에 구성된 `vc-scheduler` 설정은 다음과 같습니다.
+
+* **Actions**: `enqueue`, `allocate`, `backfill`, `reclaim`
+* **Tier 1 Plugins**:
+  * `priority`: 작업 및 태스크 우선순위에 따른 스케줄링
+  * `gang`(`enablePreemptable: false`): `minAvailable`(Crater는 전체 태스크 `Replicas` 합으로 설정) 기준으로 갱 스케줄링을 적용해 부분 자원 점유 교착 상태를 방지합니다. `minAvailable` 충족 시 그룹 단위로 스케줄링되며, 모든 컨테이너가 정확히 같은 시각에 시작됨을 보장하지는 않습니다.
+  * `conformance`: 시스템 핵심 Pod 선점 방지
+* **Tier 2 Plugins**:
+  * `drf`(`enablePreemptable: false`): 지배 자원 공정성(DRF) 스케줄링
+  * `predicates`: Kubernetes 노드 필터링 조건 검사
+  * `capacity`: 계층형 큐 용량 제어 및 큐 간 자원 회수
+  * `nodeorder`: 자원 적합도와 어피니티 기반 노드 점수 계산
+  * `binpack`: 기존 사용 노드에 우선 배치하여 자원 파편화 최소화
+
+## 작업 플러그인 및 분산 워크로드
+
+Crater는 대화형·배치·분산 학습 작업을 Volcano `Job`(`batch.volcano.sh/v1alpha1`)으로 제출하며 `vcjob.spec.plugins`에 **Job 플러그인**을 지정합니다.
+
+* **`svc` 및 `env`(Job 플러그인)**: `custom`, `jupyter`, `webide` 작업은 `svc`(`--publish-not-ready-addresses=false`, `--disable-network-policy=false`)를 활성화해 헤드리스 서비스와 네트워크 정책을 구성하며, `tensorflow` 작업은 `svc`와 `env`를 빈 인자 목록으로 활성화합니다.
+* **`pytorch`(Job 플러그인)**: 분산 PyTorch 작업에 적용되며(`--master=master`, `--worker=worker`, `--port=23456`), `MASTER_ADDR`, `MASTER_PORT`, `WORLD_SIZE`, `RANK` 환경 변수를 주입합니다.
+
+## vLLM 및 LLaMA-Factory 워크로드
+
+[vLLM](https://github.com/vllm-project/vllm) 추론 엔진과 서드파티 오픈소스 파인튜닝 프로젝트인 [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory)는 Crater에서 단일 커스텀 작업 또는 분산 PyTorch Volcano Job으로 실행하며 큐 할당량과 갱 스케줄링을 활용할 수 있습니다.
+
+## 설치 방법
+
+[`backend/deployments/volcano/README.md`](https://github.com/raids-lab/crater/blob/main/backend/deployments/volcano/README.md)에 따라 Crater 저장소 루트 디렉터리에서 Volcano `1.10.0`을 설치합니다.
+
+```bash
+helm repo add volcano-sh https://volcano-sh.github.io/helm-charts
+helm repo update
+helm upgrade --install volcano volcano-sh/volcano \
+  --namespace volcano-system \
+  --create-namespace \
+  --version 1.10.0 \
+  -f backend/deployments/volcano/values.yaml
+```
+
+전체 클러스터 의존 컴포넌트 설치는 [Crater 클러스터 배포 가이드](../deploy-on-cluster.mdx)를 참조하십시오.

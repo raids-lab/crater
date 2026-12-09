@@ -296,7 +296,7 @@ function RouteComponent() {
             </AlertDialogContent>
           </AlertDialog>
         </Card>
-        <div className="mt-6">
+        <div id="personal-llm" className="mt-6 scroll-mt-4">
           <PersonalLLMSettings />
         </div>
       </div>
