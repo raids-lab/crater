@@ -208,11 +208,28 @@ func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, kaniko *model.Kaniko) (isS
 		klog.Error(errorMsg)
 		return false, errorMsg
 	}
-	// 4. if buildkit finished, then delete image from harbor
+	// 4. if buildkit finished, delete image from harbor only when no other finished build references the same link
 	if kaniko.Status == model.BuildJobFinished {
-		if err := mgr.imageRegistry.DeleteImageFromProject(c, kaniko.ImageLink); err != nil {
-			errorMsg = fmt.Sprintf("delete imagepack artifact failed! err:%+v", err)
+		remainingCount, err := k.WithContext(c).
+			Where(
+				k.ImageLink.Eq(kaniko.ImageLink),
+				k.Status.Eq(string(model.BuildJobFinished)),
+			).
+			Count()
+		if err != nil {
+			errorMsg = fmt.Sprintf("check remaining finished builds failed! err:%+v", err)
 			klog.Error(errorMsg)
+		} else if remainingCount == 0 {
+			if err := mgr.imageRegistry.DeleteImageFromProject(c, kaniko.ImageLink); err != nil {
+				errorMsg = fmt.Sprintf("delete imagepack artifact failed! err:%+v", err)
+				klog.Error(errorMsg)
+			}
+		} else {
+			klog.Infof(
+				"skip harbor artifact deletion for %s because %d finished build record(s) still reference it",
+				kaniko.ImageLink,
+				remainingCount,
+			)
 		}
 	}
 	return true, errorMsg
