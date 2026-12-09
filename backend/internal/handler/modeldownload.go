@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	batchv1 "k8s.io/api/batch/v1"
@@ -151,6 +152,7 @@ type ModelDownloadResp struct {
 	ModelType       string           `json:"modelType"`
 	ParameterCount  int64            `json:"parameterCount"`
 	SourceCreatedAt *time.Time       `json:"sourceCreatedAt"`
+	ClientInfo      *util.ClientInfo `json:"clientInfo"`
 }
 
 const (
@@ -528,10 +530,15 @@ func (mgr *ModelDownloadMgr) getOrCreateDownload(
 		// 4. 创建新的下载任务
 		txQ := tx.ModelDownload
 		txQUserDownload := tx.UserModelDownload
+		userAgent := ""
+		if c.Request != nil {
+			userAgent = c.Request.UserAgent()
+		}
 		newDownload := &model.ModelDownload{
 			Name: req.Name, Source: source, Category: category, Revision: revision, Path: downloadPath,
 			Status: model.ModelDownloadStatusPending, JobName: fmt.Sprintf("model-dl-%s-%s", token.Username, uuid.New().String()[:8]),
 			CreatorID: token.UserID, ReferenceCount: 1,
+			ClientInfo: datatypes.JSON(util.EncodeClientInfo(util.ParseClientInfo(userAgent))),
 		}
 		if err := txQ.WithContext(c).Create(newDownload); err != nil {
 			return fmt.Errorf("create download failed: %w", err)
@@ -2119,6 +2126,7 @@ func convertDownloadToResp(d *model.ModelDownload, token util.JWTMessage) ModelD
 		ModelType:       d.ModelType,
 		ParameterCount:  d.ParameterCount,
 		SourceCreatedAt: d.SourceCreatedAt,
+		ClientInfo:      util.DecodeClientInfo(d.ClientInfo),
 	}
 }
 

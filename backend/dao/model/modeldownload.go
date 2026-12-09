@@ -3,6 +3,7 @@ package model
 import (
 	"time"
 
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -71,6 +72,7 @@ type ModelDownload struct {
 	CreatorID            uint                `gorm:"not null;comment:首个发起下载的用户ID"`
 	Creator              User                `gorm:"foreignKey:CreatorID"`
 	ReferenceCount       int                 `gorm:"default:0;comment:提交下载需求的用户计数"`
+	ClientInfo           datatypes.JSON      `gorm:"type:jsonb;comment:下载任务创建客户端元数据"`
 }
 
 // UserModelDownload records users who explicitly submitted a need for this download.

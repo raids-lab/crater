@@ -173,6 +173,7 @@ func (b *imagePacker) createEnvdJob(
 			AnnotationKeySource:      string(data.BuildSource),
 			AnnotationKeyTemplate:    data.Template,
 			AnnotationKeyArchs:       string(archString),
+			AnnotationKeyClientInfo:  clientInfoAnnotation(data.ClientInfo),
 		},
 	}
 
