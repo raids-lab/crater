@@ -42,7 +42,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
-import { tensorflowJobFormFields } from '@/components/agent/job-form-guidance'
+import { jobFormGuidance, tensorflowJobFormFields } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
@@ -596,7 +596,11 @@ function RouteComponent() {
                     vgpuEnabled: 'ps.resource.vgpu.enabled',
                     vgpuModels: 'ps.resource.vgpu.models',
                   }}
-                />
+                >
+                  <p className="text-muted-foreground text-sm">
+                    {t(jobFormGuidance.cpu.usageGuide)}
+                  </p>
+                </ResourceFormFields>
                 <ImageFormField form={form} name="ps.image" />
                 <FormField
                   control={form.control}
