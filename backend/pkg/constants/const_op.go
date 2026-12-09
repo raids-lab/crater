@@ -2,6 +2,7 @@ package constants
 
 const (
 	// Operation Types
+
 	OpTypeSetExclusive               = "SetExclusive"
 	OpTypeCancelExclusive            = "CancelExclusive"
 	OpTypeSetUnschedulable           = "SetUnschedulable"
@@ -20,6 +21,9 @@ const (
 	OpTypeApproveUser                = "ApproveUser"
 	OpTypeUpdateUserApprovalConfig   = "UpdateUserApprovalConfig"
 	OpTypeAutoActivateUser           = "AutoActivateUser"
+	OpTypePublishNotice              = "PublishNotice"
+	OpTypeUpdateNotice               = "UpdateNotice"
+	OpTypeWithdrawNotice             = "WithdrawNotice"
 
 	// Execution Status
 	OpStatusSuccess = "Success"

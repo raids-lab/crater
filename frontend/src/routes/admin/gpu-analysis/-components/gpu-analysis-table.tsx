@@ -57,19 +57,10 @@ import UserLabel from '@/components/label/user-label'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui-custom/alert-dialog'
+import { AlertDialog, AlertDialogTrigger } from '@/components/ui-custom/alert-dialog'
 
 import {
+  type IConfirmStopAnnouncement,
   IGpuAnalysis,
   ReviewStatus,
   apiAdminConfirmAndStopJob,
@@ -83,6 +74,8 @@ import { logger } from '@/utils/loglevel'
 import { showErrorToast } from '@/utils/toast'
 
 import { cn } from '@/lib/utils'
+
+import { ConfirmAndStopDialogContent } from './confirm-and-stop-dialog'
 
 /**
  * A badge component to display the review status with appropriate colors and icons.
@@ -307,7 +300,8 @@ const GpuAnalysisOverview = () => {
   ) // 添加 t 作为依赖
 
   const { mutateAsync: confirmAndStopAsync } = useMutation({
-    mutationFn: (id: number) => apiAdminConfirmAndStopJob(id),
+    mutationFn: ({ id, announcement }: { id: number; announcement?: IConfirmStopAnnouncement }) =>
+      apiAdminConfirmAndStopJob(id, announcement ? { announcement } : undefined),
     onError: (error) => {
       showErrorToast(error)
     },
@@ -533,43 +527,34 @@ const GpuAnalysisOverview = () => {
                   </DropdownMenuContent>
                 </DropdownMenu>
 
-                {/* AlertDialogContent 部分保持不变 */}
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      {t('gpuAnalysis.dialog.confirmAndStop.title') || 'Confirm and Stop Job'}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t('gpuAnalysis.dialog.confirmAndStop.description', {
-                        name: record.JobName,
-                      }) ||
-                        `Are you sure you want to stop job ${record.Name} and mark it as confirmed violation?`}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={async () => {
-                        try {
-                          await confirmAndStopAsync(record.ID)
-                          await queryClient.invalidateQueries({
-                            queryKey: ['admin', 'gpu-analysis'],
-                          })
-                          toast.success(t('gpuAnalysis.toast.confirmAndStopSuccess'))
-                          const message = t('gpuAnalysis.copy.template', {
-                            jobList: `- ${record.JobName} (Stopped)`,
-                          })
-                          copyHoggingMessage(message)
-                        } catch {
-                          // handled in mutation
+                <ConfirmAndStopDialogContent
+                  record={record}
+                  onConfirm={(announcement) => {
+                    void (async () => {
+                      try {
+                        const response = await confirmAndStopAsync({
+                          id: record.ID,
+                          announcement,
+                        })
+                        await queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
+                        if (response.data.alreadyStopped) {
+                          toast.info(t('gpuAnalysis.toast.alreadyStopped'))
+                          return
                         }
-                      }}
-                    >
-                      {t('gpuAnalysis.actions.confirmAndStop')}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
+                        toast.success(t('gpuAnalysis.toast.confirmAndStopSuccess'))
+                        if (response.data.warning) {
+                          toast.warning(t('gpuAnalysis.toast.noticeWarning'))
+                        }
+                        const message = t('gpuAnalysis.copy.template', {
+                          jobList: `- ${record.JobName} (Stopped)`,
+                        })
+                        copyHoggingMessage(message)
+                      } catch {
+                        // handled in mutation
+                      }
+                    })()
+                  }}
+                />
               </AlertDialog>
             </div>
           )
@@ -601,7 +586,7 @@ const GpuAnalysisOverview = () => {
             icon: <Trash2Icon className="text-destructive size-5" />,
             isDanger: true,
             handleSubmit: (rows) => {
-              const promises = rows.map((row) => confirmAndStopAsync(row.original.ID))
+              const promises = rows.map((row) => confirmAndStopAsync({ id: row.original.ID }))
               Promise.all(promises)
                 .then(() => {
                   queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })

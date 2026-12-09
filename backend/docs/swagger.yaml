@@ -1361,6 +1361,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.NoticeResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp:
     properties:
       code:
@@ -1829,6 +1841,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ConfirmAndStopResp'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_CurrentUserBanStatusResp:
     properties:
       code:
@@ -1926,6 +1948,26 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.NodeMark'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.NoticeListResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.NoticeResp'
       msg:
         type: string
     type: object
@@ -3342,6 +3384,35 @@ definitions:
       version:
         $ref: '#/definitions/internal_handler.VersionInfo'
     type: object
+  internal_handler.ConfirmAndStopAnnouncement:
+    properties:
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+    type: object
+  internal_handler.ConfirmAndStopReq:
+    properties:
+      announcement:
+        $ref: '#/definitions/internal_handler.ConfirmAndStopAnnouncement'
+    type: object
+  internal_handler.ConfirmAndStopResp:
+    properties:
+      alreadyStopped:
+        type: boolean
+      jobName:
+        type: string
+      noticeId:
+        type: integer
+      stopped:
+        type: boolean
+      warning:
+        type: string
+    type: object
   internal_handler.CreateDownloadReq:
     properties:
       category:
@@ -3364,6 +3435,24 @@ definitions:
     required:
     - category
     - name
+    type: object
+  internal_handler.CreateNoticeReq:
+    properties:
+      audience:
+        type: string
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+      userId:
+        type: integer
+    required:
+    - content
+    - title
     type: object
   internal_handler.CurrentUserBanStatusResp:
     properties:
@@ -3884,6 +3973,58 @@ definitions:
       value:
         type: string
     type: object
+  internal_handler.NoticeListResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.NoticeResp'
+        type: array
+      unreadCount:
+        type: integer
+    type: object
+  internal_handler.NoticeResp:
+    properties:
+      active:
+        type: boolean
+      audience:
+        type: string
+      category:
+        type: string
+      content:
+        type: string
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      id:
+        type: integer
+      read:
+        type: boolean
+      relatedId:
+        type: string
+      relatedType:
+        type: string
+      severity:
+        type: string
+      source:
+        type: string
+      templateKey:
+        type: string
+      templateParams:
+        items:
+          type: integer
+        type: array
+      title:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: integer
+      userName:
+        type: string
+      userNickname:
+        type: string
+    type: object
   internal_handler.PodBandwidthConfigResp:
     properties:
       capabilityAvailable:
@@ -4277,6 +4418,20 @@ definitions:
     - maxConcurrent
     - maxSuccessfulDownloads
     - windowHours
+    type: object
+  internal_handler.UpdateNoticeReq:
+    properties:
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+    required:
+    - content
+    - title
     type: object
   internal_handler.UpdatePodBandwidthConfigReq:
     properties:
@@ -7834,20 +7989,25 @@ paths:
     post:
       consumes:
       - application/json
-      description: 将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。
+      description: 将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。可选的 announcement 字段用于同时发布一条平台公告。
       parameters:
       - description: 分析记录ID
         in: path
         name: id
         required: true
         type: integer
+      - description: 可选的平台公告
+        in: body
+        name: data
+        schema:
+          $ref: '#/definitions/internal_handler.ConfirmAndStopReq'
       produces:
       - application/json
       responses:
         "200":
-          description: 操作成功
+          description: 停止结果、可选通知 ID 和告警信息
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp'
         "400":
           description: 请求参数错误
           schema:
@@ -8371,6 +8531,93 @@ paths:
       summary: 获取节点Pod信息（管理员）
       tags:
       - Node
+  /v1/admin/notices:
+    get:
+      description: 返回平台公告、管理员定向通知和系统通知，包含已撤下记录
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取全部通知
+      tags:
+      - Notice
+    post:
+      consumes:
+      - application/json
+      description: 发布平台公告或指定单个用户的个人通知，并记录操作日志
+      parameters:
+      - description: 通知内容
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.CreateNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 发布通知
+      tags:
+      - Notice
+  /v1/admin/notices/{id}:
+    delete:
+      description: 将平台公告、个人通知或系统通知标记为已撤下，并记录操作日志
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 撤下通知
+      tags:
+      - Notice
+    put:
+      consumes:
+      - application/json
+      description: 只允许修改平台公告；个人通知和系统通知不可编辑
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 通知内容
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpdateNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 修改平台公告
+      tags:
+      - Notice
   /v1/admin/operation-logs:
     delete:
       consumes:
@@ -13794,6 +14041,57 @@ paths:
       summary: 添加节点污点
       tags:
       - Node
+  /v1/notices:
+    get:
+      description: 返回生效中的平台公告和当前用户自己的个人通知，并附带个人未读数
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp'
+      security:
+      - Bearer: []
+      summary: 获取当前用户可见的通知
+      tags:
+      - Notice
+  /v1/notices/{id}/read:
+    put:
+      description: 只允许标记当前用户自己的个人通知；平台公告不可标记已读
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 标记个人通知已读
+      tags:
+      - Notice
+  /v1/notices/read-all:
+    put:
+      description: 将当前用户的全部生效个人通知标记为已读
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_int64'
+      security:
+      - Bearer: []
+      summary: 全部个人通知标记已读
+      tags:
+      - Notice
   /v1/operations/add/locktime:
     put:
       consumes:
