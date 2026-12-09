@@ -5016,6 +5016,8 @@ definitions:
         type: string
       podNameSpace:
         type: string
+      publishedDigest:
+        type: string
       status:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus'
     type: object
@@ -5150,6 +5152,8 @@ definitions:
       imageLink:
         type: string
       imagepackName:
+        type: string
+      publishedDigest:
         type: string
       size:
         type: integer

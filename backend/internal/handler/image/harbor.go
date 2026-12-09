@@ -92,9 +92,10 @@ func (mgr *ImagePackMgr) UserGetProjectDetail(c *gin.Context) {
 		return
 	}
 	resp := GetProjectDetailResponse{
-		Quota:   float64(detail.TotalSize) / float64(GBit),
-		Used:    float64(detail.UsedSize) / float64(GBit),
-		Project: detail.ProjectName,
+		Quota:     float64(detail.TotalSize) / float64(GBit),
+		Used:      float64(detail.UsedSize) / float64(GBit),
+		Project:   detail.ProjectName,
+		Unlimited: detail.TotalSize == -1,
 	}
 	resputil.Success(c, resp)
 }

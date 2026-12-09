@@ -55,11 +55,15 @@ import {
 } from '@/components/ui-custom/alert-dialog'
 
 import { apiAdminDeleteKanikoList } from '@/services/api/admin/imagepack'
-import { KanikoDetailResponse, apiUserRemoveKanikoList } from '@/services/api/imagepack'
+import {
+  ImageBuildRemovalAction,
+  KanikoDetailResponse,
+  apiUserRemoveKanikoList,
+} from '@/services/api/imagepack'
 import { getApiErrorData } from '@/services/client'
 import { ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
 import { buildDetailKey, queryBuildDetail } from '@/services/query/image'
-import { invalidateImageBuildLists } from '@/services/query/pagination-cache'
+import { invalidateImageBuildLists, invalidateImageLists } from '@/services/query/pagination-cache'
 
 import useIsAdmin from '@/hooks/use-admin'
 
@@ -91,19 +95,16 @@ function RegistryInfo({
 
   // 统一的移除函数(删除和取消都使用这个)
   const { mutate: removeKaniko, isPending } = useMutation({
-    mutationFn: (params: { id: number; isCancel: boolean }) =>
-      (isAdmin ? apiAdminDeleteKanikoList : apiUserRemoveKanikoList)(
-        [params.id],
-        params.isCancel ? 'cancel' : isAdmin ? 'delete' : 'delete-record'
-      ),
+    mutationFn: ({ id, action }: { id: number; action: ImageBuildRemovalAction }) =>
+      (isAdmin ? apiAdminDeleteKanikoList : apiUserRemoveKanikoList)([id], action),
     onSuccess: async (_, variables) => {
       // 只在取消操作时等待1.5秒让后端有足够时间更新数据
-      if (variables.isCancel) {
+      if (variables.action === 'cancel') {
         await new Promise((resolve) => setTimeout(resolve, 2000))
       }
 
       await invalidateImageBuildLists(queryClient)
-      if (variables.isCancel) {
+      if (variables.action === 'cancel') {
         // 取消操作:刷新当前页面数据
         await queryClient.invalidateQueries({ queryKey })
         toast.success('已取消构建任务')
@@ -113,7 +114,14 @@ function RegistryInfo({
         queryClient.removeQueries({ queryKey })
         const targetPath = isAdmin ? '/admin/env/registry' : '/portal/env/registry'
         await navigate({ to: targetPath })
-        toast.success(isAdmin ? '镜像已删除' : t('imageBuild.harbor.recordDeleted'))
+        if (variables.action === 'delete') await invalidateImageLists(queryClient)
+        toast.success(
+          t(
+            variables.action === 'delete'
+              ? 'imageBuild.harbor.deleted'
+              : 'imageBuild.harbor.recordDeleted'
+          )
+        )
       }
     },
     onError: async (error) => {
@@ -131,6 +139,7 @@ function RegistryInfo({
     kanikoInfo.status === 'Canceled'
 
   // 判断是否应该显示取消按钮（Pending、Running状态）
+  const deletesArtifact = isAdmin && Boolean(kanikoInfo.publishedDigest)
   const shouldShowCancel = kanikoInfo.status === 'Pending' || kanikoInfo.status === 'Running'
 
   return (
@@ -199,7 +208,7 @@ function RegistryInfo({
                       className="bg-amber-600 hover:bg-amber-700"
                       disabled={isPending}
                       onClick={() => {
-                        removeKaniko({ id: kanikoInfo.ID, isCancel: true })
+                        removeKaniko({ id: kanikoInfo.ID, action: 'cancel' })
                       }}
                     >
                       {isPending ? '取消中...' : '确认取消'}
@@ -214,16 +223,28 @@ function RegistryInfo({
                   <div>
                     <Button variant="destructive" disabled={isPending}>
                       <Trash2Icon className="size-4" />
-                      {isAdmin ? '删除镜像' : t('imageBuild.harbor.deleteRecord')}
+                      {t(
+                        deletesArtifact
+                          ? 'imageBuild.harbor.deleteVersion'
+                          : 'imageBuild.harbor.deleteRecord'
+                      )}
                     </Button>
                   </div>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>{t('imageBuild.harbor.deleteRecord')}</AlertDialogTitle>
+                    <AlertDialogTitle>
+                      {t(
+                        deletesArtifact
+                          ? 'imageBuild.harbor.deleteVersion'
+                          : 'imageBuild.harbor.deleteRecord'
+                      )}
+                    </AlertDialogTitle>
                     <AlertDialogDescription>
-                      {isAdmin
-                        ? `镜像 ${shortenImageName(kanikoInfo.imageLink)} 将被删除，请确认镜像已不再需要。`
+                      {deletesArtifact
+                        ? t('imageBuild.harbor.confirmVersion', {
+                            reference: kanikoInfo.publishedDigest,
+                          })
                         : t('imageBuild.harbor.confirmRecordDeletion')}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
@@ -233,7 +254,10 @@ function RegistryInfo({
                       variant="destructive"
                       disabled={isPending}
                       onClick={() => {
-                        removeKaniko({ id: kanikoInfo.ID, isCancel: false })
+                        removeKaniko({
+                          id: kanikoInfo.ID,
+                          action: deletesArtifact ? 'delete' : 'delete-record',
+                        })
                       }}
                     >
                       {isPending ? '删除中...' : '删除'}

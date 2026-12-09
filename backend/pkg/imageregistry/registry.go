@@ -75,16 +75,6 @@ func (r *ImageRegistry) getImageInfo(fullImageURL string) (projectName, imageNam
 	return projectName, imageName, imageTag, nil
 }
 
-// DeleteImageFromProject deletes the image from the project.
-func (r *ImageRegistry) DeleteImageFromProject(c context.Context, fullImageURL string) error {
-	projectName, imageName, imageTag, err := r.getImageInfo(fullImageURL)
-	if err != nil {
-		return err
-	}
-
-	return r.harborClient.DeleteArtifact(c, projectName, imageName, imageTag)
-}
-
 func (r *ImageRegistry) UpdateQuotaForProject(c context.Context, projectName string, quotaSize int64) error {
 	project, err := r.harborClient.GetProject(c, projectName)
 	if err != nil {

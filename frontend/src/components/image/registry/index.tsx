@@ -85,7 +85,11 @@ import {
 import { getApiErrorData } from '@/services/client'
 import { ERROR_RESOURCE_STATUS_ERROR } from '@/services/error_code'
 import { accountListQueryKey, accountListQueryOptions } from '@/services/query/account-list-scope'
-import { harborImagesKey, invalidateImageBuildLists } from '@/services/query/pagination-cache'
+import {
+  harborImagesKey,
+  invalidateImageBuildLists,
+  invalidateImageLists,
+} from '@/services/query/pagination-cache'
 import { IPage, IResponse } from '@/services/types'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
@@ -200,22 +204,26 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
 
   // 统一的移除函数(删除和取消都使用这个)
   const { mutate: removeKaniko, isPending } = useMutation({
-    mutationFn: (params: { idList: number[]; isCancel: boolean }) =>
-      apiRemoveKanikoList(
-        params.idList,
-        params.isCancel ? 'cancel' : isAdminMode ? 'delete' : 'delete-record'
-      ),
+    mutationFn: ({ idList, action }: { idList: number[]; action: ImageBuildRemovalAction }) =>
+      apiRemoveKanikoList(idList, action),
     onSuccess: async (_, variables) => {
       // 只在取消操作时等待1.5秒让后端有足够时间更新数据
-      if (variables.isCancel) {
+      if (variables.action === 'cancel') {
         await new Promise((resolve) => setTimeout(resolve, 2000))
       }
 
       await refetchImagePackList()
-      if (variables.isCancel) {
+      if (variables.action === 'cancel') {
         toast.success('已取消构建任务')
       } else {
-        toast.success(isAdminMode ? '镜像已删除' : t('imageBuild.harbor.recordDeleted'))
+        if (variables.action === 'delete') await invalidateImageLists(queryClient)
+        toast.success(
+          t(
+            variables.action === 'delete'
+              ? 'imageBuild.harbor.deleted'
+              : 'imageBuild.harbor.recordDeleted'
+          )
+        )
       }
     },
     onError: async (error) => {
@@ -296,6 +304,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       enableHiding: false,
       cell: ({ row }) => {
         const kanikoInfo = row.original
+        const deletesArtifact = isAdminMode && Boolean(kanikoInfo.publishedDigest)
         return (
           <div className="flex flex-row space-x-1">
             <AlertDialog>
@@ -378,14 +387,18 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                     <AlertDialogTrigger asChild>
                       <DropdownMenuItem disabled={isPending}>
                         <Trash2Icon className="text-destructive" />
-                        {t(isAdminMode ? 'common.delete' : 'imageBuild.harbor.deleteRecord')}
+                        {t(
+                          deletesArtifact
+                            ? 'imageBuild.harbor.deleteVersion'
+                            : 'imageBuild.harbor.deleteRecord'
+                        )}
                       </DropdownMenuItem>
                     </AlertDialogTrigger>
                   ) : (
                     <DropdownMenuItem
                       disabled={isPending}
                       onClick={() => {
-                        removeKaniko({ idList: [kanikoInfo.ID], isCancel: true })
+                        removeKaniko({ idList: [kanikoInfo.ID], action: 'cancel' })
                       }}
                     >
                       <CircleX className="size-4 text-amber-600" />
@@ -397,11 +410,17 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
-                    {isAdminMode ? '删除镜像' : t('imageBuild.harbor.deleteRecord')}
+                    {t(
+                      deletesArtifact
+                        ? 'imageBuild.harbor.deleteVersion'
+                        : 'imageBuild.harbor.deleteRecord'
+                    )}
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    {isAdminMode
-                      ? `镜像「${kanikoInfo.imageLink}」将删除`
+                    {deletesArtifact
+                      ? t('imageBuild.harbor.confirmVersion', {
+                          reference: kanikoInfo.publishedDigest,
+                        })
                       : t('imageBuild.harbor.confirmRecordDeletion')}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
@@ -411,7 +430,10 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                     variant="destructive"
                     disabled={isPending}
                     onClick={() => {
-                      removeKaniko({ idList: [kanikoInfo.ID], isCancel: false })
+                      removeKaniko({
+                        idList: [kanikoInfo.ID],
+                        action: deletesArtifact ? 'delete' : 'delete-record',
+                      })
                     }}
                   >
                     {isPending ? '删除中...' : '删除'}
@@ -443,10 +465,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
       className="lg:col-span-2"
       multipleHandlers={[
         {
-          title: (rows) =>
-            isAdminMode
-              ? `删除 ${rows.length} 个镜像创建任务，以及对应镜像链接`
-              : t('imageBuild.harbor.deleteRecords', { count: rows.length }),
+          title: (rows) => t('imageBuild.harbor.deleteRecords', { count: rows.length }),
           description: (rows) => (
             <div className="border-destructive/20 bg-destructive/5 rounded-md border px-4 py-3">
               <div className="flex items-start gap-3">
@@ -454,9 +473,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                   <p className="flex items-center gap-2 font-medium">
                     <AlertTriangle className="text-destructive h-4 w-4" />
                     <span className="text-destructive text-sm leading-4">
-                      {isAdminMode
-                        ? '以下镜像创建任务和对应镜像链接将被删除，确认要继续吗？'
-                        : t('imageBuild.harbor.confirmRecordDeletion')}
+                      {t('imageBuild.harbor.confirmRecordDeletion')}
                     </span>
                   </p>
                   <Separator className="my-2" />
@@ -476,7 +493,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
           icon: <Trash2Icon className="text-destructive" />,
           handleSubmit: (rows) => {
             const ids = rows.map((row) => row.original.ID)
-            removeKaniko({ idList: ids, isCancel: false })
+            removeKaniko({ idList: ids, action: 'delete-record' })
           },
           isDanger: true,
         },
@@ -679,7 +696,7 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
                 idList: invalidPairs
                   .filter((pair) => pair.creator.username === user?.name)
                   .map((pair) => pair.id),
-                isCancel: false,
+                action: 'delete-record',
               })
             }}
           />

@@ -27,6 +27,7 @@ import { IUserInfo, JobType } from './vcjob'
 
 export type KanikoInfoResponse = {
   ID: number
+  publishedDigest?: string
   imageLink: string
   status: ImagePackStatus
   buildSource: ImagePackSource
@@ -47,6 +48,7 @@ export type KanikoDetailResponse = Pick<
   KanikoInfoResponse,
   | 'ID'
   | 'imageLink'
+  | 'publishedDigest'
   | 'status'
   | 'buildSource'
   | 'createdAt'
@@ -90,6 +92,7 @@ export type ProjectCredentialResponse = {
 
 export type ProjectDetailResponse = {
   quota: number
+  unlimited?: boolean
   used: number
   total: number
   project: string

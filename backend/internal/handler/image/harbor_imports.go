@@ -7,10 +7,8 @@ import (
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/raids-lab/crater/dao/model"
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/imageregistry"
@@ -59,24 +57,19 @@ func (mgr *ImagePackMgr) importHarborVersion(
 	if !harborRepositoryPattern.MatchString(target.Repository) || !harborDigestPattern.MatchString(target.Digest) {
 		return bizerr.BadRequest.ParameterError.New("Invalid Harbor image version.")
 	}
-	version, err := mgr.imageRegistry.GetProjectImage(ctx, token.Username, target.Repository, target.Digest)
-	if err != nil {
-		return bizerr.Internal.ThirdPartyApiError.Wrap(err, "Unable to verify the selected Harbor version.")
-	}
-	registry := strings.TrimPrefix(mgr.imageRegistry.GetHarborIP(), "https://")
-	links := harborVersionLinks(registry+"/user-"+token.Username, &version)
-	if !slices.Contains(links, record.ImageLink) {
-		return bizerr.Conflict.ResourceStatusError.New(
-			"The image reference no longer points to this Harbor version. Refresh the repository and try again.")
-	}
-	if err := setHarborImportMetadata(record, version.Architectures); err != nil {
-		return err
-	}
-	return query.Q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize imports for this owner before checking every alias of the digest.
-		var owner model.User
-		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).First(&owner, token.UserID).Error; err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to load the image owner.")
+	return withHarborOwner(ctx, token.UserID, func(tx *gorm.DB, owner model.User) error {
+		version, err := mgr.imageRegistry.GetProjectImage(ctx, owner.Name, target.Repository, target.Digest)
+		if err != nil {
+			return bizerr.Internal.ThirdPartyApiError.Wrap(err, "Unable to verify the selected Harbor version.")
+		}
+		registry := strings.TrimPrefix(mgr.imageRegistry.GetHarborIP(), "https://")
+		links := harborVersionLinks(registry+"/user-"+owner.Name, &version)
+		if !slices.Contains(links, record.ImageLink) {
+			return bizerr.Conflict.ResourceStatusError.New(
+				"The image reference no longer points to this Harbor version. Refresh the repository and try again.")
+		}
+		if err := setHarborImportMetadata(record, version.Architectures); err != nil {
+			return err
 		}
 		var existing int64
 		if err := tx.Model(&model.Image{}).Where("user_id = ? AND image_link IN ?", token.UserID, links).Count(&existing).Error; err != nil {

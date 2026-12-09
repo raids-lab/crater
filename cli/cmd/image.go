@@ -174,19 +174,14 @@ func runImageBuildEnvd(cmd *cobra.Command, _ []string) error {
 }
 
 func runImageBuildRemove(cmd *cobra.Command, _ []string) error {
-	ids, err := idsFlag(cmd)
-	if err != nil {
-		return err
-	}
-	client, err := activeAPIClient()
-	if err != nil {
-		return err
-	}
-	msg, err := client.RemoveKaniko(ids, false)
-	return writeImageMessage(msg, err)
+	return removeImageBuilds(cmd, false)
 }
 
 func runAdminImageBuildRemove(cmd *cobra.Command, _ []string) error {
+	return removeImageBuilds(cmd, true)
+}
+
+func removeImageBuilds(cmd *cobra.Command, admin bool) error {
 	ids, err := idsFlag(cmd)
 	if err != nil {
 		return err
@@ -195,7 +190,16 @@ func runAdminImageBuildRemove(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	msg, err := client.RemoveKaniko(ids, true)
+	action, _ := cmd.Flags().GetString("action")
+	if action != "" {
+		if err := validateEnum("action", action, []string{"cancel", "delete", "delete-record"}); err != nil {
+			return err
+		}
+		if err := requireHarborImageAPI(client); err != nil {
+			return err
+		}
+	}
+	msg, err := client.RemoveKaniko(ids, admin, action)
 	return writeImageMessage(msg, err)
 }
 
@@ -785,7 +789,12 @@ func runImageQuotaGet(_ *cobra.Command, _ []string) error {
 	if outputJSON {
 		return output.WriteSuccessJSON(os.Stdout, output.SuccessEnvelope(map[string]interface{}{"quota": resp}))
 	}
-	fmt.Printf("%s: %s\n%s: %.2f GiB\n%s: %.2f GiB\n", i18n.T("image_output_project"), resp.Project, i18n.T("image_output_used"), resp.Used, i18n.T("image_output_quota"), resp.Quota)
+	quota := i18n.T("image_output_quota_unlimited")
+	if !resp.Unlimited && resp.Quota >= 0 {
+		quota = fmt.Sprintf("%.2f GiB", resp.Quota)
+	}
+	fmt.Printf("%s: %s\n%s: %.2f GiB\n%s: %s\n", i18n.T("image_output_project"), resp.Project,
+		i18n.T("image_output_used"), resp.Used, i18n.T("image_output_quota"), quota)
 	return nil
 }
 
@@ -1085,6 +1094,7 @@ func init() {
 	imageBuildEnvdCmd.Flags().String("base", "", "envd base image")
 	imageBuildEnvdCmd.Flags().String("build-source", "EnvdAdvanced", "envd build source")
 	imageBuildRemoveCmd.Flags().String("ids", "", "Comma-separated IDs")
+	imageBuildRemoveCmd.Flags().String("action", "", "Build removal action: cancel, delete, or delete-record")
 	addListPaginationFlags(imageBuildLsCmd)
 	imageBuildCmd.AddCommand(imageBuildLsCmd, imageBuildPipAptCmd, imageBuildDockerfileCmd, imageBuildEnvdCmd, imageBuildRemoveCmd, imageBuildGetCmd, imageBuildTemplateCmd, imageBuildPodCmd)
 
@@ -1127,6 +1137,7 @@ func init() {
 	imageQuotaCmd.AddCommand(imageQuotaGetCmd, imageQuotaSetCmd)
 
 	adminImageBuildRemoveCmd.Flags().String("ids", "", "Comma-separated IDs")
+	adminImageBuildRemoveCmd.Flags().String("action", "", "Build removal action: cancel, delete, or delete-record")
 	adminImageDeleteManyCmd.Flags().String("ids", "", "Comma-separated IDs")
 	adminImageDescriptionCmd.Flags().String("description", "", "Description")
 	adminImageTypeCmd.Flags().String("type", "", "Image task type")

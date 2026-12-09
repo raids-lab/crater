@@ -132,7 +132,7 @@ func (mgr *ImagePackMgr) ListAvailableImages(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	resputil.Success(c, ListAvailableImageResponse{Images: items})
+	resputil.Success(c, ListAvailableImageResponse{Images: mgr.availableHarborImages(c.Request.Context(), items)})
 }
 
 // DeleteImageByID godoc
@@ -164,6 +164,7 @@ func (mgr *ImagePackMgr) DeleteImageByID(c *gin.Context) {
 		Delete(); err != nil {
 		klog.Errorf("delete image entity failed! err:%v", err)
 		resputil.Error(c, "failed to delete image", resputil.NotSpecified)
+		return
 	}
 	resputil.Success(c, "")
 }

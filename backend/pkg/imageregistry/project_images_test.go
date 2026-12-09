@@ -87,6 +87,31 @@ func TestListProjectImagesDistinguishesMissingProjectFromHarborFailure(t *testin
 	}
 }
 
+func TestProjectImageExistsDistinguishesMissingImageFromHarborFailure(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusOK, http.StatusNotFound, http.StatusServiceUnavailable} {
+		registry := newHarborTestRegistry(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.URL.Path != "/api/v2.0/projects/user-alice/repositories/team%2Fmodel/artifacts/current" {
+				t.Errorf("unexpected artifact lookup: %s", req.URL)
+			}
+			w.WriteHeader(status)
+			switch status {
+			case http.StatusOK:
+				fmt.Fprint(w, `{"type":"IMAGE"}`)
+			case http.StatusNotFound:
+				fmt.Fprint(w, `{"errors":[{"code":"NOT_FOUND","message":"artifact not found"}]}`)
+			default:
+				fmt.Fprint(w, `{"errors":[{"code":"UNAVAILABLE","message":"retry later"}]}`)
+			}
+		}))
+		exists, err := registry.ProjectImageExists(t.Context(), "alice", "team/model", "current")
+		if exists != (status == http.StatusOK) || (err != nil) != (status == http.StatusServiceUnavailable) {
+			t.Fatalf("Harbor status %d: exists = %t, error = %v", status, exists, err)
+		}
+	}
+}
+
 func TestDeleteProjectImageTargetsTheSelectedDigestAndTag(t *testing.T) {
 	t.Parallel()
 	digest := "sha256:" + strings.Repeat("a", 64)

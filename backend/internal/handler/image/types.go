@@ -166,6 +166,7 @@ type (
 	}
 
 	GetKanikoResponse struct {
+		PublishedDigest  *string           `json:"publishedDigest,omitempty"`
 		CanManage        bool              `json:"canManage"`
 		CanViewBuildLogs bool              `json:"canViewBuildLogs"`
 		ID               uint              `json:"ID"`
@@ -197,10 +198,11 @@ type (
 	}
 
 	GetProjectDetailResponse struct {
-		Used    float64 `json:"used"`
-		Quota   float64 `json:"quota"`
-		Project string  `json:"project"`
-		Total   int64   `json:"total"`
+		Used      float64 `json:"used"`
+		Quota     float64 `json:"quota"`
+		Project   string  `json:"project"`
+		Total     int64   `json:"total"`
+		Unlimited bool    `json:"unlimited,omitempty"`
 	}
 
 	CheckLinkValidityResponse struct {
@@ -227,17 +229,18 @@ type (
 
 type (
 	KanikoInfo struct {
-		ID            uint              `json:"ID"`
-		ImageLink     string            `json:"imageLink"`
-		Status        model.BuildStatus `json:"status"`
-		CreatedAt     time.Time         `json:"createdAt"`
-		Size          int64             `json:"size"`
-		Description   string            `json:"description"`
-		UserInfo      model.UserInfo    `json:"userInfo"`
-		Tags          []string          `json:"tags"`
-		ImagePackName string            `json:"imagepackName"`
-		BuildSource   model.BuildSource `json:"buildSource"`
-		Archs         []string          `json:"archs"`
+		PublishedDigest *string           `json:"publishedDigest,omitempty"`
+		ID              uint              `json:"ID"`
+		ImageLink       string            `json:"imageLink"`
+		Status          model.BuildStatus `json:"status"`
+		CreatedAt       time.Time         `json:"createdAt"`
+		Size            int64             `json:"size"`
+		Description     string            `json:"description"`
+		UserInfo        model.UserInfo    `json:"userInfo"`
+		Tags            []string          `json:"tags"`
+		ImagePackName   string            `json:"imagepackName"`
+		BuildSource     model.BuildSource `json:"buildSource"`
+		Archs           []string          `json:"archs"`
 	}
 
 	ImageInfo struct {

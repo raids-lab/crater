@@ -120,11 +120,12 @@ func TestHarborImportMetadataUsesVerifiedArchitectures(t *testing.T) {
 }
 
 func TestUserDeleteHarborImageIsScopedAndRequiresAnExplicitAction(t *testing.T) {
+	harborDeletionDB(t)
 	registry := &harborDeletionRecorder{}
 	mgr := &ImagePackMgr{imageRegistry: registry}
 	router := gin.New()
 	router.DELETE("/harbor/images", func(c *gin.Context) {
-		util.SetJWTContext(c, util.JWTMessage{Username: "alice"})
+		util.SetJWTContext(c, util.JWTMessage{UserID: 1, Username: "alice"})
 		mgr.UserDeleteHarborImage(c)
 	})
 	digest := "sha256:" + strings.Repeat("b", 64)
@@ -154,13 +155,21 @@ func TestUserDeleteHarborImageIsScopedAndRequiresAnExplicitAction(t *testing.T) 
 
 type harborDeletionRecorder struct {
 	imageregistry.ImageRegistryInterface
-	calls int
-	args  [4]string
-	err   error
+	calls     int
+	args      [4]string
+	err       error
+	existing  map[string]bool
+	lookupErr error
 }
 
 func (r *harborDeletionRecorder) DeleteProjectImage(_ context.Context, username, repository, digest, tag string) error {
 	r.calls++
 	r.args = [4]string{username, repository, digest, tag}
 	return r.err
+}
+
+func (r *harborDeletionRecorder) GetHarborIP() string { return "https://harbor.example" }
+
+func (r *harborDeletionRecorder) ProjectImageExists(_ context.Context, _, _, reference string) (bool, error) {
+	return r.existing[reference], r.lookupErr
 }

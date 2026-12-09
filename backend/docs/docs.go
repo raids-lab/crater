@@ -22096,6 +22096,9 @@ const docTemplate = `{
                 "podNameSpace": {
                     "type": "string"
                 },
+                "publishedDigest": {
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus"
                 }
@@ -22298,6 +22301,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "imagepackName": {
+                    "type": "string"
+                },
+                "publishedDigest": {
                     "type": "string"
                 },
                 "size": {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	harborerrors "github.com/mittwald/goharbor-client/v5/apiv2/pkg/errors"
+	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -222,11 +223,12 @@ func (mgr *ImagePackMgr) UserDeleteHarborImage(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Invalid Harbor image deletion target."))
 		return
 	}
-	username := util.GetToken(c).Username
-	err := mgr.imageRegistry.DeleteProjectImage(c.Request.Context(), username, target.Repository, target.Digest, target.Tag)
+	token := util.GetToken(c)
+	err := withHarborOwner(c.Request.Context(), token.UserID, func(tx *gorm.DB, owner model.User) error {
+		return mgr.deleteHarborVersion(tx, owner.Name, target, "")
+	})
 	if err != nil {
-		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err,
-			"Harbor did not confirm deletion. Refresh the image list and check the target before retrying."))
+		resputil.HandleError(c, err)
 		return
 	}
 	resputil.Success(c, "")

@@ -228,11 +228,11 @@ func TestApprovalOrderSortContractCompatibility(t *testing.T) {
 }
 
 func TestHarborImageVersionCompatibility(t *testing.T) {
-	if APIVersion != 14 || MinSupportedBackendAPIVersion != 14 {
-		t.Fatalf("Harbor image contract = %d, minimum backend = %d, want 14/14", APIVersion, MinSupportedBackendAPIVersion)
+	if APIVersion != HarborImageAPIVersion || MinSupportedBackendAPIVersion != 12 {
+		t.Fatalf("Harbor image contract = %d, minimum backend = %d, want 14/12", APIVersion, MinSupportedBackendAPIVersion)
 	}
-	if got := EvaluateCompatibility(13, 13); got != CompatibilityBackendTooOld {
-		t.Fatalf("backend API 13: got %s, want backend too old", got)
+	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
+		t.Fatalf("backend API 13: got %s, want compatible", got)
 	}
 	if got := EvaluateCompatibility(14, 13); got != CompatibilityCompatible {
 		t.Fatalf("backend API 14: got %s, want compatible", got)

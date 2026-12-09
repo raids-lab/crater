@@ -4,7 +4,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 	"slices"
@@ -15,12 +17,41 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/raids-lab/crater/cli/internal/api"
+	"github.com/raids-lab/crater/cli/internal/clierror"
 	"github.com/raids-lab/crater/cli/internal/completion"
 	"github.com/raids-lab/crater/cli/internal/i18n"
 	"github.com/raids-lab/crater/cli/internal/output"
+	"github.com/raids-lab/crater/cli/internal/version"
+	"github.com/raids-lab/crater/cli/pkg/errorcodes"
 )
 
 var harborDigestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
+func requireHarborImageAPI(client *api.Client) error {
+	info, err := client.GetCompatibility()
+	if err != nil {
+		var request *api.RequestError
+		if !errors.As(err, &request) || request.HTTPStatus != http.StatusNotFound {
+			return cliErrFromAPI(err)
+		}
+	}
+	if info != nil && info.VersionsReported && info.APIVersion >= version.HarborImageAPIVersion {
+		return nil
+	}
+	return &clierror.Error{
+		Category: errorcodes.CategoryAPI,
+		Code:     errorcodes.ErrAPIVersionMismatch,
+		Message:  i18n.T("image_harbor_requires_api", version.HarborImageAPIVersion),
+	}
+}
+
+func harborImageClient() (*api.Client, error) {
+	client, err := activeAPIClient()
+	if err != nil {
+		return nil, err
+	}
+	return client, requireHarborImageAPI(client)
+}
 
 func registerHarborImageCommands() {
 	listCmd := &cobra.Command{Use: "ls", Short: "List Harbor image versions", Args: noArgs, RunE: runHarborImageList}
@@ -51,7 +82,7 @@ func runHarborImageList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, err := harborImageClient()
 	if err != nil {
 		return err
 	}
@@ -95,7 +126,7 @@ func runHarborImageImport(cmd *cobra.Command, args []string) error {
 	if err := validateEnum("type", taskType, imageTaskWriteTypes); err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, err := harborImageClient()
 	if err != nil {
 		return err
 	}
@@ -132,7 +163,7 @@ func runHarborImageDelete(cmd *cobra.Command, args []string) error {
 	if err := requireYes(cmd); err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, err := harborImageClient()
 	if err != nil {
 		return err
 	}

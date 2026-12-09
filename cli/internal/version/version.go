@@ -28,8 +28,9 @@ const (
 	// v13 orders approval lists by descending creation time, then descending ID.
 	// v14 adds Harbor version listing, deletion, and version-scoped imports.
 	APIVersion = 14
-	// Harbor commands require v14 for version-scoped operations.
-	MinSupportedBackendAPIVersion    = 14
+	// Harbor version operations check their own minimum independently.
+	HarborImageAPIVersion            = 14
+	MinSupportedBackendAPIVersion    = 12
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

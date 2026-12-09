@@ -22088,6 +22088,9 @@
                 "podNameSpace": {
                     "type": "string"
                 },
+                "publishedDigest": {
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus"
                 }
@@ -22290,6 +22293,9 @@
                     "type": "string"
                 },
                 "imagepackName": {
+                    "type": "string"
+                },
+                "publishedDigest": {
                     "type": "string"
                 },
                 "size": {

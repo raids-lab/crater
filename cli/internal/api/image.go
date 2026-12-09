@@ -13,7 +13,7 @@ type ImageClient interface {
 	CreatePipApt(req PipAptBuildRequest) (string, error)
 	CreateDockerfile(req DockerfileBuildRequest) (string, error)
 	CreateEnvd(req EnvdBuildRequest) (string, error)
-	RemoveKaniko(ids []uint, admin bool) (string, error)
+	RemoveKaniko(ids []uint, admin bool, action string) (string, error)
 	ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error)
 	ListAvailableImages() ([]ImageInfo, error)
 	UploadImage(req ImageUploadRequest) (string, error)
@@ -212,10 +212,11 @@ type ProjectCredentialResponse struct {
 }
 
 type ProjectDetailResponse struct {
-	Used    float64 `json:"used"`
-	Quota   float64 `json:"quota"`
-	Project string  `json:"project"`
-	Total   int64   `json:"total"`
+	Used      float64 `json:"used"`
+	Quota     float64 `json:"quota"`
+	Project   string  `json:"project"`
+	Total     int64   `json:"total"`
+	Unlimited bool    `json:"unlimited,omitempty"`
 }
 
 type CudaBaseImage struct {
@@ -279,12 +280,16 @@ func (c *Client) CreateEnvd(req EnvdBuildRequest) (string, error) {
 	return c.postString(ImagesPrefix+"/envd", req)
 }
 
-func (c *Client) RemoveKaniko(ids []uint, admin bool) (string, error) {
+func (c *Client) RemoveKaniko(ids []uint, admin bool, action string) (string, error) {
 	path := ImagesPrefix + "/remove"
 	if admin {
 		path = AdminImagesPrefix + "/remove"
 	}
-	return c.postString(path, IDListRequest{IDList: ids})
+	payload := struct {
+		IDListRequest
+		Action string `json:"action,omitempty"`
+	}{IDListRequest: IDListRequest{IDList: ids}, Action: action}
+	return c.postString(path, payload)
 }
 
 func (c *Client) ListImageRecords(admin bool, options *ListOptions, visibility string) (Page[ImageInfo], error) {

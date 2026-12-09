@@ -33,13 +33,19 @@ interface ProjectDetailProps {
 }
 
 export const ProjectDetail: FC<ProjectDetailProps> = ({ inventory }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const quotaQuery = useQuery({
     queryKey: ['imagepack', 'quota'],
     queryFn: () => apiUserGetQuota(),
     select: (res) => res.data,
   })
+  const gib = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 2 })
+  const quota = quotaQuery.data
+  const quotaText =
+    quota?.unlimited || (quota && quota.quota < 0)
+      ? t('imageBuild.harbor.unlimitedQuota')
+      : quota && `${gib.format(quota.quota)} GiB`
   return (
     <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -69,7 +75,7 @@ export const ProjectDetail: FC<ProjectDetailProps> = ({ inventory }) => {
               {quotaQuery.isLoading ? (
                 <LoadingCircleIcon />
               ) : quotaQuery.isSuccess ? (
-                `${quotaQuery.data.used.toFixed(2)}GiB/${quotaQuery.data.quota.toFixed(0)}GiB`
+                `${gib.format(quotaQuery.data.used)} GiB / ${quotaText}`
               ) : (
                 '—'
               )}

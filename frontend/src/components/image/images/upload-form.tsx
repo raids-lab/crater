@@ -115,6 +115,7 @@ const agentFields = defineAgentFormFields<FormSchema>()([
   },
   { path: 'tags', label: 'craterAgent.formFields.tags', valueType: 'option-array' },
 ])
+const agentMetadataFields = agentFields.filter(({ path }) => path !== 'imageLink')
 
 interface ImageUploadSheetContentProps {
   closeSheet: () => void
@@ -181,7 +182,7 @@ function ImageUploadSheetContent({ closeSheet, initialImage }: ImageUploadSheetC
 
   useAgentFormCapability({
     capability: agentFormCapabilities.imageImport,
-    fields: agentFields,
+    fields: harborVersion || isEditing ? agentMetadataFields : agentFields,
     form,
   })
 

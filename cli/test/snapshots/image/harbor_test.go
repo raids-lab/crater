@@ -14,6 +14,7 @@ import (
 
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/snaptest"
+	"github.com/raids-lab/crater/cli/pkg/errorcodes"
 )
 
 func TestHarborVersionCommands(t *testing.T) {
@@ -25,16 +26,24 @@ func TestHarborVersionCommands(t *testing.T) {
 	)
 	digest := "sha256:" + strings.Repeat("a", 64)
 	target := api.HarborVersionTarget{Repository: repository, Digest: digest}
-	var imported, deleted atomic.Int32
+	var imported, deleted, backendVersion atomic.Int32
+	backendVersion.Store(14)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		var data any = "saved"
 		switch r.Method + " " + r.URL.Path {
+		case "GET " + api.CompatibilityPath:
+			data = api.CompatibilityInfo{APIVersion: int(backendVersion.Load()), MinSupportedCLIAPIVersion: 13}
 		case "GET /api/v1/images/harbor/images":
 			data = api.HarborImageList{Registry: host, Project: project, Images: []api.HarborImage{
 				{HarborVersionTarget: target, Tags: []string{"v1"}, Architectures: []string{"linux/arm64"}},
 				{HarborVersionTarget: api.HarborVersionTarget{Repository: "other", Digest: digest}, Tags: []string{"old"}},
 			}}
+		case "POST /api/v1/images/remove":
+			var body map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || string(body["action"]) != `"delete-record"` {
+				t.Errorf("build removal payload: %+v (%v)", body, err)
+			}
 		case "POST /api/v1/images/image":
 			var body api.ImageUploadRequest
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ImageLink != ref ||
@@ -89,7 +98,20 @@ func TestHarborVersionCommands(t *testing.T) {
 	if deleted.Load() != 0 || imported.Load() != 1 {
 		t.Fatalf("unexpected mutations: imports=%d deletes=%d", imported.Load(), deleted.Load())
 	}
+	result, err := snaptest.Run(bin, env, []string{"image", "build", "remove", "--ids", "7", "--action", "delete-record", "--json"})
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("remove build record: %+v (%v)", result, err)
+	}
 	run(0, "delete", repository, digest, "--yes")
+	backendVersion.Store(13)
+	for _, args := range [][]string{
+		{"ls"}, {"import", repository, "v1"}, {"delete", repository, digest, "--yes"},
+	} {
+		result := run(errorcodes.ExitAPI, args...)
+		if !strings.Contains(result.Stderr, errorcodes.ErrAPIVersionMismatch) {
+			t.Fatalf("version error for %v: %+v", args, result)
+		}
+	}
 	if deleted.Load() != 1 {
 		t.Fatalf("delete requests = %d, want 1", deleted.Load())
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -119,6 +120,32 @@ func (r *ImageRegistry) GetProjectImage(ctx context.Context, userName, repositor
 		return ProjectImage{}, fmt.Errorf("registry did not return image version %s", digest)
 	}
 	return projectImageFromArtifact(repository, artifact), nil
+}
+
+func IsArtifactNotFound(err error) bool {
+	var notFound *harborerrors.ErrNotFound
+	var response interface{ IsCode(int) bool }
+	if errors.As(err, &notFound) || (errors.As(err, &response) && response.IsCode(http.StatusNotFound)) {
+		return true
+	}
+	var payload interface{ GetPayload() *harbormodel.Errors }
+	if errors.As(err, &payload) && payload.GetPayload() != nil {
+		return slices.ContainsFunc(payload.GetPayload().Errors, func(problem *harbormodel.Error) bool {
+			return problem != nil && problem.Code == "NOT_FOUND"
+		})
+	}
+	return false
+}
+
+func (r *ImageRegistry) ProjectImageExists(ctx context.Context, userName, repository, reference string) (bool, error) {
+	artifact, err := r.harborClient.GetArtifact(ctx, "user-"+userName, url.PathEscape(repository), reference)
+	if IsArtifactNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return artifact.Type == imageArtifactType, nil
 }
 
 func projectImageFromArtifact(repository string, artifact *harbormodel.Artifact) ProjectImage {
