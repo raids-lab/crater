@@ -95,7 +95,6 @@ function loginHarness(check, loginError) {
     '@/services/auth-errors': {},
     '@/services/auth-session': authSession,
     '@/utils/loglevel': {},
-    '@/utils/notice-preferences': { resetNoticeSessionState() {} },
     '@/utils/store': store,
   }
   const source = readFileSync(new URL('../src/hooks/use-auth.tsx', import.meta.url), 'utf8')

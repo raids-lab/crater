@@ -25,7 +25,6 @@ import {
 import { IResponse } from '@/services/types'
 
 import { logger } from '@/utils/loglevel'
-import { resetNoticeSessionState } from '@/utils/notice-preferences'
 import {
   UserInfo,
   atomBackendVersion,
@@ -126,7 +125,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setContext(data.context)
       setBackendVersion(data.version)
       setIsAuthenticated(true)
-      resetNoticeSessionState()
       return { ...res, data: { ...res.data, user: data.user, context: data.context } }
     } catch (error) {
       if (getAuthSession() === session) {
@@ -141,7 +139,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = async () => {
-    resetNoticeSessionState()
     await clearAuthSession()
     setIsAuthenticated(false)
     setLastView('portal')

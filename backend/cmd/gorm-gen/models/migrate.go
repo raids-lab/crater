@@ -1830,6 +1830,7 @@ func main() {
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
 		noticeMigration(),
+		noticeCapabilityMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1866,6 +1867,7 @@ func main() {
 			&model.SystemConfig{},
 			&model.OperationLog{},
 			&model.Notice{},
+			&model.NoticeRead{},
 			&model.QueueQuotaLimit{},
 			&model.UserBanRecord{},
 			&model.UserSpaceSize{},
@@ -2212,6 +2214,83 @@ func noticeMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropTableIfPresent(tx, &model.Notice{})
+		},
+	}
+}
+
+func noticeCapabilityMigration() *gormigrate.Migration {
+	columns := []string{
+		"Category",
+		"Severity",
+		"Audience",
+		"UserID",
+		"Source",
+		"SourceKey",
+		"TemplateKey",
+		"TemplateParams",
+		"RelatedType",
+		"RelatedID",
+		"CreatedBy",
+	}
+	return &gormigrate.Migration{
+		ID: "202612090001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range columns {
+				if err := addColumnIfMissing(tx, "notices", &model.Notice{}, field); err != nil {
+					return err
+				}
+			}
+			statements := []string{
+				"CREATE UNIQUE INDEX IF NOT EXISTS idx_notices_source_key ON notices (source_key)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_audience_user ON notices (audience, user_id)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_severity ON notices (severity)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_source ON notices (source)",
+			}
+			for _, statement := range statements {
+				if err := tx.Exec(statement).Error; err != nil {
+					return err
+				}
+			}
+			return createTableIfMissing(tx, &model.NoticeRead{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropTableIfPresent(tx, &model.NoticeRead{}); err != nil {
+				return err
+			}
+			indexes := []string{
+				"idx_notices_source",
+				"idx_notices_severity",
+				"idx_notices_audience_user",
+				"idx_notices_source_key",
+			}
+			for _, index := range indexes {
+				if err := tx.Exec("DROP INDEX IF EXISTS " + index).Error; err != nil {
+					return err
+				}
+			}
+			columnNames := map[string]string{
+				"Category":       "category",
+				"Severity":       "severity",
+				"Audience":       "audience",
+				"UserID":         "user_id",
+				"Source":         "source",
+				"SourceKey":      "source_key",
+				"TemplateKey":    "template_key",
+				"TemplateParams": "template_params",
+				"RelatedType":    "related_type",
+				"RelatedID":      "related_id",
+				"CreatedBy":      "created_by",
+			}
+			for i := len(columns) - 1; i >= 0; i-- {
+				field := columns[i]
+				if !tx.Migrator().HasColumn(&model.Notice{}, field) {
+					continue
+				}
+				if err := tx.Exec("ALTER TABLE notices DROP COLUMN " + columnNames[field]).Error; err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 }

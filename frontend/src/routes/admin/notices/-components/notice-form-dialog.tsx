@@ -23,11 +23,18 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
+import { AdminUserSelect } from '@/components/form/admin-user-select'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -36,28 +43,59 @@ import {
   AlertDialogTitle,
 } from '@/components/ui-custom/alert-dialog'
 
-import type { INotice, IUpsertNoticeReq } from '@/services/api/notice'
+import {
+  type ICreateNoticeReq,
+  type INotice,
+  NOTICE_CATEGORY_MAX,
+  NOTICE_CONTENT_MAX,
+  NOTICE_TITLE_MAX,
+  type NoticeAudience,
+  type NoticeSeverity,
+} from '@/services/api/notice'
 
 const createNoticeSchema = (t: TFunction) =>
-  z.object({
-    title: z
-      .string()
-      .trim()
-      .min(1, t('notice.form.titleRequired'))
-      .max(200, t('notice.form.titleTooLong')),
-    content: z
-      .string()
-      .trim()
-      .min(1, t('notice.form.contentRequired'))
-      .max(20000, t('notice.form.contentTooLong')),
-  })
+  z
+    .object({
+      title: z
+        .string()
+        .trim()
+        .min(1, t('notice.form.titleRequired'))
+        .max(NOTICE_TITLE_MAX, t('notice.form.titleTooLong')),
+      content: z
+        .string()
+        .trim()
+        .min(1, t('notice.form.contentRequired'))
+        .max(NOTICE_CONTENT_MAX, t('notice.form.contentTooLong')),
+      category: z.string().trim().max(NOTICE_CATEGORY_MAX, t('notice.form.categoryTooLong')),
+      severity: z.enum(['normal', 'important', 'urgent']),
+      audience: z.enum(['platform', 'user']),
+      userId: z.string().optional(),
+    })
+    .superRefine((values, ctx) => {
+      if (values.audience === 'user' && !values.userId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['userId'],
+          message: t('notice.form.recipientRequired'),
+        })
+      }
+    })
+
+interface FormValues {
+  title: string
+  content: string
+  category: string
+  severity: NoticeSeverity
+  audience: NoticeAudience
+  userId?: string
+}
 
 interface NoticeFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   notice: INotice | null
   isPending: boolean
-  onSubmit: (values: IUpsertNoticeReq) => void
+  onSubmit: (values: ICreateNoticeReq) => Promise<void>
 }
 
 export function NoticeFormDialog({
@@ -68,34 +106,55 @@ export function NoticeFormDialog({
   onSubmit,
 }: NoticeFormDialogProps) {
   const { t } = useTranslation()
-  const [pendingValues, setPendingValues] = useState<IUpsertNoticeReq | null>(null)
-  const form = useForm<IUpsertNoticeReq>({
+  const [pendingValues, setPendingValues] = useState<ICreateNoticeReq | null>(null)
+  const form = useForm<FormValues>({
     resolver: zodResolver(createNoticeSchema(t)),
-    defaultValues: { title: '', content: '' },
+    defaultValues: {
+      title: '',
+      content: '',
+      category: '',
+      severity: 'normal',
+      audience: 'platform',
+      userId: '',
+    },
   })
+  const audience = form.watch('audience')
 
   useEffect(() => {
     if (open) {
       form.reset({
         title: notice?.title ?? '',
         content: notice?.content ?? '',
+        category: notice?.category ?? '',
+        severity: notice?.severity ?? 'normal',
+        audience: notice?.audience ?? 'platform',
+        userId: notice?.userId ? String(notice.userId) : '',
       })
     } else {
       setPendingValues(null)
     }
   }, [form, notice, open])
 
+  const submitForm = (values: FormValues) => {
+    setPendingValues({
+      title: values.title,
+      content: values.content,
+      category: values.category,
+      severity: values.severity,
+      audience: values.audience,
+      userId: values.audience === 'user' && values.userId ? Number(values.userId) : undefined,
+    })
+  }
+
   return (
     <>
       <Dialog
         open={open}
         onOpenChange={(nextOpen) => {
-          if (!isPending) {
-            onOpenChange(nextOpen)
-          }
+          if (!isPending) onOpenChange(nextOpen)
         }}
       >
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="sm:max-w-[640px]">
           <DialogHeader>
             <DialogTitle>
               {notice ? t('notice.form.editTitle') : t('notice.form.createTitle')}
@@ -104,7 +163,7 @@ export function NoticeFormDialog({
           </DialogHeader>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(setPendingValues)} className="space-y-4">
+            <form onSubmit={form.handleSubmit(submitForm)} className="space-y-4">
               <fieldset disabled={isPending} className="space-y-4">
                 <FormField
                   control={form.control}
@@ -114,7 +173,7 @@ export function NoticeFormDialog({
                       <FormLabel>{t('notice.form.titleLabel')}</FormLabel>
                       <FormControl>
                         <Input
-                          maxLength={200}
+                          maxLength={NOTICE_TITLE_MAX}
                           placeholder={t('notice.form.titlePlaceholder')}
                           {...field}
                         />
@@ -131,7 +190,7 @@ export function NoticeFormDialog({
                       <FormLabel>{t('notice.form.contentLabel')}</FormLabel>
                       <FormControl>
                         <Textarea
-                          maxLength={20000}
+                          maxLength={NOTICE_CONTENT_MAX}
                           rows={7}
                           placeholder={t('notice.form.contentPlaceholder')}
                           {...field}
@@ -141,6 +200,95 @@ export function NoticeFormDialog({
                     </FormItem>
                   )}
                 />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="severity"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('notice.form.severityLabel')}</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="normal">{t('notice.severity.normal')}</SelectItem>
+                            <SelectItem value="important">
+                              {t('notice.severity.important')}
+                            </SelectItem>
+                            <SelectItem value="urgent">{t('notice.severity.urgent')}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {audience === 'platform' ? (
+                    <FormField
+                      control={form.control}
+                      name="category"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('notice.form.categoryLabel')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              maxLength={NOTICE_CATEGORY_MAX}
+                              placeholder={t('notice.form.categoryPlaceholder')}
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ) : null}
+                </div>
+                {!notice ? (
+                  <FormField
+                    control={form.control}
+                    name="audience"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('notice.form.audienceLabel')}</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="platform">
+                              {t('notice.audience.platform')}
+                            </SelectItem>
+                            <SelectItem value="user">{t('notice.audience.user')}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+                {!notice && audience === 'user' ? (
+                  <FormField
+                    control={form.control}
+                    name="userId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('notice.form.recipientLabel')}</FormLabel>
+                        <FormControl>
+                          <AdminUserSelect
+                            value={field.value ? [field.value] : []}
+                            onChange={(values) => field.onChange(values[0] ?? '')}
+                            placeholder={t('notice.form.recipientPlaceholder')}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
               </fieldset>
               <DialogFooter>
                 <Button
@@ -167,9 +315,7 @@ export function NoticeFormDialog({
       <AlertDialog
         open={pendingValues !== null}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setPendingValues(null)
-          }
+          if (!nextOpen && !isPending) setPendingValues(null)
         }}
       >
         <AlertDialogContent>
@@ -179,28 +325,31 @@ export function NoticeFormDialog({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {notice
-                ? t('notice.form.confirmUpdateDescription', {
-                    title: pendingValues?.title ?? '',
-                  })
-                : t('notice.form.confirmCreateDescription', {
-                    title: pendingValues?.title ?? '',
-                  })}
+                ? t('notice.form.confirmUpdateDescription', { title: pendingValues?.title ?? '' })
+                : pendingValues?.audience === 'user'
+                  ? t('notice.form.confirmPersonalDescription', {
+                      title: pendingValues?.title ?? '',
+                    })
+                  : t('notice.form.confirmCreateDescription', {
+                      title: pendingValues?.title ?? '',
+                    })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isPending}>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
+            <Button
+              type="button"
               disabled={isPending}
               onClick={() => {
-                if (pendingValues) {
-                  const values = pendingValues
-                  setPendingValues(null)
-                  onSubmit(values)
-                }
+                if (pendingValues) void onSubmit(pendingValues)
               }}
             >
-              {notice ? t('common.saveChanges') : t('notice.form.publish')}
-            </AlertDialogAction>
+              {isPending
+                ? t('common.saving')
+                : notice
+                  ? t('common.saveChanges')
+                  : t('notice.form.publish')}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

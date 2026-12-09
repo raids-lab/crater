@@ -2362,7 +2362,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。",
+                "description": "将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。可选的 announcement 字段用于同时发布一条平台公告。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2380,13 +2380,21 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "可选的平台公告",
+                        "name": "data",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.ConfirmAndStopReq"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "操作成功",
+                        "description": "停止结果、可选通知 ID 和告警信息",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp"
                         }
                     },
                     "400": {
@@ -3078,14 +3086,14 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "返回全部通知，包含已撤下通知，按生效中优先排序",
+                "description": "返回平台公告、管理员定向通知和系统通知，包含已撤下记录",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Notice"
                 ],
-                "summary": "管理员获取全部运维通知",
+                "summary": "管理员获取全部通知",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3101,7 +3109,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "发布一条用户端可见的运维通知，并记录操作日志",
+                "description": "发布平台公告或指定单个用户的个人通知，并记录操作日志",
                 "consumes": [
                     "application/json"
                 ],
@@ -3111,15 +3119,15 @@ const docTemplate = `{
                 "tags": [
                     "Notice"
                 ],
-                "summary": "发布运维通知",
+                "summary": "发布通知",
                 "parameters": [
                     {
-                        "description": "通知标题和正文",
+                        "description": "通知内容",
                         "name": "data",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.UpsertNoticeReq"
+                            "$ref": "#/definitions/internal_handler.CreateNoticeReq"
                         }
                     }
                 ],
@@ -3140,7 +3148,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "修改一条生效中的通知，并记录操作日志",
+                "description": "只允许修改平台公告；个人通知和系统通知不可编辑",
                 "consumes": [
                     "application/json"
                 ],
@@ -3150,7 +3158,7 @@ const docTemplate = `{
                 "tags": [
                     "Notice"
                 ],
-                "summary": "修改运维通知",
+                "summary": "修改平台公告",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3160,12 +3168,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "通知标题和正文",
+                        "description": "通知内容",
                         "name": "data",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.UpsertNoticeReq"
+                            "$ref": "#/definitions/internal_handler.UpdateNoticeReq"
                         }
                     }
                 ],
@@ -3184,14 +3192,14 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "将通知标记为已撤下，用户端不再展示，并记录操作日志",
+                "description": "将平台公告、个人通知或系统通知标记为已撤下，并记录操作日志",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Notice"
                 ],
-                "summary": "撤下运维通知",
+                "summary": "撤下通知",
                 "parameters": [
                     {
                         "type": "integer",
@@ -11708,19 +11716,78 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "返回当前所有生效中的通知，供用户端轮播展示",
+                "description": "返回生效中的平台公告和当前用户自己的个人通知，并附带个人未读数",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Notice"
                 ],
-                "summary": "获取生效中的运维通知",
+                "summary": "获取当前用户可见的通知",
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notices/read-all": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "将当前用户的全部生效个人通知标记为已读",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "全部个人通知标记已读",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_int64"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notices/{id}/read": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "只允许标记当前用户自己的个人通知；平台公告不可标记已读",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "标记个人通知已读",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "通知 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     }
                 }
@@ -17361,6 +17428,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.ConfirmAndStopResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_CurrentUserBanStatusResp": {
             "type": "object",
             "properties": {
@@ -17505,6 +17587,21 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.NodeMark"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.NoticeListResp"
                 },
                 "msg": {
                     "type": "string"
@@ -19635,6 +19732,51 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.ConfirmAndStopAnnouncement": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.ConfirmAndStopReq": {
+            "type": "object",
+            "properties": {
+                "announcement": {
+                    "$ref": "#/definitions/internal_handler.ConfirmAndStopAnnouncement"
+                }
+            }
+        },
+        "internal_handler.ConfirmAndStopResp": {
+            "type": "object",
+            "properties": {
+                "alreadyStopped": {
+                    "type": "boolean"
+                },
+                "jobName": {
+                    "type": "string"
+                },
+                "noticeId": {
+                    "type": "integer"
+                },
+                "stopped": {
+                    "type": "boolean"
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.CreateDownloadReq": {
             "type": "object",
             "required": [
@@ -19661,6 +19803,33 @@ const docTemplate = `{
                 "token": {
                     "description": "Token is an optional access token for gated/private repositories on the\nsource site. It is only forwarded to the download Job as an env var and is\nnever persisted on the (shared, deduplicated) download record.",
                     "type": "string"
+                }
+            }
+        },
+        "internal_handler.CreateNoticeReq": {
+            "type": "object",
+            "required": [
+                "content",
+                "title"
+            ],
+            "properties": {
+                "audience": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
                 }
             }
         },
@@ -20447,11 +20616,31 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.NoticeListResp": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.NoticeResp"
+                    }
+                },
+                "unreadCount": {
+                    "type": "integer"
+                }
+            }
+        },
         "internal_handler.NoticeResp": {
             "type": "object",
             "properties": {
                 "active": {
                     "type": "boolean"
+                },
+                "audience": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
                 },
                 "content": {
                     "type": "string"
@@ -20459,13 +20648,49 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "createdBy": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
+                },
+                "read": {
+                    "type": "boolean"
+                },
+                "relatedId": {
+                    "type": "string"
+                },
+                "relatedType": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "templateKey": {
+                    "type": "string"
+                },
+                "templateParams": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "title": {
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
+                },
+                "userName": {
+                    "type": "string"
+                },
+                "userNickname": {
                     "type": "string"
                 }
             }
@@ -21062,6 +21287,27 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.UpdateNoticeReq": {
+            "type": "object",
+            "required": [
+                "content",
+                "title"
+            ],
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.UpdatePodBandwidthConfigReq": {
             "type": "object",
             "required": [
@@ -21190,23 +21436,6 @@ const docTemplate = `{
                 "reason": {
                     "type": "string",
                     "maxLength": 500
-                }
-            }
-        },
-        "internal_handler.UpsertNoticeReq": {
-            "type": "object",
-            "required": [
-                "content",
-                "title"
-            ],
-            "properties": {
-                "content": {
-                    "type": "string",
-                    "maxLength": 20000
-                },
-                "title": {
-                    "type": "string",
-                    "maxLength": 200
                 }
             }
         },

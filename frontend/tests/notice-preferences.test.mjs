@@ -3,65 +3,36 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  NOTICE_SESSION_CLOSED_PREFIX,
+  NOTICE_HIDDEN_KEYS_PREFIX,
   filterVisibleNotices,
   noticePreferenceKey,
   pruneHiddenNoticeKeys,
-  resetNoticeSessionState,
 } from '../src/utils/notice-preferences.ts'
 
 const notices = [
   { id: 1, updatedAt: '2026-12-07T10:00:00Z' },
   { id: 2, updatedAt: '2026-12-07T11:00:00Z' },
+  { id: 3, updatedAt: '2026-12-07T12:00:00Z' },
 ]
 
-test('notice preference keys include the edit timestamp so edits reappear', () => {
+test('hiding one announcement keeps the others visible', () => {
+  assert.equal(NOTICE_HIDDEN_KEYS_PREFIX, 'crater-notice-hidden-keys')
   assert.equal(noticePreferenceKey(notices[0]), `1:${notices[0].updatedAt}`)
   const hidden = [noticePreferenceKey(notices[0])]
-  assert.deepEqual(filterVisibleNotices(notices, hidden), [notices[1]])
-
-  const edited = { id: 1, updatedAt: '2026-12-07T12:00:00Z' }
-  assert.deepEqual(
-    filterVisibleNotices([edited, notices[1]], hidden),
-    [edited, notices[1]],
-    'an edited notice must not match its old hidden key'
-  )
+  assert.deepEqual(filterVisibleNotices(notices, hidden), [notices[1], notices[2]])
 })
 
-test('pruning removes stale keys for edited or withdrawn notices', () => {
+test('a new or edited announcement reappears while untouched hidden ones stay hidden', () => {
   const firstKey = noticePreferenceKey(notices[0])
   const secondKey = noticePreferenceKey(notices[1])
-  const edited = { id: 1, updatedAt: '2026-12-07T12:00:00Z' }
+  const edited = { id: 1, updatedAt: '2026-12-08T10:00:00Z' }
+  const appended = { id: 4, updatedAt: '2026-12-08T11:00:00Z' }
+  const hidden = [firstKey, secondKey]
 
-  assert.deepEqual(pruneHiddenNoticeKeys([firstKey, secondKey], [edited, notices[1]]), [secondKey])
-  assert.deepEqual(pruneHiddenNoticeKeys([firstKey, secondKey], [notices[1]]), [secondKey])
-  assert.deepEqual(pruneHiddenNoticeKeys([firstKey], [notices[0]]), [firstKey])
-})
-
-test('login/logout reset removes only session notice dismissal keys', () => {
-  const values = new Map([
-    [`${NOTICE_SESSION_CLOSED_PREFIX}:alice`, 'true'],
-    [`${NOTICE_SESSION_CLOSED_PREFIX}:bob`, 'true'],
-    ['crater-notice-hidden-keys:alice', '["1:2026-12-07T10:00:00Z"]'],
+  assert.deepEqual(filterVisibleNotices([edited, notices[1], appended], hidden), [
+    edited,
+    appended,
   ])
-  globalThis.window = {
-    sessionStorage: {
-      get length() {
-        return values.size
-      },
-      key(index) {
-        return [...values.keys()][index] ?? null
-      },
-      removeItem(key) {
-        values.delete(key)
-      },
-    },
-  }
-  try {
-    resetNoticeSessionState()
-    assert.equal(values.size, 1)
-    assert.ok(values.has('crater-notice-hidden-keys:alice'))
-  } finally {
-    delete globalThis.window
-  }
+  assert.deepEqual(pruneHiddenNoticeKeys(hidden, [edited, notices[1]]), [secondKey])
+  assert.deepEqual(pruneHiddenNoticeKeys(hidden, [edited]), [])
 })

@@ -1,21 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { ColumnDef } from '@tanstack/react-table'
+import type { TFunction } from 'i18next'
 import { t } from 'i18next'
-import { EyeOffIcon, MegaphoneIcon, PencilIcon, PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { EllipsisVerticalIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { TimeDistance } from '@/components/custom/time-distance'
 import PageTitle from '@/components/layout/page-title'
+import { NoticeDetailDialog } from '@/components/notice/notice-detail-dialog'
+import { SEVERITY_META, noticeTitle } from '@/components/notice/notice-utils'
+import { LocalDataTable } from '@/components/query-table'
+import { DataTableColumnHeader } from '@/components/query-table/column-header'
+import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -25,8 +37,8 @@ import {
 } from '@/components/ui-custom/alert-dialog'
 
 import {
+  ICreateNoticeReq,
   INotice,
-  IUpsertNoticeReq,
   apiAdminCreateNotice,
   apiAdminListNotices,
   apiAdminUpdateNotice,
@@ -35,8 +47,6 @@ import {
 
 import { showErrorToast } from '@/utils/toast'
 
-import { cn } from '@/lib/utils'
-
 import { NoticeFormDialog } from './-components/notice-form-dialog'
 
 export const Route = createFileRoute('/admin/notices/')({
@@ -44,28 +54,143 @@ export const Route = createFileRoute('/admin/notices/')({
   loader: () => ({ crumb: t('navigation.notices') }),
 })
 
+function severityCell(notice: INotice, translate: TFunction) {
+  const meta = SEVERITY_META[notice.severity]
+  const Icon = meta.icon
+  return (
+    <Badge variant="outline" className={meta.badgeClassName}>
+      <Icon className="size-3" />
+      {translate(meta.labelKey)}
+    </Badge>
+  )
+}
+
+function statusCell(notice: INotice, translate: TFunction) {
+  return (
+    <Badge variant={notice.active ? 'default' : 'outline'}>
+      {notice.active ? translate('notice.status.active') : translate('notice.status.withdrawn')}
+    </Badge>
+  )
+}
+
+function toolbarConfig(
+  translate: TFunction,
+  kind: 'platform' | 'personal'
+): DataTableToolbarConfig {
+  return {
+    globalSearch: { enabled: true, placeholder: translate('notice.admin.searchPlaceholder') },
+    filterOptions: [
+      {
+        key: 'severity',
+        title: translate('notice.form.severityLabel'),
+        option: [
+          { label: translate('notice.severity.normal'), value: 'normal' },
+          { label: translate('notice.severity.important'), value: 'important' },
+          { label: translate('notice.severity.urgent'), value: 'urgent' },
+        ],
+      },
+      {
+        key: 'active',
+        title: translate('notice.admin.statusColumn'),
+        option: [
+          { label: translate('notice.status.active'), value: 'true' },
+          { label: translate('notice.status.withdrawn'), value: 'false' },
+        ],
+      },
+      ...(kind === 'personal'
+        ? [
+            {
+              key: 'source',
+              title: translate('notice.admin.sourceColumn'),
+              option: [
+                { label: translate('notice.source.admin'), value: 'admin' },
+                { label: translate('notice.source.system'), value: 'system' },
+              ],
+            },
+          ]
+        : []),
+    ],
+    getHeader: (key) =>
+      ({
+        title: translate('notice.admin.titleColumn'),
+        category: translate('notice.form.categoryLabel'),
+        severity: translate('notice.form.severityLabel'),
+        active: translate('notice.admin.statusColumn'),
+        source: translate('notice.admin.sourceColumn'),
+        userName: translate('notice.admin.recipientColumn'),
+        createdAt: translate('notice.admin.createdAt'),
+      })[key] ?? key,
+  }
+}
+
 function NoticeAdminPage() {
-  const { t } = useTranslation()
+  const { t: translate } = useTranslation()
   const queryClient = useQueryClient()
+  const [tab, setTab] = useState<'platform' | 'personal'>('platform')
   const [formOpen, setFormOpen] = useState(false)
   const [editingNotice, setEditingNotice] = useState<INotice | null>(null)
   const [withdrawTarget, setWithdrawTarget] = useState<INotice | null>(null)
+  const [detail, setDetail] = useState<INotice | null>(null)
+  const [detailOpen, setDetailOpen] = useState(false)
 
   const noticesQuery = useQuery({
     queryKey: ['admin', 'notices'],
     queryFn: () => apiAdminListNotices().then((response) => response.data),
   })
+  const notices = useMemo(() => noticesQuery.data ?? [], [noticesQuery.data])
+  const platformNotices = useMemo(
+    () => notices.filter((notice) => notice.audience === 'platform'),
+    [notices]
+  )
+  const personalNotices = useMemo(
+    () => notices.filter((notice) => notice.audience === 'user'),
+    [notices]
+  )
+  const {
+    error: noticesError,
+    isError: noticesIsError,
+    isLoading: noticesIsLoading,
+    dataUpdatedAt: noticesUpdatedAt,
+    refetch: refetchNotices,
+  } = noticesQuery
+  const platformQuery = {
+    data: platformNotices,
+    error: noticesError,
+    isError: noticesIsError,
+    isLoading: noticesIsLoading,
+    dataUpdatedAt: noticesUpdatedAt,
+    refetch: refetchNotices,
+  }
+  const personalQuery = {
+    data: personalNotices,
+    error: noticesError,
+    isError: noticesIsError,
+    isLoading: noticesIsLoading,
+    dataUpdatedAt: noticesUpdatedAt,
+    refetch: refetchNotices,
+  }
 
   const invalidateNotices = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'notices'] })
-    void queryClient.invalidateQueries({ queryKey: ['notices', 'active'] })
+    void queryClient.invalidateQueries({ queryKey: ['notices'] })
   }
 
   const saveMutation = useMutation({
-    mutationFn: (values: IUpsertNoticeReq) =>
-      editingNotice ? apiAdminUpdateNotice(editingNotice.id, values) : apiAdminCreateNotice(values),
+    mutationFn: async (values: ICreateNoticeReq) => {
+      if (editingNotice) {
+        return apiAdminUpdateNotice(editingNotice.id, {
+          title: values.title,
+          content: values.content,
+          category: values.category,
+          severity: values.severity,
+        })
+      }
+      return apiAdminCreateNotice(values)
+    },
     onSuccess: () => {
-      toast.success(editingNotice ? t('notice.toast.updated') : t('notice.toast.published'))
+      toast.success(
+        editingNotice ? translate('notice.toast.updated') : translate('notice.toast.published')
+      )
       setFormOpen(false)
       setEditingNotice(null)
       invalidateNotices()
@@ -76,144 +201,291 @@ function NoticeAdminPage() {
   const withdrawMutation = useMutation({
     mutationFn: (id: number) => apiAdminWithdrawNotice(id),
     onSuccess: () => {
-      toast.success(t('notice.toast.withdrawn'))
+      toast.success(translate('notice.toast.withdrawn'))
       setWithdrawTarget(null)
       invalidateNotices()
     },
     onError: showErrorToast,
   })
 
-  const openCreate = () => {
-    setEditingNotice(null)
-    setFormOpen(true)
+  const openDetail = (notice: INotice) => {
+    setDetail(notice)
+    setDetailOpen(true)
   }
 
-  const openEdit = (notice: INotice) => {
-    setEditingNotice(notice)
-    setFormOpen(true)
+  const rowActions = (notice: INotice) => {
+    const editable = notice.audience === 'platform' && notice.source === 'admin' && notice.active
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={translate('notice.admin.actions')}
+          >
+            <EllipsisVerticalIcon className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {editable ? (
+            <DropdownMenuItem
+              onClick={() => {
+                setEditingNotice(notice)
+                setFormOpen(true)
+              }}
+            >
+              <PencilIcon />
+              {translate('notice.admin.edit')}
+            </DropdownMenuItem>
+          ) : null}
+          {notice.active ? (
+            <>
+              {editable ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setWithdrawTarget(notice)}
+              >
+                <Trash2Icon />
+                {translate('notice.admin.withdraw')}
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
   }
 
-  const notices = noticesQuery.data ?? []
+  const titleColumn = (notice: INotice) => (
+    <Button
+      variant="link"
+      className="h-auto max-w-full justify-start px-0 py-0 text-left font-medium"
+      onClick={() => openDetail(notice)}
+    >
+      <span className="line-clamp-2 whitespace-normal">{noticeTitle(notice, translate)}</span>
+    </Button>
+  )
+
+  const platformColumns: ColumnDef<INotice>[] = [
+    {
+      id: 'title',
+      accessorFn: (notice) => noticeTitle(notice, translate),
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.titleColumn')} />
+      ),
+      cell: ({ row }) => titleColumn(row.original),
+    },
+    {
+      accessorKey: 'category',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.form.categoryLabel')} />
+      ),
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">{row.original.category || '-'}</span>
+      ),
+    },
+    {
+      accessorKey: 'severity',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.form.severityLabel')} />
+      ),
+      cell: ({ row }) => severityCell(row.original, translate),
+    },
+    {
+      id: 'active',
+      accessorFn: (notice) => String(notice.active),
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.statusColumn')} />
+      ),
+      cell: ({ row }) => statusCell(row.original, translate),
+    },
+    {
+      accessorKey: 'createdBy',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.operatorColumn')} />
+      ),
+    },
+    {
+      accessorKey: 'createdAt',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.createdAt')} />
+      ),
+      cell: ({ row }) => <TimeDistance date={row.original.createdAt} />,
+    },
+    {
+      id: 'actions',
+      header: () => <span className="sr-only">{translate('notice.admin.actions')}</span>,
+      cell: ({ row }) => rowActions(row.original),
+      enableSorting: false,
+    },
+  ]
+
+  const personalColumns: ColumnDef<INotice>[] = [
+    {
+      id: 'title',
+      accessorFn: (notice) => noticeTitle(notice, translate),
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.titleColumn')} />
+      ),
+      cell: ({ row }) => titleColumn(row.original),
+    },
+    {
+      id: 'userName',
+      accessorFn: (notice) => notice.userNickname || notice.userName || '-',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.recipientColumn')} />
+      ),
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">
+          {row.original.userNickname || row.original.userName || '-'}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'source',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.sourceColumn')} />
+      ),
+      cell: ({ row }) => (
+        <Badge variant="outline">{translate(`notice.source.${row.original.source}`)}</Badge>
+      ),
+    },
+    {
+      accessorKey: 'severity',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.form.severityLabel')} />
+      ),
+      cell: ({ row }) => severityCell(row.original, translate),
+    },
+    {
+      id: 'active',
+      accessorFn: (notice) => String(notice.active),
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.statusColumn')} />
+      ),
+      cell: ({ row }) => statusCell(row.original, translate),
+    },
+    {
+      accessorKey: 'createdAt',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={translate('notice.admin.createdAt')} />
+      ),
+      cell: ({ row }) => <TimeDistance date={row.original.createdAt} />,
+    },
+    {
+      id: 'actions',
+      header: () => <span className="sr-only">{translate('notice.admin.actions')}</span>,
+      cell: ({ row }) => rowActions(row.original),
+      enableSorting: false,
+    },
+  ]
+
+  const activePlatform = platformNotices.filter((notice) => notice.active).length
+  const activePersonal = personalNotices.filter((notice) => notice.active).length
+  const withdrawn = notices.filter((notice) => !notice.active).length
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-5">
-      <PageTitle title={t('notice.admin.title')} description={t('notice.admin.description')}>
-        <Button onClick={openCreate}>
+    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5">
+      <PageTitle
+        title={translate('notice.admin.title')}
+        description={translate('notice.admin.description')}
+      >
+        <Button
+          onClick={() => {
+            setEditingNotice(null)
+            setFormOpen(true)
+          }}
+        >
           <PlusIcon />
-          {t('notice.admin.publish')}
+          {translate('notice.admin.publish')}
         </Button>
       </PageTitle>
 
-      {noticesQuery.isPending ? (
-        <div className="grid gap-3">
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-40 w-full" />
-        </div>
-      ) : noticesQuery.isError ? (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-6">
-            <span className="text-muted-foreground text-sm">{t('notice.admin.loadFailed')}</span>
-            <Button variant="outline" size="sm" onClick={() => void noticesQuery.refetch()}>
-              {t('common.refresh')}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : notices.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-            <MegaphoneIcon className="text-muted-foreground size-8" />
-            <p className="text-muted-foreground text-sm">{t('notice.admin.empty')}</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-3">
-          {notices.map((notice) => (
-            <Card key={notice.id} className={cn('gap-3 py-4', !notice.active && 'opacity-70')}>
-              <CardHeader className="gap-2 px-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <CardTitle className="text-base break-words">{notice.title}</CardTitle>
-                    <Badge variant={notice.active ? 'default' : 'outline'}>
-                      {notice.active
-                        ? t('notice.admin.status.active')
-                        : t('notice.admin.status.withdrawn')}
-                    </Badge>
-                  </div>
-                  {notice.active && (
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" onClick={() => openEdit(notice)}>
-                        <PencilIcon />
-                        {t('notice.admin.edit')}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => setWithdrawTarget(notice)}
-                      >
-                        <EyeOffIcon />
-                        {t('notice.admin.withdraw')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="px-5">
-                <p className="text-sm break-words whitespace-pre-wrap">{notice.content}</p>
-              </CardContent>
-              <CardFooter className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 px-5 text-xs">
-                <span>
-                  {t('notice.admin.createdAt')}: <TimeDistance date={notice.createdAt} />
-                </span>
-                <span>
-                  {t('notice.admin.updatedAt')}: <TimeDistance date={notice.updatedAt} />
-                </span>
-              </CardFooter>
-            </Card>
-          ))}
-        </div>
-      )}
+      <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
+        <Badge variant="outline">
+          {translate('notice.admin.stats.platform', { count: activePlatform })}
+        </Badge>
+        <Badge variant="outline">
+          {translate('notice.admin.stats.personal', { count: activePersonal })}
+        </Badge>
+        <Badge variant="outline">
+          {translate('notice.admin.stats.withdrawn', { count: withdrawn })}
+        </Badge>
+      </div>
+
+      <Tabs value={tab} onValueChange={(value) => setTab(value as 'platform' | 'personal')}>
+        <TabsList>
+          <TabsTrigger value="platform">{translate('notice.admin.tabs.platform')}</TabsTrigger>
+          <TabsTrigger value="personal">{translate('notice.admin.tabs.personal')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="platform">
+          <LocalDataTable
+            storageKey="admin_notices_platform"
+            query={platformQuery}
+            columns={platformColumns}
+            toolbarConfig={toolbarConfig(translate, 'platform')}
+          />
+        </TabsContent>
+        <TabsContent value="personal">
+          <LocalDataTable
+            storageKey="admin_notices_personal"
+            query={personalQuery}
+            columns={personalColumns}
+            toolbarConfig={toolbarConfig(translate, 'personal')}
+          />
+        </TabsContent>
+      </Tabs>
 
       <NoticeFormDialog
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open)
+          if (!open) setEditingNotice(null)
+        }}
         notice={editingNotice}
         isPending={saveMutation.isPending}
-        onSubmit={(values) => saveMutation.mutate(values)}
+        onSubmit={async (values) => {
+          try {
+            await saveMutation.mutateAsync(values)
+          } catch {
+            // onError shows the message; keep the dialog open for retry.
+          }
+        }}
       />
+
+      <NoticeDetailDialog notice={detail} open={detailOpen} onOpenChange={setDetailOpen} />
 
       <AlertDialog
         open={withdrawTarget !== null}
         onOpenChange={(open) => {
-          if (!open) {
-            setWithdrawTarget(null)
-          }
+          if (!open && !withdrawMutation.isPending) setWithdrawTarget(null)
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('notice.admin.withdrawTitle')}</AlertDialogTitle>
+            <AlertDialogTitle>{translate('notice.admin.withdrawTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t('notice.admin.withdrawDescription', {
+              {translate('notice.admin.withdrawDescription', {
                 title: withdrawTarget?.title ?? '',
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={withdrawMutation.isPending}>
-              {t('common.cancel')}
+              {translate('common.cancel')}
             </AlertDialogCancel>
-            <AlertDialogAction
+            <Button
+              type="button"
               variant="destructive"
               disabled={withdrawMutation.isPending}
               onClick={() => {
-                if (withdrawTarget) {
-                  withdrawMutation.mutate(withdrawTarget.id)
-                }
+                if (withdrawTarget) withdrawMutation.mutate(withdrawTarget.id)
               }}
             >
-              {withdrawMutation.isPending ? t('common.saving') : t('notice.admin.withdrawConfirm')}
-            </AlertDialogAction>
+              {withdrawMutation.isPending
+                ? translate('common.saving')
+                : translate('notice.admin.withdrawConfirm')}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

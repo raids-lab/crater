@@ -30,6 +30,7 @@ import { Route as AdminAccountsRouteRouteImport } from './routes/admin/accounts/
 import { Route as PortalUsersIndexRouteImport } from './routes/portal/users/index'
 import { Route as PortalTemplatesIndexRouteImport } from './routes/portal/templates/index'
 import { Route as PortalOverviewIndexRouteImport } from './routes/portal/overview/index'
+import { Route as PortalNotificationsIndexRouteImport } from './routes/portal/notifications/index'
 import { Route as PortalMoreIndexRouteImport } from './routes/portal/more/index'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin/users/index'
 import { Route as AdminStorageIndexRouteImport } from './routes/admin/storage/index'
@@ -220,6 +221,12 @@ const PortalOverviewIndexRoute = PortalOverviewIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PortalOverviewRouteRoute,
 } as any)
+const PortalNotificationsIndexRoute =
+  PortalNotificationsIndexRouteImport.update({
+    id: '/notifications/',
+    path: '/notifications/',
+    getParentRoute: () => PortalRouteRoute,
+  } as any)
 const PortalMoreIndexRoute = PortalMoreIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -719,6 +726,7 @@ export interface FileRoutesByFullPath {
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
+  '/portal/notifications': typeof PortalNotificationsIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
   '/portal/users/': typeof PortalUsersIndexRoute
@@ -804,6 +812,7 @@ export interface FileRoutesByTo {
   '/admin/storage': typeof AdminStorageIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
   '/portal/more': typeof PortalMoreIndexRoute
+  '/portal/notifications': typeof PortalNotificationsIndexRoute
   '/portal/overview': typeof PortalOverviewIndexRoute
   '/portal/templates': typeof PortalTemplatesIndexRoute
   '/portal/users': typeof PortalUsersIndexRoute
@@ -912,6 +921,7 @@ export interface FileRoutesById {
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
+  '/portal/notifications/': typeof PortalNotificationsIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
   '/portal/users/': typeof PortalUsersIndexRoute
@@ -1021,6 +1031,7 @@ export interface FileRouteTypes {
     | '/admin/storage/'
     | '/admin/users/'
     | '/portal/more/'
+    | '/portal/notifications'
     | '/portal/overview/'
     | '/portal/templates/'
     | '/portal/users/'
@@ -1106,6 +1117,7 @@ export interface FileRouteTypes {
     | '/admin/storage'
     | '/admin/users'
     | '/portal/more'
+    | '/portal/notifications'
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
@@ -1213,6 +1225,7 @@ export interface FileRouteTypes {
     | '/admin/storage/'
     | '/admin/users/'
     | '/portal/more/'
+    | '/portal/notifications/'
     | '/portal/overview/'
     | '/portal/templates/'
     | '/portal/users/'
@@ -1413,6 +1426,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/portal/overview/'
       preLoaderRoute: typeof PortalOverviewIndexRouteImport
       parentRoute: typeof PortalOverviewRouteRoute
+    }
+    '/portal/notifications/': {
+      id: '/portal/notifications/'
+      path: '/notifications'
+      fullPath: '/portal/notifications'
+      preLoaderRoute: typeof PortalNotificationsIndexRouteImport
+      parentRoute: typeof PortalRouteRoute
     }
     '/portal/more/': {
       id: '/portal/more/'
@@ -2422,6 +2442,7 @@ interface PortalRouteRouteChildren {
   PortalMonitorGpuRoute: typeof PortalMonitorGpuRoute
   PortalMonitorIdleRoute: typeof PortalMonitorIdleRoute
   PortalMonitorNetworkRoute: typeof PortalMonitorNetworkRoute
+  PortalNotificationsIndexRoute: typeof PortalNotificationsIndexRoute
   PortalFilesUploadTasksIdRoute: typeof PortalFilesUploadTasksIdRoute
   PortalEnvImagesIndexRoute: typeof PortalEnvImagesIndexRoute
   PortalFilesUploadTasksIndexRoute: typeof PortalFilesUploadTasksIndexRoute
@@ -2447,6 +2468,7 @@ const PortalRouteRouteChildren: PortalRouteRouteChildren = {
   PortalMonitorGpuRoute: PortalMonitorGpuRoute,
   PortalMonitorIdleRoute: PortalMonitorIdleRoute,
   PortalMonitorNetworkRoute: PortalMonitorNetworkRoute,
+  PortalNotificationsIndexRoute: PortalNotificationsIndexRoute,
   PortalFilesUploadTasksIdRoute: PortalFilesUploadTasksIdRoute,
   PortalEnvImagesIndexRoute: PortalEnvImagesIndexRoute,
   PortalFilesUploadTasksIndexRoute: PortalFilesUploadTasksIndexRoute,

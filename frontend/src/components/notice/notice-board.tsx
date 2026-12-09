@@ -1,19 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import {
-  BellOffIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  EyeOffIcon,
-  MegaphoneIcon,
-  MoreHorizontalIcon,
-  XIcon,
-} from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { ChevronLeftIcon, ChevronRightIcon, EyeOffIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -23,48 +12,32 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-import { apiGetActiveNotices } from '@/services/api/notice'
-
 import { useNoticePreferences } from '@/hooks/use-notice-preferences'
+import { useNotices } from '@/hooks/use-notices'
 
-import { filterVisibleNotices, noticePreferenceKey } from '@/utils/notice-preferences'
+import { filterVisibleNotices } from '@/utils/notice-preferences'
+
+import { NoticeDetailDialog } from './notice-detail-dialog'
+import { SEVERITY_META, noticeContent, noticeTitle } from './notice-utils'
 
 const NOTICE_ROTATE_INTERVAL = 6000
-const NOTICE_REFETCH_INTERVAL = 30 * 1000
 
 export function NoticeBoard() {
   const { t } = useTranslation()
-  const {
-    hiddenKeys,
-    disabled,
-    closed,
-    hideNotice,
-    hideAll,
-    closeForSession,
-    setEnabled,
-    pruneHiddenNotices,
-  } = useNoticePreferences()
+  const { announcements } = useNotices()
+  const { hiddenKeys, hideNotice, hideAll, pruneHiddenNotices } = useNoticePreferences()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
-
-  const noticesQuery = useQuery({
-    queryKey: ['notices', 'active'],
-    queryFn: () => apiGetActiveNotices().then((response) => response.data),
-    enabled: !disabled && !closed,
-    refetchInterval: NOTICE_REFETCH_INTERVAL,
-    staleTime: NOTICE_REFETCH_INTERVAL,
-  })
+  const [detailOpen, setDetailOpen] = useState(false)
 
   const notices = useMemo(
-    () => filterVisibleNotices(noticesQuery.data ?? [], hiddenKeys),
-    [hiddenKeys, noticesQuery.data]
+    () => filterVisibleNotices(announcements, hiddenKeys),
+    [announcements, hiddenKeys]
   )
 
   useEffect(() => {
-    if (noticesQuery.data) {
-      pruneHiddenNotices(noticesQuery.data)
-    }
-  }, [noticesQuery.data, pruneHiddenNotices])
+    pruneHiddenNotices(announcements)
+  }, [announcements, pruneHiddenNotices])
 
   useEffect(() => {
     setIndex((current) => (notices.length === 0 ? 0 : Math.min(current, notices.length - 1)))
@@ -80,161 +53,97 @@ export function NoticeBoard() {
     return () => window.clearInterval(timer)
   }, [notices.length, paused])
 
-  if (disabled || closed || noticesQuery.isPending || noticesQuery.isError) {
-    return null
-  }
-
-  const currentIndex = notices.length === 0 ? 0 : Math.min(index, notices.length - 1)
-  const current = notices[currentIndex]
+  const current = notices[Math.min(index, Math.max(0, notices.length - 1))]
   if (!current) {
     return null
   }
-
-  const currentKey = noticePreferenceKey(current)
-  const showControls = notices.length > 1
-
-  const goPrevious = () => {
-    setIndex((value) => (value - 1 + notices.length) % notices.length)
-  }
-  const goNext = () => {
-    setIndex((value) => (value + 1) % notices.length)
-  }
+  const severity = SEVERITY_META[current.severity]
+  const SeverityIcon = severity.icon
+  const goPrevious = () => setIndex((value) => (value - 1 + notices.length) % notices.length)
+  const goNext = () => setIndex((value) => (value + 1) % notices.length)
 
   return (
     <div
       role="region"
       aria-roledescription="carousel"
       aria-label={t('notice.banner.label')}
-      className="border-highlight-blue/30 bg-highlight-blue/5 relative flex items-start gap-3 rounded-lg border p-3 pr-20 text-sm"
+      className="border-border bg-muted/30 flex min-h-11 shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
-      <MegaphoneIcon className="text-highlight-blue mt-0.5 size-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={currentKey}
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.2 }}
-            className="space-y-1"
+      <SeverityIcon className={`size-4 shrink-0 ${severity.className}`} />
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        onClick={() => setDetailOpen(true)}
+      >
+        <span className="max-w-[45%] shrink-0 truncate font-medium">{noticeTitle(current, t)}</span>
+        <span className="text-muted-foreground min-w-0 truncate">{noticeContent(current, t)}</span>
+      </button>
+
+      {notices.length > 1 ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label={t('notice.banner.previous')}
+            onClick={goPrevious}
           >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Badge variant="secondary" className="shrink-0">
-                {t('notice.banner.label')}
-              </Badge>
-              <p className="line-clamp-1 min-w-0 flex-1 font-medium">{current.title}</p>
-            </div>
-            <p className="text-muted-foreground break-words whitespace-pre-wrap">
-              {current.content}
-            </p>
-          </motion.div>
-        </AnimatePresence>
+            <ChevronLeftIcon className="size-4" />
+          </Button>
+          <span className="text-muted-foreground text-xs">
+            {t('notice.banner.position', { current: index + 1, total: notices.length })}
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label={t('notice.banner.next')}
+            onClick={goNext}
+          >
+            <ChevronRightIcon className="size-4" />
+          </Button>
+        </div>
+      ) : null}
 
-        {showControls && (
-          <div className="mt-2 flex items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              aria-label={t('notice.banner.previous')}
-              onClick={goPrevious}
-            >
-              <ChevronLeftIcon className="size-4" />
-            </Button>
-            <span className="text-muted-foreground text-xs">
-              {t('notice.banner.position', { current: currentIndex + 1, total: notices.length })}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              aria-label={t('notice.banner.next')}
-              onClick={goNext}
-            >
-              <ChevronRightIcon className="size-4" />
-            </Button>
-            <div className="ml-1 flex items-center gap-1">
-              {notices.map((notice, dotIndex) => (
-                <button
-                  key={noticePreferenceKey(notice)}
-                  type="button"
-                  aria-label={t('notice.banner.position', {
-                    current: dotIndex + 1,
-                    total: notices.length,
-                  })}
-                  aria-current={dotIndex === currentIndex}
-                  className={`size-1.5 rounded-full transition-colors ${
-                    dotIndex === currentIndex ? 'bg-highlight-blue' : 'bg-muted-foreground/30'
-                  }`}
-                  onClick={() => setIndex(dotIndex)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0"
+            aria-label={t('notice.banner.more')}
+          >
+            <MoreHorizontalIcon className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onClick={() => {
+              hideNotice(current)
+              toast.success(t('notice.toast.hiddenOne'))
+            }}
+          >
+            <EyeOffIcon />
+            {t('notice.banner.hideOne')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => {
+              hideAll(notices)
+              toast.success(t('notice.toast.hiddenAll'))
+            }}
+          >
+            <EyeOffIcon />
+            {t('notice.banner.hideAll')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-      <div className="absolute top-2 right-2 flex items-center gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              aria-label={t('notice.banner.more')}
-            >
-              <MoreHorizontalIcon className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={() => {
-                hideNotice(current)
-                toast.success(t('notice.toast.hiddenOne'))
-              }}
-            >
-              <EyeOffIcon />
-              {t('notice.banner.hideOne')}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                hideAll()
-                toast.success(t('notice.toast.hiddenAll'), {
-                  action: {
-                    label: t('notice.toast.undo'),
-                    onClick: () => setEnabled(true),
-                  },
-                })
-              }}
-            >
-              <BellOffIcon />
-              {t('notice.banner.hideAll')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label={t('notice.banner.close')}
-          onClick={() => {
-            closeForSession()
-            toast.success(t('notice.toast.hiddenSession'), {
-              action: {
-                label: t('notice.toast.undo'),
-                onClick: () => setEnabled(true),
-              },
-            })
-          }}
-        >
-          <XIcon className="size-4" />
-        </Button>
-      </div>
+      <NoticeDetailDialog notice={current} open={detailOpen} onOpenChange={setDetailOpen} />
     </div>
   )
 }

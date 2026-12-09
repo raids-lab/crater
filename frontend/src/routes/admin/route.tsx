@@ -4,6 +4,7 @@ import { Outlet, createFileRoute, redirect, useLocation } from '@tanstack/react-
 import {
   AlarmClockIcon,
   BarChartBigIcon,
+  BellIcon,
   BotIcon,
   BoxIcon,
   ClipboardCheckIcon,
@@ -12,7 +13,6 @@ import {
   FolderIcon,
   GpuIcon,
   LayoutDashboard,
-  MegaphoneIcon,
   ScrollText,
   ServerIcon,
   SettingsIcon,
@@ -211,7 +211,7 @@ const useAdminSidebarGroups = (): NavGroupProps[] => {
         {
           title: t('navigation.notices'),
           url: '/admin/notices',
-          icon: MegaphoneIcon,
+          icon: BellIcon,
         },
         {
           title: t('navigation.operationLogs', { defaultValue: '操作日志' }),
