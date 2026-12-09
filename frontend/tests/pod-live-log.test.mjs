@@ -136,3 +136,58 @@ test('the final snapshot replaces stopped live output when it contains new logs'
   await setImmediate()
   assert.ok(findElement(render(), (props) => props.children === 'first\nlive\nfinal\n'))
 })
+
+test('download reads complete server logs with live output and after a crash', async () => {
+  let stream
+  const requests = []
+  const liveOutput = 'live fragment\n'
+  const fullLog = 'earlier line\n' + liveOutput
+  const previousLog = 'earlier line\nlast line before the crash\n'
+  const crashed = {
+    ...running,
+    state: { waiting: { reason: 'CrashLoopBackOff' } },
+    restartCount: 1,
+  }
+  const card = logCardHarness({
+    useQuery: () => ({}),
+    apiClient: {
+      get: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              stream = controller
+              controller.enqueue(new TextEncoder().encode(btoa(liveOutput) + '\n'))
+            },
+          })
+        ),
+    },
+    apiGetPodContainerLog: async (namespace, name, container, options) => {
+      requests.push({ namespace, name, container, options })
+      return { data: btoa(options.previous ? previousLog : fullLog) }
+    },
+  })
+  const button = (container, key) =>
+    findElement(card.render(container), (props) => props.tooltipContent === key)
+  const download = (container) => button(container, 'jobs.logs.download').props.onClick()
+  const live = button(running, 'jobs.logs.startStream').props.onClick()
+  await setImmediate()
+  try {
+    assert.ok(button(running, 'jobs.logs.stopStream'))
+    assert.ok(findElement(card.render(running), (props) => props.children === liveOutput))
+    assert.equal(await download(running), fullLog)
+  } finally {
+    stream.close()
+    await live
+  }
+
+  assert.ok(findElement(card.render(crashed), (props) => props.children === liveOutput))
+  assert.equal(await download(crashed), previousLog)
+  assert.deepEqual(
+    requests,
+    [false, true].map((previous) => ({
+      ...pod,
+      container: running.name,
+      options: { timestamps: false, follow: false, previous },
+    }))
+  )
+})

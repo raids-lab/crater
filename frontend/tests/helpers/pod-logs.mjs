@@ -105,7 +105,13 @@ async function advance(t, periods = 1) {
   await setImmediate()
 }
 
-function logCardHarness({ client, useQuery, options = logOptions(), apiClient }) {
+function logCardHarness({
+  client,
+  useQuery,
+  options = logOptions(),
+  apiClient,
+  apiGetPodContainerLog,
+}) {
   let stateIndex = 0
   let refIndex = 0
   let cleanup
@@ -133,13 +139,14 @@ function logCardHarness({ client, useQuery, options = logOptions(), apiClient })
     '@tanstack/react-query': {
       useQueryClient: () => client,
       useQuery,
-      useMutation: () => ({}),
+      useMutation: ({ mutationFn }) => ({ mutate: mutationFn }),
     },
     sonner: { toast: { info: () => {}, error: () => {} } },
     'usehooks-ts': {
       useResizeObserver: () => ({}),
       useCopyToClipboard: () => [],
     },
+    '@/services/api/tool': { apiGetPodContainerLog },
     '@/services/client': { apiClient, getApiErrorData: () => undefined },
     '@/services/query/pod': options,
   })

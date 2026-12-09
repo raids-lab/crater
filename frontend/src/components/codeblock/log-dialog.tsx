@@ -213,7 +213,6 @@ function ContainerLogCard({
 
   const download = useMutation({
     mutationFn: async () => {
-      if (showStream) return streamText ?? ''
       const response = await apiGetPodContainerLog(namespace, podName, containerName, {
         timestamps,
         follow: false,
