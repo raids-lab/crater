@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Helm
         uses: azure/setup-helm@v4
@@ -34,3 +36,19 @@ jobs:
 
       - name: Check Helm Chart
         run: make -C charts pre-commit-check
+
+      - name: Detect Job Startup Script Changes
+        id: job-start-changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          CHANGED_FILES=$(git diff --name-only "${BASE_SHA}" HEAD)
+          if printf '%s\n' "${CHANGED_FILES}" | grep -Eq '^(charts/crater/templates/job/|charts/hack/test-job-start-scripts\.sh$|\.github/workflows/helm-chart-validate\.yml$)'; then
+            echo "should_run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "should_run=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Check Job Startup Script SSH Behavior
+        if: steps.job-start-changes.outputs.should_run == 'true'
+        run: bash charts/hack/test-job-start-scripts.sh
