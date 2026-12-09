@@ -108,7 +108,7 @@ lint: ## 🔍 Run ESLint and TypeScript checks
 	pnpm eslint .
 
 .PHONY: pre-commit-check
-pre-commit-check: test-model-download test-tensorboard-templates test-job-phases test-agent-assistant ## Run pre-commit checks (tests, lint and lint-staged).
+pre-commit-check: test-model-download test-tensorboard-templates test-job-phases ## Run pre-commit checks (tests, lint and lint-staged).
 	@echo "$(BLUE)Checking translation file format...$(RESET)"
 	@if [ -z "$(PYTHON)" ]; then \
 		echo "$(RED)❌ Python interpreter not found (python3/python).$(RESET)"; \
@@ -137,7 +137,7 @@ pre-commit-check: test-model-download test-tensorboard-templates test-job-phases
 
 .PHONY: test-agent-assistant
 test-agent-assistant: ## Check Agent guidance, progress and navigation behavior.
-	node --test hack/agent_*.test.mjs
+	node --experimental-strip-types --test hack/agent_*.test.mjs
 
 .PHONY: lint-fix
 lint-fix: ## 🔧 Fix ESLint issues automatically

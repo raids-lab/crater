@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./website/content/docs/admin/assets/icon.webp" alt="Crater logo" width="120" />
+<img src="./website/public/icon.webp" alt="Crater logo" width="120" />
 
 # Crater
 

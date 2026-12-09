@@ -17,9 +17,9 @@ cd "$GIT_ROOT" || exit 1
 WEBSITE_CONTENT_DIR="website"
 
 # Get all newly added files in the website directory
-# --diff-filter=A: only show newly added files
-# --name-only: only show file names
-NEWLY_ADDED_FILES=$(git diff --cached --name-only --diff-filter=A -- "$WEBSITE_CONTENT_DIR" 2>/dev/null)
+# Exact copies, including release snapshots, preserve the original asset format.
+# --diff-filter=A excludes files detected as renames or identical copies.
+NEWLY_ADDED_FILES=$(git diff --cached --name-only --find-copies=100% --find-copies-harder --diff-filter=A -- "$WEBSITE_CONTENT_DIR" 2>/dev/null)
 
 # If no newly added files, exit successfully
 if [ -z "$NEWLY_ADDED_FILES" ]; then

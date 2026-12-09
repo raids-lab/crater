@@ -19,11 +19,7 @@ on:
     paths:
       - ".github/workflows/docs-build.yml"
       - "charts/crater/Chart.yaml"
-      - "website/src/**"
-      - "website/content/**"
-      - "website/messages/**"
-      - "website/package.json"
-      - "website/pnpm-lock.yaml"
+      - "website/**"
 
 jobs:
   build:
@@ -59,20 +55,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # 5. Build the Next.js project without running post-build scripts
+      - name: Test documentation snapshots and redirects
+        run: pnpm test:docs
+
+      - name: Lint website
+        run: pnpm lint
+
+      # 5. Build the site, search index, and legacy URL redirects
       - name: Build website
-        run: pnpm exec next build
+        run: pnpm build
+
+      - name: Test exported documentation
+        run: pnpm test:docs:export
 
       # 6. Check for non-WEBP images in the pull request
       - name: Check for Non-WEBP Images in PR
         run: |
           echo "Running non-WEBP image check for PR..."
 
-          CHECK_DIRS="src/ content/"
+          CHECK_DIRS="website/src/ website/content/"
 
           NON_WEBP_EXTENSIONS="\\.png \\.jpg \\.jpeg \\.gif \\.bmp"
 
-          CHANGED_FILES=$(git diff --name-only --diff-filter=A --diff-filter=M \
+          CHANGED_FILES=$(git diff --name-only --find-copies=100% --find-copies-harder --diff-filter=AM \
                             ${{ github.event.pull_request.base.sha }} \
                             ${{ github.event.pull_request.head.sha }})
 

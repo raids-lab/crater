@@ -1,0 +1,17 @@
+{
+  "root": true,
+  "pages": [
+    "index",
+    "---Tasks & Services---",
+    "quick-start",
+    "---Images & Data---",
+    "image",
+    "...file",
+    "---More---",
+    "crater-agent",
+    "toolbox",
+    "problems"
+  ],
+  "title": "User Guide",
+  "icon": "UserRound"
+}

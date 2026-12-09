@@ -4,7 +4,7 @@
     "adminGuide": "管理员指南",
     "getStarted": "开始使用",
     "latestOnlineDocs": "点击这里查看最新在线文档"
-},
+  },
   "Fumadocs": {
     "search": "搜索",
     "searchNoResult": "没有找到结果",
@@ -17,14 +17,14 @@
     "chooseTheme": "选择主题",
     "editOnGithub": "在 GitHub 上编辑",
     "viewLatestDocs": "查看最新文档"
-},
+  },
   "HeroSection": {
     "title": "Crater · 云原生智算平台",
     "descriptionLine1": "基于 Kubernetes 的机器学习一站式解决方案",
     "descriptionLine2": "整合开源生态，为 AI 训练与服务提供简单高效的体验",
     "buttons": {
-    "getStarted": "开始使用",
-    "readDocs": "阅读文档"
+      "getStarted": "开始使用",
+      "readDocs": "阅读文档"
     },
     "altText": "Crater 平台"
   },
@@ -254,7 +254,19 @@
     "fallback": "无法自动获取版本号，请查阅 <link>Chart.yaml</link> 以确保其与相关组件镜像版本保持对应。"
   },
   "EmbeddedDocsNotice": {
-    "description": "当前为随本系统部署的文档。最新在线文档可能包含更新内容，但可能与当前系统版本不同。",
-    "viewLatest": "查看最新在线文档"
+    "description": "在线文档可能与当前部署版本不同。",
+    "viewLatest": "查看最新在线文档",
+    "buildVersion": "软件版本：{version}；内置文档：{docs}。",
+    "missingSnapshot": "软件版本为 {version}，尚无独立文档快照；当前展示此镜像源码中随附的 {fallback} 文档。"
+  },
+  "DocsVersion": {
+    "stable": "稳定版",
+    "archived": "历史版本",
+    "development": "开发版",
+    "developmentNotice": "开发版文档随 main 更新，可能包含尚未发布的功能。",
+    "releaseNotice": "本文档适用于 Crater {version}。",
+    "missingPage": "目标版本没有对应页面，已打开该版本的文档首页。",
+    "latest": "查看最新正式版",
+    "searchScope": "搜索 {version} 文档"
   }
 }

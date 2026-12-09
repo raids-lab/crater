@@ -20,11 +20,7 @@ on:
     paths:
       - ".github/workflows/docs-deploy.yml"
       - "charts/crater/Chart.yaml"
-      - "website/src/**"
-      - "website/content/**"
-      - "website/messages/**"
-      - "website/public/**"
-      - "website/package.json"
+      - "website/**"
 
 jobs:
   build:
