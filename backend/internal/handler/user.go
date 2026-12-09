@@ -2,9 +2,12 @@ package handler
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -306,7 +309,7 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		db = db.Where(nameOrNicknameSearch(&u.Name, &u.Nickname, request.Search))
+		db = db.Where(adminUserSearch(&u.Name, &u.Nickname, request.Search, db.UnderlyingDB().Name() == "sqlite"))
 	}
 	if len(request.roles) > 0 {
 		db = db.Where(u.Role.In(request.roles...))
@@ -340,6 +343,51 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
+}
+
+// adminUserSearch uses explicit Unicode case folding for displayed nicknames.
+func adminUserSearch(name, nickname *field.String, search string, sqlite bool) field.Expr {
+	// Bind the LIKE escape character so PostgreSQL treats it the same in either string literal mode.
+	nameMatches := field.NewUnsafeFieldRaw(`LOWER(?) LIKE ? ESCAPE ?`, name.RawExpr(), util.ContainsPattern(search), `\`)
+	nicknameSQL := `? COLLATE "C" ~ ?`
+	if sqlite {
+		nicknameSQL = `? GLOB ?`
+	}
+	nicknameMatches := field.NewUnsafeFieldRaw(nicknameSQL, nickname.RawExpr(), nicknameSearchPattern(search, sqlite))
+	return field.Or(nameMatches, nicknameMatches)
+}
+
+// nicknameSearchPattern expands each rune to its Unicode simple case-fold class.
+// PostgreSQL regex and SQLite glob use these classes without locale-dependent case conversion.
+func nicknameSearchPattern(search string, glob bool) string {
+	var pattern strings.Builder
+	if glob {
+		pattern.WriteByte('*')
+	}
+	for _, r := range search {
+		folded := unicode.SimpleFold(r)
+		switch {
+		case folded != r:
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			for ; folded != r; folded = unicode.SimpleFold(folded) {
+				pattern.WriteRune(folded)
+			}
+			pattern.WriteByte(']')
+		case !glob:
+			pattern.WriteString(regexp.QuoteMeta(string(r)))
+		case strings.ContainsRune("*?[", r):
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			pattern.WriteByte(']')
+		default:
+			pattern.WriteRune(r)
+		}
+	}
+	if glob {
+		pattern.WriteByte('*')
+	}
+	return pattern.String()
 }
 
 func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
