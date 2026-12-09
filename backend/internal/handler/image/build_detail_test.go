@@ -190,7 +190,8 @@ func TestImageBuildRemovalAction(t *testing.T) {
 		{"legacy remove deletes finished build", "", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: "image:tag", Status: tc.status}
+			imageLink := fmt.Sprintf("image:%s", strings.ReplaceAll(tc.name, " ", "-"))
+			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: imageLink, Status: tc.status}
 			if err := db.Create(&build).Error; err != nil {
 				t.Fatal(err)
 			}

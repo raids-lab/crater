@@ -16,6 +16,7 @@
 // i18n-processed-v1.1.0
 // Modified code
 import { CircleHelpIcon, CirclePlus, XIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ArrayPath, FieldPath, FieldValues, UseFormReturn, useFieldArray } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -50,9 +51,25 @@ export function ImageSettingsFormCard<T extends FieldValues>({
   className,
 }: ImageSettingsFormCardProps<T>) {
   const { t } = useTranslation()
+  const [openSection, setOpenSection] = useState('')
+  const hasSettingsError =
+    form.getFieldState(imageNamePath, form.formState).invalid ||
+    form.getFieldState(imageTagPath, form.formState).invalid
+
+  useEffect(() => {
+    if (hasSettingsError) {
+      setOpenSection('image-settings')
+    }
+  }, [hasSettingsError])
 
   return (
-    <Accordion type="single" collapsible className={`w-full rounded-lg border ${className}`}>
+    <Accordion
+      type="single"
+      collapsible
+      value={openSection}
+      onValueChange={setOpenSection}
+      className={`w-full rounded-lg border ${className}`}
+    >
       <AccordionItem value="image-settings" className="border-none">
         <AccordionTrigger className="px-4 py-3 hover:no-underline">
           <div className="flex flex-row items-center gap-1.5">
