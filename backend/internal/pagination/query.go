@@ -107,6 +107,12 @@ func NormalizeSearch(search string) (string, error) {
 	if utf8.RuneCountInString(search) > MaxSearchRunes {
 		return "", bizerr.BadRequest.ParameterError.New("search accepts at most 128 characters")
 	}
+	if !utf8.ValidString(search) {
+		return "", bizerr.BadRequest.ParameterError.New("search must be valid UTF-8")
+	}
+	if strings.ContainsRune(search, '\x00') {
+		return "", bizerr.BadRequest.ParameterError.New("search must not contain NUL characters")
+	}
 	return search, nil
 }
 
