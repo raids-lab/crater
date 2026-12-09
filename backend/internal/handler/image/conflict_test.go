@@ -1,0 +1,536 @@
+// Copyright 2026 The Crater Project Team, RAIDS-Lab
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package image
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/datatypes"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
+	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/imageregistry"
+	"github.com/raids-lab/crater/pkg/packer"
+)
+
+type stubImageRegistry struct {
+	imageregistry.ImageRegistryInterface
+	deletedLinks         []string
+	checkOrCreateCalled  int
+	deleteImageCallError error
+}
+
+func (s *stubImageRegistry) CheckOrCreateProjectForUser(_ context.Context, _ string) error {
+	s.checkOrCreateCalled++
+	return nil
+}
+
+func (s *stubImageRegistry) DeleteImageFromProject(_ context.Context, fullImageURL string) error {
+	s.deletedLinks = append(s.deletedLinks, fullImageURL)
+	return s.deleteImageCallError
+}
+
+type stubImagePacker struct {
+	dockerfileCalls int
+	envdCalls       int
+}
+
+func (s *stubImagePacker) CreateFromDockerfile(_ context.Context, _ *packer.BuildKitReq) error {
+	s.dockerfileCalls++
+	return nil
+}
+
+func (s *stubImagePacker) CreateFromSnapshot(_ context.Context, _ *packer.SnapshotReq) error {
+	return nil
+}
+
+func (s *stubImagePacker) CreateFromEnvd(_ context.Context, _ *packer.EnvdReq) error {
+	s.envdCalls++
+	return nil
+}
+
+func (s *stubImagePacker) DeleteJob(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func setupImageConflictTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}); err != nil {
+		t.Fatalf("migrate test database: %v", err)
+	}
+	query.SetDefault(db)
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql database: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = sqlDB.Close()
+	})
+
+	return db
+}
+
+func newTestBatchScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := batchv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("add batch scheme: %v", err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatalf("add core scheme: %v", err)
+	}
+	return scheme
+}
+
+func TestCheckImageLinkConflictStates(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	ctx := context.Background()
+
+	const targetLink = "registry.example/user-alice/pytorch:v1"
+
+	cases := []struct {
+		name      string
+		status    model.BuildStatus
+		wantBlock bool
+	}{
+		{name: "initial blocks", status: model.BuildJobInitial, wantBlock: true},
+		{name: "pending blocks", status: model.BuildJobPending, wantBlock: true},
+		{name: "running blocks", status: model.BuildJobRunning, wantBlock: true},
+		{name: "finished blocks", status: model.BuildJobFinished, wantBlock: true},
+		{name: "failed allows retry", status: model.BuildJobFailed, wantBlock: false},
+		{name: "canceled allows retry", status: model.BuildJobCanceled, wantBlock: false},
+	}
+
+	mgr := &ImagePackMgr{}
+	for idx, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := db.Unscoped().Where("1 = 1").Delete(&model.Kaniko{}).Error; err != nil {
+				t.Fatalf("clean kaniko table: %v", err)
+			}
+			record := model.Kaniko{
+				UserID:        1,
+				ImagePackName: fmt.Sprintf("build-%d", idx+1),
+				ImageLink:     targetLink,
+				NameSpace:     UserNameSpace,
+				Status:        tc.status,
+				BuildSource:   model.Dockerfile,
+			}
+			if err := db.Create(&record).Error; err != nil {
+				t.Fatalf("create kaniko: %v", err)
+			}
+
+			err := mgr.checkImageLinkConflict(ctx, targetLink)
+			if tc.wantBlock {
+				bizErr, ok := bizerr.FromError(err)
+				if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
+					t.Fatalf("expected conflict error 40901, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("expected no conflict for status %s, got %v", tc.status, err)
+			}
+		})
+	}
+}
+
+func TestCheckImageLinkConflictSoftDeletedAndActiveK8sJob(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	ctx := context.Background()
+	const targetLink = "registry.example/user-alice/pytorch:v2"
+
+	// Soft-deleted finished build should not block rebuild.
+	deletedBuild := model.Kaniko{
+		UserID:        1,
+		ImagePackName: "deleted-build",
+		ImageLink:     targetLink,
+		NameSpace:     UserNameSpace,
+		Status:        model.BuildJobFinished,
+		BuildSource:   model.Dockerfile,
+	}
+	if err := db.Create(&deletedBuild).Error; err != nil {
+		t.Fatalf("create kaniko: %v", err)
+	}
+	if err := db.Delete(&deletedBuild).Error; err != nil {
+		t.Fatalf("soft-delete kaniko: %v", err)
+	}
+
+	// Completed K8s job should not block rebuild once DB record is deleted.
+	completedJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "completed-build",
+			Namespace: UserNameSpace,
+			Labels:    map[string]string{"app": "image-create"},
+			Annotations: map[string]string{
+				packer.AnnotationKeyImageLink: targetLink,
+			},
+		},
+		Status: batchv1.JobStatus{
+			Succeeded: 1,
+		},
+	}
+	mgr := &ImagePackMgr{
+		imagepackClient: &crclient.ImagePackController{
+			Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(completedJob).Build(),
+		},
+	}
+	if err := mgr.checkImageLinkConflict(ctx, targetLink); err != nil {
+		t.Fatalf("expected no conflict for soft-deleted build and completed job, got %v", err)
+	}
+
+	// Active in-flight K8s job must block duplicate submission.
+	activeJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "active-build",
+			Namespace: UserNameSpace,
+			Labels:    map[string]string{"app": "image-create"},
+			Annotations: map[string]string{
+				packer.AnnotationKeyImageLink: targetLink,
+			},
+		},
+		Status: batchv1.JobStatus{
+			Active: 1,
+		},
+	}
+	mgr.imagepackClient = &crclient.ImagePackController{
+		Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(activeJob).Build(),
+	}
+	err := mgr.checkImageLinkConflict(ctx, targetLink)
+	bizErr, ok := bizerr.FromError(err)
+	if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
+		t.Fatalf("expected conflict error 40901 for active K8s job, got %v", err)
+	}
+}
+
+func TestBuildHandlersRejectDuplicateImageLink(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	gin.SetMode(gin.TestMode)
+
+	harborServer := config.GetConfig().Registry.Harbor.Server
+	existingLink := fmt.Sprintf("%s/user-alice/myimg:v1", harborServer)
+	if err := db.Create(&model.Kaniko{
+		UserID:        1,
+		ImagePackName: "existing-build",
+		ImageLink:     existingLink,
+		NameSpace:     UserNameSpace,
+		Status:        model.BuildJobFinished,
+		BuildSource:   model.Dockerfile,
+	}).Error; err != nil {
+		t.Fatalf("create existing kaniko: %v", err)
+	}
+
+	reg := &stubImageRegistry{}
+	pkr := &stubImagePacker{}
+	mgr := &ImagePackMgr{
+		imageRegistry: reg,
+		imagePacker:   pkr,
+	}
+
+	// Dockerfile build conflict
+	rec1 := httptest.NewRecorder()
+	ctx1, _ := gin.CreateTestContext(rec1)
+	ctx1.Request = httptest.NewRequest(http.MethodPost, "/v1/images/dockerfile", http.NoBody)
+	util.SetJWTContext(ctx1, util.JWTMessage{
+		UserID:            1,
+		Username:          "alice",
+		RoleAccount:       model.RoleUser,
+		RolePlatform:      model.RoleUser,
+		AccountAccessMode: model.AccessModeRW,
+		PublicAccessMode:  model.AccessModeRO,
+	})
+	mgr.buildFromDockerfile(ctx1, &DockerfileBuildData{
+		BaseImage:   "registry.example/base/ubuntu:22.04",
+		Description: "dup dockerfile",
+		Dockerfile:  "FROM registry.example/base/ubuntu:22.04",
+		ImageName:   "myimg",
+		ImageTag:    "v1",
+		UserName:    "alice",
+		UserID:      1,
+		BuildSource: model.Dockerfile,
+		Archs:       []string{"linux/amd64"},
+	})
+	if rec1.Code != http.StatusConflict {
+		t.Fatalf("dockerfile build status = %d, want %d, body=%s", rec1.Code, http.StatusConflict, rec1.Body.String())
+	}
+	var resp1 resputil.Response[any]
+	if err := json.Unmarshal(rec1.Body.Bytes(), &resp1); err != nil {
+		t.Fatalf("unmarshal dockerfile response: %v", err)
+	}
+	if resp1.Code != bizerr.Conflict.ResourceAlreadyExists {
+		t.Fatalf("dockerfile error code = %d, want %d", resp1.Code, bizerr.Conflict.ResourceAlreadyExists)
+	}
+
+	// Envd build conflict
+	rec2 := httptest.NewRecorder()
+	ctx2, _ := gin.CreateTestContext(rec2)
+	ctx2.Request = httptest.NewRequest(http.MethodPost, "/v1/images/envd", http.NoBody)
+	mgr.buildFromEnvd(ctx2, &EnvdBuildData{
+		Description: "dup envd",
+		Envd:        "def build(): pass",
+		ImageName:   "myimg",
+		ImageTag:    "v1",
+		UserName:    "alice",
+		UserID:      1,
+		BuildSource: model.EnvdRaw,
+		Archs:       []string{"linux/amd64"},
+	})
+	if rec2.Code != http.StatusConflict {
+		t.Fatalf("envd build status = %d, want %d, body=%s", rec2.Code, http.StatusConflict, rec2.Body.String())
+	}
+	if reg.checkOrCreateCalled != 0 || pkr.dockerfileCalls != 0 || pkr.envdCalls != 0 {
+		t.Fatalf("expected no registry or packer calls on conflict, got registry=%d dockerfile=%d envd=%d",
+			reg.checkOrCreateCalled, pkr.dockerfileCalls, pkr.envdCalls)
+	}
+}
+
+func postUploadImageForTest(
+	t *testing.T,
+	mgr *ImagePackMgr,
+	userID uint,
+	username string,
+	req *UploadImageRequest,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("marshal upload request: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/image", bytes.NewReader(body))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	util.SetJWTContext(ctx, util.JWTMessage{
+		UserID:            userID,
+		Username:          username,
+		RoleAccount:       model.RoleUser,
+		RolePlatform:      model.RoleUser,
+		AccountAccessMode: model.AccessModeRW,
+		PublicAccessMode:  model.AccessModeRO,
+	})
+	mgr.UserUploadImage(ctx)
+	return rec
+}
+
+func seedUploadTestUsers(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	users := []model.User{
+		{Model: gorm.Model{ID: 1}, Name: "alice", Nickname: "Alice", Role: model.RoleUser, Status: model.StatusActive, Space: "/tmp/alice"},
+		{Model: gorm.Model{ID: 2}, Name: "bob", Nickname: "Bob", Role: model.RoleUser, Status: model.StatusActive, Space: "/tmp/bob"},
+	}
+	for i := range users {
+		if err := db.Create(&users[i]).Error; err != nil {
+			t.Fatalf("create user %s: %v", users[i].Name, err)
+		}
+	}
+}
+
+func TestUserUploadImageOverwriteAndTenantIsolation(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	gin.SetMode(gin.TestMode)
+	seedUploadTestUsers(t, db)
+
+	mgr := &ImagePackMgr{}
+	const sharedUploadLink = "docker.io/pytorch/pytorch:2.4.0"
+
+	// 1. Alice uploads image for the first time.
+	rec := postUploadImageForTest(t, mgr, 1, "alice", &UploadImageRequest{
+		ImageLink:   sharedUploadLink,
+		TaskType:    model.JobTypeCustom,
+		Description: "first description",
+		Tags:        []string{"PyTorch"},
+		Archs:       []string{"linux/amd64"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first upload status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var firstImage model.Image
+	if err := db.Where("user_id = ? AND image_link = ?", 1, sharedUploadLink).First(&firstImage).Error; err != nil {
+		t.Fatalf("query first uploaded image: %v", err)
+	}
+
+	// 2. Alice re-uploads same ImageLink -> overwrites metadata in place.
+	rec = postUploadImageForTest(t, mgr, 1, "alice", &UploadImageRequest{
+		ImageLink:   sharedUploadLink,
+		TaskType:    model.JobTypeJupyter,
+		Description: "updated description",
+		Tags:        []string{"PyTorch", "Jupyter"},
+		Archs:       []string{"linux/amd64", "linux/arm64"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second upload status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var aliceImages []model.Image
+	if err := db.Where("user_id = ? AND image_link = ?", 1, sharedUploadLink).Find(&aliceImages).Error; err != nil {
+		t.Fatalf("query alice uploaded images: %v", err)
+	}
+	if len(aliceImages) != 1 || aliceImages[0].ID != firstImage.ID {
+		t.Fatalf("expected 1 in-place image row with ID %d, got %+v", firstImage.ID, aliceImages)
+	}
+	if aliceImages[0].Description == nil || *aliceImages[0].Description != "updated description" ||
+		aliceImages[0].TaskType != model.JobTypeJupyter {
+		t.Fatalf("expected updated metadata, got desc=%v taskType=%s", aliceImages[0].Description, aliceImages[0].TaskType)
+	}
+
+	// 3. Bob uploading the same public link creates Bob's own record.
+	rec = postUploadImageForTest(t, mgr, 2, "bob", &UploadImageRequest{
+		ImageLink:   sharedUploadLink,
+		TaskType:    model.JobTypeCustom,
+		Description: "bob image",
+		Tags:        []string{"PyTorch"},
+		Archs:       []string{"linux/amd64"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bob upload status = %d, want 200", rec.Code)
+	}
+	var totalCount int64
+	if err := db.Model(&model.Image{}).Where("image_link = ?", sharedUploadLink).Count(&totalCount).Error; err != nil {
+		t.Fatalf("count shared link images: %v", err)
+	}
+	if totalCount != 2 {
+		t.Fatalf("expected 2 total records (alice + bob), got %d", totalCount)
+	}
+}
+
+func TestUserUploadImageRejectsBuiltImageConflict(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	gin.SetMode(gin.TestMode)
+	seedUploadTestUsers(t, db)
+
+	mgr := &ImagePackMgr{}
+	builtPackName := "alice-abc12"
+	const builtLink = "registry.example/user-alice/custom:v1"
+	if err := db.Create(&model.Image{
+		UserID:        1,
+		ImageLink:     builtLink,
+		ImagePackName: &builtPackName,
+		TaskType:      model.JobTypeCustom,
+		ImageSource:   model.ImageCreateType,
+		Tags:          datatypes.NewJSONType([]string{"CUDA"}),
+		Archs:         datatypes.NewJSONType([]string{"linux/amd64"}),
+	}).Error; err != nil {
+		t.Fatalf("create built image: %v", err)
+	}
+
+	rec := postUploadImageForTest(t, mgr, 1, "alice", &UploadImageRequest{
+		ImageLink:   builtLink,
+		TaskType:    model.JobTypeCustom,
+		Description: "attempt overwrite built image",
+		Tags:        []string{"CUDA"},
+		Archs:       []string{"linux/amd64"},
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("upload conflicting with built image status = %d, want %d, body=%s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var conflictResp resputil.Response[any]
+	if err := json.Unmarshal(rec.Body.Bytes(), &conflictResp); err != nil {
+		t.Fatalf("unmarshal conflict response: %v", err)
+	}
+	if conflictResp.Code != bizerr.Conflict.ResourceAlreadyExists {
+		t.Fatalf("conflict error code = %d, want %d", conflictResp.Code, bizerr.Conflict.ResourceAlreadyExists)
+	}
+}
+
+func TestDeleteKanikoSkipsHarborUntilLastFinishedReference(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	gin.SetMode(gin.TestMode)
+
+	const sharedLink = "registry.example/user-alice/legacy-dup:v1"
+	pack1 := "alice-dup-1"
+	pack2 := "alice-dup-2"
+
+	k1 := model.Kaniko{
+		UserID:        1,
+		ImagePackName: pack1,
+		ImageLink:     sharedLink,
+		NameSpace:     UserNameSpace,
+		Status:        model.BuildJobFinished,
+		BuildSource:   model.Dockerfile,
+	}
+	k2 := model.Kaniko{
+		UserID:        1,
+		ImagePackName: pack2,
+		ImageLink:     sharedLink,
+		NameSpace:     UserNameSpace,
+		Status:        model.BuildJobFinished,
+		BuildSource:   model.Dockerfile,
+	}
+	if err := db.Create(&k1).Error; err != nil {
+		t.Fatalf("create k1: %v", err)
+	}
+	if err := db.Create(&k2).Error; err != nil {
+		t.Fatalf("create k2: %v", err)
+	}
+	for _, packName := range []string{pack1, pack2} {
+		name := packName
+		if err := db.Create(&model.Image{
+			UserID:        1,
+			ImageLink:     sharedLink,
+			ImagePackName: &name,
+			TaskType:      model.JobTypeCustom,
+			ImageSource:   model.ImageCreateType,
+		}).Error; err != nil {
+			t.Fatalf("create image %s: %v", packName, err)
+		}
+	}
+
+	reg := &stubImageRegistry{}
+	mgr := &ImagePackMgr{imageRegistry: reg}
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/remove", http.NoBody)
+
+	// Deleting the first duplicate must NOT delete the Harbor artifact.
+	ok, errMsg := mgr.deleteKaniko(ctx, &k1)
+	if !ok || errMsg != "" {
+		t.Fatalf("delete k1 failed: ok=%v errMsg=%q", ok, errMsg)
+	}
+	if len(reg.deletedLinks) != 0 {
+		t.Fatalf("expected Harbor deletion to be skipped while k2 exists, got deletedLinks=%v", reg.deletedLinks)
+	}
+
+	// Deleting the last remaining finished build MUST delete the Harbor artifact once.
+	ok, errMsg = mgr.deleteKaniko(ctx, &k2)
+	if !ok || errMsg != "" {
+		t.Fatalf("delete k2 failed: ok=%v errMsg=%q", ok, errMsg)
+	}
+	if len(reg.deletedLinks) != 1 || reg.deletedLinks[0] != sharedLink {
+		t.Fatalf("expected Harbor deletion once for %q, got deletedLinks=%v", sharedLink, reg.deletedLinks)
+	}
+}

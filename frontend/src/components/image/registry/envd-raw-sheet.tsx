@@ -35,6 +35,7 @@ import LoadableButton from '@/components/button/loadable-button'
 import { FormExportButton, FormImportButton } from '@/components/form/form-config-actions'
 import FormLabelMust from '@/components/form/form-label-must'
 import { MetadataFormEnvdRaw } from '@/components/form/types'
+import { handleImageBuildSubmitError } from '@/components/image/image-conflict-error'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -153,6 +154,9 @@ def build():
       await invalidateImageBuildLists(queryClient)
       closeSheet()
       toast.success(`镜像开始制作，请在下方列表中查看制作状态`)
+    },
+    onError: (error) => {
+      handleImageBuildSubmitError(error, form, 'imageTag')
     },
   })
 
