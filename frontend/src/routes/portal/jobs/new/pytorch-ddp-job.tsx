@@ -539,7 +539,11 @@ function RouteComponent() {
                     vgpuEnabled: 'ps.resource.vgpu.enabled',
                     vgpuModels: 'ps.resource.vgpu.models',
                   }}
-                />
+                >
+                  <p className="text-muted-foreground text-sm">
+                    {t(jobFormGuidance.cpu.usageGuide)}
+                  </p>
+                </ResourceFormFields>
                 <ImageFormField form={form} name="ps.image" />
                 <FormField
                   control={form.control}
