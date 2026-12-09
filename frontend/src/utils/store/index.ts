@@ -49,6 +49,7 @@ export type BreadCrumbItem = {
 }
 
 export const atomBreadcrumb = atom([] as BreadCrumbItem[])
+export const atomRouteCrumb = atom<{ pathname: string; label: string }>()
 
 export const atomFixedLayout = atom(false)
 

@@ -23,7 +23,15 @@ import { Button } from '@/components/ui/button'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
 
 import { UserDataset, apiListUsersNotInDataset } from '@/services/api/dataset'
-import { invalidateDatasetLists } from '@/services/query/pagination-cache'
+import {
+  accountListQueryOptions,
+  assertAccountListScope,
+} from '@/services/query/account-list-scope'
+import {
+  datasetShareKey,
+  invalidateDatasetLists,
+  invalidateDatasetSharing,
+} from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
 import SelectBox from '../custom/select-box'
@@ -31,12 +39,16 @@ import SelectBox from '../custom/select-box'
 interface UserSelectProps {
   datasetId: number
   datasetType: string
+  scope: string
+  isCurrentScope: () => boolean
   apiShareDatasetwithUser: (userDataset: UserDataset) => Promise<IResponse<string>>
 }
 
 export default function ShareWithUsers({
   datasetId,
   datasetType,
+  scope,
+  isCurrentScope,
   apiShareDatasetwithUser,
 }: UserSelectProps) {
   const { t } = useTranslation()
@@ -44,8 +56,11 @@ export default function ShareWithUsers({
   const [users, setUsers] = useState<string[]>([])
 
   const { data: userList } = useQuery({
-    queryKey: ['dataset', 'userOutList', { datasetId }],
-    queryFn: () => apiListUsersNotInDataset(datasetId),
+    ...accountListQueryOptions(
+      [...datasetShareKey(datasetId, 'user'), 'candidates', scope],
+      isCurrentScope,
+      (signal) => apiListUsersNotInDataset(datasetId, signal)
+    ),
     select: (res) => {
       return res.data.map((user) => {
         return {
@@ -58,17 +73,18 @@ export default function ShareWithUsers({
   })
 
   const { mutate: shareWithUser } = useMutation({
-    mutationFn: (datasetId: number) =>
-      apiShareDatasetwithUser({
+    mutationFn: (datasetId: number) => {
+      assertAccountListScope(isCurrentScope)
+      return apiShareDatasetwithUser({
         datasetID: datasetId,
         userIDs: users.map((user) => parseInt(user)),
-      }),
+      })
+    },
     onSuccess: () => {
-      toast.success(t('shareDatasetToUserDialog.toastSuccess'))
+      if (isCurrentScope()) toast.success(t('shareDatasetToUserDialog.toastSuccess'))
       void Promise.all([
         invalidateDatasetLists(queryClient, datasetType),
-        queryClient.invalidateQueries({ queryKey: ['data', 'userdataset', datasetId] }),
-        queryClient.invalidateQueries({ queryKey: ['dataset', 'userOutList', { datasetId }] }),
+        invalidateDatasetSharing(queryClient, datasetId, 'user'),
       ])
     },
   })
