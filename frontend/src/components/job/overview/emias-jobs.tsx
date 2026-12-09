@@ -55,8 +55,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { apiJobBillingList } from '@/services/api/billing'
-import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
   JobType,
@@ -64,6 +62,7 @@ import {
   apiJobDelete,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 
 import { isBillingVisibleForUser } from '@/utils/billing-visibility'
 import { logger } from '@/utils/loglevel'
@@ -160,8 +159,7 @@ const ColocateOverview = () => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
   })
   const billingVisible = isBillingVisibleForUser(billingStatus)
 
@@ -174,49 +172,11 @@ const ColocateOverview = () => {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)) as unknown as ColocateJobInfo[],
     refetchInterval: REFETCH_INTERVAL,
   })
-  const billingQuery = useQuery({
-    queryKey: ['job', 'billing'],
-    queryFn: apiJobBillingList,
-    select: (res) =>
-      res.data.reduce<Record<string, number>>((acc, item) => {
-        acc[item.jobName] = item.billedPointsTotal
-        return acc
-      }, {}),
-    refetchInterval: REFETCH_INTERVAL,
-    enabled: billingVisible,
-  })
-  const mergedBatchQuery = useMemo(
-    () =>
-      ({
-        data: (batchQuery.data ?? []).map((job) => ({
-          ...job,
-          billedPointsTotal: billingQuery.data?.[job.jobName] ?? 0,
-        })),
-        isLoading: batchQuery.isLoading || (billingVisible && billingQuery.isLoading),
-        dataUpdatedAt: Math.max(
-          batchQuery.dataUpdatedAt,
-          billingVisible ? billingQuery.dataUpdatedAt : 0
-        ),
-        refetch: batchQuery.refetch,
-      }) as typeof batchQuery,
-    [
-      batchQuery.data,
-      batchQuery.dataUpdatedAt,
-      batchQuery.isLoading,
-      batchQuery.refetch,
-      billingVisible,
-      billingQuery.data,
-      billingQuery.dataUpdatedAt,
-      billingQuery.isLoading,
-    ]
-  )
-
   const refetchTaskList = async () => {
     try {
       // 并行发送所有异步请求
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job'] }),
-        queryClient.invalidateQueries({ queryKey: ['job', 'billing'] }),
         queryClient.invalidateQueries({ queryKey: ['aitask', 'quota'] }),
         queryClient.invalidateQueries({ queryKey: ['aitask', 'stats'] }),
         queryClient.invalidateQueries({ queryKey: ['context', 'job-resource-summary'] }),
@@ -341,7 +301,7 @@ const ColocateOverview = () => {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal} />,
             } as ColumnDef<ColocateJobInfo>,
           ]
         : []),
@@ -436,7 +396,7 @@ const ColocateOverview = () => {
           description: t('jobs.customJobs.description'),
         }}
         storageKey="portal_aijob_batch"
-        query={mergedBatchQuery}
+        query={batchQuery}
         columns={batchColumns}
         toolbarConfig={getToolbarConfig(t)}
         multipleHandlers={[
