@@ -27,6 +27,7 @@ import (
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	CreateKanikoRequest	true	"创建ImagePack CRD & Kaniko entity"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/images/kaniko [POST]
 func (mgr *ImagePackMgr) UserCreateByPipApt(c *gin.Context) {
 	req := &CreateKanikoRequest{}
@@ -69,6 +70,7 @@ func (mgr *ImagePackMgr) UserCreateByPipApt(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	CreateByDockerfileRequest	true	"创建ImagePack CRD"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/images/dockerfile [POST]
 func (mgr *ImagePackMgr) UserCreateByDockerfile(c *gin.Context) {
 	req := &CreateByDockerfileRequest{}
@@ -148,6 +150,7 @@ func extractBaseImageFromDockerfile(dockerfile string) (string, error) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	CreateByEnvdRequest	true	"创建ImagePack CRD"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/images/envd [POST]
 func (mgr *ImagePackMgr) UserCreateByEnvd(c *gin.Context) {
 	req := &CreateByEnvdRequest{}
@@ -190,6 +193,7 @@ func (mgr *ImagePackMgr) UserCreateByEnvd(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	CreateKanikoRequest	true	"创建ImagePack"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/admin/images/kaniko [POST]
 func (mgr *ImagePackMgr) AdminCreate(c *gin.Context) {
 	req := &CreateKanikoRequest{}
@@ -248,15 +252,19 @@ USER root
 }
 
 func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBuildData) {
-	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
-		resputil.Error(c, "create harbor project failed", resputil.NotSpecified)
-		return
-	}
 	token := util.GetToken(c)
 	imagepackName := fmt.Sprintf("%s-%s", data.UserName, uuid.New().String()[:5])
 	imageLink, err := utils.GenerateNewImageLinkForDockerfileBuild(data.BaseImage, data.UserName, data.ImageName, data.ImageTag)
 	if err != nil {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		return
+	}
+	if err := mgr.checkImageLinkConflict(c, imageLink); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
+		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."))
 		return
 	}
 
@@ -291,14 +299,18 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 }
 
 func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
-	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
-		resputil.Error(c, "create harbor project failed", resputil.NotSpecified)
-		return
-	}
 	imagepackName := fmt.Sprintf("%s-%s", data.UserName, uuid.New().String()[:5])
 	imageLink, err := utils.GenerateNewImageLinkForEnvdBuild(data.UserName, data.Python, data.Base, data.ImageName, data.ImageTag)
 	if err != nil {
 		resputil.Error(c, "generate new image link failed", resputil.NotSpecified)
+		return
+	}
+	if err := mgr.checkImageLinkConflict(c, imageLink); err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
+		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."))
 		return
 	}
 
@@ -317,6 +329,10 @@ func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
 	}
 
 	if err := mgr.imagePacker.CreateFromEnvd(c, envdData); err != nil {
+		if _, ok := bizerr.FromError(err); ok {
+			resputil.HandleError(c, err)
+			return
+		}
 		klog.Errorf("create imagepack failed, err:%+v", err)
 		resputil.Error(c, "create imagepack failed", resputil.NotSpecified)
 		return
