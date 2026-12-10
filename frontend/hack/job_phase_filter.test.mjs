@@ -282,9 +282,17 @@ test('Overview status pie uses the backend display-phase counts', () => {
   }
   const before = structuredClone(response)
   const phases = toolbar.getJobOverviewPhases(response)
+  const waiting = toolbar.overviewWaitingPhases.reduce(
+    (total, phase) => total + (counts.get(phase) ?? 0),
+    0
+  )
   assert.equal(phases.find(({ id }) => id === 'Running').value, counts.get('Running'))
-  assert.equal(phases.find(({ id }) => id === 'Pending').value, counts.get('Pending'))
-  assert.ok(!phases.some(({ id }) => ['Prequeue', 'Deleted', 'Freed'].includes(id)))
+  assert.equal(phases.find(({ id }) => id === toolbar.overviewWaitingId).value, waiting)
+  assert.ok(
+    !phases.some(({ id }) =>
+      ['Prequeue', 'Deleted', 'Freed', ...toolbar.overviewWaitingPhases].includes(id)
+    )
+  )
   assert.equal(
     phases.reduce((total, { value }) => total + value, 0),
     fixtures.filter(({ phase }) => !['Deleted', 'Freed'].includes(phase)).length
@@ -305,42 +313,70 @@ test('Overview empty and refreshed responses replace the previous summary', () =
   assert.deepEqual(toolbar.getJobOverviewPhases(undefined), [])
 })
 
-test('Overview status chart and badges share phase values', () => {
+test('Overview folds phases that have not started into one waiting slice', () => {
   const response = {
     facets: {
-      phase: ['Init', 'Pending', 'Inqueue', 'Starting', 'Cancelled', 'FuturePhase'].map(
+      phase: ['Running', 'Init', 'Pending', 'Inqueue', 'Starting', 'Cancelled', 'FuturePhase'].map(
         (value) => ({
           value,
-          count: 1,
+          count: value === 'Running' ? 2 : 1,
         })
       ),
     },
   }
   const rows = toolbar.getJobOverviewPhases(response)
   assert.deepEqual(
-    rows.map(({ phase }) => phase),
-    [api.JobPhase.Init, 'Pending', 'Inqueue', 'Starting', 'Cancelled', 'FuturePhase']
+    rows.map(({ id, value, phases }) => [id, value, phases]),
+    [
+      [toolbar.overviewWaitingId, 4, ['Init', 'Pending', 'Inqueue', 'Starting']],
+      ['Running', 2, ['Running']],
+      ['Cancelled', 1, []],
+      ['FuturePhase', 1, []],
+    ]
   )
   assert.deepEqual(
-    rows.filter(({ filterable }) => filterable).map(({ id }) => id),
-    ['Init', 'Pending', 'Inqueue', 'Starting']
+    rows.map(({ label }) => label),
+    [
+      i18next.t('jobs.statuses.waiting.label'),
+      ...['Running', 'Cancelled', 'FuturePhase'].map(
+        (phase) => badge.getJobPhaseLabel(phase).label
+      ),
+    ]
   )
 })
 
-test('Overview uses current counts, time-scoped charts, and the extended cluster job list', () => {
+test('job statistics switch between cluster and account endpoints', () => {
+  const params = { page: 1, page_size: 1, filters: {} }
+  api.apiJobAllFacets(params)
+  api.apiJobAllFacets(params, undefined, 'account')
+  api.apiJobActiveCounts()
+  api.apiJobActiveCounts(undefined, 'account')
+  assert.deepEqual(
+    requests.slice(-4).map(({ url }) => url),
+    [
+      'vcjobs/all/facets',
+      'vcjobs/account/facets',
+      'vcjobs/all/active-counts',
+      'vcjobs/account/active-counts',
+    ]
+  )
+})
+
+test('Overview cards and charts share one scoped summary request', () => {
   const source = readFileSync(path.join(root, 'src/routes/portal/overview/index.tsx'), 'utf8')
   assert.match(source, /getJobOverviewPhases\(jobSummaryFacetsQuery\.data\)/)
   assert.doesNotMatch(source, /facets\.status/)
-  assert.match(source, /apiJobActiveCounts\(signal\)/)
-  assert.match(source, /activeJobCounts\?\.running/)
-  assert.match(source, /activeJobCounts\.waiting/)
-  assert.match(source, /activeJobCounts\?\.activeUsers/)
-  assert.match(source, /rows=\{jobStatus\}/)
+  assert.match(source, /apiJobActiveCounts\(signal, scope\)/)
+  assert.match(source, /statusCount\(JobPhase\.Running\)/)
+  assert.match(source, /statusCount\(overviewWaitingId\)/)
+  assert.match(source, /activeJobCountsQuery\.data\?\.activeUsers/)
+  assert.match(source, /: jobStatus\}/)
   assert.match(source, /facets\.submitter/)
   assert.match(source, /summary: \['submissions'\]/)
-  assert.match(source, /include_running: \['true'\]/)
+  assert.doesNotMatch(source, /include_running/)
+  assert.equal(source.match(/include_active: \['true'\]/g)?.length, 2)
   assert.match(source, /apiJobAllList\(tableParams, signal\)/)
   assert.match(source, /apiJobAllFacets\(tableParams, signal\)/)
   assert.match(source, /buildFacetQueryKey\('overview-job-summary', overviewSummaryParams\)/)
-  assert.match(source, /apiJobAllFacets\(overviewSummaryParams, signal\)/)
+  assert.match(source, /apiJobAllFacets\(overviewSummaryParams, signal, scope\)/)
 })

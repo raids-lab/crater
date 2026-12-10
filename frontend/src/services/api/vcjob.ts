@@ -156,8 +156,16 @@ export const apiJobAllList = (params: RemoteTableParams, signal?: AbortSignal) =
     signal,
   })
 
-export const apiJobAllFacets = (params: RemoteTableParams, signal?: AbortSignal) =>
-  apiV1Get<IResponse<IFacetResponse>>(`${JOB_URL}/all/facets`, {
+export type JobStatsScope = 'cluster' | 'account'
+
+const jobStatsPath = (scope: JobStatsScope) => (scope === 'account' ? 'account' : 'all')
+
+export const apiJobAllFacets = (
+  params: RemoteTableParams,
+  signal?: AbortSignal,
+  scope: JobStatsScope = 'cluster'
+) =>
+  apiV1Get<IResponse<IFacetResponse>>(`${JOB_URL}/${jobStatsPath(scope)}/facets`, {
     searchParams: buildFacetSearchParams(toJobProtocol(params)),
     signal,
   })
@@ -168,8 +176,8 @@ interface ActiveJobCounts {
   activeUsers: number
 }
 
-export const apiJobActiveCounts = (signal?: AbortSignal) =>
-  apiV1Get<IResponse<ActiveJobCounts>>('vcjobs/all/active-counts', { signal })
+export const apiJobActiveCounts = (signal?: AbortSignal, scope: JobStatsScope = 'cluster') =>
+  apiV1Get<IResponse<ActiveJobCounts>>(`vcjobs/${jobStatsPath(scope)}/active-counts`, { signal })
 
 export enum JobPhase {
   Prequeue = 'Prequeue',
