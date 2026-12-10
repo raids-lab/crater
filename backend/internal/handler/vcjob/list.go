@@ -41,19 +41,24 @@ func selfJobScope(c *gin.Context) jobListScope {
 	return jobListScope{UserID: &token.UserID, AccountID: &token.AccountID}
 }
 
+func accountJobScope(c *gin.Context) jobListScope {
+	token := util.GetToken(c)
+	return jobListScope{AccountID: &token.AccountID}
+}
+
 type jobListQuery struct {
-	Page           int      `form:"page,default=1" binding:"min=1"`
-	PageSize       int      `form:"page_size,default=10" binding:"min=1,max=200"`
-	Sort           string   `form:"sort"`
-	Search         string   `form:"search"`
-	Days           *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
-	IncludeRunning bool     `form:"include_running"`
-	Summary        string   `form:"summary" binding:"omitempty,oneof=submissions"`
-	JobTypes       []string `form:"job_type" binding:"max=20,dive,required"`
-	Statuses       []string `form:"status" binding:"max=20,dive,required"`
-	Phases         []string `form:"phase" binding:"max=20,dive,required"`
-	Node           *string  `form:"node"`
-	sorts          []jobSort
+	Page          int      `form:"page,default=1" binding:"min=1"`
+	PageSize      int      `form:"page_size,default=10" binding:"min=1,max=200"`
+	Sort          string   `form:"sort"`
+	Search        string   `form:"search"`
+	Days          *int     `form:"days" binding:"omitempty,eq=-1|gt=0"`
+	IncludeActive bool     `form:"include_active"`
+	Summary       string   `form:"summary" binding:"omitempty,oneof=submissions"`
+	JobTypes      []string `form:"job_type" binding:"max=20,dive,required"`
+	Statuses      []string `form:"status" binding:"max=20,dive,required"`
+	Phases        []string `form:"phase" binding:"max=20,dive,required"`
+	Node          *string  `form:"node"`
+	sorts         []jobSort
 }
 
 type jobSort struct {
@@ -205,8 +210,8 @@ func applyJobFilters(
 	q := vcjobservice.ListableJobs(ctx, query.Q, scope.AccountID, scope.UserID)
 	if days := request.days(defaultDays); days != -1 {
 		withinRange := j.CreationTimestamp.Gte(time.Now().AddDate(0, 0, -days))
-		if request.IncludeRunning {
-			withinRange = field.Or(withinRange, j.Status.Eq("Running"))
+		if request.IncludeActive {
+			withinRange = field.Or(withinRange, j.Status.In(activeJobStatuses()...))
 		}
 		q = q.Where(withinRange)
 	}

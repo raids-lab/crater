@@ -105,21 +105,29 @@ type ActiveJobCounts struct {
 	ActiveUsers int64 `json:"activeUsers"`
 }
 
-func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {
-	request := jobListQuery{
-		Statuses: append(vcjobservice.PendingJobStatuses(), string(batch.Running)),
-	}
-	var phases []struct {
-		Value      string
-		Count      int64
-		Submitters int64
-	}
-	err := jobPhaseCountQuery(ctx, jobListScope{}, &request, -1, query.Job.UserID.Distinct().Count().As("submitters")).
+// Running and waiting jobs are current state, so overview counts and include_active both ignore submission time.
+func activeJobStatuses() []string {
+	return append(vcjobservice.PendingJobStatuses(), string(batch.Running))
+}
+
+type activeJobPhaseCount struct {
+	Value      string
+	Count      int64
+	Submitters int64
+}
+
+func countActiveJobs(ctx context.Context, scope jobListScope) (ActiveJobCounts, error) {
+	request := jobListQuery{Statuses: activeJobStatuses()}
+	var phases []activeJobPhaseCount
+	err := jobPhaseCountQuery(ctx, scope, &request, -1, query.Job.UserID.Distinct().Count().As("submitters")).
 		Scan(&phases)
 	if err != nil {
 		return ActiveJobCounts{}, err
 	}
+	return summarizeActiveJobs(phases), nil
+}
 
+func summarizeActiveJobs(phases []activeJobPhaseCount) ActiveJobCounts {
 	var counts ActiveJobCounts
 	for _, phase := range phases {
 		switch phase.Value {
@@ -130,5 +138,5 @@ func countActiveJobs(ctx context.Context) (ActiveJobCounts, error) {
 			counts.Waiting += phase.Count
 		}
 	}
-	return counts, nil
+	return counts
 }

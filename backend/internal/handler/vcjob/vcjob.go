@@ -88,6 +88,9 @@ func (mgr *VolcanojobMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("all", mgr.GetAllJobsInDays)
 	g.GET("all/facets", mgr.GetAllJobFacets)
 	g.GET("all/active-counts", mgr.GetActiveJobCounts)
+	g.GET("account", mgr.GetAccountJobsInDays)
+	g.GET("account/facets", mgr.GetAccountJobFacets)
+	g.GET("account/active-counts", mgr.GetAccountActiveJobCounts)
 	g.GET("user/:username", mgr.GetUserJobsInDays)
 	g.GET("user/:username/facets", mgr.GetUserJobFacets)
 	g.GET("billing", mgr.GetSelfJobBilling)
@@ -602,7 +605,7 @@ func (mgr *VolcanojobMgr) GetSelfJobs(c *gin.Context) {
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			days	query	int	false	"Number of days to look back, -1 for all"	default(7)
-//	@Param			include_running	query	bool	false	"Include jobs still running from before the time range"
+//	@Param			include_active	query	bool	false	"Also include running and waiting jobs submitted before the time range"
 //	@Param			page		query	int	false	"Page number"
 //	@Param			page_size	query	int	false	"Page size, 1-200"
 //	@Param			sort		query	string	false	"Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last"
@@ -619,6 +622,34 @@ func (mgr *VolcanojobMgr) GetSelfJobs(c *gin.Context) {
 //nolint:lll // Swag requires full parameter enum annotations on one line.
 func (mgr *VolcanojobMgr) GetAllJobsInDays(c *gin.Context) {
 	mgr.listJobs(c, allJobsDefaultDays, jobListScope{})
+}
+
+// GetAccountJobsInDays godoc
+//
+//	@Summary		Get jobs in the active account
+//	@Description	List jobs submitted within the requested time range in the active account.
+//	@Tags			VolcanoJob
+//	@Accept			json
+//	@Produce		json
+//	@Security		Bearer
+//	@Param			days	query	int	false	"Number of days to look back, -1 for all"	default(7)
+//	@Param			include_active	query	bool	false	"Also include running and waiting jobs submitted before the time range"
+//	@Param			page		query	int	false	"Page number"
+//	@Param			page_size	query	int	false	"Page size, 1-200"
+//	@Param			sort		query	string	false	"Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last"
+//	@Param			search		query	string	false	"Search jobs"
+//	@Param			job_type	query	[]string	false	"Job types" collectionFormat(multi)
+//	@Param			status		query	[]string	false	"Job statuses" collectionFormat(multi)
+//	@Param		phase	query	[]string	false	"UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue" Enums(Init,Pending,Inqueue,Starting,Running,Restarting,Completing,Completed,Aborting,Aborted,Terminating,Terminated,Failed,Deleted,Freed) collectionFormat(multi)
+//	@Param			node		query	string	false	"Node name"
+//	@Success		200		{object}	resputil.Response[resputil.Page[JobResp]]	"account Volcano Job List"
+//	@Failure		400		{object}	resputil.Response[any]	"Request parameter error"
+//	@Failure		500		{object}	resputil.Response[any]	"Other errors"
+//	@Router			/v1/vcjobs/account [get]
+//
+//nolint:lll // Swag requires full parameter enum annotations on one line.
+func (mgr *VolcanojobMgr) GetAccountJobsInDays(c *gin.Context) {
+	mgr.listJobs(c, allJobsDefaultDays, accountJobScope(c))
 }
 
 func (mgr *VolcanojobMgr) listJobs(c *gin.Context, defaultDays int, scope jobListScope) {
@@ -669,7 +700,7 @@ func (mgr *VolcanojobMgr) GetSelfJobFacets(c *gin.Context) {
 //	@Produce	json
 //	@Security	Bearer
 //	@Param		days	query	int	false	"Number of days to look back, -1 for all"
-//	@Param		include_running	query	bool	false	"Include jobs still running from before the time range"
+//	@Param		include_active	query	bool	false	"Also include running and waiting jobs submitted before the time range"
 //	@Param		summary	query	string	false	"Return submitter counts across all statuses in place of running-only owner and GPU counts" Enums(submissions)
 //	@Param		search	query	string	false	"Search jobs"
 //	@Param		job_type	query	[]string	false	"Job types" collectionFormat(multi)
@@ -684,6 +715,29 @@ func (mgr *VolcanojobMgr) GetAllJobFacets(c *gin.Context) {
 	mgr.listJobFacets(c, allJobsDefaultDays, jobListScope{}, true)
 }
 
+// GetAccountJobFacets godoc
+//
+//	@Summary	Get job facets in the active account
+//	@Description	Each facet ignores its own filter. Other filters, including the other status dimension, and scopes apply.
+//	@Tags		VolcanoJob
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		days	query	int	false	"Number of days to look back, -1 for all"
+//	@Param		include_active	query	bool	false	"Also include running and waiting jobs submitted before the time range"
+//	@Param		summary	query	string	false	"Return submitter counts across all statuses in place of running-only owner and GPU counts" Enums(submissions)
+//	@Param		search	query	string	false	"Search jobs"
+//	@Param		job_type	query	[]string	false	"Job types" collectionFormat(multi)
+//	@Param		status	query	[]string	false	"Job statuses" collectionFormat(multi)
+//	@Param		phase	query	[]string	false	"UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue" Enums(Init,Pending,Inqueue,Starting,Running,Restarting,Completing,Completed,Aborting,Aborted,Terminating,Terminated,Failed,Deleted,Freed) collectionFormat(multi)
+//	@Param		node	query	string	false	"Node name"
+//	@Success	200	{object}	resputil.Response[resputil.FacetResponse]
+//	@Router		/v1/vcjobs/account/facets [get]
+//
+//nolint:lll // Swag requires full parameter enum annotations on one line.
+func (mgr *VolcanojobMgr) GetAccountJobFacets(c *gin.Context) {
+	mgr.listJobFacets(c, allJobsDefaultDays, accountJobScope(c), true)
+}
+
 // GetActiveJobCounts godoc
 //
 //	@Summary	Count current running jobs, waiting jobs, and distinct submitters of running jobs
@@ -693,7 +747,23 @@ func (mgr *VolcanojobMgr) GetAllJobFacets(c *gin.Context) {
 //	@Success	200	{object}	resputil.Response[ActiveJobCounts]
 //	@Router		/v1/vcjobs/all/active-counts [get]
 func (mgr *VolcanojobMgr) GetActiveJobCounts(c *gin.Context) {
-	counts, err := countActiveJobs(c)
+	serveActiveJobCounts(c, jobListScope{})
+}
+
+// GetAccountActiveJobCounts godoc
+//
+//	@Summary	Count current running jobs, waiting jobs, and distinct submitters of running jobs in the active account
+//	@Tags		VolcanoJob
+//	@Produce	json
+//	@Security	Bearer
+//	@Success	200	{object}	resputil.Response[ActiveJobCounts]
+//	@Router		/v1/vcjobs/account/active-counts [get]
+func (mgr *VolcanojobMgr) GetAccountActiveJobCounts(c *gin.Context) {
+	serveActiveJobCounts(c, accountJobScope(c))
+}
+
+func serveActiveJobCounts(c *gin.Context, scope jobListScope) {
+	counts, err := countActiveJobs(c, scope)
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "count active jobs failed"))
 		return

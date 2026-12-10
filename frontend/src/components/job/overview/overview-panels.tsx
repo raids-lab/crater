@@ -1,7 +1,15 @@
 import type { PieCustomLayerProps, PieTooltipProps } from '@nivo/pie'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { ArrowRight, Clock, FlaskConical, Gpu, type LucideIcon, UsersRound } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronRight,
+  Clock,
+  FlaskConical,
+  Gpu,
+  type LucideIcon,
+  UsersRound,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -11,9 +19,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import AcceleratorBadge from '@/components/badge/accelerator-badge'
-import { getJobPhaseLabel, jobPhases } from '@/components/badge/job-phase-badge'
+import { jobPhases } from '@/components/badge/job-phase-badge'
 import NivoPie from '@/components/chart/nivo-pie'
 import PieCard from '@/components/chart/pie-card'
+import { overviewWaitingId } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import { SegmentedBar, hatchStyle } from '@/components/metrics/segmented-bar'
 import { StatList } from '@/components/metrics/stat-list'
@@ -21,7 +30,6 @@ import { StatList } from '@/components/metrics/stat-list'
 import type { INodeBriefInfo } from '@/services/api/cluster'
 import type { QueueJob } from '@/services/api/job-queue'
 import type { Resource } from '@/services/api/resource'
-import type { JobDisplayPhaseValue } from '@/services/api/vcjob'
 import { queryJobQueue } from '@/services/query/job-queue'
 
 import { convertKResourceToResource } from '@/utils/resource'
@@ -38,8 +46,8 @@ interface ActivityCount {
 }
 
 interface JobActivityCount extends ActivityCount {
-  filterable: boolean
-  onOpen: (phase: string) => void
+  phases: string[]
+  onOpen: (phases: string[]) => void
 }
 
 function JobKeyboardLayer({
@@ -51,7 +59,7 @@ function JobKeyboardLayer({
   return (
     <g transform={`translate(${centerX},${centerY})`}>
       {dataWithArc
-        .filter(({ data }) => data.filterable)
+        .filter(({ data }) => data.phases.length > 0)
         .map(({ id, data, arc, formattedValue }) => (
           <path
             key={id}
@@ -63,11 +71,11 @@ function JobKeyboardLayer({
             role="button"
             tabIndex={0}
             aria-label={`${data.label}: ${formattedValue}`}
-            onClick={() => data.onOpen(data.id)}
+            onClick={() => data.onOpen(data.phases)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
-                data.onOpen(data.id)
+                data.onOpen(data.phases)
               }
             }}
           />
@@ -92,6 +100,8 @@ interface AcceleratorTotals {
 
 interface AcceleratorAllocation extends AcceleratorTotals {
   name: string
+  clusterAllocatable: number
+  clusterUsed: number
 }
 
 interface PanelData {
@@ -102,18 +112,143 @@ interface PanelData {
 const extraPhaseColors: Record<string, string> = {
   Inqueue: 'var(--highlight-indigo)',
   Starting: 'var(--highlight-sky)',
+  [overviewWaitingId]: 'var(--highlight-purple)',
+}
+
+export interface OverviewMetricCardItem {
+  title: string
+  description?: string
+  badge?: string
+  value: ReactNode
+  meta?: string
+  valueClassName?: string
+  icon: LucideIcon
+  onPrimaryClick?: () => void
+  primaryAriaLabel?: string
+  footerLabel: string
+  footerValue: ReactNode
+  footerDetail?: string
+  onFooterClick?: () => void
+  footerAriaLabel?: string
+}
+
+export function OverviewMetricCards({ items }: { items: OverviewMetricCardItem[] }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
+      {items.map((item) => {
+        const Icon = item.icon
+        const label = (
+          <span
+            className={cn(
+              'text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm',
+              item.description && 'cursor-help'
+            )}
+            tabIndex={item.description && !item.onPrimaryClick ? 0 : undefined}
+          >
+            <Icon className="size-4 shrink-0" />
+            <span className="truncate">{item.title}</span>
+          </span>
+        )
+        const mainContent = (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              {item.description ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>{label}</TooltipTrigger>
+                  <TooltipContent className="max-w-72">{item.description}</TooltipContent>
+                </Tooltip>
+              ) : (
+                label
+              )}
+              {item.badge ? (
+                <span
+                  title={item.badge}
+                  className="bg-primary/10 text-primary max-w-28 shrink-0 truncate rounded-full px-2 py-0.5 text-[11px] font-medium"
+                >
+                  {item.badge}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span
+                className={cn(
+                  'text-2xl leading-none font-semibold tracking-tight tabular-nums @[250px]/card:text-3xl',
+                  item.valueClassName
+                )}
+              >
+                {item.value}
+              </span>
+              {item.meta || item.onPrimaryClick ? (
+                <span className="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
+                  {item.meta ? <span>{item.meta}</span> : null}
+                  {item.onPrimaryClick ? (
+                    <ChevronRight className="group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          </>
+        )
+        const footerContent = (
+          <>
+            <span className="truncate">{item.footerLabel}</span>
+            <span className="flex shrink-0 items-center gap-1 tabular-nums">
+              <strong className="text-foreground font-semibold">{item.footerValue}</strong>
+              {item.footerDetail ? <span>{item.footerDetail}</span> : null}
+              {item.onFooterClick ? (
+                <ChevronRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              ) : null}
+            </span>
+          </>
+        )
+
+        return (
+          <Card key={item.title} className="@container/card gap-0 overflow-hidden py-0 shadow-xs">
+            {item.onPrimaryClick ? (
+              <button
+                type="button"
+                onClick={item.onPrimaryClick}
+                aria-label={item.primaryAriaLabel}
+                className="group hover:bg-muted/30 focus-visible:ring-ring flex flex-1 flex-col gap-2.5 px-5 pt-4 pb-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+              >
+                {mainContent}
+              </button>
+            ) : (
+              <div className="flex flex-1 flex-col gap-2.5 px-5 pt-4 pb-3.5">{mainContent}</div>
+            )}
+            {item.onFooterClick ? (
+              <button
+                type="button"
+                onClick={item.onFooterClick}
+                aria-label={item.footerAriaLabel}
+                className="group bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-ring flex items-center justify-between gap-2 border-t px-5 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+              >
+                {footerContent}
+              </button>
+            ) : (
+              <div className="bg-muted/30 text-muted-foreground flex items-center justify-between gap-2 border-t px-5 py-2 text-xs">
+                {footerContent}
+              </div>
+            )}
+          </Card>
+        )
+      })}
+    </div>
+  )
 }
 
 function OverviewPanel({
   title,
   icon: Icon,
   description,
+  badge,
   action,
   children,
 }: {
   title: string
   icon: LucideIcon
   description?: string
+  badge?: string
   action?: ReactNode
   children: ReactNode
 }) {
@@ -132,14 +267,24 @@ function OverviewPanel({
   return (
     <Card className="@container/overview-panel min-w-0 gap-4 py-5">
       <CardHeader className="flex items-center justify-between gap-3 px-5">
-        {description ? (
-          <Tooltip>
-            <TooltipTrigger asChild>{heading}</TooltipTrigger>
-            <TooltipContent className="max-w-80">{description}</TooltipContent>
-          </Tooltip>
-        ) : (
-          heading
-        )}
+        <div className="flex min-w-0 items-center gap-2">
+          {description ? (
+            <Tooltip>
+              <TooltipTrigger asChild>{heading}</TooltipTrigger>
+              <TooltipContent className="max-w-80">{description}</TooltipContent>
+            </Tooltip>
+          ) : (
+            heading
+          )}
+          {badge ? (
+            <span
+              title={badge}
+              className="bg-primary/10 text-primary max-w-32 shrink-0 truncate rounded-full px-2 py-0.5 text-[11px] font-medium"
+            >
+              {badge}
+            </span>
+          ) : null}
+        </div>
         {action && <CardAction className="self-center">{action}</CardAction>}
       </CardHeader>
       <CardContent className="px-5">{children}</CardContent>
@@ -168,27 +313,26 @@ function PanelPlaceholder({ loading, error, empty }: PanelData & { empty: string
 export function JobActivityPanel({
   rows,
   days,
+  account,
   onOpen,
   loading,
   error,
 }: PanelData & {
-  rows: { id: string; phase: JobDisplayPhaseValue; value: number; filterable: boolean }[]
+  rows: Omit<JobActivityCount, 'onOpen'>[]
   days: number
-  onOpen: (phase: string) => void
+  account?: boolean
+  onOpen: (phases: string[]) => void
 }) {
   const { t } = useTranslation()
-  const chartRows = rows.map(({ id, phase, value, filterable }) => ({
-    id,
-    filterable,
-    label: getJobPhaseLabel(phase).label,
-    value,
-    onOpen,
-  }))
+  const chartRows = rows.map((row) => ({ ...row, onOpen }))
   return (
     <PieCard
       cardTitle={t('overviewDashboard.jobStatus')}
       icon={FlaskConical}
-      cardDescription={t('overviewDashboard.jobStatusHint', { days })}
+      cardDescription={t(
+        account ? 'overviewDashboard.jobStatusHintAccount' : 'overviewDashboard.jobStatusHint',
+        { days }
+      )}
     >
       {rows.length ? (
         <NivoPie
@@ -206,7 +350,7 @@ export function JobActivityPanel({
           }
           arcLabelsTextColor="#ffffff"
           onClick={({ data }) => {
-            if (data.filterable) onOpen(data.id)
+            if (data.phases.length > 0) onOpen(data.phases)
           }}
         />
       ) : (
@@ -223,15 +367,21 @@ export function JobActivityPanel({
 export function UserSubmissionsPanel({
   rows,
   days,
+  account,
   loading,
   error,
-}: PanelData & { rows: ActivityCount[]; days: number }) {
+}: PanelData & { rows: ActivityCount[]; days: number; account?: boolean }) {
   const { t } = useTranslation()
   return (
     <PieCard
       cardTitle={t('overviewDashboard.userSubmissions')}
       icon={UsersRound}
-      cardDescription={t('overviewDashboard.userSubmissionsHint', { days })}
+      cardDescription={t(
+        account
+          ? 'overviewDashboard.userSubmissionsHintAccount'
+          : 'overviewDashboard.userSubmissionsHint',
+        { days }
+      )}
       className="[&>div:last-child]:overflow-visible"
     >
       {rows.length ? (
@@ -267,17 +417,21 @@ export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Re
     let total = 0
     let schedulable = 0
     let used = 0
+    let clusterAllocatable = 0
+    let clusterUsed = 0
     for (const node of nodes) {
       const allocatable =
         convertKResourceToResource('accelerator', node.allocatable?.[name] ?? '0') ?? 0
       const capacity = convertKResourceToResource('accelerator', node.capacity?.[name] ?? '0') ?? 0
-      total += Math.max(capacity, allocatable)
-      if (!node.schedulableForAccount) continue
       const requested = convertKResourceToResource('accelerator', node.used?.[name] ?? '0') ?? 0
+      total += Math.max(capacity, allocatable)
+      clusterAllocatable += allocatable
+      clusterUsed += Math.min(allocatable, requested)
+      if (!node.schedulableForAccount) continue
       schedulable += allocatable
       used += Math.min(allocatable, requested)
     }
-    return total > 0 ? [{ name, total, schedulable, used }] : []
+    return total > 0 ? [{ name, total, schedulable, used, clusterAllocatable, clusterUsed }] : []
   })
 }
 
@@ -288,12 +442,14 @@ const unavailableSwatch = { style: hatchStyle }
 export function AcceleratorPanel({
   rows,
   summary,
+  badge,
   onOpen,
   loading,
   error,
 }: PanelData & {
   rows: AcceleratorAllocation[]
   summary: AcceleratorTotals
+  badge?: string
   onOpen: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -304,6 +460,7 @@ export function AcceleratorPanel({
       title={t('overviewDashboard.accelerators')}
       icon={Gpu}
       description={t('overviewDashboard.acceleratorHint')}
+      badge={badge}
       action={
         <Button variant="ghost" size="sm" onClick={onOpen}>
           {t('queueBoard.nodes')}
@@ -436,7 +593,13 @@ function OldestJobs({ rows, username }: { rows: QueueJob[]; username?: string })
   )
 }
 
-export function AccountQueuePanel({ onOpen }: { onOpen: () => void }) {
+export function AccountQueuePanel({
+  onOpen,
+  accountName,
+}: {
+  onOpen: () => void
+  accountName?: string
+}) {
   const { t } = useTranslation()
   const user = useAtomValue(atomUserInfo)
   const account = useAtomValue(atomUserContext)
@@ -449,6 +612,7 @@ export function AccountQueuePanel({ onOpen }: { onOpen: () => void }) {
       title={t('queueBoard.accountQueue')}
       icon={Clock}
       description={t('overviewDashboard.accountQueueHint')}
+      badge={accountName}
       action={
         <Button variant="ghost" size="sm" onClick={onOpen}>
           {t('queueBoard.viewQueue')}
