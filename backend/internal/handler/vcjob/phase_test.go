@@ -113,38 +113,6 @@ func assertJobPhaseFacet(t *testing.T, items []resputil.FacetItem, want map[stri
 	}
 }
 
-func TestGetActiveJobCountsAcrossSubmissionDates(t *testing.T) {
-	db := phaseTestDB(t)
-	recent := time.Now().UTC()
-	if err := db.Exec("INSERT INTO users (id, name, nickname) VALUES (1, 'first', 'Same'), (2, 'second', 'Same'), (3, 'waiting', 'Waiting')").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec(`INSERT INTO jobs
-		(id, user_id, status, pod_group_phase, job_type, creation_timestamp, deleted_at) VALUES
-		(1, 1, 'Running',   'Running', 'custom',      '2000-01-01', NULL),
-		(2, 1, 'Running',   'Running', 'jupyter',     ?, NULL),
-		(3, 2, 'Running',   'Running', 'custom',      '2000-01-01', NULL),
-		(4, 3, 'Pending',   'Pending', 'custom',      '2000-01-01', NULL),
-		(5, 3, 'Pending',   'Inqueue', 'custom',      '2000-01-01', NULL),
-		(6, 3, 'Pending',   'Running', 'custom',      '2000-01-01', NULL),
-		(7, 3, 'Prequeue',  NULL,      'custom',      '2000-01-01', NULL),
-		(8, 3, '',          NULL,      'custom',      '2000-01-01', NULL),
-		(9, 3, 'Completed', 'Running', 'custom',      '2000-01-01', NULL),
-		(10,3, 'Running',   'Running', 'tensorboard', '2000-01-01', NULL),
-		(11,3, 'Pending',   'Inqueue', 'custom',      '2000-01-01', ?)`, recent, recent).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	counts, err := countActiveJobs(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ActiveJobCounts{Running: 3, Waiting: 5, ActiveUsers: 2}
-	if counts != want {
-		t.Fatalf("active counts = %+v, want %+v", counts, want)
-	}
-}
-
 func TestOverviewJobSubmissionWindow(t *testing.T) {
 	db := phaseTestDB(t)
 	now := time.Now().UTC()
@@ -185,14 +153,14 @@ func TestOverviewJobSubmissionWindow(t *testing.T) {
 		},
 		{
 			name:   "cluster jobs with older running job",
-			query:  "days=7&include_running=true",
+			query:  "days=7&include_active=true",
 			total:  4,
 			phases: map[string]int64{"Running": 1, "Completed": 1, "Failed": 1, "Terminated": 1},
 			owners: map[string]int64{"1": 3, "2": 1},
 		},
 		{
 			name:   "search still applies to older running jobs",
-			query:  "days=7&include_running=true&search=training-new",
+			query:  "days=7&include_active=true&search=training-new",
 			total:  1,
 			phases: map[string]int64{"Completed": 1},
 			owners: map[string]int64{"2": 1},

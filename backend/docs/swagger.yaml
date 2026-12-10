@@ -15147,6 +15147,100 @@ paths:
       summary: 获取vcjob Yaml详情
       tags:
       - vcjob-jupyter
+  /v1/vcjobs/account/active-counts:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_vcjob_ActiveJobCounts'
+      security:
+      - Bearer: []
+      summary: Count current running jobs, waiting jobs, and distinct submitters of
+        running jobs in the active account
+      tags:
+      - VolcanoJob
+  /v1/vcjobs/account/facets:
+    get:
+      description: Each facet ignores its own filter. Other filters, including the
+        other status dimension, and scopes apply.
+      parameters:
+      - description: Number of days to look back, -1 for all
+        in: query
+        name: days
+        type: integer
+      - description: Also include running and waiting jobs submitted before the time
+          range
+        in: query
+        name: include_active
+        type: boolean
+      - description: Return submitter counts across all statuses in place of running-only
+          owner and GPU counts
+        enum:
+        - submissions
+        in: query
+        name: summary
+        type: string
+      - description: Search jobs
+        in: query
+        name: search
+        type: string
+      - collectionFormat: multi
+        description: Job types
+        in: query
+        items:
+          type: string
+        name: job_type
+        type: array
+      - collectionFormat: multi
+        description: Job statuses
+        in: query
+        items:
+          type: string
+        name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
+        type: array
+      - description: Node name
+        in: query
+        name: node
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_FacetResponse'
+      security:
+      - Bearer: []
+      summary: Get job facets in the active account
+      tags:
+      - VolcanoJob
   /v1/vcjobs/all:
     get:
       consumes:
@@ -15158,9 +15252,10 @@ paths:
         in: query
         name: days
         type: integer
-      - description: Include jobs still running from before the time range
+      - description: Also include running and waiting jobs submitted before the time
+          range
         in: query
-        name: include_running
+        name: include_active
         type: boolean
       - description: Page number
         in: query
@@ -15265,9 +15360,10 @@ paths:
         in: query
         name: days
         type: integer
-      - description: Include jobs still running from before the time range
+      - description: Also include running and waiting jobs submitted before the time
+          range
         in: query
-        name: include_running
+        name: include_active
         type: boolean
       - description: Return submitter counts across all statuses in place of running-only
           owner and GPU counts

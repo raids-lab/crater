@@ -15,11 +15,20 @@
  */
 import { t } from 'i18next'
 
-import { getJobFilterOptions, jobPhases } from '@/components/badge/job-phase-badge'
+import {
+  getJobFilterOptions,
+  getJobPhaseLabel,
+  jobPhases,
+} from '@/components/badge/job-phase-badge'
 import { jobTypes } from '@/components/badge/job-type-badge'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 
-import { type JobDisplayPhaseValue, JobPhase } from '@/services/api/vcjob'
+import {
+  JobDisplayPhase,
+  type JobDisplayPhaseValue,
+  JobPhase,
+  encodeJobFilterPhase,
+} from '@/services/api/vcjob'
 import type { IFacetResponse } from '@/services/types'
 
 export const getHeader = (key: string): string => {
@@ -118,14 +127,39 @@ export function getRemoteJobToolbarConfig(
   }
 }
 
+// Phases that have not started running. The overview shows them as one slice so it equals the waiting card.
+export const overviewWaitingPhases: string[] = [
+  encodeJobFilterPhase(JobPhase.Init),
+  JobPhase.Pending,
+  JobDisplayPhase.Inqueue,
+  JobDisplayPhase.Starting,
+]
+export const overviewWaitingId = 'Waiting'
+
 export function getJobOverviewPhases(facets?: IFacetResponse) {
   const filterValues = new Set(getJobFilterOptions().map(({ value }) => value))
-  return (facets?.facets.phase ?? [])
-    .filter(({ value }) => value !== JobPhase.Deleted && value !== JobPhase.Freed)
-    .map(({ value, count }) => ({
+  const rows: { id: string; label: string; value: number; phases: string[] }[] = []
+  let waiting = 0
+  for (const { value, count } of facets?.facets.phase ?? []) {
+    if (value === JobPhase.Deleted || value === JobPhase.Freed) continue
+    if (overviewWaitingPhases.includes(value)) {
+      waiting += count
+      continue
+    }
+    rows.push({
       id: value,
-      filterable: filterValues.has(value),
-      phase: value === 'Init' ? JobPhase.Init : (value as JobDisplayPhaseValue),
+      label: getJobPhaseLabel(value as JobDisplayPhaseValue).label,
       value: count,
-    }))
+      phases: filterValues.has(value) ? [value] : [],
+    })
+  }
+  if (waiting > 0) {
+    rows.push({
+      id: overviewWaitingId,
+      label: t('jobs.statuses.waiting.label'),
+      value: waiting,
+      phases: overviewWaitingPhases,
+    })
+  }
+  return rows.sort((a, b) => b.value - a.value)
 }

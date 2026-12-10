@@ -1,12 +1,15 @@
 import { Link } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
 import { ListOrdered } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { globalJobUrl } from '@/utils/store'
+
+import { cn } from '@/lib/utils'
 
 export function QueueShortcut() {
   const { t } = useTranslation()
@@ -25,12 +28,19 @@ export function QueueShortcut() {
 export function JobPageTabs({
   items,
   label,
+  actions,
 }: {
   items: { value: string; label: string }[]
   label: string
+  actions?: ReactNode
 }) {
   return (
-    <div className="border-b">
+    <div
+      className={cn(
+        'border-b',
+        actions && 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2'
+      )}
+    >
       <TabsList
         aria-label={label}
         className="h-auto max-w-full flex-wrap justify-start gap-x-3 rounded-none bg-transparent p-0 sm:gap-x-6"
@@ -45,6 +55,7 @@ export function JobPageTabs({
           </TabsTrigger>
         ))}
       </TabsList>
+      {actions}
     </div>
   )
 }

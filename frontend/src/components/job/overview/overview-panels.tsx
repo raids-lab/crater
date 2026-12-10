@@ -11,9 +11,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import AcceleratorBadge from '@/components/badge/accelerator-badge'
-import { getJobPhaseLabel, jobPhases } from '@/components/badge/job-phase-badge'
+import { jobPhases } from '@/components/badge/job-phase-badge'
 import NivoPie from '@/components/chart/nivo-pie'
 import PieCard from '@/components/chart/pie-card'
+import { overviewWaitingId } from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import { SegmentedBar, hatchStyle } from '@/components/metrics/segmented-bar'
 import { StatList } from '@/components/metrics/stat-list'
@@ -21,7 +22,6 @@ import { StatList } from '@/components/metrics/stat-list'
 import type { INodeBriefInfo } from '@/services/api/cluster'
 import type { QueueJob } from '@/services/api/job-queue'
 import type { Resource } from '@/services/api/resource'
-import type { JobDisplayPhaseValue } from '@/services/api/vcjob'
 import { queryJobQueue } from '@/services/query/job-queue'
 
 import { convertKResourceToResource } from '@/utils/resource'
@@ -38,8 +38,8 @@ interface ActivityCount {
 }
 
 interface JobActivityCount extends ActivityCount {
-  filterable: boolean
-  onOpen: (phase: string) => void
+  phases: string[]
+  onOpen: (phases: string[]) => void
 }
 
 function JobKeyboardLayer({
@@ -51,7 +51,7 @@ function JobKeyboardLayer({
   return (
     <g transform={`translate(${centerX},${centerY})`}>
       {dataWithArc
-        .filter(({ data }) => data.filterable)
+        .filter(({ data }) => data.phases.length > 0)
         .map(({ id, data, arc, formattedValue }) => (
           <path
             key={id}
@@ -63,11 +63,11 @@ function JobKeyboardLayer({
             role="button"
             tabIndex={0}
             aria-label={`${data.label}: ${formattedValue}`}
-            onClick={() => data.onOpen(data.id)}
+            onClick={() => data.onOpen(data.phases)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
-                data.onOpen(data.id)
+                data.onOpen(data.phases)
               }
             }}
           />
@@ -92,6 +92,8 @@ interface AcceleratorTotals {
 
 interface AcceleratorAllocation extends AcceleratorTotals {
   name: string
+  clusterAllocatable: number
+  clusterUsed: number
 }
 
 interface PanelData {
@@ -102,6 +104,7 @@ interface PanelData {
 const extraPhaseColors: Record<string, string> = {
   Inqueue: 'var(--highlight-indigo)',
   Starting: 'var(--highlight-sky)',
+  [overviewWaitingId]: 'var(--highlight-purple)',
 }
 
 function OverviewPanel({
@@ -168,27 +171,26 @@ function PanelPlaceholder({ loading, error, empty }: PanelData & { empty: string
 export function JobActivityPanel({
   rows,
   days,
+  account,
   onOpen,
   loading,
   error,
 }: PanelData & {
-  rows: { id: string; phase: JobDisplayPhaseValue; value: number; filterable: boolean }[]
+  rows: Omit<JobActivityCount, 'onOpen'>[]
   days: number
-  onOpen: (phase: string) => void
+  account?: boolean
+  onOpen: (phases: string[]) => void
 }) {
   const { t } = useTranslation()
-  const chartRows = rows.map(({ id, phase, value, filterable }) => ({
-    id,
-    filterable,
-    label: getJobPhaseLabel(phase).label,
-    value,
-    onOpen,
-  }))
+  const chartRows = rows.map((row) => ({ ...row, onOpen }))
   return (
     <PieCard
       cardTitle={t('overviewDashboard.jobStatus')}
       icon={FlaskConical}
-      cardDescription={t('overviewDashboard.jobStatusHint', { days })}
+      cardDescription={t(
+        account ? 'overviewDashboard.jobStatusHintAccount' : 'overviewDashboard.jobStatusHint',
+        { days }
+      )}
     >
       {rows.length ? (
         <NivoPie
@@ -206,7 +208,7 @@ export function JobActivityPanel({
           }
           arcLabelsTextColor="#ffffff"
           onClick={({ data }) => {
-            if (data.filterable) onOpen(data.id)
+            if (data.phases.length > 0) onOpen(data.phases)
           }}
         />
       ) : (
@@ -223,15 +225,21 @@ export function JobActivityPanel({
 export function UserSubmissionsPanel({
   rows,
   days,
+  account,
   loading,
   error,
-}: PanelData & { rows: ActivityCount[]; days: number }) {
+}: PanelData & { rows: ActivityCount[]; days: number; account?: boolean }) {
   const { t } = useTranslation()
   return (
     <PieCard
       cardTitle={t('overviewDashboard.userSubmissions')}
       icon={UsersRound}
-      cardDescription={t('overviewDashboard.userSubmissionsHint', { days })}
+      cardDescription={t(
+        account
+          ? 'overviewDashboard.userSubmissionsHintAccount'
+          : 'overviewDashboard.userSubmissionsHint',
+        { days }
+      )}
       className="[&>div:last-child]:overflow-visible"
     >
       {rows.length ? (
@@ -267,17 +275,21 @@ export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Re
     let total = 0
     let schedulable = 0
     let used = 0
+    let clusterAllocatable = 0
+    let clusterUsed = 0
     for (const node of nodes) {
       const allocatable =
         convertKResourceToResource('accelerator', node.allocatable?.[name] ?? '0') ?? 0
       const capacity = convertKResourceToResource('accelerator', node.capacity?.[name] ?? '0') ?? 0
-      total += Math.max(capacity, allocatable)
-      if (!node.schedulableForAccount) continue
       const requested = convertKResourceToResource('accelerator', node.used?.[name] ?? '0') ?? 0
+      total += Math.max(capacity, allocatable)
+      clusterAllocatable += allocatable
+      clusterUsed += Math.min(allocatable, requested)
+      if (!node.schedulableForAccount) continue
       schedulable += allocatable
       used += Math.min(allocatable, requested)
     }
-    return total > 0 ? [{ name, total, schedulable, used }] : []
+    return total > 0 ? [{ name, total, schedulable, used, clusterAllocatable, clusterUsed }] : []
   })
 }
 
