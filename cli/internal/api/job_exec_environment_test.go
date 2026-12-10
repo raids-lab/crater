@@ -22,6 +22,14 @@ func TestJobExecUserShellAndEnvironmentModeFrames(t *testing.T) {
 				if len(start.Command) != 0 || !start.TTY || !start.Stdin || start.EnvMode != mode {
 					t.Errorf("start=%+v, want empty command, stdin/tty and mode %q", start, mode)
 				}
+				var inputEnd execFrame
+				if err := ws.ReadJSON(&inputEnd); err != nil {
+					t.Error(err)
+					return
+				}
+				if inputEnd.Type != "eof" {
+					t.Errorf("input frame type = %q, want eof", inputEnd.Type)
+				}
 				code := 0
 				for _, frame := range []execFrame{execReady(), {Type: "exit", ExitCode: &code}} {
 					if err := ws.WriteJSON(frame); err != nil {

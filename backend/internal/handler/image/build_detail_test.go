@@ -37,7 +37,6 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/crclient"
-	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
 )
 
@@ -155,23 +154,8 @@ func TestImageBuildDetailHTTP(t *testing.T) {
 }
 
 func TestImageBuildRemovalAction(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{IgnoreRelationshipsWhenMigrating: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.Kaniko{}, &model.Image{}); err != nil {
-		t.Fatal(err)
-	}
-	q := query.Use(db)
-	oldKaniko, oldImage := query.Kaniko, query.Image
-	query.Kaniko, query.Image = &q.Kaniko, &q.Image
-	t.Cleanup(func() { query.Kaniko, query.Image = oldKaniko, oldImage })
+	db := harborDeletionDB(t)
+	digest := "sha256:" + strings.Repeat("a", 64)
 
 	for _, tc := range []struct {
 		name       string
@@ -186,11 +170,18 @@ func TestImageBuildRemovalAction(t *testing.T) {
 		{"owner cannot cancel finished build", "cancel", model.BuildJobFinished, false, http.StatusConflict, 0, 0},
 		{"cancel running build", "cancel", model.BuildJobRunning, true, http.StatusOK, 1, 0},
 		{"delete rejects running build", "delete", model.BuildJobRunning, true, http.StatusConflict, 0, 0},
+		{"record deletion rejects running build", "delete-record", model.BuildJobRunning, false, http.StatusConflict, 0, 0},
+		{"delete only finished build record", "delete-record", model.BuildJobFinished, false, http.StatusOK, 0, 0},
+		{"delete owner finished build", "delete", model.BuildJobFinished, false, http.StatusOK, 0, 1},
+		{"unknown digest", "delete", model.BuildJobFinished, true, http.StatusConflict, 0, 0},
 		{"delete finished build", "delete", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 		{"legacy remove deletes finished build", "", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: "image:tag", Status: tc.status}
+			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: "harbor.example/user-alice/build:v1", Status: tc.status}
+			if tc.name != "unknown digest" {
+				build.PublishedDigest = &digest
+			}
 			if err := db.Create(&build).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -198,7 +189,7 @@ func TestImageBuildRemovalAction(t *testing.T) {
 			if err := db.Create(&image).Error; err != nil {
 				t.Fatal(err)
 			}
-			job, registry := &imageBuildRemovalPacker{}, &imageBuildRemovalRegistry{}
+			job, registry := &imageBuildRemovalPacker{}, &harborDeletionRecorder{}
 			mgr := &ImagePackMgr{imagePacker: job, imageRegistry: registry}
 			router := gin.New()
 			router.Use(func(c *gin.Context) {
@@ -219,20 +210,29 @@ func TestImageBuildRemovalAction(t *testing.T) {
 			if w.Code != tc.httpStatus || job.calls != tc.jobCalls || registry.calls != tc.imageCalls {
 				t.Fatalf("HTTP %d, Kubernetes calls %d, registry calls %d: %s", w.Code, job.calls, registry.calls, w.Body)
 			}
-			assertImageBuildRemovalRecords(t, db, build.ID, image.ID, int64(1-tc.imageCalls))
+			if tc.imageCalls > 0 && registry.args != [4]string{"alice", "build", digest, ""} {
+				t.Fatalf("delete targeted %+v", registry.args)
+			}
+			wantImage := int64(1 - tc.imageCalls)
+			wantBuild := wantImage
+			if tc.action == "delete-record" && tc.httpStatus == http.StatusOK {
+				wantBuild = 0
+			}
+			assertImageBuildRemovalRecords(t, db, build.ID, image.ID, wantBuild, wantImage)
 		})
 	}
 }
 
-func assertImageBuildRemovalRecords(t *testing.T, db *gorm.DB, buildID, imageID uint, want int64) {
+func assertImageBuildRemovalRecords(t *testing.T, db *gorm.DB, buildID, imageID uint, wantBuild, wantImage int64) {
 	t.Helper()
 	for _, row := range []struct {
 		model any
 		id    uint
-	}{{&model.Kaniko{}, buildID}, {&model.Image{}, imageID}} {
+		want  int64
+	}{{&model.Kaniko{}, buildID, wantBuild}, {&model.Image{}, imageID, wantImage}} {
 		var count int64
-		if err := db.Model(row.model).Where("id = ?", row.id).Count(&count).Error; err != nil || count != want {
-			t.Fatalf("model %T has %d rows, want %d (error: %v)", row.model, count, want, err)
+		if err := db.Model(row.model).Where("id = ?", row.id).Count(&count).Error; err != nil || count != row.want {
+			t.Fatalf("model %T has %d rows, want %d (error: %v)", row.model, count, row.want, err)
 		}
 	}
 }
@@ -244,15 +244,5 @@ type imageBuildRemovalPacker struct {
 
 func (p *imageBuildRemovalPacker) DeleteJob(context.Context, string, string) error {
 	p.calls++
-	return nil
-}
-
-type imageBuildRemovalRegistry struct {
-	imageregistry.ImageRegistryInterface
-	calls int
-}
-
-func (r *imageBuildRemovalRegistry) DeleteImageFromProject(context.Context, string) error {
-	r.calls++
 	return nil
 }

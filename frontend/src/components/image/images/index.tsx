@@ -35,7 +35,6 @@ import { type FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import {
@@ -51,6 +50,7 @@ import { Separator } from '@/components/ui/separator'
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import VisibilityBadge, { Visibility, visibilityTypes } from '@/components/badge/visibility-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { ImageArchitectureBadges } from '@/components/image/image-architecture-badges'
 import ImageLabel from '@/components/label/image-label'
 import TooltipLink from '@/components/label/tooltip-link'
 import UserLabel from '@/components/label/user-label'
@@ -158,6 +158,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
   apiChangeImageDescription,
   isAdminMode,
 }) => {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [openUploadSheet, setOpenUploadSheet] = useState(false)
   const isAdminView = useIsAdmin()
@@ -203,7 +204,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
     mutationFn: (idList: number[]) => apiDeleteImageList(idList),
     onSuccess: async () => {
       await refetchImagePackList()
-      toast.success('镜像已删除')
+      toast.success(t('imageActions.registrationRemoved'))
     },
   })
   const { mutate: changeImagePublicStatus } = useMutation({
@@ -277,15 +278,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
       accessorKey: 'archs',
       enableSorting: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('archs')} />,
-      cell: ({ row }) => (
-        <div className="flex flex-wrap gap-1">
-          {(row.original.archs || []).map((arch, index) => (
-            <Badge key={index} variant="outline" className="text-xs">
-              {arch}
-            </Badge>
-          ))}
-        </div>
-      ),
+      cell: ({ row }) => <ImageArchitectureBadges architectures={row.original.archs} />,
     },
     {
       id: 'userInfo',
@@ -367,7 +360,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
                     <p className="flex items-center gap-2 font-medium">
                       <AlertTriangle className="text-destructive h-4 w-4" />
                       <span className="text-destructive text-sm leading-4">
-                        以下镜像创建任务和对应镜像链接将被删除，确认要继续吗？
+                        {t('imageActions.removeRegistrationDescription')}
                       </span>
                     </p>
                     <Separator className="my-2" />
@@ -617,7 +610,7 @@ const Actions: FC<ActionsProps> = ({
               }}
             >
               <Trash2Icon className="text-red-600" />
-              {t('common.delete')}
+              {t('imageActions.removeRegistration')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

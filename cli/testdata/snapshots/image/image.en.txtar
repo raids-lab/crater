@@ -339,7 +339,7 @@ Available Commands:
   delete      Delete an image
   delete-many Delete multiple images
   description Update image description
-  harbor      View Harbor information
+  harbor      Manage images in your Harbor project
   ls          List images
   quota       View or update Harbor project quota
   share       Manage image sharing

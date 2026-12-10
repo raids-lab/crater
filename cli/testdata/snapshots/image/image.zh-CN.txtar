@@ -339,7 +339,7 @@ Available Commands:
   delete      删除镜像
   delete-many 批量删除镜像
   description 更新镜像描述
-  harbor      查看 Harbor 信息
+  harbor      管理个人 Harbor 项目中的镜像
   ls          列出镜像
   quota       查看或更新 Harbor 项目配额
   share       管理镜像分享

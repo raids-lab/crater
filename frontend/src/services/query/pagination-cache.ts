@@ -55,20 +55,21 @@ export function invalidateSystemBilling(queryClient: QueryClient) {
   ])
 }
 
+export const harborImagesKey = ['imagepack', 'harbor-images'] as const
+
 export function invalidateImageLists(queryClient: QueryClient) {
   return invalidateLists(
     queryClient,
     ['remote-list', 'imagelink-user'],
     ['remote-list', 'imagelink-admin'],
     ['images'],
-    ['allImageTags']
+    ['allImageTags'],
+    harborImagesKey
   )
 }
 
-export const imageBuildFinishedCountKey = ['imagepack-finished-count'] as const
-
 export function invalidateImageBuildLists(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: imageBuildFinishedCountKey })
+  void queryClient.invalidateQueries({ queryKey: harborImagesKey })
   return invalidateLists(
     queryClient,
     ['remote-list', 'imagepack-user'],

@@ -26,8 +26,10 @@ const (
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
-	APIVersion = 13
-	// User field discovery requires v12, which also supports explicit creation-time sorting of approval orders.
+	// v14 adds Harbor version listing, deletion, and version-scoped imports.
+	APIVersion = 14
+	// Harbor version operations check their own minimum independently.
+	HarborImageAPIVersion            = 14
 	MinSupportedBackendAPIVersion    = 12
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
