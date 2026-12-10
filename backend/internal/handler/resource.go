@@ -13,6 +13,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
 )
@@ -480,7 +481,7 @@ func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 	if req.Type != nil {
 		var resourceType *model.CraterResourceType
 		if err := json.Unmarshal(req.Type, &resourceType); err != nil {
-			resputil.BadRequestError(c, "type must be a string or null")
+			resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "type must be a string or null"))
 			return
 		}
 		updates["type"] = resourceType
