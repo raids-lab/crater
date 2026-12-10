@@ -183,10 +183,11 @@ export const UpdateResourceTypeForm: FC<UpdateResourceTypeFormProps> = ({
     mutationFn: (values: z.infer<typeof resourceTypeFormSchema>) => {
       // When type is 'default', pass null to clear the type in the backend
       const type = values.type === 'default' ? null : values.type
-      return apiAdminResourceUpdate(current.ID, current.label, type)
+      return apiAdminResourceUpdate(current.ID, undefined, type)
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['resource', 'list'] })
+      await queryClient.invalidateQueries({ queryKey: ['resources', 'list'] })
       await queryClient.invalidateQueries({
         queryKey: ['resource', 'networks', current.ID],
       })

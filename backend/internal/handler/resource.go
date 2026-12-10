@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -427,8 +428,9 @@ func (mgr *ResourceMgr) SyncResource(c *gin.Context) {
 
 type (
 	UpdateResourceReq struct {
-		Label *string                   `json:"label" binding:"omitempty"`
-		Type  *model.CraterResourceType `json:"type" binding:"omitempty"`
+		Label *string `json:"label" binding:"omitempty"`
+		// Omit to retain the current classification, or pass null to clear it.
+		Type json.RawMessage `json:"type" swaggertype:"string" enums:"gpu,rdma,vgpu" extensions:"x-nullable"`
 	}
 	ResourcePathReq struct {
 		ID uint `uri:"id" binding:"required"`
@@ -476,7 +478,12 @@ func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 	}
 
 	if req.Type != nil {
-		updates["type"] = *req.Type
+		var resourceType *model.CraterResourceType
+		if err := json.Unmarshal(req.Type, &resourceType); err != nil {
+			resputil.BadRequestError(c, "type must be a string or null")
+			return
+		}
+		updates["type"] = resourceType
 	}
 
 	if len(updates) == 0 {

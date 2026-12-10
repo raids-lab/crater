@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,68 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 )
+
+func TestUpdateResourceType(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{IgnoreRelationshipsWhenMigrating: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = pool.Close() })
+	if err := db.AutoMigrate(&model.Resource{}); err != nil {
+		t.Fatal(err)
+	}
+	store := query.Use(db)
+	originalResource := query.Resource
+	query.Resource = &store.Resource
+	t.Cleanup(func() { query.Resource = originalResource })
+
+	gpuType, vgpuType := model.ResourceTypeGPU, model.ResourceTypeVGPU
+	entry := model.Resource{ResourceName: "koordinator.sh/gpu.shared", Label: "gpu.shared", Type: &gpuType}
+	if err := db.Create(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.PUT("/v1/admin/resources/:id", (&ResourceMgr{}).UpdateResource)
+	path := "/v1/admin/resources/" + strconv.FormatUint(uint64(entry.ID), 10)
+
+	for _, tt := range []struct {
+		name      string
+		body      string
+		wantType  *model.CraterResourceType
+		wantLabel string
+	}{
+		{"omitted type preserves GPU", `{"label":"Shared GPU"}`, &gpuType, "Shared GPU"},
+		{"explicit null clears GPU", `{"type":null}`, nil, "Shared GPU"},
+		{"string sets a new classification", `{"type":"vgpu"}`, &vgpuType, "Shared GPU"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("update status=%d, body=%s", w.Code, w.Body.String())
+			}
+
+			var updated model.Resource
+			if err := db.First(&updated, entry.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (updated.Type == nil) != (tt.wantType == nil) ||
+				(tt.wantType != nil && *updated.Type != *tt.wantType) {
+				t.Fatalf("updated type=%v, want %v", updated.Type, tt.wantType)
+			}
+			if updated.Label != tt.wantLabel {
+				t.Fatalf("updated label=%q, want %q", updated.Label, tt.wantLabel)
+			}
+		})
+	}
+}
 
 func TestSyncResourceRetiresAndRestoresGPUClassification(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{IgnoreRelationshipsWhenMigrating: true})
