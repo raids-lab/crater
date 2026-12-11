@@ -8,7 +8,7 @@ description: 本ガイドは、生産環境用 Kubernetes クラスタにおけ�
 | 項目 | 説明 |
 | ---- | ---- |
 | オペレーティングシステム | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
+| Kubernetes | v1.35.12+ / v1.36.8+ / v1.37.4+ |
 | コンテナランタイム | containerd 1.7.x |
 | Helm | v3.x |
 | ノード構成 | コントロールノード 1 台、ワーカーノード ≥ 2 台 |
@@ -23,9 +23,9 @@ kubectl get nodes -o wide
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---

@@ -8,7 +8,7 @@ description: 본 가이드는 프로덕션급 Kubernetes 클러스터에서 크�
 | 항목 | 설명 |
 | ---- | ---- |
 | 운영 체제 | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
+| Kubernetes | v1.35.12+ / v1.36.8+ / v1.37.4+ |
 | 컨테이너 런타임 | containerd 1.7.x |
 | Helm | v3.x |
 | 노드 구성 | 컨트롤 노드 1 개, 워크 노드 ≥ 2 개 |
@@ -23,9 +23,9 @@ kubectl get nodes -o wide
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---
