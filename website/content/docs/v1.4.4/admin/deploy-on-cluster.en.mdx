@@ -8,7 +8,7 @@ description: This guide outlines the standardized deployment process of the Crat
 | Item | Description |
 |------|-------------|
 | Operating System | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
+| Kubernetes | v1.35.12+ / v1.36.8+ / v1.37.4+ |
 | Container Runtime | containerd 1.7.x |
 | Helm | v3.x |
 | Node Configuration | 1 control node, ≥ 2 worker nodes |
@@ -23,9 +23,9 @@ Sample Output:
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---

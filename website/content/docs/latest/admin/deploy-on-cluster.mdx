@@ -8,7 +8,7 @@ description: 本指南描述了 Crater 平台在生产级 Kubernetes 集群中�
 | 项目 | 说明 |
 | ---- | ---- |
 | 操作系统 | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
+| Kubernetes | v1.35.12+ / v1.36.8+ / v1.37.4+ |
 | 容器运行时 | containerd 1.7.x |
 | Helm | v3.x |
 | 节点配置 | 控制节点 1 个，工作节点 ≥ 2 个 |
@@ -23,9 +23,9 @@ kubectl get nodes -o wide
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---
