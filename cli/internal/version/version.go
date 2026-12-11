@@ -26,7 +26,8 @@ const (
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
-	APIVersion = 13
+	// v14 verifies image platforms at import and job submission.
+	APIVersion = 14
 	// User field discovery requires v12, which also supports explicit creation-time sorting of approval orders.
 	MinSupportedBackendAPIVersion    = 12
 	APIVersionHeader                 = "X-Crater-API-Version"

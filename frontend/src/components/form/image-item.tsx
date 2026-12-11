@@ -15,6 +15,8 @@
  */
 // i18n-processed-v1.1.0
 // Modified code
+import { useTranslation } from 'react-i18next'
+
 import { Badge } from '@/components/ui/badge'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 
@@ -28,6 +30,7 @@ import { TimeDistance } from '../custom/time-distance'
 import { ComboboxItem } from './combobox'
 
 export default function ImageItem({ item }: { item: ComboboxItem<ImageInfoResponse> }) {
+  const { t } = useTranslation()
   const renderContent = () => (
     <div className="w-full">
       {/* 标题行：描述 + 公共/私有标签 */}
@@ -43,7 +46,7 @@ export default function ImageItem({ item }: { item: ComboboxItem<ImageInfoRespon
           {item.detail?.isPublic ? '公共' : '私有'}
         </Badge>
         <h4 className="text-foreground flex-1 truncate font-medium">
-          {item.detail?.description || '未命名镜像'}
+          {item.selectedLabel || item.value}
         </h4>
         {/* 副标题行：上传者 + 时间 */}
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -58,6 +61,11 @@ export default function ImageItem({ item }: { item: ComboboxItem<ImageInfoRespon
         <code className="text-muted-foreground flex-1 truncate rounded px-2 py-1 font-mono text-xs">
           {shortenImageName(item.detail?.imageLink ?? item.value)}
         </code>
+        {!item.detail?.archs?.length && (
+          <span className="text-muted-foreground text-xs">
+            {t('imageImport.unknownArchitecture')}
+          </span>
+        )}
         {item.detail?.archs && item.detail?.archs.length > 0 && (
           <div className="flex shrink-0 gap-1">
             {item.detail?.archs.map((arch) => {

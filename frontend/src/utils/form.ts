@@ -370,7 +370,7 @@ export const ensureImageCompatibility = (
   if (typeof imageField === 'string') {
     return {
       imageLink: imageField,
-      archs: ['linux/amd64'],
+      archs: [],
     }
   }
 
@@ -383,7 +383,7 @@ export const ensureImageCompatibility = (
   ) {
     return {
       ...imageField,
-      archs: ['linux/amd64'],
+      archs: [],
     }
   }
 

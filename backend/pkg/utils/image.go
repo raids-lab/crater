@@ -2,45 +2,48 @@ package utils
 
 import (
 	"fmt"
-	"regexp"
+	"strings"
 	"time"
 
 	// reference: https://stackoverflow.com/questions/60103251/time-loadlocation-works-regularly-but-throws-an-error-on-my-docker-instance-how
 	_ "time/tzdata"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/uuid"
 
 	"github.com/raids-lab/crater/pkg/config"
 )
 
-const (
-	splitLinkRegExp  = `^([^/]+)/([^/]+)/(.+):([^/:]+)$`
-	getNameTagRegExp = `([^/]+/){2}([^:]+):([^/]+)$`
-	splitLinkParts   = 5
-	parts            = 4
-)
-
-func SplitImageLink(imageLink string) (ip, project, repository, tag string, err error) {
-	re := regexp.MustCompile(splitLinkRegExp)
-	matches := re.FindStringSubmatch(imageLink)
-	if len(matches) != splitLinkParts {
+// SplitImageLink extracts a Harbor artifact reference. In a tag@digest
+// reference Harbor must look up the digest even when the tag has moved.
+func SplitImageLink(imageLink string) (host, project, repository, reference string, err error) {
+	parts := strings.SplitN(imageLink, "/", 3)
+	if len(parts) != 3 {
 		return "", "", "", "", fmt.Errorf("invalid image link: %s", imageLink)
 	}
-	ip, project, repository, tag = matches[1], matches[2], matches[3], matches[4]
-	return ip, project, repository, tag, nil
+	repository, reference, err = GetImageNameAndTag(imageLink)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	if _, digest, pinned := strings.Cut(imageLink, "@"); pinned {
+		reference = digest
+	}
+	if reference == "" {
+		return "", "", "", "", fmt.Errorf("image link needs a tag or digest: %s", imageLink)
+	}
+	return parts[0], parts[1], repository, reference, nil
 }
 
-func GetImageNameAndTag(imageLink string) (name, tag string, err error) {
-	re := regexp.MustCompile(getNameTagRegExp)
-	matches := re.FindStringSubmatch(imageLink)
-	if len(matches) != parts {
-		return "", "", fmt.Errorf(
-			"regex pattern mismatch: base image '%s' does not match required format. "+
-				"Please provide a complete image URL. Required regex pattern: %s",
-			imageLink, getNameTagRegExp)
+// GetImageNameAndTag keeps the repository path within the source project when
+// naming a new build or snapshot. A digest pins the source but is never a tag.
+func GetImageNameAndTag(imageLink string) (repository, tag string, err error) {
+	if _, err = name.ParseReference(imageLink); err != nil {
+		return "", "", fmt.Errorf("invalid base image: %w", err)
 	}
-	name, tag = matches[2], matches[3]
-	return name, tag, nil
+	base, _, _ := strings.Cut(imageLink, "@")
+	parts := strings.SplitN(base, "/", 3) // [registry/] [project/] repository[:tag]
+	repository, tag, _ = strings.Cut(parts[len(parts)-1], ":")
+	return repository, tag, nil
 }
 
 func GenerateNewImageLinkForEnvdBuild(username, python, base, imageName, imageTag string) (newImageLink string, err error) {

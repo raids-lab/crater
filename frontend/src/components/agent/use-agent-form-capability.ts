@@ -115,7 +115,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   const resourceErrorRef = useRef(false)
   const imageErrorRef = useRef(false)
   resourcesRef.current = resourceResponse?.data
-  imagesRef.current = images
+  imagesRef.current = images?.filter((image) => image.selectable)
   resourceErrorRef.current = resourceError
   imageErrorRef.current = imageError
 
