@@ -2,6 +2,8 @@
 
 import type { CSSProperties } from 'react'
 
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+
 import {
   getAcceleratorVendorLabel,
   getAcceleratorVendorStyle,
@@ -24,12 +26,15 @@ export default function AcceleratorBadge({
   const { vendor, model } = parseAcceleratorString(acceleratorString)
   const { badgeClassName, fillColor } = getAcceleratorVendorStyle(vendor)
   const alias = modelLabel?.trim()
-  const displayModel = alias && alias !== model ? alias : model.toUpperCase()
+  const hasAlias = !!alias && alias !== model
+  const displayModel = hasAlias ? alias : model.toUpperCase()
 
-  return (
+  const tooltipText = hasAlias ? acceleratorString : displayModel
+
+  const badge = (
     <div
       className={cn(
-        'relative inline-flex h-5 min-w-0 items-center overflow-hidden rounded-xs ring-1',
+        'focus-visible:outline-ring relative inline-flex h-5 min-w-0 items-center overflow-hidden rounded-xs ring-1 focus-visible:outline-2 focus-visible:outline-offset-2',
         badgeClassName,
         'dark:ring-[color:color-mix(in_srgb,var(--accelerator-color),white_36%)]',
         className
@@ -52,11 +57,26 @@ export default function AcceleratorBadge({
           style={{
             clipPath: vendor ? 'polygon(4px 0, 100% 0, 100% 100%, 0 100%)' : 'none',
           }}
-          title={displayModel}
         >
           {displayModel}
         </span>
       )}
     </div>
+  )
+
+  if (!tooltipText) return badge
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild tabIndex={0}>
+        {badge}
+      </TooltipTrigger>
+      <TooltipContent
+        sideOffset={6}
+        className="bg-popover text-popover-foreground ring-border [&_svg]:bg-popover [&_svg]:fill-popover max-w-[min(24rem,calc(100vw-2rem))] font-mono break-all shadow-md ring-1"
+      >
+        {tooltipText}
+      </TooltipContent>
+    </Tooltip>
   )
 }

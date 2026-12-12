@@ -29,6 +29,7 @@ import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
 import { MetricMeter } from '@/components/ui-custom/metric-meter'
 
 import { INodeBriefInfo, JoinTaint, NodeRole } from '@/services/api/cluster'
+import type { Resource } from '@/services/api/resource'
 
 import {
   V1ResourceList,
@@ -260,7 +261,8 @@ export const MultiGPUModelCell: FC<{
   used?: V1ResourceList
   allocatable?: V1ResourceList
   accelerators?: string[]
-}> = ({ used, allocatable, accelerators }) => {
+  labels: ReadonlyMap<string, string>
+}> = ({ used, allocatable, accelerators, labels }) => {
   const gpuInfoList = useMemo(() => {
     return extractAllGPUTypes(allocatable, used, accelerators)
   }, [accelerators, allocatable, used])
@@ -273,7 +275,10 @@ export const MultiGPUModelCell: FC<{
     <div className="flex flex-col items-start justify-center gap-2">
       {gpuInfoList.map((gpuInfo, index) => (
         <div key={index} className="flex h-[52px] items-center">
-          <AcceleratorBadge acceleratorString={gpuInfo.acceleratorName} />
+          <AcceleratorBadge
+            acceleratorString={gpuInfo.acceleratorName}
+            modelLabel={labels.get(gpuInfo.acceleratorName)}
+          />
         </div>
       ))}
     </div>
@@ -312,10 +317,12 @@ export const nodesToolbarConfig: DataTableToolbarConfig = {
 
 export const getNodeColumns = (
   getNicknameByName?: (name: string) => string | undefined,
-  accelerators?: string[],
+  resources?: Pick<Resource, 'name' | 'label'>[],
   isAdminMode?: boolean,
   locale?: Locale
 ): ColumnDef<INodeBriefInfo>[] => {
+  const accelerators = resources?.map(({ name }) => name)
+  const labels = new Map(resources?.map(({ name, label }) => [name, label]))
   return [
     {
       accessorKey: 'arch',
@@ -501,6 +508,7 @@ export const getNodeColumns = (
           used={row.original.used}
           allocatable={row.original.allocatable}
           accelerators={accelerators}
+          labels={labels}
         />
       ),
       accessorFn: (row) => {

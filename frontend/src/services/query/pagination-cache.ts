@@ -32,7 +32,16 @@ export function invalidateResourceBillingPrices(queryClient: QueryClient) {
 
 export function invalidateResourceLists(queryClient: QueryClient) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['resource', 'list'] }),
+    invalidateLists(
+      queryClient,
+      ['resource', 'list'],
+      ['resource', 'networks'],
+      ['resource', 'vgpu'],
+      ['resources', 'list'],
+      ['resources', 'networks'],
+      ['resources', 'vgpu'],
+      ['gpu']
+    ),
     invalidateResourceBillingPrices(queryClient),
   ])
 }

@@ -495,10 +495,9 @@ function VGPUFormFields<T extends FieldValues>({
 }) {
   const gpuModel = form.watch(gpuModelPath)
   const vgpuEnabled = form.watch(vgpuPath.vgpuEnabled)
-  const vgpuModels = (form.watch(vgpuPath.vgpuModels) || []) as Array<{
-    label: string
-    value: number
-  }>
+  const vgpuModels = form.watch(vgpuPath.vgpuModels) as
+    | Array<{ label: string; value: number }>
+    | undefined
 
   const gpuID = useMemo(() => {
     if (gpuModel) {
@@ -525,6 +524,29 @@ function VGPUFormFields<T extends FieldValues>({
             }) as ComboboxItem<ResourceVGPU>
         ),
   })
+
+  useEffect(() => {
+    if (!vgpuResources) return
+
+    const selectedModels = vgpuModels ?? []
+    const validModels = vgpuResources.length
+      ? selectedModels.filter(
+          ({ label }) => !label || vgpuResources.some((item) => item.value === label)
+        )
+      : []
+    if (validModels.length !== selectedModels.length) {
+      form.setValue(vgpuPath.vgpuModels, validModels as PathValue<T, FieldPath<T>>, {
+        shouldDirty: true,
+        shouldValidate: true,
+      })
+    }
+    if (vgpuEnabled && !vgpuResources.length) {
+      form.setValue(vgpuPath.vgpuEnabled, false as PathValue<T, FieldPath<T>>, {
+        shouldDirty: true,
+        shouldValidate: true,
+      })
+    }
+  }, [form, vgpuEnabled, vgpuModels, vgpuPath.vgpuEnabled, vgpuPath.vgpuModels, vgpuResources])
 
   const addVGPUModel = () => {
     const currentModels = (form.getValues(vgpuPath.vgpuModels) || []) as Array<{
@@ -604,7 +626,7 @@ function VGPUFormFields<T extends FieldValues>({
                   添加配置
                 </Button>
               </CardHeader>
-              {!!vgpuModels.length && (
+              {!!vgpuModels?.length && (
                 <CardContent className="grid grid-cols-1 gap-3">
                   {vgpuModels.map((model, index: number) => (
                     <div key={index} className="flex w-full flex-row items-end gap-2">

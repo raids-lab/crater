@@ -63,11 +63,11 @@ func (mgr *ResourceMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.PUT("/:id/billing/unit-price", mgr.UpdateResourceUnitPrice)
 	g.DELETE("/:id", mgr.DeleteResource)
 	g.POST("/:id/networks", mgr.LinkGPUToRDMA)
-	g.GET("/:id/networks", mgr.GetGPUNetworks)
+	g.GET("/:id/networks", func(c *gin.Context) { mgr.getGPUNetworks(c, true) })
 	g.DELETE("/:id/networks/:networkId", mgr.DeleteResourceLink)
 	// VGPU management endpoints
 	g.POST("/:id/vgpu", mgr.LinkGPUToVGPU)
-	g.GET("/:id/vgpu", mgr.GetGPUVGPUResources)
+	g.GET("/:id/vgpu", func(c *gin.Context) { mgr.getGPUVGPUResources(c, true) })
 	g.PUT("/:id/vgpu/:vgpuId", mgr.UpdateGPUVGPULink)
 	g.DELETE("/:id/vgpu/:vgpuId", mgr.DeleteGPUVGPULink)
 }
@@ -484,6 +484,14 @@ func (mgr *ResourceMgr) UpdateResource(c *gin.Context) {
 			resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "type must be a string or null"))
 			return
 		}
+		if resourceType != nil {
+			switch *resourceType {
+			case model.ResourceTypeGPU, model.ResourceTypeRDMA, model.ResourceTypeVGPU:
+			default:
+				resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("type must be gpu, rdma, vgpu or null"))
+				return
+			}
+		}
 		updates["type"] = resourceType
 	}
 
@@ -598,6 +606,10 @@ type GetGPUNetworksReq struct {
 //	@Router			/v1/resources/{id}/networks [get]
 //	@Router			/v1/admin/resources/{id}/networks [get]
 func (mgr *ResourceMgr) GetGPUNetworks(c *gin.Context) {
+	mgr.getGPUNetworks(c, false)
+}
+
+func (mgr *ResourceMgr) getGPUNetworks(c *gin.Context, includeUnclassified bool) {
 	var req ResourcePathReq
 	if err := c.ShouldBindUri(&req); err != nil {
 		resputil.Success(c, []model.Resource{})
@@ -637,7 +649,11 @@ func (mgr *ResourceMgr) GetGPUNetworks(c *gin.Context) {
 	}
 
 	// 通过 IDs 获取 RDMA 资源详情
-	rdmaResources, err := r.WithContext(c).Where(r.ID.In(rdmaIDs...)).Find()
+	networks := r.WithContext(c).Where(r.ID.In(rdmaIDs...))
+	if !includeUnclassified {
+		networks = networks.Where(r.Type.Eq(string(model.ResourceTypeRDMA)))
+	}
+	rdmaResources, err := networks.Find()
 	if err != nil {
 		resputil.Error(c, fmt.Sprintf("failed to retrieve RDMA resources: %v", err), resputil.NotSpecified)
 		return
@@ -883,6 +899,10 @@ func (mgr *ResourceMgr) LinkGPUToVGPU(c *gin.Context) {
 //	@Router			/v1/resources/{id}/vgpu [get]
 //	@Router			/v1/admin/resources/{id}/vgpu [get]
 func (mgr *ResourceMgr) GetGPUVGPUResources(c *gin.Context) {
+	mgr.getGPUVGPUResources(c, false)
+}
+
+func (mgr *ResourceMgr) getGPUVGPUResources(c *gin.Context, includeUnclassified bool) {
 	var req ResourcePathReq
 	if err := c.ShouldBindUri(&req); err != nil {
 		resputil.Success(c, []model.ResourceVGPU{})
@@ -915,9 +935,11 @@ func (mgr *ResourceMgr) GetGPUVGPUResources(c *gin.Context) {
 
 	activeLinks := make([]*model.ResourceVGPU, 0, len(vgpuLinks))
 	for _, link := range vgpuLinks {
-		if link.VGPUResource.ID != 0 {
-			activeLinks = append(activeLinks, link)
+		vgpu := link.VGPUResource
+		if vgpu.ID == 0 || (!includeUnclassified && (vgpu.Type == nil || *vgpu.Type != model.ResourceTypeVGPU)) {
+			continue
 		}
+		activeLinks = append(activeLinks, link)
 	}
 
 	resputil.Success(c, activeLinks)
