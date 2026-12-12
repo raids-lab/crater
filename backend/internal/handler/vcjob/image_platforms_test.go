@@ -119,7 +119,11 @@ func TestMutableImageResolvedOncePerSubmission(t *testing.T) {
 		return r, nil
 	}}
 	for _, res := range results {
-		tasks := []TaskReq{{Image: ImageBaseInfo{ImageLink: ref}}, {Image: ImageBaseInfo{ImageLink: ref}}}
+		tasks := []TaskReq{
+			{Image: ImageBaseInfo{ImageLink: ref}},
+			{Image: ImageBaseInfo{ImageLink: "registry.example/app"}},
+			{Image: ImageBaseInfo{ImageLink: ref}},
+		}
 		if err := mgr.resolveJobImages(t.Context(), util.JWTMessage{}, nil, taskImages(tasks)); err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +169,9 @@ func TestPrivateImageFallbackRequiresMissingVisiblePlatformEvidence(t *testing.T
 	const ref = "private.example/work:latest"
 	token := util.JWTMessage{UserID: 7, AccountID: 11}
 	denied := imageregistry.ErrRegistryUnauthorized
+	lookups := 0
 	mgr := VolcanojobMgr{resolveImage: func(context.Context, string) (imageregistry.ResolvedImage, error) {
+		lookups++
 		return imageregistry.ResolvedImage{}, denied
 	}}
 	known := model.Image{UserID: 8, ImageLink: ref, Archs: datatypes.NewJSONType([]string{"linux/arm64"})}
@@ -203,8 +209,11 @@ func TestPrivateImageFallbackRequiresMissingVisiblePlatformEvidence(t *testing.T
 	if err := db.Create(&model.ImageAccount{ImageID: known.ID, AccountID: token.AccountID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.resolveJobImages(t.Context(), token, nil, []*ImageBaseInfo{&image}); err == nil {
-		t.Fatal("ignored visible registration")
+	// A denied lookup is shared, but each submitted spelling has its own catalog evidence.
+	alias := ImageBaseInfo{ImageLink: "private.example/work"}
+	lookups = 0
+	if err := mgr.resolveJobImages(t.Context(), token, nil, []*ImageBaseInfo{&alias, &image}); err == nil || lookups != 1 {
+		t.Fatalf("expected one denied lookup and rejection of the registered alias: lookups=%d err=%v", lookups, err)
 	}
 }
 

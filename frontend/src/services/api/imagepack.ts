@@ -435,7 +435,10 @@ export const apiUserChangeImagePublicStatus = (id: number) =>
   apiV1Post<IResponse<string>>(`images/change/${id}`)
 
 export const apiUserUploadImage = async (imageupload: ImageUpload) => {
-  const response = await apiV1Post<IResponse<string>>('images/image', imageupload)
+  // A cold registry lookup can use up to 15s in addition to normal request processing.
+  const response = await apiV1Post<IResponse<string>>('images/image', imageupload, {
+    timeout: 25_000,
+  })
   return response.data
 }
 

@@ -34,6 +34,62 @@ function loadImageApi(apiV1Get) {
   })
 }
 
+test('image import and job submission allow time for registry checks without changing confirmed requests', async () => {
+  const posts = []
+  const client = {
+    apiV1Post: async (...args) => {
+      posts.push(args)
+      return { data: {} }
+    },
+  }
+  const { apiUserUploadImage } = loadModule('services/api/imagepack.ts', {
+    '@/services/client': client,
+  })
+  const imports = {
+    '@/services/client': client,
+    '@/utils/store': {},
+    '@noble/hashes/sha2': await import('@noble/hashes/sha2'),
+    '@noble/hashes/utils': await import('@noble/hashes/utils'),
+  }
+  const jobsFor = (url) =>
+    loadModule('services/api/vcjob.ts', {
+      ...imports,
+      jotai: { getDefaultStore: () => ({ get: () => url }) },
+    })
+  const jobs = jobsFor('vcjobs')
+  const image = { imageLink: 'registry.example/app' }
+  const task = { tasks: [{ image }, { image: { imageLink: 'registry.example/worker' } }] }
+  const reference = { revision: 'original' }
+  await apiUserUploadImage(image)
+  await jobs.apiTrainingCreate({ image })
+  await jobs.apiPytorchCreate(task, async () => reference)
+  assert.deepEqual(
+    posts.map(([url]) => url),
+    ['images/image', 'vcjobs/training', 'vcjobs/pytorch']
+  )
+  for (const [index, minimum] of [15_000, 15_000, 30_000].entries()) {
+    assert.ok(posts[index][2]?.timeout > minimum)
+  }
+  const [, json, options] = posts[2]
+  assert.equal(json, undefined)
+  assert.equal(options.body, JSON.stringify(task))
+  assert.equal(options.headers['X-Crater-Job-Submission'], JSON.stringify(reference))
+
+  // These schedulers do not inspect the image before job creation.
+  const colocate = jobsFor('aijobs')
+  await colocate.apiTrainingCreate({ image })
+  await colocate.apiJupyterCreate({ image }, async () => reference)
+  await jobsFor('spjobs').apiSparseCreate({ image })
+  assert.deepEqual(
+    posts.slice(3).map(([url, , opts]) => [url, opts?.timeout]),
+    [
+      ['aijobs/training', undefined],
+      ['aijobs/jupyter', undefined],
+      ['spjobs/training', undefined],
+    ]
+  )
+})
+
 test('a job image option uses the newest display row and only unanimous architecture hints', () => {
   const { queryBaseImages } = loadModule('services/query/image.ts', {
     '@tanstack/react-query': { queryOptions: (options) => options },

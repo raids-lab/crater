@@ -152,21 +152,21 @@ func classifyReadError(ctx context.Context, err error, root bool) error {
 	if errors.Is(err, ErrAmbiguousPlatforms) {
 		return ErrAmbiguousPlatforms
 	}
-	// A partial inspection must not switch a job back to its mutable tag or
-	// trust a caller-supplied platform just because a child cannot be read.
-	if !root {
-		return ErrAmbiguousPlatforms
-	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w: %w", ErrRegistryUnavailable, ctx.Err())
 	}
 	var response *transport.Error
 	if errors.As(err, &response) {
+		// Only denial of the root reference permits the legacy private-image fallback.
 		switch response.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return ErrRegistryUnauthorized
+			if root {
+				return ErrRegistryUnauthorized
+			}
 		case http.StatusNotFound:
-			return ErrImageNotFound
+			if root {
+				return ErrImageNotFound
+			}
 		case http.StatusTooManyRequests, http.StatusRequestTimeout:
 			return ErrRegistryUnavailable
 		default:
@@ -331,6 +331,10 @@ func (s *imageInspection) inspectChild(ctx context.Context, edge *v1.Descriptor,
 	scope, baseline := platformMatch(edge.Platform)
 	if !baseline || depth > 1 {
 		s.uncertain |= scope
+	}
+	// Later leaves cannot restore a platform already ruled out by an ambiguous descriptor.
+	if s.uncertain == allPlatforms {
+		return ErrAmbiguousPlatforms
 	}
 	if !edge.MediaType.IsIndex() && scope == 0 {
 		// A fully qualified, unrelated leaf cannot match a supported node.

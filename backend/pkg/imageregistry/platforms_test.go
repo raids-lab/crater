@@ -240,17 +240,33 @@ func TestRegistryReadErrors(t *testing.T) {
 }
 
 func TestPartialInspectionCannotFallBack(t *testing.T) {
-	for _, status := range []int{401, 403, 404, 503} {
+	for status, want := range map[int]error{
+		401: ErrAmbiguousPlatforms, 403: ErrAmbiguousPlatforms, 404: ErrAmbiguousPlatforms,
+		408: ErrRegistryUnavailable, 429: ErrRegistryUnavailable, 503: ErrRegistryUnavailable,
+	} {
 		for _, path := range []string{"/blobs/", "/manifests/sha256:"} {
 			f := newFixture()
 			leaf := f.image(t, "amd64", types.OCIManifestSchema1)
 			leaf.Platform = &v1.Platform{OS: "linux", Architecture: "amd64"}
 			f.tag(f.index(t, leaf).Digest)
 			f.status, f.failPath = status, path
-			if _, err := f.resolve(t, ":latest"); !errors.Is(err, ErrAmbiguousPlatforms) {
-				t.Errorf("partial read %s status %d: got %v", path, status, err)
+			if _, err := f.resolve(t, ":latest"); !errors.Is(err, want) {
+				t.Errorf("partial read %s status %d: got %v, want %v", path, status, err, want)
 			}
 		}
+	}
+}
+
+func TestUnqualifiedDescriptorStopsInspection(t *testing.T) {
+	f := newFixture()
+	leaf := f.image(t, "amd64", types.OCIManifestSchema1)
+	f.tag(f.index(t, leaf).Digest)
+	if _, err := f.resolve(t, ":latest"); !errors.Is(err, ErrAmbiguousPlatforms) {
+		t.Fatal(err)
+	}
+	// Only the registry ping and root index are needed once both platforms are ruled out.
+	if len(f.reads) != 2 {
+		t.Fatalf("unnecessary metadata requests: %v", f.reads)
 	}
 }
 

@@ -184,7 +184,7 @@ test('frontend and Agent accept the same field value examples', async () => {
     )
 })
 
-test('GPU proposals clear inherited RDMA and vGPU after durable consent', async () => {
+async function proposalRuntime(images = []) {
   const source = await readFile(
     new URL('../src/components/agent/use-agent-form-capability.ts', import.meta.url),
     'utf8'
@@ -209,13 +209,20 @@ test('GPU proposals clear inherited RDMA and vGPU after durable consent', async 
   const values = { ...defaults, [gpu]: 'old' }
   let subscription
   let runtime
-  const compiled = ts.transpileModule(`const register = ${register.getText(ast)}; register();`, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
-  })
+  const helpers = ast.statements
+    .filter(ts.isFunctionDeclaration)
+    .filter((fn) => !fn.modifiers?.length)
+    .map((fn) => fn.getText(ast))
+    .join('\n')
+  const compiled = ts.transpileModule(
+    `${helpers}\nconst register = ${register.getText(ast)}; register();`,
+    { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }
+  )
   runInNewContext(compiled.outputText, {
     fields: [
       { path: gpu, label: 'GPU', valueType: 'string' },
       { path: network, label: 'RDMA', valueType: 'boolean' },
+      { path: 'task.image.imageLink', label: 'Image', valueType: 'string' },
     ],
     capability: { id: 'job.jupyter' },
     account: 'dev',
@@ -238,7 +245,7 @@ test('GPU proposals clear inherited RDMA and vGPU after durable consent', async 
       runtime = value
     },
     resourcesRef: { current: [{ name: 'new', label: 'New GPU', amountSingleMax: 1 }] },
-    imagesRef: { current: [] },
+    imagesRef: { current: images },
     resourceErrorRef: { current: false },
     imageErrorRef: { current: false },
     adapterRef: { current: undefined },
@@ -254,8 +261,28 @@ test('GPU proposals clear inherited RDMA and vGPU after durable consent', async 
       'vgpu.models': [],
     },
     matchesValueType,
-    resolveUniqueOption: (options, value) => options.find((option) => option.value === value),
   })
+  return { runtime, values, subscription, gpu, network }
+}
+
+test('image proposals only apply the exact reference still available after a refresh', async () => {
+  const imageLink = 'registry.example/train:stable'
+  const archs = ['linux/arm64']
+  const selectedLabel = 'registry.example/other:v1'
+  const { runtime, values } = await proposalRuntime([
+    { value: imageLink, label: 'Training', selectedLabel, detail: { imageLink, archs } },
+  ])
+  const apply = (value) => runtime.apply([{ path: 'task.image.imageLink', value }])
+  for (const stale of ['registry.example/train:Stable', selectedLabel]) {
+    await assert.rejects(apply(stale), /formOptionUnavailable/)
+    assert.equal(values['task.image'], undefined)
+  }
+  await apply(imageLink)
+  assert.deepEqual({ ...values['task.image'] }, { imageLink, archs })
+})
+
+test('GPU proposals clear inherited RDMA and vGPU after durable consent', async () => {
+  const { runtime, values, subscription, gpu, network } = await proposalRuntime()
   const patches = [
     { path: gpu, value: 'new', reason: 'Requested' },
     { path: network, value: true, reason: 'Requested' },

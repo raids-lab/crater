@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
@@ -48,19 +49,23 @@ func (mgr *VolcanojobMgr) resolveJobImages(
 	ctx context.Context, token util.JWTMessage, selectors []v1.NodeSelectorRequirement, images []*ImageBaseInfo,
 ) error {
 	cache := make(map[string]imageregistry.ResolvedImage)
+	checkedPrivate := make(map[string]bool)
 	for _, image := range images {
 		ref := image.ImageLink
-		result, ok := cache[ref]
+		key := ref
+		if len(images) > 1 {
+			// Use the registry client's identity, including its default tag and namespace.
+			if parsed, err := name.ParseReference(ref); err == nil {
+				key = parsed.Name()
+			}
+		}
+		result, ok := cache[key]
 		if !ok {
 			var err error
 			result, err = mgr.resolveImage(ctx, ref)
 			switch {
 			case errors.Is(err, imageregistry.ErrRegistryUnauthorized):
-				if err := allowPrivateImageFallback(ctx, token, ref); err != nil {
-					return err
-				}
 				result = imageregistry.ResolvedImage{}
-				klog.FromContext(ctx).Info("Private registry denied manifest access; job image architecture is unverified", "image", ref)
 			case errors.Is(err, imageregistry.ErrRegistryUnavailable):
 				return bizerr.BadGateway.BadGateway.Wrap(err, fmt.Sprintf("cannot verify job image %q", ref))
 			case err != nil:
@@ -68,11 +73,19 @@ func (mgr *VolcanojobMgr) resolveJobImages(
 			case result.ImageLink == "" || len(result.Archs) == 0:
 				return bizerr.Internal.ServiceError.New(fmt.Sprintf("incomplete registry platform result for %q", ref))
 			}
-			cache[ref] = result
+			cache[key] = result
 		}
 
 		platforms := result.Archs
 		if result.ImageLink == "" {
+			// Catalog registrations are keyed by the original link, even for aliases of the same tag.
+			if !checkedPrivate[ref] {
+				if err := allowPrivateImageFallback(ctx, token, ref); err != nil {
+					return err
+				}
+				checkedPrivate[ref] = true
+				klog.FromContext(ctx).Info("Private registry denied manifest access; job image architecture is unverified", "image", ref)
+			}
 			// A kubelet may have credentials unavailable to Crater. Keep its original pull reference
 			// and the legacy amd64 scheduling default when the client supplied no architecture.
 			platforms = image.Archs

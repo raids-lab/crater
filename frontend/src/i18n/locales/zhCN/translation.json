@@ -1362,7 +1362,7 @@
   "imageSettingsForm.tagLabel": "标签",
   "imageSettingsForm.tagPlaceholder": "默认镜像标签",
   "imageSettingsForm.tipBadgeTitle": "镜像链接",
-  "jobAdmission.errors.description": "资源需求超过所有可用节点的资源上限，请检查节点资源情况。",
+  "jobAdmission.errors.description": "当前节点无法满足作业要求，请检查镜像架构、节点限制和资源申请。",
   "jobAdmission.errors.title": "作业无法提交",
   "jobLock.autoApprovalPolicy": "申请 1 至 12 小时，且过去 48 小时内没有自动通过的作业锁定工单时，平台可自动审批。",
   "jobLock.cleanupPolicy": "作业按当前平台配置自动清理。锁定自批准后生效，保护期以工单记录为准。",
