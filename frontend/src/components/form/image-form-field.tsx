@@ -104,6 +104,9 @@ export function ImageFormField<T extends FieldValues>({
           <FormControl>
             <Combobox
               items={images ?? []}
+              disabledValues={images
+                ?.filter((image) => !image.selectable)
+                .map((image) => image.value)}
               current={field.value?.imageLink || ''}
               handleSelect={(value) => {
                 // 找到选中的镜像对象

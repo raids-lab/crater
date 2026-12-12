@@ -7,6 +7,7 @@ import { setImmediate } from 'node:timers/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsx from 'react/jsx-runtime'
 import ts from 'typescript'
+import { z } from 'zod'
 
 import { buildRemoteSearchParams } from '../src/components/query-table/remote-state.ts'
 import * as accountQueries from '../src/services/query/account-list-scope.ts'
@@ -14,6 +15,7 @@ import * as accountQueries from '../src/services/query/account-list-scope.ts'
 function loadModule(path, imports) {
   const file = new URL('../src/' + path, import.meta.url)
   const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
+    fileName: file.pathname,
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
@@ -31,6 +33,102 @@ function loadImageApi(apiV1Get) {
     '@/components/query-table/remote-state': { buildRemoteSearchParams },
   })
 }
+
+test('image import and job submission allow time for registry checks without changing confirmed requests', async () => {
+  const posts = []
+  const client = {
+    apiV1Post: async (...args) => {
+      posts.push(args)
+      return { data: {} }
+    },
+  }
+  const { apiUserUploadImage } = loadModule('services/api/imagepack.ts', {
+    '@/services/client': client,
+  })
+  const imports = {
+    '@/services/client': client,
+    '@/utils/store': {},
+    '@noble/hashes/sha2': await import('@noble/hashes/sha2'),
+    '@noble/hashes/utils': await import('@noble/hashes/utils'),
+  }
+  const jobsFor = (url) =>
+    loadModule('services/api/vcjob.ts', {
+      ...imports,
+      jotai: { getDefaultStore: () => ({ get: () => url }) },
+    })
+  const jobs = jobsFor('vcjobs')
+  const image = { imageLink: 'registry.example/app' }
+  const task = { tasks: [{ image }, { image: { imageLink: 'registry.example/worker' } }] }
+  const reference = { revision: 'original' }
+  await apiUserUploadImage(image)
+  await jobs.apiTrainingCreate({ image })
+  await jobs.apiPytorchCreate(task, async () => reference)
+  assert.deepEqual(
+    posts.map(([url]) => url),
+    ['images/image', 'vcjobs/training', 'vcjobs/pytorch']
+  )
+  for (const [index, minimum] of [15_000, 15_000, 30_000].entries()) {
+    assert.ok(posts[index][2]?.timeout > minimum)
+  }
+  const [, json, options] = posts[2]
+  assert.equal(json, undefined)
+  assert.equal(options.body, JSON.stringify(task))
+  assert.equal(options.headers['X-Crater-Job-Submission'], JSON.stringify(reference))
+
+  // These schedulers do not inspect the image before job creation.
+  const colocate = jobsFor('aijobs')
+  await colocate.apiTrainingCreate({ image })
+  await colocate.apiJupyterCreate({ image }, async () => reference)
+  await jobsFor('spjobs').apiSparseCreate({ image })
+  assert.deepEqual(
+    posts.slice(3).map(([url, , opts]) => [url, opts?.timeout]),
+    [
+      ['aijobs/training', undefined],
+      ['aijobs/jupyter', undefined],
+      ['spjobs/training', undefined],
+    ]
+  )
+})
+
+test('a job image option uses the newest display row and only unanimous architecture hints', () => {
+  const { queryBaseImages } = loadModule('services/query/image.ts', {
+    '@tanstack/react-query': { queryOptions: (options) => options },
+  })
+  const option = (imageLink, archs, description = '') => ({
+    imageLink,
+    archs,
+    description,
+    userInfo: { nickname: 'User', username: 'user' },
+  })
+  const images = [
+    option('a', ['linux/amd64', 'linux/arm64']),
+    option('b', ['linux/arm64'], 'new'),
+    option('c', []),
+    option('a', ['linux/arm64', 'linux/amd64'], 'old'),
+    option('b', ['linux/amd64']),
+    option('b', ['linux/arm64']),
+    option('c', ['linux/amd64']),
+  ]
+  const options = queryBaseImages('custom').select({ data: { images } })
+  assert.deepEqual(
+    options.map((o) => [o.selectedLabel, o.selectable, o.detail.archs]),
+    [
+      ['a', true, ['linux/amd64', 'linux/arm64']],
+      ['new', false, []],
+      ['c', false, []],
+    ]
+  )
+  assert.deepEqual(images[1].archs, ['linux/arm64'])
+})
+
+test('legacy job image migration keeps the original tag and only explicit architecture hints', () => {
+  const { ensureImageCompatibility } = loadModule('utils/form.ts', { zod: { z } })
+  const imageLink = 'registry.example/lab/notebook:stable'
+  const tagged = { imageLink, archs: ['linux/amd64'] }
+  assert.deepEqual(ensureImageCompatibility(imageLink), { imageLink, archs: [] })
+  assert.deepEqual(ensureImageCompatibility({ imageLink }), { imageLink, archs: [] })
+  assert.equal(ensureImageCompatibility(tagged), tagged)
+})
 
 test('tag suggestions survive a new image at the 200-row boundary and include it on refresh', async () => {
   const images = Array.from({ length: 201 }, (_, i) => ({

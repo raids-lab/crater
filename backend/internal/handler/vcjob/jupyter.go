@@ -72,7 +72,7 @@ func (mgr *VolcanojobMgr) CreateJupyterJob(c *gin.Context) {
 		return
 	}
 
-	if !mgr.preCheckCreateJob(c, token, true) {
+	if !mgr.preCheckCreateJob(c, token, true, req.Selectors, &req.Image) {
 		return
 	}
 

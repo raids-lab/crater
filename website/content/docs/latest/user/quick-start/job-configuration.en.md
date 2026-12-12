@@ -40,7 +40,9 @@ Each resource block defines the request **per Pod**. For distributed jobs, `repl
 
 ## Container Image
 
-An image link is required. The **Architecture** filter in the image selector only filters the list of available images; when you select an image, the form submits the full list of architectures supported by that image, and scheduling constrains Pods to matching nodes. Choose an image that supports your target architecture; if you use a multi-architecture image and want to pin it to a specific architecture, use **Node Control** below to select nodes of that architecture. Pin an image tag or digest for reproducible runs.
+Crater detects the supported Linux architectures when you import an image link. Use the **Architecture** filter to find images. At job submission Crater checks the registry again, intersects the verified platforms with your node constraints, and pins the image digest for that run. The template keeps the original reference. Cloning a tag follows its current target. Use a digest in the template to reproduce the same image.
+
+A private registry that denies access can be listed with an unknown architecture. When the CLI submits that link and no visible registration has a known architecture, Crater uses the `--arch` hint or defaults to unverified AMD64 if omitted.
 
 ## Node Control
 

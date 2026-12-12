@@ -82,6 +82,15 @@ jobs:
       - name: Test job phases
         run: make test-job-phases
 
+      - name: Test registry platforms and image scheduling
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./pkg/imageregistry ./pkg/utils
+          go test -count=1 -tags=integration -gcflags="all=-N -l" ./internal/handler/vcjob \
+            -run '^Test(ImportAndCloneMovingTag|WorkloadPlatforms|MutableImage|PlatformIntersection|PrivateImageFallback|PlatformAffinity)'
+
   job-phases-postgres:
     runs-on: ubuntu-latest
     services:
