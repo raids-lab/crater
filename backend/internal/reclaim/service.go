@@ -142,14 +142,15 @@ func (data *catalog) matchingCandidates(filter Filter, now time.Time) []Candidat
 	}
 	result := make([]Candidate, 0)
 	tree.collect(&data.blocked, &result)
-	for _, task := range data.tasks {
+	for i := range data.tasks {
+		task := &data.tasks[i]
 		if filter.Category != "" && task.Category != filter.Category {
 			continue
 		}
 		if filter.Days != 0 && (task.IdleSince.IsZero() || task.IdleSince.After(cutoff)) {
 			continue
 		}
-		result = append(result, task)
+		result = append(result, *task)
 	}
 	sort.Slice(result, func(first, second int) bool { return result[first].Path < result[second].Path })
 	return result
@@ -293,14 +294,15 @@ func verifyCandidateDirectories(ctx context.Context, items []Candidate) ([]Candi
 		}
 	}
 	result := items[:0]
-	for _, item := range items {
+	for i := range items {
+		item := &items[i]
 		if item.needsIdentity {
 			item.Identity = identities[item.Path]
 			if item.Identity == "" {
 				continue
 			}
 		}
-		result = append(result, item)
+		result = append(result, *item)
 	}
 	return result, unavailable
 }

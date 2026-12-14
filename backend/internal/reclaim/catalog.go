@@ -218,6 +218,14 @@ func candidateForPath(relative string, group []*model.Dataset, downloads []*mode
 			blocked.add(relative)
 		}
 	}
+	reclaimedAt := lastReclaimedAt(relative, group)
+	for _, row := range group {
+		candidate.considerDataset(row, downloads, reclaimedAt, blocked)
+	}
+	return candidate
+}
+
+func lastReclaimedAt(relative string, group []*model.Dataset) time.Time {
 	// A successful cleanup covers every registration of the same physical path.
 	var reclaimedAt time.Time
 	for _, row := range group {
@@ -226,51 +234,69 @@ func candidateForPath(relative string, group []*model.Dataset, downloads []*mode
 			reclaimedAt = *op.ReclaimedAt
 		}
 	}
-	for _, row := range group {
-		info := row.ReclaimInfo.Data()
-		if len(info.Uses) != 0 || (info.Operation != nil && slices.Contains(protectedStates, info.Operation.State)) {
-			blocked.add(relative)
-		}
-		if _, ok := datasetRepositoryPath(row); !ok {
-			if !row.DeletedAt.Valid {
-				blocked.add(relative)
-			}
-			continue
-		}
-		download := matchingReclaimableDownload(row, downloads)
-		if row.DeletedAt.Valid && (download == nil || !isRepository(row, download)) {
-			continue
-		}
-		if !reclaimedAt.IsZero() && !row.CreatedAt.After(reclaimedAt) && (download == nil || !download.UpdatedAt.After(reclaimedAt)) {
-			continue
-		}
-		if op := info.Operation; op != nil && op.StorageKey == storageKey() && op.Path == relative && op.State == model.DataReclaimDeleted && op.ReclaimedAt == nil {
-			continue
-		}
-		if candidate.DatasetID != 0 && row.Type != model.DataType(candidate.Category) {
-			blocked.add(relative)
-			continue
-		}
-		if download == nil || download.Status == model.ModelDownloadStatusFailed || !isRepository(row, download) {
-			candidate.needsIdentity = true
-		}
-		if download != nil && download.Status == model.ModelDownloadStatusFailed {
-			candidate.State = "DownloadFailed"
-		}
-		idle := datasetIdleSince(row)
-		// A newer download can restore the Dataset row as a new generation.
-		if download != nil && !idle.IsZero() && download.UpdatedAt.After(idle) {
-			idle = download.UpdatedAt
-		}
-		if idle.IsZero() {
-			blocked.add(relative)
-		}
-		candidate.addDataset(row, download, info.Operation, idle)
+	return reclaimedAt
+}
+
+func (candidate *Candidate) considerDataset(
+	row *model.Dataset, downloads []*model.ModelDownload, reclaimedAt time.Time, blocked *pathIndex,
+) {
+	relative := candidate.Path
+	info := row.ReclaimInfo.Data()
+	if len(info.Uses) != 0 || (info.Operation != nil && slices.Contains(protectedStates, info.Operation.State)) {
+		blocked.add(relative)
 	}
-	return candidate
+	if _, ok := datasetRepositoryPath(row); !ok {
+		if !row.DeletedAt.Valid {
+			blocked.add(relative)
+		}
+		return
+	}
+	download := matchingReclaimableDownload(row, downloads)
+	if !hasReclaimableData(row, download, relative, reclaimedAt) {
+		return
+	}
+	if candidate.DatasetID != 0 && row.Type != model.DataType(candidate.Category) {
+		blocked.add(relative)
+		return
+	}
+	idle := datasetIdleSinceWithDownload(row, download)
+	if idle.IsZero() {
+		blocked.add(relative)
+	}
+	candidate.addDataset(row, download, info.Operation, idle)
+}
+
+func hasReclaimableData(row *model.Dataset, download *model.ModelDownload, relative string, reclaimedAt time.Time) bool {
+	if row.DeletedAt.Valid && (download == nil || !isRepository(row, download)) {
+		return false
+	}
+	if !reclaimedAt.IsZero() && !row.CreatedAt.After(reclaimedAt) && (download == nil || !download.UpdatedAt.After(reclaimedAt)) {
+		return false
+	}
+	op := row.ReclaimInfo.Data().Operation
+	if op != nil && op.StorageKey == storageKey() && op.Path == relative &&
+		op.State == model.DataReclaimDeleted && op.ReclaimedAt == nil {
+		return false
+	}
+	return true
+}
+
+func datasetIdleSinceWithDownload(row *model.Dataset, download *model.ModelDownload) time.Time {
+	idle := datasetIdleSince(row)
+	// A newer download can restore the Dataset row as a new generation.
+	if download != nil && !idle.IsZero() && download.UpdatedAt.After(idle) {
+		idle = download.UpdatedAt
+	}
+	return idle
 }
 
 func (candidate *Candidate) addDataset(row *model.Dataset, download *model.ModelDownload, op *model.DataReclaimOperation, idle time.Time) {
+	if download == nil || download.Status == model.ModelDownloadStatusFailed || !isRepository(row, download) {
+		candidate.needsIdentity = true
+	}
+	if download != nil && download.Status == model.ModelDownloadStatusFailed {
+		candidate.State = "DownloadFailed"
+	}
 	if candidate.DatasetID == 0 {
 		candidate.DatasetID = row.ID
 		candidate.Name = row.Name
@@ -308,7 +334,8 @@ func resourceVersion(row *model.Dataset, download *model.ModelDownload) string {
 
 func datasetRepositoryPath(row *model.Dataset) (string, bool) {
 	relative, err := datasetStoragePath(row.URL)
-	return relative, err == nil && strings.TrimSpace(row.URL) == row.URL && (row.Type == model.DataTypeDataset || row.Type == model.DataTypeModel) && SafeResourceDirectory(relative)
+	return relative, err == nil && strings.TrimSpace(row.URL) == row.URL &&
+		(row.Type == model.DataTypeDataset || row.Type == model.DataTypeModel) && SafeResourceDirectory(relative)
 }
 
 func activeDownload(download *model.ModelDownload) bool {
@@ -326,7 +353,8 @@ func matchingReclaimableDownload(row *model.Dataset, downloads []*model.ModelDow
 		if string(download.Category) != string(row.Type) {
 			continue
 		}
-		if download.Status == model.ModelDownloadStatusReady || (download.Status == model.ModelDownloadStatusFailed && !download.DeletedAt.Valid) {
+		if download.Status == model.ModelDownloadStatusReady ||
+			(download.Status == model.ModelDownloadStatusFailed && !download.DeletedAt.Valid) {
 			return download
 		}
 	}

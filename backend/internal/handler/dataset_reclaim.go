@@ -85,7 +85,9 @@ func (mgr *DatasetMgr) AdminReclaimCandidates(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
-	resputil.Success(c, ReclaimCandidatesResponse{Enabled: true, StorageUnavailable: unavailable, Items: items, BatchLimit: reclaim.MaxBatchSize})
+	resputil.Success(c, ReclaimCandidatesResponse{
+		Enabled: true, StorageUnavailable: unavailable, Items: items, BatchLimit: reclaim.MaxBatchSize,
+	})
 }
 
 // AdminQueueReclaim queue a confirmed reclaim batch.

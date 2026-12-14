@@ -10,6 +10,12 @@ import (
 	"github.com/raids-lab/crater/pkg/constants"
 )
 
+// Match the varchar limits on model.OperationLog.
+const (
+	maxOperatorRunes = 64
+	maxTargetRunes   = 255
+)
+
 // Write the audit event in the same transaction as the task transition.
 // Finalization also runs in storage-server, outside the request's Gin context.
 func logReclaimResult(tx *gorm.DB, row *model.Dataset, before model.DataReclaimState) error {
@@ -49,13 +55,13 @@ func logReclaimResult(tx *gorm.DB, row *model.Dataset, before model.DataReclaimS
 		return err
 	}
 	operatorRunes := []rune(operator)
-	operator = string(operatorRunes[:min(len(operatorRunes), 64)])
+	operator = string(operatorRunes[:min(len(operatorRunes), maxOperatorRunes)])
 	target := []rune(row.Name)
 	if len(target) == 0 {
 		target = []rune(op.Path)
 	}
 	return tx.Create(&model.OperationLog{
 		Operator: operator, OperatorRole: "admin", OperationType: constants.OpTypeDataReclaim,
-		Target: string(target[:min(len(target), 255)]), Details: details, Status: status, Message: message,
+		Target: string(target[:min(len(target), maxTargetRunes)]), Details: details, Status: status, Message: message,
 	}).Error
 }

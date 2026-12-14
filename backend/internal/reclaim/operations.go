@@ -87,22 +87,15 @@ type Selection struct {
 	Version    string `json:"version" binding:"required"`
 }
 
-func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, selections []Selection) (*Batch, error) {
-	if !Enabled() {
-		return nil, bizerr.Conflict.ResourceStatusError.New("Idle data reclaim is disabled.")
-	}
-	if err := filter.Validate(); err != nil {
-		return nil, err
-	}
+func splitSelections(selections []Selection) (confirmed map[uint]Selection, failed []Selection, err error) {
 	if len(selections) == 0 || len(selections) > MaxBatchSize {
-		return nil, bizerr.BadRequest.ParameterError.New("Select between 1 and 5000 confirmed resources.")
+		return nil, nil, bizerr.BadRequest.ParameterError.New("Select between 1 and 5000 confirmed resources.")
 	}
-	confirmed := make(map[uint]Selection, len(selections))
+	confirmed = make(map[uint]Selection, len(selections))
 	seen := make(map[string]bool)
-	var failed []Selection
 	for _, selection := range selections {
 		if (selection.DatasetID == 0) == (selection.DownloadID == 0) || seen[selection.Path] || !SafeResourceDirectory(selection.Path) {
-			return nil, bizerr.BadRequest.ParameterError.New("Select each resource only once using its current path.")
+			return nil, nil, bizerr.BadRequest.ParameterError.New("Select each resource only once using its current path.")
 		}
 		seen[selection.Path] = true
 		if selection.DownloadID != 0 {
@@ -110,9 +103,23 @@ func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, s
 			continue
 		}
 		if _, duplicate := confirmed[selection.DatasetID]; duplicate {
-			return nil, bizerr.BadRequest.ParameterError.New("Select each resource only once.")
+			return nil, nil, bizerr.BadRequest.ParameterError.New("Select each resource only once.")
 		}
 		confirmed[selection.DatasetID] = selection
+	}
+	return confirmed, failed, nil
+}
+
+func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, selections []Selection) (*Batch, error) {
+	if !Enabled() {
+		return nil, bizerr.Conflict.ResourceStatusError.New("Idle data reclaim is disabled.")
+	}
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+	confirmed, failed, err := splitSelections(selections)
+	if err != nil {
+		return nil, err
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -139,7 +146,8 @@ func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, s
 			}
 		}
 		if len(batch.Items) == 0 {
-			return bizerr.Conflict.NoEligibleReclaimResources.New("The selected resources are no longer eligible. Refresh the candidates and try again.")
+			return bizerr.Conflict.NoEligibleReclaimResources.New(
+				"The selected resources are no longer eligible. Refresh the candidates and try again.")
 		}
 		return nil
 	})

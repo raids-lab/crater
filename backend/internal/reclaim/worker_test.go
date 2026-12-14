@@ -90,12 +90,12 @@ func TestQueuedReclaimCancelsOnReadAndCanBeQueuedAgain(t *testing.T) {
 	candidate := &Candidate{Path: target, revision: row.UpdatedAt}
 	batch := &BatchHeader{ID: "next-batch", CreatedAt: now}
 	if !queueDataset(&row, candidate, batch, 0) {
-		t.Fatal("cancelled resource could not be queued again")
+		t.Fatal("canceled resource could not be queued again")
 	}
 	info := row.ReclaimInfo.Data()
 	if len(info.History) != 0 ||
 		info.Operation.State != model.DataReclaimQueued {
-		t.Fatalf("requeue retained a cancelled operation: %+v", info)
+		t.Fatalf("requeue retained a canceled operation: %+v", info)
 	}
 }
 

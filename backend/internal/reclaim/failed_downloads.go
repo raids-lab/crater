@@ -46,12 +46,15 @@ func (data *catalog) addFailedDownloads(tx *gorm.DB, rows []model.Dataset) error
 			data.blocked.add(p)
 			continue
 		}
-		if _, ok := managedDownloadPath(d); !ok || !SafeResourceDirectory(p) || d.Status != model.ModelDownloadStatusFailed || d.Message == reclaimedDownloadMessage || data.candidates[p] != nil {
+		if _, ok := managedDownloadPath(d); !ok || !SafeResourceDirectory(p) ||
+			d.Status != model.ModelDownloadStatusFailed || d.Message == reclaimedDownloadMessage || data.candidates[p] != nil {
 			continue
 		}
-		data.candidates[p] = &Candidate{DownloadID: d.ID, Name: d.Name, Category: d.Category, Path: p, Version: failedVersion(d), SizeBytes: d.SizeBytes,
+		data.candidates[p] = &Candidate{
+			DownloadID: d.ID, Name: d.Name, Category: d.Category, Path: p, Version: failedVersion(d), SizeBytes: d.SizeBytes,
 			CreatedAt: d.CreatedAt, IdleSince: d.UpdatedAt, UserInfo: model.UserInfo{Username: d.Creator.Name, Nickname: d.Creator.Nickname},
-			State: "DownloadFailed", needsIdentity: true}
+			State: "DownloadFailed", needsIdentity: true,
+		}
 	}
 	return nil
 }
@@ -76,7 +79,7 @@ func includeFailedDownloads(tx *gorm.DB, selections []Selection, confirmed map[u
 		d := &downloads[i]
 		s := byID[d.ID]
 		p, ok := managedDownloadPath(d)
-		if !ok || p != s.Path || s.Identity == "" || d.Status != model.ModelDownloadStatusFailed || d.Message == reclaimedDownloadMessage || s.Version != failedVersion(d) {
+		if !ok || !matchesFailedDownload(d, s, p) {
 			continue
 		}
 		var count int64
@@ -86,14 +89,19 @@ func includeFailedDownloads(tx *gorm.DB, selections []Selection, confirmed map[u
 		if count != 0 {
 			continue
 		}
-		if err := matchingDownloads(tx, []string{p}).Where("id <> ? AND (status <> ? OR updated_at > ? OR (updated_at = ? AND id > ?))", d.ID, model.ModelDownloadStatusFailed, d.UpdatedAt, d.UpdatedAt, d.ID).Count(&count).Error; err != nil {
+		if err := matchingDownloads(tx, []string{p}).
+			Where("id <> ? AND (status <> ? OR updated_at > ? OR (updated_at = ? AND id > ?))",
+				d.ID, model.ModelDownloadStatusFailed, d.UpdatedAt, d.UpdatedAt, d.ID).
+			Count(&count).Error; err != nil {
 			return err
 		}
 		if count != 0 {
 			continue
 		}
-		row := model.Dataset{Model: gorm.Model{CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, DeletedAt: gorm.DeletedAt{Valid: true, Time: time.Now().UTC()}},
-			Name: d.Name, URL: p, Type: model.DataType(d.Category), UserID: d.CreatorID, SizeBytes: d.SizeBytes, ReclaimIdleSince: &d.UpdatedAt}
+		row := model.Dataset{
+			Model: gorm.Model{CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, DeletedAt: gorm.DeletedAt{Valid: true, Time: time.Now().UTC()}},
+			Name:  d.Name, URL: p, Type: model.DataType(d.Category), UserID: d.CreatorID, SizeBytes: d.SizeBytes, ReclaimIdleSince: &d.UpdatedAt,
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -102,4 +110,10 @@ func includeFailedDownloads(tx *gorm.DB, selections []Selection, confirmed map[u
 		confirmed[row.ID] = s
 	}
 	return nil
+}
+
+func matchesFailedDownload(d *model.ModelDownload, selection Selection, relative string) bool {
+	return relative == selection.Path && selection.Identity != "" &&
+		d.Status == model.ModelDownloadStatusFailed && d.Message != reclaimedDownloadMessage &&
+		selection.Version == failedVersion(d)
 }

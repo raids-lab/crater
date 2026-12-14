@@ -105,8 +105,27 @@ func SafeResourceDirectory(relative string) bool {
 		return false
 	}
 	prefixes := cfg.Storage.Prefix
-	allowed := false
-	for _, raw := range []string{prefixes.User, prefixes.Account} {
+	private, valid := privateResourceDirectory(relative, prefixes.User, prefixes.Account)
+	if !valid {
+		return false
+	}
+	public, err := StoragePath(prefixes.Public)
+	if err != nil || public == "" {
+		return private
+	}
+	if relative == public {
+		return false
+	}
+	sub, ok := strings.CutPrefix(relative, public+"/")
+	if !ok {
+		return private
+	}
+	return publicResourceDirectory(relative, sub, cfg.Storage.BlockedPublicPaths)
+}
+
+// A private path must be below a home directory, even when storage prefixes overlap.
+func privateResourceDirectory(relative, userRoot, accountRoot string) (allowed, valid bool) {
+	for _, raw := range []string{userRoot, accountRoot} {
 		root, err := StoragePath(raw)
 		if err != nil || root == "" {
 			continue
@@ -114,32 +133,26 @@ func SafeResourceDirectory(relative string) bool {
 		if overlaps(relative, root) {
 			sub, ok := strings.CutPrefix(relative, root+"/")
 			if !ok || !strings.Contains(sub, "/") {
-				return false
+				return false, false
 			}
 			allowed = true
 		}
 	}
-	public, err := StoragePath(prefixes.Public)
-	if err != nil || public == "" {
-		return allowed
-	}
-	if relative == public {
-		return false
-	}
-	if sub, ok := strings.CutPrefix(relative, public+"/"); ok {
-		for _, section := range []string{"Models", "Datasets"} {
-			if sub == section || (strings.HasPrefix(sub, section+"/") && strings.Count(sub, "/") < 2) {
-				return false
-			}
+	return allowed, true
+}
+
+func publicResourceDirectory(relative, sub string, blockedPaths []string) bool {
+	for _, section := range []string{"Models", "Datasets"} {
+		if sub == section || (strings.HasPrefix(sub, section+"/") && strings.Count(sub, "/") < 2) {
+			return false
 		}
-		for _, blocked := range cfg.Storage.BlockedPublicPaths {
-			if p, err := DownloadPath(blocked); err == nil && (p == relative || strings.HasPrefix(p, relative+"/")) {
-				return false
-			}
-		}
-		allowed = true
 	}
-	return allowed
+	for _, blocked := range blockedPaths {
+		if p, err := DownloadPath(blocked); err == nil && (p == relative || strings.HasPrefix(p, relative+"/")) {
+			return false
+		}
+	}
+	return true
 }
 
 type Reference struct {
@@ -168,6 +181,20 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 	return BeginUseWithDB(ctx, nil, ref, rawPaths...)
 }
 
+func managedMounts(rawPaths []string) (*pathIndex, error) {
+	var mounts pathIndex
+	for _, raw := range rawPaths {
+		relative, err := DownloadPath(raw)
+		if err != nil {
+			return nil, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
+		}
+		if inManagedTree(relative) {
+			mounts.add(relative)
+		}
+	}
+	return &mounts, nil
+}
+
 // BeginUseWithDB acquires and releases the reservation in the caller's database.
 // A nil db uses the application's default database connection.
 func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ...string) (Reservation, error) {
@@ -175,15 +202,9 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 	if key == "" || (ref.Kind != "" && !trackedWorkloadKind(ref.Kind)) {
 		return Reservation{}, nil
 	}
-	var mounts pathIndex
-	for _, raw := range rawPaths {
-		relative, err := DownloadPath(raw)
-		if err != nil {
-			return Reservation{}, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
-		}
-		if inManagedTree(relative) {
-			mounts.add(relative)
-		}
+	mounts, err := managedMounts(rawPaths)
+	if err != nil {
+		return Reservation{}, err
 	}
 	paths := mounts.roots("")
 	if len(paths) == 0 {
@@ -197,7 +218,7 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 	if reservation.temporary {
 		registration.RequestOwner = currentRequestOwner()
 	}
-	err := reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := lockDatasets(tx, paths)
 		if err != nil {
 			return err
@@ -249,11 +270,12 @@ func checkReclaimedPath(tx *gorm.DB, op *model.DataReclaimOperation, paths []str
 			continue
 		}
 		var registered []model.Dataset
-		if err := matchingPaths(tx.Model(&model.Dataset{}), "url", []string{op.Path}).Where("created_at > ?", *op.ReclaimedAt).Select("url").Find(&registered).Error; err != nil {
+		if err := matchingPaths(tx.Model(&model.Dataset{}), "url", []string{op.Path}).
+			Where("created_at > ?", *op.ReclaimedAt).Select("url").Find(&registered).Error; err != nil {
 			return err
 		}
-		for _, row := range registered {
-			if p, err := datasetStoragePath(row.URL); err == nil && p == op.Path {
+		for i := range registered {
+			if p, err := datasetStoragePath(registered[i].URL); err == nil && p == op.Path {
 				return nil
 			}
 		}

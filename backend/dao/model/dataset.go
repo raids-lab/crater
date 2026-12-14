@@ -72,11 +72,12 @@ type AccountDataset struct {
 type DataReclaimState string
 
 const (
-	DataReclaimQueued    DataReclaimState = "Queued"
-	DataReclaimDeleting  DataReclaimState = "Deleting"
-	DataReclaimDeleted   DataReclaimState = "Deleted"
-	DataReclaimSkipped   DataReclaimState = "Skipped"
-	DataReclaimFailed    DataReclaimState = "CleanupFailed"
+	DataReclaimQueued   DataReclaimState = "Queued"
+	DataReclaimDeleting DataReclaimState = "Deleting"
+	DataReclaimDeleted  DataReclaimState = "Deleted"
+	DataReclaimSkipped  DataReclaimState = "Skipped"
+	DataReclaimFailed   DataReclaimState = "CleanupFailed"
+	//nolint:misspell // Preserve the state stored in reclaim_info and operation logs.
 	DataReclaimCancelled DataReclaimState = "Cancelled"
 )
 

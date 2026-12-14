@@ -74,7 +74,7 @@ func reclaimItem(c *gin.Context) {
 	}
 }
 
-func executeReclaim(ctx context.Context, root *os.Root, id uint, batchID string) (int, string) {
+func executeReclaim(ctx context.Context, root *os.Root, id uint, batchID string) (status int, message string) {
 	item, err := reclaim.ItemForDeletion(ctx, id, batchID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return http.StatusConflict, "item is not queued for cleanup"
@@ -94,11 +94,8 @@ func executeReclaim(ctx context.Context, root *os.Root, id uint, batchID string)
 
 func removeReclaimDirectory(ctx context.Context, root *os.Root, item *model.Dataset) error {
 	op := item.ReclaimInfo.Data().Operation
-	canonical, err := reclaim.StoragePath(op.Path)
-	if err != nil || canonical != op.Path || !reclaim.SafeResourceDirectory(canonical) ||
-		(op.ExpectedIdentity == "" &&
-			(!safeReclaimTarget(canonical, reclaim.PublicPath("Models")) &&
-				!safeReclaimTarget(canonical, reclaim.PublicPath("Datasets")))) {
+	canonical := op.Path
+	if !validReclaimDirectory(op) {
 		return errRemoveTargetChanged
 	}
 	parent, err := openStorageRootNoSymlinks(root, path.Dir(canonical))
@@ -135,6 +132,16 @@ func removeReclaimDirectory(ctx context.Context, root *os.Root, item *model.Data
 		return err
 	}
 	return removeStorageDirectoryRecursive(parent, name, info)
+}
+
+func validReclaimDirectory(op *model.DataReclaimOperation) bool {
+	if !reclaim.SafeResourceDirectory(op.Path) {
+		return false
+	}
+	// Older operations without an inspected identity are limited to repository paths.
+	return op.ExpectedIdentity != "" ||
+		safeReclaimTarget(op.Path, reclaim.PublicPath("Models")) ||
+		safeReclaimTarget(op.Path, reclaim.PublicPath("Datasets"))
 }
 
 func safeReclaimTarget(candidate, rawRoot string) bool {
