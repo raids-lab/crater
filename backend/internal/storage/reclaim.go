@@ -57,33 +57,48 @@ func reclaimItem(c *gin.Context) {
 		return
 	}
 	defer unlock()
-	item, err := reclaim.ItemForDeletion(ctx, uint(parsed), batchID)
+	var status int
+	var message string
+	err = reclaim.WithCleanupExecution(ctx, uint(parsed), func() {
+		status, message = executeReclaim(ctx, root, uint(parsed), batchID)
+	})
+	switch {
+	case errors.Is(err, reclaim.ErrCleanupExecuting):
+		c.JSON(http.StatusLocked, gin.H{"error": errReclaimStorageBusy.Error()})
+	case err != nil:
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "could not reserve reclaim item"})
+	case status != http.StatusOK:
+		c.JSON(status, gin.H{"error": message})
+	default:
+		c.JSON(http.StatusOK, gin.H{})
+	}
+}
+
+func executeReclaim(ctx context.Context, root *os.Root, id uint, batchID string) (int, string) {
+	item, err := reclaim.ItemForDeletion(ctx, id, batchID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusConflict, gin.H{"error": "item is not queued for cleanup"})
-		return
+		return http.StatusConflict, "item is not queued for cleanup"
 	}
 	if err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "could not load reclaim item"})
-		return
+		return http.StatusServiceUnavailable, "could not load reclaim item"
 	}
 	if err := removeReclaimDirectory(ctx, root, &item); err != nil {
 		_ = reclaim.FailDeletion(ctx, &item, err.Error(), errors.Is(err, errRemoveTargetChanged))
-		c.JSON(http.StatusConflict, gin.H{"error": "directory cleanup could not be completed"})
-		return
+		return http.StatusConflict, "directory cleanup could not be completed"
 	}
 	if err := reclaim.FinishDeletion(ctx, &item); err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "directory cleared but metadata could not be finalized"})
-		return
+		return http.StatusServiceUnavailable, "directory cleared but metadata could not be finalized"
 	}
-	c.JSON(http.StatusOK, gin.H{})
+	return http.StatusOK, ""
 }
 
 func removeReclaimDirectory(ctx context.Context, root *os.Root, item *model.Dataset) error {
 	op := item.ReclaimInfo.Data().Operation
 	canonical, err := reclaim.StoragePath(op.Path)
-	if err != nil || canonical != op.Path ||
-		(!safeReclaimTarget(canonical, reclaim.PublicPath("Models")) &&
-			!safeReclaimTarget(canonical, reclaim.PublicPath("Datasets"))) {
+	if err != nil || canonical != op.Path || !reclaim.SafeResourceDirectory(canonical) ||
+		(op.ExpectedIdentity == "" &&
+			(!safeReclaimTarget(canonical, reclaim.PublicPath("Models")) &&
+				!safeReclaimTarget(canonical, reclaim.PublicPath("Datasets")))) {
 		return errRemoveTargetChanged
 	}
 	parent, err := openStorageRootNoSymlinks(root, path.Dir(canonical))
@@ -105,6 +120,9 @@ func removeReclaimDirectory(ctx context.Context, root *os.Root, item *model.Data
 	identity, err := reclaimDirectoryIdentity(info)
 	if err != nil {
 		return err
+	}
+	if op.ExpectedIdentity != "" && op.ExpectedIdentity != identity {
+		return errRemoveTargetChanged
 	}
 	if op.DirectoryIdentity == "" {
 		if err := reclaim.SaveDirectoryIdentity(ctx, item, identity); err != nil {
@@ -151,4 +169,38 @@ func openStorageRootNoSymlinks(root *os.Root, relative string) (*os.Root, error)
 		current = next
 	}
 	return current, nil
+}
+
+// Only expose directory identities over the authenticated internal API.
+func reclaimDirectories(c *gin.Context) {
+	var paths []string
+	if err := c.ShouldBindJSON(&paths); err != nil || len(paths) > 500 {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	root, err := os.OpenRoot(storageRootDir)
+	if err != nil {
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
+	defer root.Close()
+	found := make(map[string]string)
+	for _, p := range paths {
+		if !reclaim.SafeResourceDirectory(p) {
+			continue
+		}
+		parent, err := openStorageRootNoSymlinks(root, path.Dir(p))
+		if err != nil {
+			continue
+		}
+		info, err := parent.Lstat(path.Base(p))
+		parent.Close()
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if identity, err := reclaimDirectoryIdentity(info); err == nil {
+			found[p] = identity
+		}
+	}
+	c.JSON(http.StatusOK, found)
 }

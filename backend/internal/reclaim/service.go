@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -44,9 +46,8 @@ func (service *Service) signalWorker() {
 }
 
 type Filter struct {
-	Days          int                    `json:"days" form:"days"`
-	Category      model.DownloadCategory `json:"category" form:"category"`
-	CreatedBefore *time.Time             `json:"createdBefore" form:"createdBefore" time_format:"2006-01-02"`
+	Days     int                    `json:"days" form:"days"`
+	Category model.DownloadCategory `json:"category" form:"category"`
 }
 
 func (filter Filter) Validate() error {
@@ -125,8 +126,7 @@ func (tree *candidateTree) collect(occupied *pathIndex, result *[]Candidate) {
 
 func (filter Filter) matchesCandidate(candidate *Candidate, idleCutoff time.Time) bool {
 	if candidate.IdleSince.IsZero() || candidate.IdleSince.After(idleCutoff) ||
-		filter.Category != "" && candidate.Category != filter.Category ||
-		filter.CreatedBefore != nil && !candidate.CreatedAt.Before(filter.CreatedBefore.AddDate(0, 0, 1)) {
+		filter.Category != "" && candidate.Category != filter.Category {
 		return false
 	}
 	return candidate.operation == nil || candidate.operation.State != model.DataReclaimQueued
@@ -142,22 +142,32 @@ func (data *catalog) matchingCandidates(filter Filter, now time.Time) []Candidat
 	}
 	result := make([]Candidate, 0)
 	tree.collect(&data.blocked, &result)
+	for _, task := range data.tasks {
+		if filter.Category != "" && task.Category != filter.Category {
+			continue
+		}
+		if filter.Days != 0 && (task.IdleSince.IsZero() || task.IdleSince.After(cutoff)) {
+			continue
+		}
+		result = append(result, task)
+	}
 	sort.Slice(result, func(first, second int) bool { return result[first].Path < result[second].Path })
 	return result
 }
 
-func (service *Service) Candidates(ctx context.Context, filter Filter) ([]Candidate, error) {
+func (service *Service) Candidates(ctx context.Context, filter Filter) ([]Candidate, bool, error) {
 	if err := filter.Validate(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	service.refreshTemporaryUses(ctx, nil)
 	tx := query.GetDB().WithContext(ctx)
 	data, err := loadCatalog(tx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	items := data.matchingCandidates(filter, time.Now().UTC())
-	return items, attachAssociatedUsers(tx, items)
+	items, unavailable := verifyCandidateDirectories(ctx, items)
+	return items, unavailable, attachAssociatedUsers(tx, items)
 }
 
 func (service *Service) batchSnapshot(ctx context.Context) (*snapshot, error) {
@@ -255,4 +265,42 @@ func clearEmptyDatasetBaseline(row *model.Dataset) bool {
 	row.ReclaimIdleSince = nil
 	setReclaimInfo(row, &info)
 	return true
+}
+
+// Storage checks are batched. Keep retryable tasks visible during storage outages.
+func verifyCandidateDirectories(ctx context.Context, items []Candidate) ([]Candidate, bool) {
+	var paths []string
+	for i := range items {
+		if items[i].needsIdentity {
+			paths = append(paths, items[i].Path)
+		}
+	}
+	if len(paths) == 0 {
+		return items, false
+	}
+	client := reclaimStorageClient()
+	unavailable := false
+	identities := make(map[string]string)
+	for batch := range slices.Chunk(paths, downloadLookupBatchSize) {
+		found, err := client.ReclaimDirectories(ctx, batch)
+		if err != nil {
+			unavailable = true
+			klog.Warningf("Could not check reclaim directories: %v", err)
+			break
+		}
+		for p, id := range found {
+			identities[p] = id
+		}
+	}
+	result := items[:0]
+	for _, item := range items {
+		if item.needsIdentity {
+			item.Identity = identities[item.Path]
+			if item.Identity == "" {
+				continue
+			}
+		}
+		result = append(result, item)
+	}
+	return result, unavailable
 }

@@ -72,14 +72,15 @@ type AccountDataset struct {
 type DataReclaimState string
 
 const (
-	DataReclaimQueued   DataReclaimState = "Queued"
-	DataReclaimDeleting DataReclaimState = "Deleting"
-	DataReclaimDeleted  DataReclaimState = "Deleted"
-	DataReclaimSkipped  DataReclaimState = "Skipped"
-	DataReclaimFailed   DataReclaimState = "CleanupFailed"
+	DataReclaimQueued    DataReclaimState = "Queued"
+	DataReclaimDeleting  DataReclaimState = "Deleting"
+	DataReclaimDeleted   DataReclaimState = "Deleted"
+	DataReclaimSkipped   DataReclaimState = "Skipped"
+	DataReclaimFailed    DataReclaimState = "CleanupFailed"
+	DataReclaimCancelled DataReclaimState = "Cancelled"
 )
 
-// DataReclaimInfo 是 datasets.reclaim_info 列的 JSON 结构，记录目录占用及当前和历史回收操作。
+// DataReclaimInfo 是 datasets.reclaim_info 列的 JSON 结构，记录目录占用和当前回收操作，保留旧版历史字段以兼容已有数据。
 type DataReclaimInfo struct {
 	NeedsBaseline  bool                   `json:"needsBaseline,omitempty"`
 	Uses           []DataReclaimReference `json:"uses,omitempty"`
@@ -102,6 +103,7 @@ type DataReclaimOperation struct {
 	Reason            string           `json:"reason,omitempty"`
 	Attempts          int              `json:"attempts"`
 	NextAttemptAt     time.Time        `json:"nextAttemptAt"`
+	ExpectedIdentity  string           `json:"expectedIdentity,omitempty"`
 	DirectoryIdentity string           `json:"directoryIdentity,omitempty"`
 	CreatedAt         time.Time        `json:"createdAt"`
 	ReclaimedAt       *time.Time       `json:"reclaimedAt,omitempty"`

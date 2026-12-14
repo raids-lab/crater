@@ -80,12 +80,66 @@ func DownloadPath(raw string) (string, error) {
 }
 
 func inManagedTree(relative string) bool {
-	models, err := StoragePath(PublicPath("Models"))
-	if err != nil || models == "Models" {
+	cfg := settings.Load()
+	if cfg == nil {
 		return false
 	}
-	datasets := path.Join(path.Dir(models), "Datasets")
-	return overlaps(relative, models) || overlaps(relative, datasets)
+	prefixes := cfg.Storage.Prefix
+	for _, raw := range []string{prefixes.Public, prefixes.User, prefixes.Account} {
+		if root, err := StoragePath(raw); err == nil && root != "" && overlaps(relative, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// SafeResourceDirectory excludes storage roots, personal/account home directories,
+// public collections, repository namespaces and configured protected directories.
+func SafeResourceDirectory(relative string) bool {
+	cfg := settings.Load()
+	if cfg == nil || strings.TrimSpace(relative) != relative {
+		return false
+	}
+	canonical, err := StoragePath(relative)
+	if err != nil || canonical != relative || relative == "" {
+		return false
+	}
+	prefixes := cfg.Storage.Prefix
+	allowed := false
+	for _, raw := range []string{prefixes.User, prefixes.Account} {
+		root, err := StoragePath(raw)
+		if err != nil || root == "" {
+			continue
+		}
+		if overlaps(relative, root) {
+			sub, ok := strings.CutPrefix(relative, root+"/")
+			if !ok || !strings.Contains(sub, "/") {
+				return false
+			}
+			allowed = true
+		}
+	}
+	public, err := StoragePath(prefixes.Public)
+	if err != nil || public == "" {
+		return allowed
+	}
+	if relative == public {
+		return false
+	}
+	if sub, ok := strings.CutPrefix(relative, public+"/"); ok {
+		for _, section := range []string{"Models", "Datasets"} {
+			if sub == section || (strings.HasPrefix(sub, section+"/") && strings.Count(sub, "/") < 2) {
+				return false
+			}
+		}
+		for _, blocked := range cfg.Storage.BlockedPublicPaths {
+			if p, err := DownloadPath(blocked); err == nil && (p == relative || strings.HasPrefix(p, relative+"/")) {
+				return false
+			}
+		}
+		allowed = true
+	}
+	return allowed
 }
 
 type Reference struct {
@@ -153,7 +207,11 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 			row := &rows[i]
 			info := row.ReclaimInfo.Data()
 			if op := info.Operation; op != nil && mounts.overlaps(op.Path) {
+				before := op.State
 				if err := checkOperationBeforeUse(tx, op, &registration, paths); err != nil {
+					return err
+				}
+				if err := logReclaimResult(tx, row, before); err != nil {
 					return err
 				}
 			}
@@ -176,8 +234,7 @@ func checkOperationBeforeUse(tx *gorm.DB, op *model.DataReclaimOperation, use *m
 		return bizerr.Conflict.ResourceStatusError.New("Resource cleanup is in progress or awaiting retry. Try again after cleanup completes.")
 	case model.DataReclaimQueued:
 		if !use.ReadOnly {
-			op.State = model.DataReclaimSkipped
-			op.Reason = "resource used again after confirmation"
+			markCancelled(op, "resource used again after confirmation")
 		}
 	}
 	if use.Kind != "" && op.StorageKey == use.StorageKey && op.ReclaimedAt != nil {
@@ -190,6 +247,15 @@ func checkReclaimedPath(tx *gorm.DB, op *model.DataReclaimOperation, paths []str
 	for _, mounted := range paths {
 		if mounted != op.Path && !strings.HasPrefix(mounted, op.Path+"/") {
 			continue
+		}
+		var registered []model.Dataset
+		if err := matchingPaths(tx.Model(&model.Dataset{}), "url", []string{op.Path}).Where("created_at > ?", *op.ReclaimedAt).Select("url").Find(&registered).Error; err != nil {
+			return err
+		}
+		for _, row := range registered {
+			if p, err := datasetStoragePath(row.URL); err == nil && p == op.Path {
+				return nil
+			}
 		}
 		var updated []model.ModelDownload
 		err := matchingDownloads(tx, []string{op.Path}).Where("status = ? AND updated_at > ? AND deleted_at IS NULL",

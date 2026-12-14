@@ -76,10 +76,9 @@ func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
 
 func (mgr *DatasetMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/reclaim/candidates", mgr.AdminReclaimCandidates)
-	g.GET("/reclaim/batches", mgr.AdminReclaimBatches)
 	g.POST("/reclaim/batches", mgr.AdminQueueReclaim)
-	g.GET("/reclaim/batches/:id", mgr.AdminReclaimBatch)
 	g.POST("/reclaim/batches/:id/items/:itemId/retry", mgr.AdminRetryReclaim)
+
 	g.GET("/alldataset", mgr.GetAllDataset)
 	g.POST("/share/user", mgr.AdminShareDatasetWithUser)
 	g.POST("/share/queue", mgr.AdminShareDatasetWithQueue)

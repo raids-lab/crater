@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"testing"
 	"time"
 
@@ -30,7 +29,7 @@ func reclaimTestDatabase(t *testing.T) *gorm.DB {
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.ModelDownload{}, &model.Dataset{}); err != nil {
+	if err := db.AutoMigrate(&model.ModelDownload{}, &model.Dataset{}, &model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
 	previous := settings.Load()
@@ -58,7 +57,7 @@ func TestBatchItemPrefersSizeAtSubmission(t *testing.T) {
 	}
 }
 
-func TestQueuedReclaimWaitsForReadAndContinuesAfterRelease(t *testing.T) {
+func TestQueuedReclaimCancelsOnReadAndCanBeQueuedAgain(t *testing.T) {
 	db := reclaimTestDatabase(t)
 	now := time.Now().UTC()
 	idle := now.Add(-time.Hour)
@@ -83,19 +82,20 @@ func TestQueuedReclaimWaitsForReadAndContinuesAfterRelease(t *testing.T) {
 	if err := beginDeletion(db, &row, []model.Dataset{row}, &snapshot{}, now); err != nil {
 		t.Fatal(err)
 	}
-	if op.State != model.DataReclaimQueued || op.Attempts != 0 || !op.NextAttemptAt.Equal(now.Add(reclaimRetryDelay)) {
-		t.Fatalf("read did not defer the current batch: %+v", op)
+	if op.State != model.DataReclaimCancelled || op.Attempts != 0 || !op.NextAttemptAt.IsZero() {
+		t.Fatalf("read did not cancel the current batch: %+v", op)
 	}
 
 	setReclaimInfo(&row, &model.DataReclaimInfo{Operation: op})
-	if err := beginDeletion(db, &row, []model.Dataset{row}, &snapshot{}, op.NextAttemptAt); err != nil {
-		t.Fatal(err)
+	candidate := &Candidate{Path: target, revision: row.UpdatedAt}
+	batch := &BatchHeader{ID: "next-batch", CreatedAt: now}
+	if !queueDataset(&row, candidate, batch, 0) {
+		t.Fatal("cancelled resource could not be queued again")
 	}
-	if op.State != model.DataReclaimDeleting {
-		t.Fatalf("cleanup did not resume: %+v", op)
-	}
-	if err := checkOperationBeforeUse(db, op, &read, []string{target}); err == nil {
-		t.Fatal("a new read was allowed during deletion")
+	info := row.ReclaimInfo.Data()
+	if len(info.History) != 0 ||
+		info.Operation.State != model.DataReclaimQueued {
+		t.Fatalf("requeue retained a cancelled operation: %+v", info)
 	}
 }
 
@@ -159,7 +159,7 @@ func TestQueueConfirmedDatasetsRechecksSelectionsAndOverlappingPaths(t *testing.
 	}
 }
 
-func TestQueueDatasetPreservesCompletedBatch(t *testing.T) {
+func TestQueueDatasetRetainsReclaimedAtWithoutAppendingHistory(t *testing.T) {
 	db := reclaimTestDatabase(t)
 	now := time.Now().UTC()
 	idle := now.AddDate(0, 0, -31)
@@ -188,8 +188,8 @@ func TestQueueDatasetPreservesCompletedBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := latest.ReclaimInfo.Data()
-	if !reflect.DeepEqual(info.History, []model.DataReclaimOperation{old}) {
-		t.Fatalf("archived operations = %+v, want %+v", info.History, old)
+	if len(info.History) != 0 {
+		t.Fatalf("unexpected history: %+v", info.History)
 	}
 	if info.Operation.SizeBytes != candidate.SizeBytes || info.Operation.ReclaimedAt == nil ||
 		!info.Operation.ReclaimedAt.Equal(idle) {
@@ -256,7 +256,7 @@ func setupAssociatedUserLinks(t *testing.T, db *gorm.DB) []model.User {
 }
 
 //nolint:gocyclo // Each scenario checks the operation, invalidated downloads, and stale batch lookup together.
-func TestBeginDeletionProtectsBusyResourcesAndInvalidatesDownloadHistory(t *testing.T) {
+func TestBeginDeletionProtectsBusyResourcesAndPreservesDownloadsUntilStorageStarts(t *testing.T) {
 	for _, scenario := range []struct {
 		name            string
 		occupiedPath    string
@@ -325,21 +325,20 @@ func TestBeginDeletionProtectsBusyResourcesAndInvalidatesDownloadHistory(t *test
 			if err := db.Unscoped().Order("id").Find(&persisted).Error; err != nil {
 				t.Fatal(err)
 			}
-			wantState, wantDownload := model.DataReclaimDeleting, model.ModelDownloadStatusFailed
-			if scenario.occupiedPath != "" || scenario.downloadChanged {
-				wantState, wantDownload = model.DataReclaimSkipped, model.ModelDownloadStatusReady
+			wantState := model.DataReclaimDeleting
+			if scenario.occupiedPath != "" {
+				wantState = model.DataReclaimCancelled
 			}
-			if op.State != wantState || persisted[0].Status != wantDownload || persisted[1].Status != wantDownload ||
+			if scenario.downloadChanged {
+				wantState = model.DataReclaimSkipped
+			}
+			if op.State != wantState || persisted[0].Status != model.ModelDownloadStatusReady || persisted[1].Status != model.ModelDownloadStatusReady ||
 				!persisted[1].DeletedAt.Valid || persisted[2].Status != model.ModelDownloadStatusReady {
 				t.Fatalf("unexpected reclaim state: %s and download results: %+v", op.State, persisted)
 			}
 			for i := range persisted {
-				wantJob := records[i].JobName
-				if persisted[i].Status == model.ModelDownloadStatusFailed {
-					wantJob = ""
-				}
-				if persisted[i].JobName != wantJob {
-					t.Fatalf("record %d job = %q, want %q", i, persisted[i].JobName, wantJob)
+				if persisted[i].JobName != records[i].JobName {
+					t.Fatalf("record %d job = %q, want %q", i, persisted[i].JobName, records[i].JobName)
 				}
 			}
 			if _, err := findOperation(db, testSharedStorage, "previous", row.ID, wantState); !errors.Is(err, gorm.ErrRecordNotFound) {
