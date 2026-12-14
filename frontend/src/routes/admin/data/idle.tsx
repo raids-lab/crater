@@ -263,17 +263,16 @@ function IdleDataPage() {
     },
     {
       id: 'idleSince',
-      accessorFn: (item) => new Date(item.idleSince),
+      accessorFn: (item) =>
+        item.idleSince.startsWith('0001-') ? undefined : new Date(item.idleSince),
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('idleData.idleDuration')} />
       ),
-      cell: ({ row }) =>
-        row.original.idleSince.startsWith('0001-') ? (
-          '—'
-        ) : (
-          <TimeDistance date={row.original.idleSince} addSuffix={false} />
-        ),
+      cell: ({ getValue, row }) =>
+        getValue() ? <TimeDistance date={row.original.idleSince} addSuffix={false} /> : '—',
       sortingFn: 'datetime',
+      sortUndefined: 'last',
+      // 越早开始空闲，空闲时长越长。
       invertSorting: true,
     },
     {
@@ -374,17 +373,12 @@ function IdleDataPage() {
           <h1 className="text-xl font-semibold">{t('idleData.title')}</h1>
           <p className="text-muted-foreground text-sm">{t('idleData.description')}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link to="/admin/operation-logs">{t('operationLog.title')}</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/admin/data">
-              <ArrowLeft />
-              {t('adminDatasetTable.info.title')}
-            </Link>
-          </Button>
-        </div>
+        <Button asChild variant="outline">
+          <Link to="/admin/data">
+            <ArrowLeft />
+            {t('adminDatasetTable.info.title')}
+          </Link>
+        </Button>
       </div>
       <div className="space-y-4">
         {submitted && (
