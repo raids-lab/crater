@@ -57,6 +57,10 @@ type forbiddenGroup struct {
 	RegistrationDisabled BizCode `code:"40306"`
 	// NoProjectAccess: 账号没有可用项目或所选项目的访问资格已失效
 	NoProjectAccess BizCode `code:"40307"`
+	// AccountDeleted: LDAP credentials are valid but the platform account was deleted.
+	AccountDeleted BizCode `code:"40309"`
+	// DirectoryIdentityMismatch: a directory username identifies a different person.
+	DirectoryIdentityMismatch BizCode `code:"40310"`
 	// UserPendingApproval: 新用户等待管理员审核
 	UserPendingApproval BizCode `code:"40308"`
 }

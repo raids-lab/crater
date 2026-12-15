@@ -161,6 +161,10 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	@echo "$(GREEN)🚀 Starting crater backend server...$(RESET)"
 	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/crater/main.go
 
+.PHONY: test-auth
+test-auth: ## Test authentication, deleted-account recovery and session revocation without cluster credentials.
+	bash hack/test-auth.sh
+
 .PHONY: pre-commit-check
 pre-commit-check: lint docs test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
 

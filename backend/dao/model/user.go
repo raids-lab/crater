@@ -25,7 +25,9 @@ type UserAttributeForScan struct {
 
 // Optional fields for user
 type UserAttribute struct {
-	ID uint `json:"id,omitempty"` // ID
+	// DirectoryIdentity is transient authentication data, never accepted from profile JSON.
+	DirectoryIdentity string `json:"-"`
+	ID                uint   `json:"id,omitempty"` // ID
 
 	Name     string `json:"name,omitempty"`     // 账号
 	Nickname string `json:"nickname,omitempty"` // 昵称，如果没有指定，则与账号相同
@@ -60,7 +62,9 @@ func (r UserBanRestrictions) Any() bool {
 // User is the basic entity of the system
 type User struct {
 	gorm.Model
-	ContainerSysAdminEnabled bool `gorm:"not null;default:false;comment:Container SYS_ADMIN grant"`
+	SessionVersion           uint   `gorm:"not null;default:0"`
+	LDAPIdentity             string `gorm:"column:ldap_identity;type:varchar(64);not null;default:''"`
+	ContainerSysAdminEnabled bool   `gorm:"not null;default:false;comment:Container SYS_ADMIN grant"`
 
 	Name                string                                  `gorm:"uniqueIndex;type:varchar(64);not null;comment:用户名"`
 	Nickname            string                                  `gorm:"type:varchar(64);comment:昵称"`
