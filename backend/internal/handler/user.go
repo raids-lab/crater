@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -23,6 +26,7 @@ import (
 	"github.com/raids-lab/crater/internal/pagination"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/service/workload"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -34,6 +38,7 @@ func init() {
 }
 
 type UserMgr struct {
+	reader         client.Reader
 	name           string
 	billingService *service.BillingService
 	userBanService *service.UserBanService
@@ -41,6 +46,7 @@ type UserMgr struct {
 
 func NewUserMgr(conf *RegisterConfig) Manager {
 	return &UserMgr{
+		reader:         conf.APIReader,
 		name:           "users",
 		billingService: conf.BillingService,
 		userBanService: conf.UserBanService,
@@ -187,13 +193,26 @@ type AdjustUserExtraBalanceResp struct {
 func (mgr *UserMgr) DeleteUser(c *gin.Context) {
 	name := c.Param("name")
 	u := query.User
-	_, err := u.WithContext(c).Where(u.Name.Eq(name)).Delete()
-
+	user, err := u.WithContext(c).Where(u.Name.Eq(name)).First()
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("delete user failed, detail: %v", err), resputil.NotSpecified)
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Could not load the user"))
+			return
+		}
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.Wrap(err, "User not found"))
 		return
 	}
-	// TODO: delete resource
+	err = workload.GuardDelete(c.Request.Context(), mgr.reader, 0, user.ID, func() error {
+		_, err := u.WithContext(c).Where(u.ID.Eq(user.ID)).Delete()
+		if err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "Could not delete the user")
+		}
+		return nil
+	})
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
 	klog.Infof("delete user success, username: %s", name)
 	resputil.Success(c, "")
 }

@@ -98,7 +98,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     isError: resourceError,
     refetch: refetchResources,
   } = useQuery({
-    queryKey: ['resources', 'list'],
+    queryKey: ['resources', 'list', true],
     queryFn: () => apiResourceList(true),
     enabled: isJobForm && fields.some((field) => field.path.endsWith('.resource.gpu.model')),
   })

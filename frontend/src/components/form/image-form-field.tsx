@@ -30,6 +30,49 @@ import { ImageInfoResponse } from '@/services/api/imagepack'
 import { JobType } from '@/services/api/vcjob'
 import { queryBaseImages } from '@/services/query/image'
 
+export function useImageFilters() {
+  const { t } = useTranslation()
+  // 创建过滤器配置
+  return useMemo<ComboboxFilter<ImageInfoResponse>[]>(() => {
+    return [
+      {
+        id: 'tag-filter',
+        title: t('imageFormField.tags'),
+        enabled: true,
+        filterFn: (items: ComboboxItem<ImageInfoResponse>[], selectedTags: string[]) => {
+          if (selectedTags.length === 0) return items
+
+          return items.filter((item) => {
+            if (!item.tags || item.tags.length === 0) return false
+            const lowerCaseTags = new Set(item.tags.map((t) => t.toLowerCase()))
+            // AND logic: item must have ALL selected tags
+            return selectedTags.every((tag) => lowerCaseTags.has(tag.toLowerCase()))
+          })
+        },
+      },
+      {
+        id: 'arch-filter',
+        title: t('imageFormField.arch'),
+        enabled: true,
+        filterFn: (items: ComboboxItem<ImageInfoResponse>[], selectedArchs: string[]) => {
+          if (selectedArchs.length === 0) return items
+
+          return items.filter((item) => {
+            const detail = item.detail as { archs?: string[] } | undefined
+            const archs = detail?.archs
+            if (!archs) return false
+
+            const itemArchs = archs.map((arch: string) =>
+              arch.includes('/') ? arch.split('/').slice(1).join('/') : arch
+            )
+            return selectedArchs.some((selectedArch) => itemArchs.includes(selectedArch))
+          })
+        },
+      },
+    ]
+  }, [t])
+}
+
 interface ImageFormFieldProps<T extends FieldValues> {
   form: UseFormReturn<T>
   name: FieldPath<T>
@@ -50,45 +93,7 @@ export function ImageFormField<T extends FieldValues>({
   const { t } = useTranslation()
   const { data: images } = useQuery(queryBaseImages(jobType))
 
-  // 创建过滤器配置
-  const filters: ComboboxFilter<ImageInfoResponse>[] = useMemo(() => {
-    return [
-      {
-        id: 'tag-filter',
-        title: '标签',
-        enabled: true,
-        filterFn: (items: ComboboxItem<ImageInfoResponse>[], selectedTags: string[]) => {
-          if (selectedTags.length === 0) return items
-
-          return items.filter((item) => {
-            if (!item.tags || item.tags.length === 0) return false
-            const lowerCaseTags = new Set(item.tags.map((t) => t.toLowerCase()))
-            // AND logic: item must have ALL selected tags
-            return selectedTags.every((tag) => lowerCaseTags.has(tag.toLowerCase()))
-          })
-        },
-      },
-      {
-        id: 'arch-filter',
-        title: '架构',
-        enabled: true,
-        filterFn: (items: ComboboxItem<ImageInfoResponse>[], selectedArchs: string[]) => {
-          if (selectedArchs.length === 0) return items
-
-          return items.filter((item) => {
-            const detail = item.detail as { archs?: string[] } | undefined
-            const archs = detail?.archs
-            if (!archs) return false
-
-            const itemArchs = archs.map((arch: string) =>
-              arch.includes('/') ? arch.split('/').slice(1).join('/') : arch
-            )
-            return selectedArchs.some((selectedArch) => itemArchs.includes(selectedArch))
-          })
-        },
-      },
-    ]
-  }, [])
+  const filters = useImageFilters()
 
   return (
     <FormField

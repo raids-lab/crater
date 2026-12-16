@@ -212,9 +212,11 @@ func reconcileBaselineDataset(row *model.Dataset, scanned *snapshot, now time.Ti
 	havePath := pathErr == nil && inManagedTree(relative)
 	changed := info.NeedsBaseline
 	uses := info.Uses[:0]
-	for _, use := range info.Uses {
+	for index := range info.Uses {
+		use := info.Uses[index]
 		// 清除旧版登记的其他工作负载占用，保留请求和其他存储的登记。
-		if use.StorageKey == storageKey() && use.Kind != "" && !trackedWorkloadKind(use.Kind) {
+		if use.StorageKey == storageKey() && use.Kind != "" &&
+			(!trackedWorkloadKind(use.Kind) || use.Kind == deploymentKind && use.InstanceID == "") {
 			changed = true
 			continue
 		}

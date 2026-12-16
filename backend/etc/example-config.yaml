@@ -10,6 +10,10 @@ port: :8088
 # Optional: leave it unset to keep the endpoint off; set it only when debugging the extender
 # schedulerExtenderPort: :8089
 
+# Allow unbilled custom deployments while billing is active.
+customDeployment:
+  allowWhenBillingActive: false
+
 # Model download functionality configurations
 # Optional: If not specified, default values will be used
 modelDownload:

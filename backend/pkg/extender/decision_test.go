@@ -97,7 +97,7 @@ func TestDecideSkips(t *testing.T) {
 		Mock((*service.ConfigService).GetSchedulerExtenderConfig).Return(nil, errors.New("db down")).Build()
 
 		result := s.decide(t.Context(), vcjobRequest(jobA))
-		So(result.status, ShouldEqual, voteAbstain)
+		So(result.status, ShouldEqual, voteReject)
 		So(fieldValue(result, fieldSkip), ShouldEqual, "session state unavailable")
 		So(result.err, ShouldBeError, "db down")
 	})

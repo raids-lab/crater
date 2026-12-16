@@ -1,0 +1,196 @@
+// Copyright 2026 The Crater Project Team, RAIDS-Lab
+// SPDX-License-Identifier: Apache-2.0
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+import { LogCard } from '@/components/codeblock/log-dialog'
+import { TerminalCard } from '@/components/codeblock/terminal-dialog'
+
+import type { DeploymentDetail } from '@/services/api/deployment'
+import { type ContainerInfo, apiGetPodContainers, apiGetPodEvents } from '@/services/api/tool'
+
+import { Empty, Hint, Notice, Section } from './common'
+import { useDeployments } from './queries'
+
+function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
+  const { admin, key } = useDeployments()
+  const { t } = useTranslation()
+  const { namespace, uid } = d
+  const containers = useQuery({
+    queryKey: [...key, 'containers', uid, namespace, name],
+    queryFn: async () =>
+      (await apiGetPodContainers(namespace, name)).data.containers.filter((c) => !!c.name),
+    retry: false,
+    refetchInterval: 15000,
+  })
+  const [view, setView] = useState<{ container: ContainerInfo; terminal: boolean }>()
+  const target = useMemo(() => ({ namespace, name }), [namespace, name])
+  const phase = d.podPhases?.[name] || 'Pending'
+  return (
+    <TableRow>
+      <TableCell className="max-w-72 font-mono text-xs break-all whitespace-normal">
+        {name}
+      </TableCell>
+      <TableCell>{t('deployments.phase.' + phase)}</TableCell>
+      <TableCell>{containers.data?.find((c) => c.node)?.node || t('deployments.none')}</TableCell>
+      <TableCell>
+        {containers.data?.length ? (
+          containers.data.map((c) => (
+            <div key={c.name} className="flex flex-wrap items-center gap-2 py-1">
+              <span className="min-w-24 font-mono">{c.name}</span>
+              <span className="text-muted-foreground mr-auto text-xs">
+                {c.state.waiting?.reason || c.state.terminated?.reason}{' '}
+                {t('deployments.restarts', { count: c.restartCount })}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!c.state.waiting}
+                onClick={() => setView({ container: c, terminal: false })}
+              >
+                {t('deployments.log')}
+              </Button>
+              {!admin && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!c.state.running}
+                    onClick={() => setView({ container: c, terminal: true })}
+                  >
+                    {t('deployments.terminal')}
+                  </Button>
+                  <Hint text={t('deployments.shellHint')} />
+                </>
+              )}
+            </div>
+          ))
+        ) : (
+          <Empty loading={containers.isPending} failed={containers.isError} />
+        )}
+        {view && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setView(undefined)
+            }}
+          >
+            <DialogContent
+              className="flex h-[85vh] flex-col sm:max-w-[90vw]"
+              onEscapeKeyDown={(e) => {
+                if (view.terminal) e.preventDefault()
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle className="break-all">
+                  {t(view.terminal ? 'deployments.terminal' : 'deployments.log')} · {name} /{' '}
+                  {view.container.name}
+                </DialogTitle>
+                <DialogDescription>
+                  {view.terminal ? t('deployments.shellHint') : view.container.image}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 [&>*]:col-span-1">
+                {view.terminal ? (
+                  !admin && (
+                    <TerminalCard namespacedName={target} selectedContainer={view.container} />
+                  )
+                ) : (
+                  <LogCard namespacedName={target} selectedContainer={view.container} />
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+      </TableCell>
+    </TableRow>
+  )
+}
+export function Pods({ d }: { d: DeploymentDetail }) {
+  const { t } = useTranslation()
+  if (!d.pods.length) return <Empty />
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          {['pod', 'status', 'node', 'containers'].map((k) => (
+            <TableHead key={k}>{t('deployments.' + k)}</TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {d.pods.map((name) => (
+          <Pod d={d} name={name} key={name} />
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+function PodEvents({ name, namespace }: { name: string; namespace: string }) {
+  const { key } = useDeployments()
+  const events = useQuery({
+    queryKey: [...key, 'events', namespace, name],
+    queryFn: async () => (await apiGetPodEvents(namespace, name)).data,
+    retry: false,
+  })
+  return (
+    <Section title={name}>
+      {events.data?.length ? (
+        events.data.map((e, i) => (
+          <div key={e.metadata?.uid ?? i} className="space-y-1 text-sm">
+            <div className="font-medium">
+              {e.type} · {e.reason} ·{' '}
+              {e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp}
+            </div>
+            <p className="text-muted-foreground break-all">{e.message}</p>
+          </div>
+        ))
+      ) : (
+        <Empty loading={events.isPending} failed={events.isError} />
+      )}
+    </Section>
+  )
+}
+export function Events({ d }: { d: DeploymentDetail }) {
+  const { t } = useTranslation()
+  return (
+    <div className="space-y-3">
+      <Section title={t('deployments.serviceEvents')}>
+        {d.reason && <Notice warn>{d.reason}</Notice>}
+        {d.events?.length ? (
+          [...d.events]
+            .sort((a, b) => b.time.localeCompare(a.time))
+            .map((e, i) => (
+              <div key={i} className="text-sm">
+                {e.time} · {e.type} · {e.reason} × {e.count}
+              </div>
+            ))
+        ) : (
+          <Empty failed={d.eventsUnavailable} />
+        )}
+      </Section>
+      {d.pods.map((name) => (
+        <PodEvents name={name} namespace={d.namespace} key={name} />
+      ))}
+    </div>
+  )
+}

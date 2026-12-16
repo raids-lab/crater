@@ -1,0 +1,477 @@
+// Copyright 2026 The Crater Project Team, RAIDS-Lab
+// SPDX-License-Identifier: Apache-2.0
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+
+import {
+  address,
+  createPayload,
+  deploymentLink,
+  deploymentSchema,
+  imageArchitectures,
+  initialValues,
+  probeDefaults,
+  rolloutDefaults,
+  statusOf,
+  updatePayload,
+} from '../src/components/deployment/model.ts'
+
+const schema = deploymentSchema((key) => key)
+const values = () => ({
+  ...initialValues(),
+  name: 'demo-web',
+  image: { imageLink: 'demo:v1', archs: ['arm64'] },
+})
+const sample = {
+  ...createPayload(values()),
+  resourceVersion: '902',
+  replicas: 3,
+  readyReplicas: 3,
+  updatedReplicas: 3,
+  reconcileHealth: 'Ready',
+}
+
+test('deployment client uses the 14 authorized paths and puts delete versions only in the query', () => {
+  const source = readFileSync(new URL('../src/services/api/deployment.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const exports = {}
+  const client = Object.fromEntries(
+    ['Get', 'Post', 'Put', 'Delete'].map((method) => [
+      'apiV1' + method,
+      (path, body) => [method, path, body],
+    ])
+  )
+  runInNewContext(outputText, {
+    exports,
+    URLSearchParams,
+    require: (name) => {
+      assert.equal(name, '@/services/client')
+      return client
+    },
+  })
+  const version = { resourceVersion: 'a+b/9' }
+  const create = createPayload(values()),
+    update = updatePayload(initialValues(sample), sample)
+  const scale = { ...version, replicas: 0 },
+    pause = { ...version, paused: false },
+    rollback = { ...version, revision: 10 }
+  const base = 'deployments/demo'
+  const query = base + '?resourceVersion=a%2Bb%2F9'
+  const cases = [
+    [exports.apiGetDeploymentCapabilities(), 'Get', 'deployments/capabilities'],
+    [exports.apiListDeployments(), 'Get', 'deployments'],
+    [exports.apiCreateDeployment(create), 'Post', 'deployments', create],
+    [exports.apiGetDeployment('demo'), 'Get', base],
+    [exports.apiUpdateDeployment('demo', update), 'Put', base, update],
+    [exports.apiDeleteDeployment('demo', version.resourceVersion), 'Delete', query],
+    [exports.apiScaleDeployment('demo', scale), 'Put', base + '/scale', scale],
+    [exports.apiRestartDeployment('demo', version), 'Post', base + '/restart', version],
+    [exports.apiPauseDeployment('demo', pause), 'Put', base + '/pause', pause],
+    [exports.apiListDeploymentRevisions('demo'), 'Get', base + '/revisions'],
+    [exports.apiRollbackDeployment('demo', rollback), 'Post', base + '/rollback', rollback],
+    [exports.apiAdminListDeployments(), 'Get', 'admin/deployments'],
+    [exports.apiAdminGetDeployment('demo'), 'Get', 'admin/' + base],
+    [exports.apiAdminDeleteDeployment('demo', version.resourceVersion), 'Delete', 'admin/' + query],
+  ]
+  for (const [actual, method, path, body] of cases) assert.deepEqual(actual, [method, path, body])
+})
+
+test('a service named new is routable and image platform strings become scheduler architecture labels', () => {
+  assert.deepEqual(deploymentLink('new'), {
+    to: '/portal/deployments/new',
+    search: { service: 'new' },
+  })
+  assert.equal(deploymentLink('new', true).to, '/admin/deployments/$name')
+  assert.deepEqual(imageArchitectures(['linux/arm64/v8', 'linux/amd64', 'arm64']), [
+    'arm64',
+    'amd64',
+  ])
+})
+
+test('creation sends only deployment fields, string resources and numeric mount types', () => {
+  const form = values()
+  Object.assign(form, {
+    gpuCount: 2,
+    gpuModel: 'vendor.com/gpu',
+    extra: [{ name: 'example.io/fpga', value: '1' }],
+    volumeMounts: [
+      { type: 1, subPath: 'user/checkpoints', mountPath: '/input' },
+      { type: 2, subPath: '42', datasetID: 42, mountPath: '/dataset' },
+    ],
+    env: [{ name: 'MODE', value: '', valueFrom: {} }],
+    nodeSelector: [{ name: 'region', value: 'east' }],
+    command: ['ignored'],
+    args: ['ignored'],
+  })
+  const payload = createPayload(schema.parse(form))
+  assert.deepEqual(payload.template, {
+    image: 'demo:v1',
+    archs: ['arm64'],
+    commandMode: 'image',
+    haMode: 'preferred',
+    resources: { cpu: '1', memory: '1Gi', 'vendor.com/gpu': '2', 'example.io/fpga': '1' },
+    env: [{ name: 'MODE', value: '' }],
+    nodeSelector: { region: 'east' },
+    volumeMounts: [
+      { type: 1, subPath: 'user/checkpoints', mountPath: '/input' },
+      { type: 2, datasetID: 42, mountPath: '/dataset' },
+    ],
+  })
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'name',
+    'network',
+    'replicas',
+    'strategy',
+    'template',
+  ])
+  assert.equal(payload.replicas, 1)
+})
+
+test('editing prefills a known GPU and keeps other resource quantities intact', () => {
+  const resources = { cpu: '1', memory: '1Gi', 'vendor.com/gpu': '2', 'example.io/fpga': '1' }
+  const base = { ...sample, template: { ...sample.template, resources } }
+  const form = initialValues(base, { gpuModels: ['vendor.com/gpu'], vgpuByGpu: {}, rdmaByGpu: {} })
+  assert.equal(form.gpuModel, 'vendor.com/gpu')
+  assert.equal(form.gpuCount, 2)
+  assert.deepEqual(form.extra, [{ name: 'example.io/fpga', value: '1' }])
+  assert.equal(updatePayload(schema.parse(form), base).template, base.template)
+  form.gpuCount = 0
+  assert.deepEqual(updatePayload(schema.parse(form), base).template.resources, {
+    cpu: '1',
+    memory: '1Gi',
+    'example.io/fpga': '1',
+  })
+  assert.equal(initialValues(base).extra.length, 2)
+})
+
+const gpu = 'volcano.sh/vgpu-number'
+const memory = 'volcano.sh/vgpu-memory'
+const cores = 'volcano.sh/vgpu-cores'
+const rdma = 'network.example/rdma'
+const discovery = {
+  gpuModels: [gpu, 'nvidia.com/gpu'],
+  vgpuByGpu: { [gpu]: [memory, cores] },
+  rdmaByGpu: { [gpu]: [rdma] },
+}
+const gpuDeployment = (extra = {}) => ({
+  ...sample,
+  template: {
+    ...sample.template,
+    readinessProbe: { type: 'HTTPGet', path: '/', port: 8080 },
+    resources: {
+      [cores]: '50',
+      cpu: '500m',
+      memory: '1Gi',
+      [rdma]: '1',
+      [gpu]: '1',
+      [memory]: '2',
+      'custom.io/fpga': '4',
+      ...extra,
+    },
+  },
+})
+
+test('linked GPU resources hydrate and survive network-only edits and map reordering', () => {
+  const d = gpuDeployment()
+  const form = initialValues(d, discovery)
+  assert.equal(form.gpuModel, gpu)
+  assert.equal(form.gpuCount, 1)
+  assert.deepEqual(form.network, { enabled: true, model: rdma })
+  assert.deepEqual(form.vgpu, {
+    enabled: true,
+    models: [
+      { label: memory, value: 2 },
+      { label: cores, value: 50 },
+    ],
+  })
+  assert.deepEqual(form.extra, [{ name: 'custom.io/fpga', value: '4' }])
+  form.vgpu.models.reverse()
+  form.pdb = true
+  form.strategy = { type: 'Recreate' }
+  assert.equal(updatePayload(schema.parse(form), d, discovery).template, d.template)
+  form.vgpu.models[0].value = 75
+  const edited = updatePayload(schema.parse(form), d, discovery)
+  assert.deepEqual(edited.template.resources, { ...d.template.resources, [cores]: '75' })
+  assert.deepEqual(createPayload(schema.parse(form)).template.resources, edited.template.resources)
+  form.gpuCount = 0
+  form.vgpu.models[0].value = 1.5
+  assert.deepEqual(createPayload(schema.parse(form)).template.resources, {
+    cpu: '500m',
+    memory: '1Gi',
+    'custom.io/fpga': '4',
+  })
+})
+
+test('unavailable links, fractional quantities and non-unit RDMA stay in extra and round-trip', () => {
+  for (const quantity of ['2', '1000m', '1.5']) {
+    const d = gpuDeployment({ [rdma]: quantity, [memory]: '1.5' })
+    const form = initialValues(d, discovery)
+    assert.equal(form.network.enabled, false)
+    assert.deepEqual(form.vgpu.models, [{ label: cores, value: 50 }])
+    assert.equal(form.extra.find((x) => x.name === rdma).value, quantity)
+    assert.equal(form.extra.find((x) => x.name === memory).value, '1.5')
+    form.image.imageLink = 'different:v2'
+    assert.deepEqual(createPayload(schema.parse(form)).template.resources, d.template.resources)
+    const missing = initialValues(d, { ...discovery, rdmaByGpu: {}, vgpuByGpu: {} })
+    assert.equal(missing.extra.length, 4)
+    assert.deepEqual(createPayload(schema.parse(missing)).template.resources, d.template.resources)
+  }
+})
+
+test('enabled resources need unique qualified names and positive whole quantities', () => {
+  const valid = initialValues(gpuDeployment(), discovery)
+  const check = (patch) => assert.equal(schema.safeParse({ ...valid, ...patch }).success, false)
+  const vgpu = (models) => check({ vgpu: { enabled: true, models } })
+  vgpu([])
+  for (const value of [0, -1, 0.5, 1.5, NaN, Infinity]) vgpu([{ label: memory, value }])
+  for (const label of [
+    '',
+    'a..b/c',
+    '-bad/key',
+    'a/b/c',
+    'bad name',
+    'cpu',
+    'memory',
+    gpu,
+    rdma,
+    'custom.io/fpga',
+  ]) {
+    vgpu([{ label, value: 1 }])
+  }
+  vgpu([
+    { label: memory, value: 2 },
+    { label: memory, value: 1 },
+  ])
+  for (const model of [undefined, '', 'bad key', 'cpu', 'memory', gpu, cores, 'custom.io/fpga'])
+    check({ network: { enabled: true, model } })
+  for (const name of [gpu, rdma, memory, cores]) check({ extra: [{ name, value: '1' }] })
+  const disabled = {
+    ...valid,
+    network: { enabled: false, model: rdma },
+    vgpu: { enabled: false, models: [{ label: '', value: 0 }] },
+  }
+  const resources = createPayload(schema.parse(disabled)).template.resources
+  assert.equal(resources[rdma], undefined)
+  assert.equal(resources[memory], undefined)
+  assert.equal(resources[gpu], '1')
+})
+
+test('editing preserves exact template and version but never submits a replica count', () => {
+  const base = {
+    ...sample,
+    template: {
+      ...sample.template,
+      resources: { cpu: '250m', memory: '512Mi', 'vendor.com/gpu': '2' },
+      commandMode: 'custom',
+      command: ['/bin/sh', '-c'],
+      args: ['echo a\necho b'],
+      readinessProbe: { type: 'HTTPGet', path: '/ready', port: 80 },
+      volumeMounts: [{ type: 2, subPath: '', datasetID: 11, mountPath: '/data' }],
+    },
+  }
+  const form = initialValues(base)
+  form.replicas = 200
+  form.pdb = true
+  const update = updatePayload(schema.parse(form), base)
+  assert.deepEqual(update, {
+    resourceVersion: '902',
+    template: base.template,
+    network: { pdb: true, ports: [] },
+    strategy: sample.strategy,
+  })
+  form.image = { imageLink: 'demo:v2', archs: [] }
+  const changed = updatePayload(schema.parse(form), base)
+  assert.equal(changed.template.image, 'demo:v2')
+  assert.deepEqual(changed.template.args, base.template.args)
+  assert.deepEqual(changed.template.resources, base.template.resources)
+  assert.deepEqual(changed.template.volumeMounts, [{ type: 2, datasetID: 11, mountPath: '/data' }])
+})
+
+test('required HA changes rollout defaults and rolling parameters reject double zero and malformed percentages', () => {
+  assert.deepEqual(rolloutDefaults('required'), { maxSurge: '0', maxUnavailable: '1' })
+  assert.deepEqual(rolloutDefaults('preferred'), { maxSurge: '1', maxUnavailable: '0' })
+  const parse = (maxSurge, maxUnavailable) =>
+    schema.safeParse({ ...values(), strategy: { type: 'RollingUpdate', maxSurge, maxUnavailable } })
+      .success
+  for (const [a, b] of [
+    ['0', '0%'],
+    ['00%', '0'],
+    ['0', '101%'],
+    ['1', '-1'],
+    ['1.5', '1'],
+    ['', '2'],
+    [1, 0],
+  ])
+    assert.equal(parse(a, b), false)
+  assert.equal(parse('25%', '0'), true)
+  assert.equal(parse('0', '100%'), true)
+  const form = schema.parse({
+    ...values(),
+    strategy: { type: 'Recreate', maxSurge: '1', maxUnavailable: '0' },
+  })
+  assert.deepEqual(createPayload(form).strategy, { type: 'Recreate' })
+})
+
+test('validates unique ports, environment, resources, dataset IDs and clean mount paths', () => {
+  const port = { name: 'web', port: 443, exposure: 'Ingress' }
+  const env = { name: 'MODE', value: 'prod' }
+  const invalid = [
+    { name: 'capabilities' },
+    { replicas: -1 },
+    { env: [env, env] },
+    { ports: [port, port] },
+    { ports: [{ ...port, name: 'a--b' }] },
+    { ports: [{ ...port, port: 65536 }] },
+    { commandMode: 'custom', command: [] },
+    { cpu: 0 },
+    { gpuCount: 1 },
+    { extra: [{ name: 'cpu', value: '2' }] },
+    { volumeMounts: [{ type: 2, subPath: '42', mountPath: '/data' }] },
+    { volumeMounts: [{ type: 1, subPath: 'user/../public', mountPath: '/data' }] },
+    { volumeMounts: [{ type: 1, subPath: 'public', mountPath: '/crater-start.sh' }] },
+  ]
+  for (const patch of invalid)
+    assert.equal(schema.safeParse({ ...values(), ...patch }).success, false, JSON.stringify(patch))
+})
+
+test('probes preserve timing and omit HTTP paths in TCP mode', () => {
+  const form = values()
+  form.livenessProbe = { ...probeDefaults(), type: 'TCPSocket', failureThreshold: 6 }
+  form.terminationGracePeriodSeconds = 0
+  const tpl = createPayload(schema.parse(form)).template
+  assert.equal('path' in tpl.livenessProbe, false)
+  assert.equal(tpl.livenessProbe.failureThreshold, 6)
+  assert.equal(tpl.terminationGracePeriodSeconds, 0)
+  for (const patch of [
+    { periodSeconds: 0 },
+    { successThreshold: 2 },
+    { type: 'HTTPGet', path: '//other-host' },
+  ]) {
+    assert.equal(
+      schema.safeParse({ ...form, livenessProbe: { ...form.livenessProbe, ...patch } }).success,
+      false
+    )
+  }
+})
+
+test('status reflects rollout, readiness, pause, dependencies and zero replicas', () => {
+  for (const [patch, expected] of [
+    [{}, 'running'],
+    [{ rolling: true }, 'progressing'],
+    [{ readyReplicas: 2 }, 'progressing'],
+    [{ updatedReplicas: 1 }, 'progressing'],
+    [{ reconcileHealth: 'Degraded' }, 'degraded'],
+    [{ paused: true, rolling: true }, 'paused'],
+    [{ replicas: 0 }, 'stopped'],
+  ]) {
+    assert.equal(statusOf({ ...sample, ...patch }), expected)
+  }
+})
+
+test('endpoint addresses distinguish TLS ingress, cluster DNS and allocated NodePorts', () => {
+  assert.equal(address({ exposure: 'Ingress', host: 'test.example' }), 'https://test.example')
+  assert.equal(address({ exposure: 'NodePort', host: 'node.example' }), undefined)
+  assert.equal(address({ exposure: 'NodePort', host: '::1', nodePort: 30080 }), '[::1]:30080')
+  assert.equal(address({ exposure: 'ClusterIP', service: 'internal', port: 80 }), 'internal:80')
+})
+
+test('deployment translations align in four languages, including interpolation and dynamic labels', () => {
+  const dictionaries = ['zhCN', 'enUS', 'ja', 'ko'].map((locale) =>
+    JSON.parse(
+      readFileSync(
+        new URL('../src/i18n/locales/' + locale + '/translation.json', import.meta.url),
+        'utf8'
+      )
+    )
+  )
+  const keys = (d) =>
+    Object.keys(d)
+      .filter(
+        (k) =>
+          k.startsWith('deployments.') ||
+          k.startsWith('resourceForm.vgpu') ||
+          k === 'navigation.onlineServices'
+      )
+      .sort()
+  const placeholders = (s) => s.match(/{{[^}]+}}/g)?.sort() ?? []
+  for (const d of dictionaries) {
+    assert.deepEqual(keys(d), keys(dictionaries[0]))
+    for (const k of keys(d)) {
+      assert.ok(d[k].trim(), k)
+      assert.deepEqual(placeholders(d[k]), placeholders(dictionaries[0][k]), k)
+    }
+  }
+  const zh = dictionaries[0]
+  for (const name of [
+    'preferred',
+    'required',
+    'running',
+    'stopped',
+    'progressing',
+    'degraded',
+    'paused',
+    'HTTPGet',
+    'TCPSocket',
+    'RollingUpdate',
+    'Recreate',
+    'Ingress',
+    'NodePort',
+    'ClusterIP',
+    'readinessProbe',
+    'livenessProbe',
+    'startupProbe',
+    'initialDelaySeconds',
+    'periodSeconds',
+    'timeoutSeconds',
+    'successThreshold',
+    'failureThreshold',
+    'add.nodeSelector',
+    'add.env',
+    'add.extra',
+    'add.args',
+    'add.command',
+    'phase.Running',
+    'phase.Pending',
+    'phase.Failed',
+    'phase.Succeeded',
+    'phase.Unknown',
+    ...['scale', 'delete', 'rollback', 'pause', 'resume', 'restart'].map((k) => 'confirm.' + k),
+  ])
+    assert.ok(zh['deployments.' + name], name)
+  const sources = [
+    'components/deployment',
+    'routes/portal/deployments',
+    'routes/admin/deployments',
+  ].flatMap((dir) =>
+    readdirSync(new URL('../src/' + dir + '/', import.meta.url), { recursive: true })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => dir + '/' + f.replaceAll('\\', '/'))
+  )
+  for (const file of [
+    ...sources,
+    'components/codeblock/log-dialog.tsx',
+    'components/codeblock/terminal-dialog.tsx',
+  ]) {
+    const code = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
+    for (const [, key] of code.matchAll(/['"](deployments\.[\w.]+)['"]/g))
+      if (!key.endsWith('.')) assert.ok(zh[key], key)
+    if (!sources.includes(file)) continue
+    const ast = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true)
+    function visit(node) {
+      if (ts.isJsxText(node)) assert.doesNotMatch(node.text, /\p{L}/u, file)
+      if (
+        ts.isJsxAttribute(node) &&
+        ['title', 'aria-label', 'placeholder', 'alt'].includes(node.name.getText(ast))
+      )
+        assert.ok(!ts.isStringLiteral(node.initializer), file)
+      if (ts.isStringLiteral(node)) assert.doesNotMatch(node.text, /\p{Script=Han}/u, file)
+      ts.forEachChild(node, visit)
+    }
+    visit(ast)
+  }
+})

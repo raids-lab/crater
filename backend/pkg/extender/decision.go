@@ -8,6 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/raids-lab/crater/internal/service/workload"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	v1 "k8s.io/api/core/v1"
 
 	"github.com/raids-lab/crater/internal/service"
@@ -25,9 +28,8 @@ const (
 	ReasonExceedsQueueCapability = "ExceedsQueueCapability"
 )
 
-// vote carries the answer plus the structured log fields that are the only diagnosis channel volcano
-// leaves available for extender decisions. err marks an abstention forced by a failure rather than
-// by scope, which is the one kind worth surfacing at the default log level.
+// vote records the decision and its diagnostics. Admission failures are logged
+// separately from ordinary quota or timeout rejections.
 type vote struct {
 	status int
 	fields []any
@@ -50,7 +52,7 @@ func (s *Server) decide(ctx context.Context, req *requestJobInfo) vote {
 
 	state, err := s.currentSession(ctx)
 	if err != nil {
-		return vote{status: voteAbstain, err: err, fields: []any{"job", jobName, "skip", "session state unavailable"}}
+		return vote{status: voteReject, err: err, fields: []any{"job", jobName, "skip", "session state unavailable"}}
 	}
 	if state.snap == nil {
 		return vote{status: voteAbstain}
@@ -59,7 +61,8 @@ func (s *Server) decide(ctx context.Context, req *requestJobInfo) vote {
 
 	// Reject rather than abstain: volcano asks again next session, an abstention admits the job unchecked.
 	candidate, ok := snap.byName[jobName]
-	if !ok {
+	owner := metav1.GetControllerOf(&metav1.ObjectMeta{OwnerReferences: req.PodGroup.ownerReferences()})
+	if !ok || owner == nil || owner.UID != candidate.uid {
 		return vote{status: voteReject, fields: []any{"job", jobName, "cause", "vcjob not in cache yet"}}
 	}
 
@@ -98,6 +101,11 @@ func (s *Server) decide(ctx context.Context, req *requestJobInfo) vote {
 		}}
 	}
 
+	if state.settings.config.IsQueueQuotaActive() && candidate.userID != 0 {
+		if err := s.finalAdmission(ctx, candidate); err != nil {
+			return vote{status: voteReject, err: err, fields: []any{"job", jobName, "cause", "joint quota admission failed"}}
+		}
+	}
 	s.accumulator.reserve(candidate)
 	return vote{status: voteAbstain}
 }
@@ -111,6 +119,11 @@ func (snap *snapshot) quotaVerdict(candidate *jobView, acc *sessionAccumulator) 
 	resolved := snap.quotas.Resolve(candidate.queue)
 	if !resolved.Enabled {
 		return nil
+	}
+	if snap.usage != nil {
+		key := workload.JobKey(candidate.namespace, candidate.name, candidate.uid)
+		used := snap.usage.Total(candidate.userID, candidate.queue, key)
+		return service.EvaluateQueueQuota(resolved, used, workload.Max(candidate.resources, snap.usage[key].Resources))
 	}
 	used := utils.SumResources(
 		snap.usageByOwner[ownerKey{userID: candidate.userID, queue: candidate.queue}],

@@ -229,6 +229,18 @@ func (s *BillingService) IsFeatureEnabled(ctx context.Context) bool {
 	return s.readBoolConfig(ctx, model.ConfigKeyEnableBillingFeature)
 }
 
+func (s *BillingService) IsBillingActiveStrict(ctx context.Context) (bool, error) {
+	sc := s.q.SystemConfig
+	row, err := sc.WithContext(ctx).Where(sc.Key.Eq(model.ConfigKeyEnableBillingActive)).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return strconv.ParseBool(row.Value)
+}
+
 func (s *BillingService) IsActive(ctx context.Context) bool {
 	return s.readBoolConfig(ctx, model.ConfigKeyEnableBillingActive)
 }

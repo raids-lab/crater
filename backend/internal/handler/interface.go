@@ -29,7 +29,8 @@ type Manager interface {
 type RegisterConfig struct {
 	DataReclaim *reclaim.Service
 	// Client is the controller-runtime client.
-	Client client.Client
+	Client    client.Client
+	APIReader client.Reader
 
 	// KubeConfig is the kubernetes client config.
 	KubeConfig *rest.Config

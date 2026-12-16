@@ -110,15 +110,20 @@ type DataReclaimOperation struct {
 // DataReclaimReference 在操作开始前登记对目录的占用。
 // Confirmed 表示 Kubernetes 已确认创建该工作负载，或后端已观测到它。
 type DataReclaimReference struct {
-	ID           string                   `json:"id"`
-	StorageKey   string                   `json:"storageKey"`
-	Kind         string                   `json:"kind,omitempty"`
-	Namespace    string                   `json:"namespace,omitempty"`
-	Name         string                   `json:"name,omitempty"`
-	CreatedAt    time.Time                `json:"createdAt"`
-	Confirmed    bool                     `json:"confirmed,omitempty"`
-	ReadOnly     bool                     `json:"readOnly,omitempty"`
-	RequestOwner *DataReclaimRequestOwner `json:"requestOwner,omitempty"`
+	InstanceID          string                   `json:"instanceId,omitempty"`
+	SubmitDeadline      *time.Time               `json:"submitDeadline,omitempty"`
+	BaseResourceVersion string                   `json:"baseResourceVersion,omitempty"`
+	AccountID           uint                     `json:"accountId,omitempty"`
+	UserID              uint                     `json:"userId,omitempty"`
+	ID                  string                   `json:"id"`
+	StorageKey          string                   `json:"storageKey"`
+	Kind                string                   `json:"kind,omitempty"`
+	Namespace           string                   `json:"namespace,omitempty"`
+	Name                string                   `json:"name,omitempty"`
+	CreatedAt           time.Time                `json:"createdAt"`
+	Confirmed           bool                     `json:"confirmed,omitempty"`
+	ReadOnly            bool                     `json:"readOnly,omitempty"`
+	RequestOwner        *DataReclaimRequestOwner `json:"requestOwner,omitempty"`
 }
 
 // DataReclaimRequestOwner 记录请求所在 Pod 和容器，用于核实进程退出后残留的占用。

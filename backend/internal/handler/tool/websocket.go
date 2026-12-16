@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/raids-lab/crater/internal/service/podauth"
+	"github.com/raids-lab/crater/internal/util"
+
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	v1 "k8s.io/api/core/v1"
@@ -28,7 +31,7 @@ func init() {
 type WebsocketMgr struct {
 	name       string
 	config     *rest.Config
-	client     client.Client
+	reader     client.Reader
 	kubeClient kubernetes.Interface
 }
 
@@ -36,7 +39,7 @@ func NewWebsocketMgr(conf *handler.RegisterConfig) handler.Manager {
 	return &WebsocketMgr{
 		name:       "websocket",
 		config:     conf.KubeConfig,
-		client:     conf.Client,
+		reader:     conf.APIReader,
 		kubeClient: conf.KubeClient,
 	}
 }
@@ -130,11 +133,15 @@ func (h *streamHandler) Read(p []byte) (int, error) {
 	return copy(p, message), nil
 }
 
-// TODO: 通过 Pod Labels，检查当前访问的 Pod 是否属于当前用户
 func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 	var req PodContainerTerminalReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
+		return
+	}
+	if err := podauth.AuthorizeExec(c.Request.Context(), mgr.reader, util.GetToken(c), req.Namespace, req.PodName,
+		req.ContainerName); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
 	var upgrade = websocket.Upgrader{
@@ -149,7 +156,7 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 	}
 	ws, err := upgrade.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		resputil.BadRequestError(c, err.Error())
+		// The upgrader has already written the HTTP error.
 		return
 	}
 	defer ws.Close()
@@ -181,7 +188,7 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 
 	executor, err := remotecommand.NewSPDYExecutor(mgr.config, "POST", request.URL())
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "Terminal unavailable"))
 		return
 	}
 	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
@@ -192,7 +199,7 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		TerminalSizeQueue: stream,
 	})
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "Terminal unavailable"))
 		return
 	}
 }
