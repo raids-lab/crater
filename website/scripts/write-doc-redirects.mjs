@@ -1,6 +1,8 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 // Run after Pagefind: node website/scripts/write-doc-redirects.mjs.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersionsManifest } from './snapshot-docs.mjs';
@@ -110,7 +112,11 @@ export function writeDocRedirects(directory = websiteRoot, env = process.env) {
   return { redirects: redirects.length, languages: outputLanguages, defaultVersion: entryVersion };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1]
+  && existsSync(resolve(process.argv[1]))
+  && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
+) {
   if (process.argv.length !== 2) throw new Error('Usage: node scripts/write-doc-redirects.mjs');
   console.log(JSON.stringify(writeDocRedirects(), null, 2));
 }
