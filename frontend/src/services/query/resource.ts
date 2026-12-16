@@ -15,7 +15,12 @@
  */
 import { queryOptions } from '@tanstack/react-query'
 
-import { Resource, apiResourceList } from '@/services/api/resource'
+import {
+  Resource,
+  apiResourceList,
+  apiResourceNetworks,
+  apiResourceVGPUList,
+} from '@/services/api/resource'
 
 export const queryResources = <T = Resource>(
   withVendorDomain: boolean,
@@ -26,7 +31,7 @@ export const queryResources = <T = Resource>(
     queryKey: ['resources', 'list', withVendorDomain],
     queryFn: () => apiResourceList(withVendorDomain),
     select: (res) => {
-      return res.data
+      return [...res.data]
         .sort((a, b) => {
           return a.name.localeCompare(b.name)
         })
@@ -43,3 +48,17 @@ export const queryResources = <T = Resource>(
 
 export const queryAcceleratorResources = () =>
   queryResources(true, (resource) => resource.type === 'gpu')
+
+export const queryResourceNetworks = (id: number) =>
+  queryOptions({
+    queryKey: ['resources', 'networks', 'list', id],
+    queryFn: () => apiResourceNetworks(id),
+    retry: false,
+  })
+
+export const queryResourceVGPU = (id: number) =>
+  queryOptions({
+    queryKey: ['resources', 'vgpu', 'list', id],
+    queryFn: () => apiResourceVGPUList(id),
+    retry: false,
+  })

@@ -3,47 +3,35 @@ package tool
 import (
 	"bufio"
 	"encoding/base64"
-	"fmt"
 	"io"
-	"strings"
+
+	"github.com/raids-lab/crater/internal/service/podauth"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/resputil"
-	"github.com/raids-lab/crater/internal/util"
 )
 
 // 实现流式日志函数
 func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 	var req PodContainerLogURIReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	var param PodContainerLogQueryReq
 	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
-	token := util.GetToken(c)
-	if token.RolePlatform != model.RoleAdmin && !strings.Contains(req.PodName, token.Username) {
-		resputil.Error(c, "user not allowed to visit pod log", resputil.UserNotAllowed)
+	pod := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, true)
+	if pod == nil {
 		return
 	}
-
-	actualPodName := req.PodName
-
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
-	}
+	actualPodName := pod.Name
 
 	// 设置流式响应头
 	c.Header("Content-Type", "application/octet-stream")
@@ -62,7 +50,7 @@ func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 	// 使用流式方式获取日志
 	stream, err := logReq.Stream(c)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log stream: %v", err), resputil.NotSpecified)
+		podOperationError(c, err, "Could not read container logs")
 		return
 	}
 	defer stream.Close()
@@ -81,7 +69,7 @@ func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 		if err != nil {
 			if err != io.EOF {
 				// 发送错误信息（可选）
-				fmt.Fprintf(c.Writer, "ERROR: %v\n", err)
+				_, _ = c.Writer.WriteString("ERROR: Log stream interrupted\n")
 			}
 			break
 		}
@@ -114,22 +102,20 @@ func (mgr *APIServerMgr) GetPodContainerLog(c *gin.Context) {
 	// Implementation for fetching and returning the pod container log
 	var req PodContainerLogURIReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 	var param PodContainerLogQueryReq
 	if err := c.ShouldBindQuery(&param); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
-	actualPodName := req.PodName
-	pods, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-	})
-	if err == nil && len(pods.Items) > 0 {
-		actualPodName = pods.Items[0].Name
+	pod := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, true)
+	if pod == nil {
+		return
 	}
+	actualPodName := pod.Name
 
 	// 获取指定 Pod 的日志请求
 	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
@@ -143,7 +129,7 @@ func (mgr *APIServerMgr) GetPodContainerLog(c *gin.Context) {
 	// 获取日志内容
 	logData, err := logReq.DoRaw(c)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to get log: %v", err), resputil.NotSpecified)
+		podOperationError(c, err, "Could not read container logs")
 		return
 	}
 

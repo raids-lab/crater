@@ -12,6 +12,7 @@ import {
   FolderIcon,
   GpuIcon,
   LayoutDashboard,
+  NetworkIcon,
   ScrollText,
   ServerIcon,
   SettingsIcon,
@@ -113,6 +114,11 @@ const useAdminSidebarGroups = (): NavGroupProps[] => {
           title: t('navigation.jobManagement'),
           url: '/admin/jobs',
           icon: FlaskConicalIcon,
+        },
+        {
+          title: t('navigation.onlineServices'),
+          url: '/admin/deployments',
+          icon: NetworkIcon,
         },
         {
           title: t('navigation.cronPolicy'),

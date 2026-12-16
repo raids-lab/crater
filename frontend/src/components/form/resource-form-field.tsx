@@ -42,13 +42,8 @@ import Combobox, { ComboboxItem } from '@/components/form/combobox'
 import FormLabelMust from '@/components/form/form-label-must'
 import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 
-import {
-  Resource,
-  ResourceVGPU,
-  apiResourceList,
-  apiResourceNetworks,
-  apiResourceVGPUList,
-} from '@/services/api/resource'
+import { Resource, ResourceVGPU } from '@/services/api/resource'
+import { queryResourceNetworks, queryResourceVGPU, queryResources } from '@/services/query/resource'
 
 import { gpuDependentDefaults } from '@/utils/form'
 import { configGrafanaOverviewAtom } from '@/utils/store/config'
@@ -72,6 +67,8 @@ interface ResourceFormFieldsProps<T extends FieldValues> {
     vgpuModels: FieldPath<T>
   }
   children?: ReactNode
+  showBilling?: boolean
+  quantityFields?: ReactNode
 }
 
 export function ResourceFormFields<T extends FieldValues>({
@@ -83,6 +80,8 @@ export function ResourceFormFields<T extends FieldValues>({
   rdmaPath,
   vgpuPath,
   children,
+  showBilling = true,
+  quantityFields,
 }: ResourceFormFieldsProps<T>) {
   const { t } = useTranslation()
   const gpuCount = form.watch(gpuCountPath)
@@ -96,6 +95,23 @@ export function ResourceFormFields<T extends FieldValues>({
     | Array<{ label?: string; value?: number }>
     | undefined
   const grafanaOverview = useAtomValue(configGrafanaOverviewAtom)
+  const clearDeviceOptions = () => {
+    const paths = {
+      'network.enabled': rdmaPath?.rdmaEnabled,
+      'network.model': rdmaPath?.rdmaLabel,
+      'vgpu.enabled': vgpuPath?.vgpuEnabled,
+      'vgpu.models': vgpuPath?.vgpuModels,
+    }
+    for (const key of Object.keys(gpuDependentDefaults) as (keyof typeof paths)[]) {
+      const path = paths[key]
+      if (path) {
+        form.setValue(path, gpuDependentDefaults[key] as PathValue<T, typeof path>, {
+          shouldDirty: true,
+          shouldValidate: true,
+        })
+      }
+    }
+  }
   const registerNonNegativeIntegerInput = (path: FieldPath<T>) => {
     const registration = form.register(path, { valueAsNumber: true })
 
@@ -113,21 +129,23 @@ export function ResourceFormFields<T extends FieldValues>({
         if (value !== '' && Number(value) < 0) {
           event.target.value = '0'
         }
-        return registration.onChange(event)
+        const result = registration.onChange(event)
+        if (path === gpuCountPath && !(Number(value) > 0)) clearDeviceOptions()
+        return result
       },
     }
   }
 
   // 获取可用资源列表
   const { data: resources } = useQuery({
-    queryKey: ['resources', 'list'],
-    queryFn: () => apiResourceList(true),
+    ...queryResources(true),
+    retry: false,
     select: (res) => {
-      return res.data
+      return [...res.data]
         .sort((a, b) => {
           return b.amountSingleMax - a.amountSingleMax
         })
-        .filter((item) => item.amountSingleMax > 0)
+        .filter((item) => item.amountSingleMax > 0 && (!item.type || item.type === 'gpu'))
         .map(
           (item) =>
             ({
@@ -151,10 +169,10 @@ export function ResourceFormFields<T extends FieldValues>({
     if (typeof gpuCount === 'number' && gpuCount > 0 && typeof gpuModel === 'string' && gpuModel) {
       resourceList[gpuModel] = `${gpuCount}`
     }
-    if (rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
+    if (gpuCount > 0 && rdmaEnabled && typeof rdmaLabel === 'string' && rdmaLabel) {
       resourceList[rdmaLabel] = '1'
     }
-    if (vgpuEnabled && Array.isArray(vgpuModels)) {
+    if (gpuCount > 0 && vgpuEnabled && Array.isArray(vgpuModels)) {
       vgpuModels.forEach((model: { label?: string; value?: number }) => {
         const label = model?.label
         const value = model?.value
@@ -173,38 +191,42 @@ export function ResourceFormFields<T extends FieldValues>({
   return (
     <>
       <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
-        <FormField
-          control={form.control}
-          name={cpuPath}
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                {t('resourceForm.cpuLabel')}
-                <FormLabelMust />
-              </FormLabel>
-              <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(cpuPath)} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name={memoryPath}
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                {t('resourceForm.memoryLabel')}
-                <FormLabelMust />
-              </FormLabel>
-              <FormControl>
-                <Input type="number" {...registerNonNegativeIntegerInput(memoryPath)} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        {quantityFields ?? (
+          <>
+            <FormField
+              control={form.control}
+              name={cpuPath}
+              render={() => (
+                <FormItem>
+                  <FormLabel>
+                    {t('resourceForm.cpuLabel')}
+                    <FormLabelMust />
+                  </FormLabel>
+                  <FormControl>
+                    <Input type="number" {...registerNonNegativeIntegerInput(cpuPath)} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name={memoryPath}
+              render={() => (
+                <FormItem>
+                  <FormLabel>
+                    {t('resourceForm.memoryLabel')}
+                    <FormLabelMust />
+                  </FormLabel>
+                  <FormControl>
+                    <Input type="number" {...registerNonNegativeIntegerInput(memoryPath)} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </>
+        )}
         <FormField
           control={form.control}
           name={gpuCountPath}
@@ -249,21 +271,7 @@ export function ResourceFormFields<T extends FieldValues>({
                 handleSelect={(value) => {
                   if (field.value === value) return
                   field.onChange(value)
-                  const paths = {
-                    'network.enabled': rdmaPath?.rdmaEnabled,
-                    'network.model': rdmaPath?.rdmaLabel,
-                    'vgpu.enabled': vgpuPath?.vgpuEnabled,
-                    'vgpu.models': vgpuPath?.vgpuModels,
-                  }
-                  for (const key of Object.keys(gpuDependentDefaults) as (keyof typeof paths)[]) {
-                    const path = paths[key]
-                    if (path) {
-                      form.setValue(path, gpuDependentDefaults[key] as PathValue<T, typeof path>, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }
-                  }
+                  clearDeviceOptions()
                 }}
                 formTitle={t('resourceForm.gpuComboboxTitle')}
               />
@@ -272,7 +280,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </FormItem>
         )}
       />
-      {rdmaPath && (
+      {gpuCount > 0 && rdmaPath && (
         <RDMAFormFields
           form={form}
           resources={resourceOptions}
@@ -281,7 +289,7 @@ export function ResourceFormFields<T extends FieldValues>({
           rdmaPath={rdmaPath}
         />
       )}
-      {vgpuPath && (
+      {gpuCount > 0 && vgpuPath && (
         <VGPUFormFields
           form={form}
           resources={resourceOptions}
@@ -308,7 +316,7 @@ export function ResourceFormFields<T extends FieldValues>({
           </SheetContent>
         </Sheet>
       </div>
-      <BillingPricePreview entries={billingEntry} />
+      {showBilling && <BillingPricePreview entries={billingEntry} />}
     </>
   )
 }
@@ -343,11 +351,10 @@ function RDMAFormFields<T extends FieldValues>({
 
   // 获取给定的 GPU 型号对应的网络资源列表
   const { data: networks } = useQuery({
-    queryKey: ['resources', 'networks', 'list', gpuID],
-    queryFn: () => apiResourceNetworks(gpuID),
+    ...queryResourceNetworks(gpuID),
     enabled: gpuID > 0,
     select: (res) =>
-      res.data
+      (res.data ?? [])
         .filter((item) => item.amountSingleMax > 0)
         .map(
           (item) =>
@@ -493,6 +500,7 @@ function VGPUFormFields<T extends FieldValues>({
     vgpuModels: FieldPath<T>
   }
 }) {
+  const { t } = useTranslation()
   const gpuModel = form.watch(gpuModelPath)
   const vgpuEnabled = form.watch(vgpuPath.vgpuEnabled)
   const vgpuModels = form.watch(vgpuPath.vgpuModels) as
@@ -509,11 +517,10 @@ function VGPUFormFields<T extends FieldValues>({
 
   // 获取给定的 GPU 型号对应的 VGPU 资源列表
   const { data: vgpuResources } = useQuery({
-    queryKey: ['resources', 'vgpu', 'list', gpuID],
-    queryFn: () => apiResourceVGPUList(gpuID),
+    ...queryResourceVGPU(gpuID),
     enabled: gpuID > 0,
     select: (res) =>
-      res.data
+      (res.data ?? [])
         .filter((item) => item.vgpuResource)
         .map(
           (item) =>
@@ -548,39 +555,17 @@ function VGPUFormFields<T extends FieldValues>({
     }
   }, [form, vgpuEnabled, vgpuModels, vgpuPath.vgpuEnabled, vgpuPath.vgpuModels, vgpuResources])
 
+  const setModels = (models: typeof vgpuModels) =>
+    form.setValue(vgpuPath.vgpuModels, models as PathValue<T, FieldPath<T>>, {
+      shouldDirty: true,
+      shouldValidate: form.formState.isSubmitted,
+    })
   const addVGPUModel = () => {
-    const currentModels = (form.getValues(vgpuPath.vgpuModels) || []) as Array<{
-      label: string
-      value: number
-    }>
-    // @ts-expect-error - 忽略类型检查错误
-    form.setValue(vgpuPath.vgpuModels, [...currentModels, { label: '', value: 0 }])
+    form.clearErrors(vgpuPath.vgpuEnabled)
+    setModels([...(vgpuModels ?? []), { label: '', value: 1 }])
   }
-
-  const removeVGPUModel = (index: number) => {
-    const currentModels = (form.getValues(vgpuPath.vgpuModels) || []) as Array<{
-      label: string
-      value: number
-    }>
-    const newModels = currentModels.filter((_, i: number) => i !== index)
-    // @ts-expect-error - 忽略类型检查错误
-    form.setValue(vgpuPath.vgpuModels, newModels)
-  }
-
-  const updateVGPUModel = (index: number, field: 'label' | 'value', newValue: string | number) => {
-    const currentModels = (form.getValues(vgpuPath.vgpuModels) || []) as Array<{
-      label: string
-      value: number
-    }>
-    const updatedModels = [...currentModels]
-    if (field === 'label') {
-      updatedModels[index] = { ...updatedModels[index], label: newValue as string }
-    } else {
-      updatedModels[index] = { ...updatedModels[index], value: newValue as number }
-    }
-    // @ts-expect-error - 忽略类型检查错误
-    form.setValue(vgpuPath.vgpuModels, updatedModels)
-  }
+  const removeVGPUModel = (index: number) =>
+    setModels((vgpuModels ?? []).filter((_, i) => i !== index))
   return (
     <>
       {vgpuResources && vgpuResources.length > 0 && (
@@ -592,16 +577,16 @@ function VGPUFormFields<T extends FieldValues>({
               <FormItem>
                 <div className="flex flex-row items-center justify-between space-y-0 space-x-0">
                   <FormLabel>
-                    vGPU
+                    {t('resourceForm.vgpuLabel')}
                     <TooltipProvider delayDuration={100}>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <CircleHelpIcon className="text-muted-foreground size-4 hover:cursor-help" />
                         </TooltipTrigger>
                         <TooltipContent>
-                          <h2 className="mb-0.5 font-semibold">vGPU 配置</h2>
-                          <p>启用 vGPU 支持</p>
-                          <p>可以配置多个维度的 vGPU 限制，如显存限制、算力限制等</p>
+                          <h2 className="mb-0.5 font-semibold">{t('resourceForm.vgpuTitle')}</h2>
+                          <p>{t('resourceForm.vgpuEnable')}</p>
+                          <p>{t('resourceForm.vgpuHint')}</p>
                         </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
@@ -620,10 +605,10 @@ function VGPUFormFields<T extends FieldValues>({
           {vgpuEnabled && (
             <Card>
               <CardHeader className="flex items-center justify-between">
-                <FormLabel>vGPU 配置</FormLabel>
+                <FormLabel>{t('resourceForm.vgpuTitle')}</FormLabel>
                 <Button type="button" variant="outline" size="sm" onClick={addVGPUModel}>
                   <Plus className="mr-1 size-4" />
-                  添加配置
+                  {t('resourceForm.vgpuAdd')}
                 </Button>
               </CardHeader>
               {!!vgpuModels?.length && (
@@ -632,11 +617,10 @@ function VGPUFormFields<T extends FieldValues>({
                     <div key={index} className="flex w-full flex-row items-end gap-2">
                       <FormField
                         control={form.control}
-                        // @ts-expect-error Ignore
-                        name={`${vgpuPath.vgpuModels}.${index}.label`}
-                        render={() => (
-                          <FormItem className="flex-1">
-                            <FormLabel hidden={index > 0}>vGPU 类型</FormLabel>
+                        name={`${vgpuPath.vgpuModels}.${index}.label` as FieldPath<T>}
+                        render={({ field }) => (
+                          <FormItem className="min-w-0 flex-1">
+                            <FormLabel hidden={index > 0}>{t('resourceForm.vgpuType')}</FormLabel>
                             <FormControl>
                               <Combobox
                                 items={vgpuResources}
@@ -647,9 +631,10 @@ function VGPUFormFields<T extends FieldValues>({
                                 )}
                                 current={model.label ?? ''}
                                 handleSelect={(value) => {
-                                  updateVGPUModel(index, 'label', value)
+                                  field.onChange(value)
+                                  void form.trigger(vgpuPath.vgpuModels)
                                 }}
-                                formTitle="虚拟 GPU 类型"
+                                formTitle={t('resourceForm.vgpuType')}
                               />
                             </FormControl>
                             <FormMessage />
@@ -658,18 +643,25 @@ function VGPUFormFields<T extends FieldValues>({
                       />
                       <FormField
                         control={form.control}
-                        // @ts-expect-error Ignore
-                        name={`${vgpuPath.vgpuModels}.${index}.value`}
-                        render={() => (
-                          <FormItem>
-                            <FormLabel hidden={index > 0}>数量</FormLabel>
+                        name={`${vgpuPath.vgpuModels}.${index}.value` as FieldPath<T>}
+                        render={({ field }) => (
+                          <FormItem className="w-24 sm:w-36">
+                            <FormLabel hidden={index > 0}>
+                              {t('resourceForm.vgpuQuantity')}
+                            </FormLabel>
                             <FormControl>
                               <Input
                                 type="number"
-                                value={model.value}
-                                onChange={(e) =>
-                                  updateVGPUModel(index, 'value', parseInt(e.target.value) || 0)
-                                }
+                                min={1}
+                                step={1}
+                                name={field.name}
+                                ref={field.ref}
+                                onBlur={field.onBlur}
+                                value={Number.isNaN(model.value) ? '' : model.value}
+                                onChange={(e) => {
+                                  field.onChange(e.target.valueAsNumber)
+                                  void form.trigger(field.name)
+                                }}
                               />
                             </FormControl>
                             <FormMessage />
@@ -680,6 +672,7 @@ function VGPUFormFields<T extends FieldValues>({
                         type="button"
                         variant="outline"
                         size="icon"
+                        aria-label={t('resourceForm.vgpuRemove')}
                         onClick={() => removeVGPUModel(index)}
                       >
                         <Trash2 className="size-4" />

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/raids-lab/crater/internal/service/workload"
+
 	"github.com/go-logr/logr"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/record"
@@ -49,18 +51,19 @@ type sessionState struct {
 	builtAt  time.Time
 }
 
-// Server answers volcano's extender callbacks. It runs inside the backend process because every
-// decision reads the manager's informer caches and the in-process reservation ledger, which also
-// makes a single backend replica a hard requirement.
+// Server freezes informer data for one scheduling round. Final quota decisions
+// are serialized across replicas and use uncached reads and shared reservations.
 type Server struct {
-	reader        client.Reader
-	recorder      record.EventRecorder
-	lastWarned    *lru.Cache // job UID -> heldWarning
-	quotaService  *service.QueueQuotaService
-	configService *service.ConfigService
-	accumulator   *sessionAccumulator
-	address       string
-	logger        logr.Logger
+	store          workload.Store
+	finalAdmission func(context.Context, *jobView) error
+	reader         client.Reader
+	recorder       record.EventRecorder
+	lastWarned     *lru.Cache // job UID -> heldWarning
+	quotaService   *service.QueueQuotaService
+	configService  *service.ConfigService
+	accumulator    *sessionAccumulator
+	address        string
+	logger         logr.Logger
 
 	mu          sync.Mutex
 	session     *sessionState
@@ -76,8 +79,9 @@ func New(
 	quotaService *service.QueueQuotaService,
 	configService *service.ConfigService,
 	address string,
+	store workload.Store,
 ) *Server {
-	return &Server{
+	s := &Server{store: store,
 		reader:        reader,
 		recorder:      recorder,
 		lastWarned:    lru.New(heldWarningCacheSize),
@@ -87,6 +91,8 @@ func New(
 		address:       address,
 		logger:        ctrl.Log.WithName("volcano-extender"),
 	}
+	s.finalAdmission = s.admit
+	return s
 }
 
 // heldWarning is the last reason recorded for a job; the message is fixed per reason.
@@ -213,11 +219,10 @@ func (s *Server) handleJobEnqueueable(w http.ResponseWriter, r *http.Request) {
 
 	result := s.decide(r.Context(), req.Job)
 	switch {
+	case result.err != nil:
+		s.logger.Error(result.err, "job admission decision failed", result.fields...)
 	case result.status == voteReject:
 		s.logger.Info("rejecting job enqueue", result.fields...)
-	case result.err != nil:
-		// A failure-driven abstention silently disables quota and blocking, so it must be visible.
-		s.logger.Error(result.err, "abstaining from job enqueue", result.fields...)
 	case len(result.fields) > 0:
 		// Scope and capability skips repeat every round for the same objects; keep them out of the
 		// default log level.

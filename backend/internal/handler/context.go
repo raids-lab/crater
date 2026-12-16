@@ -214,7 +214,7 @@ func (mgr *ContextMgr) GetJobResourceSummary(c *gin.Context) {
 		vcqueue.ResolveJobQueueName(token),
 	)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.ServiceError)
+		resputil.HandleError(c, bizerr.Internal.ServiceError.Wrap(err, "Could not load personal resource usage"))
 		return
 	}
 

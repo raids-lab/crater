@@ -137,6 +137,13 @@ func (service *Service) scan(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	result := &snapshot{mounts: make(map[Reference]*pathIndex)}
+	ns := config.GetConfig().Namespaces.Job
+	if err := result.scanDeployments(ctx, service.kube, ns, managed); err != nil {
+		return nil, err
+	}
+	if err := result.scanDeploymentPods(ctx, service.kube, ns, managed); err != nil {
+		return nil, err
+	}
 	if err := result.scanVolcanoJobs(ctx, service.dynamic, managed); err != nil {
 		return nil, err
 	}

@@ -87,7 +87,12 @@ func (c *TensorboardConfig) logSummary() {
 		c.Image, c.ImagePullPolicy, len(c.ImagePullSecrets))
 }
 
+type CustomDeploymentConfig struct {
+	AllowWhenBillingActive bool `json:"allowWhenBillingActive"`
+}
+
 type Config struct {
+	CustomDeployment CustomDeploymentConfig `json:"customDeployment,omitempty" yaml:"customDeployment,omitempty"`
 	// UserFields controls user management presentation independently of authentication.
 	UserFields map[string]UserFieldConfig `json:"userFields"`
 

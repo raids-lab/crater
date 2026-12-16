@@ -16,6 +16,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef } from 'react'
 import { useDebounceCallback } from 'usehooks-ts'
@@ -58,7 +59,7 @@ function sendTerminalInput(websocket: WebSocket, data: string) {
   }
 }
 
-function TerminalCard({
+export function TerminalCard({
   namespacedName,
   selectedContainer,
 }: {
@@ -120,17 +121,12 @@ function TerminalCard({
           terminal.write(event.data as string)
         }
         socket.onerror = () => {
-          terminal.writeln('WebSocket error')
+          terminal.writeln(t('deployments.socketError'))
         }
         socket.onclose = () => {
           terminal.writeln('')
-          terminal.writeln('Connection closed on ' + new Date().toLocaleString())
-          terminal.writeln(
-            '尊敬的用户您好，我们在网页端提供的终端，由于用户无操作、网络波动等因素，并不稳定。'
-          )
-          terminal.writeln(
-            '这个终端比较适合简易调试的场景，如果您有复杂调试的需求，建议使用 SSH、Jupyter、CodeServer 等功能。'
-          )
+          terminal.writeln(t('deployments.closed', { time: new Date().toLocaleString() }))
+          terminal.writeln(t('deployments.terminalHint'))
         }
         socket.onopen = () => {
           const { cols, rows } = terminal

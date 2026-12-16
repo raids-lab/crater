@@ -195,6 +195,7 @@ function mountTerminal(h) {
       },
     },
     '@xterm/xterm/css/xterm.css': {},
+    i18next: { t: (key) => key },
     jotai: { useAtomValue: () => '' },
     react: {
       useRef: (current) => ({ current: ref++ === 1 ? element : current }),
