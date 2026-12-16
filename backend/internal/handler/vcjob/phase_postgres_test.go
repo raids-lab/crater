@@ -1,3 +1,5 @@
+//go:build postgres
+
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 //
 // Licensed under the Apache License, Version 2.0 (the "License");

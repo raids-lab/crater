@@ -172,14 +172,8 @@ func TestStorageQuotaMigrationAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.Exec(`CREATE TABLE users (
-		id integer primary key,
-		created_at datetime,
-		updated_at datetime,
-		deleted_at datetime,
-		name text,
-		space text
-	)`).Error; err != nil {
+	// Avoid tabs in CREATE TABLE DDL because GORM's SQLite DropColumn parser treats '\t' as a quote separator.
+	if err := db.Exec(`CREATE TABLE users (id integer primary key, created_at datetime, updated_at datetime, deleted_at datetime, name text, space text)`).Error; err != nil {
 		t.Fatalf("create legacy users table: %v", err)
 	}
 

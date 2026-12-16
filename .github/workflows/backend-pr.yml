@@ -59,28 +59,8 @@ jobs:
       - name: Run make lint
         run: make lint
 
-      - name: Test pagination handlers and contracts
-        run: |
-          export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"
-          go test -count=1 -skip '^Test((Admin)?Agent|LLMConfigAudit)' ./internal/handler ./internal/handler/image ./internal/handler/operations \
-            ./internal/pagination ./internal/resputil ./internal/service/jobtemplate ./internal/version
-
-      - name: Test client info parsing and upsert
-        env:
-          GIN_MODE: debug
-          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
-        run: |
-          go test -count=1 ./internal/util
-          go test -count=1 -gcflags="all=-N -l" ./pkg/reconciler \
-            -run '^TestCreateOrUpdateJobRecordClientInfo$'
-
-      - name: Test TensorBoard launcher
-        run: make test-tensorboard-launcher
-
-      - name: Test job session and browser compatibility
-        run: make test-job-sessions
-      - name: Test job phases
-        run: make test-job-phases
+      - name: Run offline backend tests
+        run: make test
 
   job-phases-postgres:
     runs-on: ubuntu-latest
@@ -192,8 +172,6 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Test dataset lists on SQLite
-        run: GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml" go test ./internal/service/dataset -count=1 -v
       - name: Test dataset lists on PostgreSQL 16
         env:
           CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 user=crater_test dbname=crater_pagination_test sslmode=disable

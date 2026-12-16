@@ -76,8 +76,9 @@ make run
 | `make migrate` | 执行数据库迁移 |
 | `make curd` | 生成 GORM CRUD 代码 |
 | `make docs` | 生成 swag 文档 |
-| `make pre-commit-check` | 手动运行 pre-commit 检查 |
-| `make test-job-sessions` | 使用竞态检测运行隔离的 SSH/exec 与浏览器请求兼容测试 |
+| `make pre-commit-check` | 手动运行 pre-commit 检查（`lint`、`docs` 与 `test`） |
+| `make test` | 运行全部离线后端 Go 单测 / 竞态检测与 TensorBoard launcher 测试（不含可选 Agent 测试） |
+| `make test-postgres` | 运行 PostgreSQL 16 集成测试（需配置 `CRATER_TEST_POSTGRES_DSN`） |
 | `make build` / `make build-migrate` | 构建主程序 / 迁移程序 |
 | `make run-storage` | 本地运行 storage server，默认端口为 `7320` |
 | `make build-storage` | 只构建 storage server 二进制，不启动服务 |
@@ -153,8 +154,8 @@ make build-storage
 
 ## 提交 Backend 改动前
 
-- 运行相关 `make` target，最终检查通常使用 `make pre-commit-check`。
-- `make test-job-sessions` 覆盖 SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 解析。请求解析通过源文件独立测试，避开无关服务初始化时的数据库迁移；该检查接入 pre-commit 和后端 PR 检查，无需数据库或集群。
+- 提交前运行 `make test` 执行统一离线测试，或运行 `make pre-commit-check` 执行完整的 lint、docs 与测试检查；涉及 PostgreSQL 16 逻辑时可配置 `CRATER_TEST_POSTGRES_DSN` 并运行 `make test-postgres`。
+- `make test` 统一覆盖全部离线 Go 测试包（含 SQLite 数据集分页、作业阶段查询、SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 竞态测试）与 TensorBoard launcher Python 测试，无需数据库或集群（可选 Agent 测试仍保留在 `make test-agent-tools` 等独立目标中）。
 - 如果 API 行为变化，确认 `swag` 注释、前端调用、CLI 行为和错误展示已对齐。
 - 如果 CLI 所用 API 变化，记录 `APIVersion` 与 `MinSupportedCLIAPIVersion` 是否调整及原因。
 - 如果作业模板 payload 变化，确认版本和兼容性决策。

@@ -77,8 +77,9 @@ Common targets:
 | `make migrate` | Run database migration |
 | `make curd` | Generate GORM CRUD code |
 | `make docs` | Generate swag docs |
-| `make pre-commit-check` | Run pre-commit checks manually |
-| `make test-job-sessions` | Run isolated SSH/exec and browser request compatibility tests with the race detector |
+| `make pre-commit-check` | Run pre-commit checks (`lint`, `docs`, and `test`) |
+| `make test` | Run all offline Go unit/race tests and TensorBoard launcher tests (excluding optional Agent tests) |
+| `make test-postgres` | Run PostgreSQL 16 integration tests (`CRATER_TEST_POSTGRES_DSN` required) |
 | `make build` / `make build-migrate` | Build main / migration binary |
 | `make run-storage` | Run the storage server locally, default port `7320` |
 | `make build-storage` | Build the storage server binary without starting it |
@@ -159,7 +160,7 @@ The repo root `.vscode/launch.json` provides a "Backend Debug Server" configurat
 
 ## Job Phase Query Tests
 
-Run `make test-job-phases` for the isolated SQLite phase assertions. They cover the shared display-phase fixtures, legacy status queries, intersecting status/phase filters, facet scopes, stable ordering and pagination.
+`make test` includes the isolated SQLite phase and queue assertions (`CRATER_PHASE_TEST_DATABASE=sqlite`). They cover the shared display-phase fixtures, legacy status queries, intersecting status/phase filters, facet scopes, stable ordering and pagination.
 
 For the real PostgreSQL dialect, provide `CRATER_TEST_POSTGRES_DSN` through the environment, pointing to a dedicated PostgreSQL 16 test database, then run the following targets.
 
@@ -174,8 +175,8 @@ The performance target creates 10,000, 100,000 and 1,000,000 synthetic jobs in t
 
 ## Before Submitting Backend Changes
 
-- Run the relevant `make` target, usually `make pre-commit-check` for final checks.
-- `make test-job-sessions` covers SSH/exec access, container selection, user environment and streaming, plus browser query-token/native Header parsing. Request parsing is tested from its source files to avoid the unrelated service initialization database migration. It runs in pre-commit and backend PR checks without a database or cluster.
+- Run `make test` for unified offline tests, or `make pre-commit-check` for final lint, docs, and test checks; set `CRATER_TEST_POSTGRES_DSN` and run `make test-postgres` when testing PostgreSQL 16 changes.
+- `make test` covers the offline Go packages (including SQLite dataset pagination, job phases, SSH/exec access, container selection, user environment, streaming, and browser query-token/native Header parsing with `-race`) plus the TensorBoard launcher Python suite, without requiring a database or cluster (optional Agent tests remain separate targets such as `make test-agent-tools`).
 - If API behavior changed, confirm `swag` annotations, frontend usage, CLI behavior, and error presentation are aligned.
 - If an API used by the CLI changed, record whether `APIVersion` and `MinSupportedCLIAPIVersion` changed and why.
 - If job template payloads changed, confirm the versioning / compatibility decision.
