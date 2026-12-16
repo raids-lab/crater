@@ -3,7 +3,6 @@ package workload
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -85,15 +84,15 @@ func (s Store) read(ctx context.Context) (*v1.ConfigMap, map[string]Reservation,
 		return nil, nil, err
 	}
 	if cm.Labels[ManagedBy] != Managed {
-		return nil, nil, errors.New("reservation ConfigMap has an unexpected owner")
+		return nil, nil, bizerr.Internal.ServiceError.New("reservation ConfigMap has an unexpected owner")
 	}
 	if err := json.Unmarshal([]byte(cm.Data[ledgerData]), &items); err != nil || items == nil {
-		return nil, nil, errors.New("invalid workload reservations")
+		return nil, nil, bizerr.Internal.ServiceError.New("invalid workload reservations")
 	}
 	for k := range items {
 		v := items[k]
 		if k != v.Key || v.UserID == 0 || v.AccountID == 0 || len(strings.Split(k, "/")) != 4 {
-			return nil, nil, errors.New("invalid workload reservation identity")
+			return nil, nil, bizerr.Internal.ServiceError.New("invalid workload reservation identity")
 		}
 	}
 	return cm, items, nil

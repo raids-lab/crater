@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/service/workload"
 	"github.com/raids-lab/crater/internal/util"
@@ -164,7 +164,7 @@ func TestCreateIdentityQuotaAndExit(t *testing.T) {
 		m.Billing = func(context.Context) (bool, error) { return true, nil }
 		_, err := m.Apply(ctx, tenant, create)
 		So(err, ShouldNotBeNil)
-		m.Billing = func(context.Context) (bool, error) { return false, errors.New("unavailable") }
+		m.Billing = func(context.Context) (bool, error) { return false, bizerr.Internal.ServiceError.New("unavailable") }
 		_, err = m.Apply(ctx, tenant, create)
 		So(err, ShouldNotBeNil)
 		m.Billing = func(context.Context) (bool, error) { return false, nil }
