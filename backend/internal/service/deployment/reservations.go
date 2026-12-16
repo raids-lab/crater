@@ -14,6 +14,7 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/service/workload"
 	"github.com/raids-lab/crater/internal/service/workloadlock"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -82,7 +83,7 @@ func (w *Reservations) settled(ctx context.Context, e *workload.Reservation, now
 	parts := strings.Split(e.Key, "/")
 	key := client.ObjectKey{Namespace: parts[1], Name: parts[2]}
 	if key.Namespace != w.Store.Namespace {
-		return false, errors.New("unexpected reservation namespace")
+		return false, bizerr.Internal.ServiceError.New("unexpected reservation namespace")
 	}
 	if parts[0] == "vcjob" {
 		return w.jobSettled(ctx, key, parts[3], now.After(e.LeaseUntil))
