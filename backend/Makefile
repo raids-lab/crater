@@ -161,8 +161,28 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	@echo "$(GREEN)🚀 Starting crater backend server...$(RESET)"
 	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/crater/main.go
 
+BACKEND_TEST_ENV := GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml"
+BACKEND_AGENT_TEST_SKIP := ^Test((Admin)?Agent|LLMConfigAudit)
+
+.PHONY: test
+test: test-go test-tensorboard-launcher ## Run all offline backend unit and regression tests (excludes optional Agent tests).
+
+.PHONY: test-go
+test-go: ## Run offline Go unit tests across backend packages (excludes optional Agent tests).
+	$(BACKEND_TEST_ENV) CRATER_PHASE_TEST_DATABASE=sqlite \
+		go test -gcflags="all=-N -l" -count=1 -skip '$(BACKEND_AGENT_TEST_SKIP)' ./...
+	$(BACKEND_TEST_ENV) go test -race -count=1 ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob ./internal/middleware
+
+.PHONY: test-postgres
+test-postgres: ## Run PostgreSQL 16 integration tests (requires CRATER_TEST_POSTGRES_DSN).
+	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL 16 test database" >&2; exit 1)
+	$(MAKE) test-job-phases-postgres
+	$(MAKE) test-cron-cleanup
+	$(MAKE) test-dataset-postgres
+	go test -count=1 ./cmd/gorm-gen/models -run 'TestJobClientInfo(Migration|Persistence)Postgres'
+
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test-tensorboard-launcher test-job-sessions test-job-phases test-cron-cleanup ## Run lint, docs, and isolated service tests.
+pre-commit-check: lint docs test ## Run lint, docs, and unified offline backend tests.
 
 .PHONY: test-cron-cleanup
 test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.
@@ -208,14 +228,6 @@ test-agent-audit-postgres: ## Test Agent audit snapshots and form retries agains
 .PHONY: test-tensorboard-launcher
 test-tensorboard-launcher: ## Test the embedded launcher with Python 3 (standard library only).
 	python3 -B -m unittest discover -s internal/service/tensorboard -p 'launcher_test.py' -v
-
-.PHONY: test-job-sessions
-test-job-sessions: ## Test job sessions and browser/native request compatibility without infrastructure.
-	go test -race ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob
-	# Test credential parsing and access logs without service initialization.
-	go test -race \
-		./internal/middleware/jwt_request.go ./internal/middleware/jwt_request_test.go \
-		./internal/middleware/access_log.go ./internal/middleware/access_log_test.go
 
 .PHONY: compatibility-test
 compatibility-test: ## Verify published and current CLI binaries with isolated handler fixtures.
@@ -293,17 +305,12 @@ test-dataset-postgres: ## Execute dataset list and reclaim-protected update regr
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/service/dataset -count=1 -v
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/handler -run '^TestUpdateDatasetWithReclaim$$' -count=1 -v
 
-.PHONY: test-job-phases
-test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
-	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=sqlite go test list.go phase.go phase_test.go -count=1
-	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./internal/service/jobqueue ./pkg/extender -run '^TestQueue' -count=1
-
 .PHONY: test-job-phases-postgres
 test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQL on isolated PostgreSQL 16.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL 16 test database" >&2; exit 1)
-	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=postgres go test list.go phase.go phase_test.go phase_postgres_test.go -count=1 -v
+	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=postgres go test -tags=postgres list.go phase.go phase_test.go phase_postgres_test.go -count=1 -v
 
 .PHONY: test-job-phases-postgres-performance
 test-job-phases-postgres-performance: ## Record real query plans on 10k, 100k and 1m synthetic jobs.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL 16 test database" >&2; exit 1)
-	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=postgres go test list.go phase.go phase_test.go phase_postgres_performance_test.go -run '^TestJobPhasePostgresPerformance$$' -count=1 -v
+	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=postgres go test -tags=postgres list.go phase.go phase_test.go phase_postgres_performance_test.go -run '^TestJobPhasePostgresPerformance$$' -count=1 -v

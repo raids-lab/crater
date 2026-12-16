@@ -103,8 +103,11 @@ npm-test: ## 运行 npm 打包脚本单元测试
 	@cd npm && npm test
 	@echo "$(GREEN)✅ npm 打包脚本单元测试通过$(RESET)"
 
+.PHONY: test
+test: unit-test snapshot-check npm-test ## 运行 cli 的全部测试（单元测试、快照与 npm 打包脚本测试）
+
 .PHONY: pre-commit-check
-pre-commit-check: unit-test snapshot-check npm-test ## 提交前检查（单元测试、快照与 npm 打包脚本测试）
+pre-commit-check: test ## 提交前检查（单元测试、快照与 npm 打包脚本测试）
 
 # 默认目标
 .DEFAULT_GOAL := help
