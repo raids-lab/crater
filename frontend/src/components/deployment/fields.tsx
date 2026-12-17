@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { type FieldPath, useFieldArray, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -30,6 +31,7 @@ import { queryBaseImages } from '@/services/query/image'
 import { Hint } from './common'
 import {
   type FormValues,
+  type NodePortRange,
   exposures,
   imageArchitectures,
   probeDefaults,
@@ -43,12 +45,14 @@ function Field({
   name,
   label,
   numeric,
+  optionalNumber,
   help,
   readOnly,
 }: {
   name: FieldPath<FormValues>
   label: string
   numeric?: boolean
+  optionalNumber?: NodePortRange
   help?: string
   readOnly?: boolean
 }) {
@@ -64,10 +68,18 @@ function Field({
       </div>
       <Input
         id={name}
-        type={numeric ? 'number' : 'text'}
+        type={numeric || optionalNumber ? 'number' : 'text'}
+        min={optionalNumber?.min}
+        max={optionalNumber?.max}
         readOnly={readOnly}
+        className={readOnly ? 'bg-muted text-muted-foreground' : undefined}
         aria-invalid={!!error}
-        {...form.register(name, { valueAsNumber: !!numeric })}
+        {...form.register(
+          name,
+          optionalNumber
+            ? { setValueAs: (v) => (v == null || v === '' ? undefined : Number(v)) }
+            : { valueAsNumber: !!numeric }
+        )}
       />
       {error && (
         <p role="alert" className="text-destructive text-sm">
@@ -189,7 +201,7 @@ export function NodeFields() {
     setValue('nodeSelector', next, { shouldDirty: true, shouldValidate: true })
   }
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className="flex min-w-0 items-center gap-2">
         <FormItem className="min-w-0 flex-1">
           <Combobox
@@ -290,11 +302,12 @@ export function BasicFields({ editing }: { editing: boolean }) {
         />
       </div>
       <Pairs name="extra" />
+      <Field name="shmSize" label={t('deployments.shmSize')} help={t('deployments.shmHint')} />
       <div className="min-w-0 space-y-2 border-t pt-4 text-sm">
         <label htmlFor="imageLink" className="font-medium">
           {t('deployments.containerImage')}
         </label>
-        <div className="grid gap-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <FormField
             control={form.control}
             name="image.imageLink"
@@ -397,32 +410,79 @@ export function RolloutFields({ editing }: { editing: boolean }) {
     </>
   )
 }
-export function NetworkFields() {
+export function RuleFields({
+  index: i,
+  locked,
+  range,
+  onExposure,
+}: {
+  index: number
+  locked: boolean
+  range: NodePortRange
+  onExposure?: (value: FormValues['ports'][number]['exposure']) => void
+}) {
+  const { t } = useTranslation()
+  const { watch, setValue, clearErrors } = useFormContext<Pick<FormValues, 'ports'>>()
+  const exposure = watch(`ports.${i}.exposure`)
+  return (
+    <div className="grid min-w-0 grid-cols-2 gap-3">
+      <Field
+        name={`ports.${i}.name`}
+        label={t('deployments.portName')}
+        readOnly={locked}
+        help={t(locked ? 'deployments.lockedRule' : 'deployments.portHint')}
+      />
+      <Field name={`ports.${i}.port`} label={t('deployments.port')} numeric />
+      <div className="col-span-2">
+        <Choice
+          label={t('deployments.exposure')}
+          value={exposure}
+          options={exposures}
+          change={(next) => {
+            if (next === exposure) return
+            setValue(`ports.${i}.host`, undefined)
+            setValue(`ports.${i}.nodePort`, undefined)
+            clearErrors([`ports.${i}.host`, `ports.${i}.nodePort`])
+            setValue(`ports.${i}.exposure`, next, { shouldDirty: true })
+            onExposure?.(next)
+          }}
+        />
+      </div>
+      {exposure !== 'ClusterIP' && (
+        <div className="col-span-2 space-y-1">
+          {exposure === 'Ingress' ? (
+            <Field name={`ports.${i}.host`} label={t('deployments.host')} />
+          ) : (
+            <Field
+              name={`ports.${i}.nodePort`}
+              label={t('deployments.nodePort')}
+              optionalNumber={range}
+            />
+          )}
+          <p className="text-muted-foreground text-xs">
+            {exposure === 'Ingress'
+              ? t('deployments.hostHint')
+              : t('deployments.nodePortHint', range)}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+export function NetworkFields({ range }: { range: NodePortRange }) {
   const { t } = useTranslation()
   const { watch, control, setValue } = useFormContext<FormValues>()
   const { fields, append, remove } = useFieldArray({ control, name: 'ports' })
+  const [existing] = useState(() => new Set(fields.map((row) => row.id)))
   return (
     <>
       <p className="text-muted-foreground text-xs">{t('deployments.networkHint')}</p>
       {fields.map((row, i) => (
         <div
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-3"
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-b pb-4"
           key={row.id}
         >
-          <Field
-            name={`ports.${i}.name`}
-            label={t('deployments.portName')}
-            help={t('deployments.portHint')}
-          />
-          <Field name={`ports.${i}.port`} label={t('deployments.port')} numeric />
-          <div className="col-span-3 row-start-2">
-            <Choice
-              label={t('deployments.exposure')}
-              value={watch(`ports.${i}.exposure`)}
-              options={exposures}
-              change={(v) => setValue(`ports.${i}.exposure`, v)}
-            />
-          </div>
+          <RuleFields index={i} locked={existing.has(row.id)} range={range} />
           <Remove onClick={() => remove(i)} />
         </div>
       ))}

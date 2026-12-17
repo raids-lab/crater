@@ -16,6 +16,8 @@ lint: ## Validate chart versions and lint the chart.
 test: ## Run version tests, render templates, and test packaging.
 	@bash hack/check-chart-version_test.sh
 	helm template crater crater/ --dry-run > /dev/null
+	@helm template crater crater/ --set namespaces.job=rbac-test \
+		--show-only templates/crater-backend/serviceaccount.yaml | python3 hack/test-backend-rbac.py
 	@set -eu; \
 	package_dir=$$(mktemp -d); \
 	trap 'rm -rf "$$package_dir"' EXIT; \

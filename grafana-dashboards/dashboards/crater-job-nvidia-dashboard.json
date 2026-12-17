@@ -79,14 +79,15 @@
         "targets": [
           {
             "editorMode": "code",
-            "expr": "avg(DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "avg(label_replace(label_replace((DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "legendFormat": "__auto",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU 平均利用率 ",
-        "type": "stat"
+        "type": "stat",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -151,7 +152,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "avg(DCGM_FI_DEV_GPU_TEMP{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "avg(label_replace(label_replace((DCGM_FI_DEV_GPU_TEMP{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "interval": "",
             "legendFormat": "",
             "range": true,
@@ -159,7 +160,8 @@
           }
         ],
         "title": "GPU 平均温度",
-        "type": "gauge"
+        "type": "gauge",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -224,7 +226,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "sum(label_replace(label_replace((DCGM_FI_DEV_POWER_USAGE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "instant": true,
             "interval": "",
             "legendFormat": "",
@@ -233,7 +235,8 @@
           }
         ],
         "title": "GPU 总功耗",
-        "type": "gauge"
+        "type": "gauge",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -292,14 +295,15 @@
         "targets": [
           {
             "editorMode": "code",
-            "expr": "AVG(DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "avg(label_replace(label_replace((DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "legendFormat": "__auto",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU Tensor Core 平均利用率 ",
-        "type": "stat"
+        "type": "stat",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -393,7 +397,7 @@
             },
             "editorMode": "code",
             "exemplar": false,
-            "expr": "sum(increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{Hostname=~\"$host\", gpu=~\"$gpu\"}[1h]) / 3600000)",
+            "expr": "sum(label_replace(label_replace((increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}[1h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}[1h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}[1h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}[1h])), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\") / 3600000)",
             "instant": false,
             "interval": "",
             "legendFormat": "Last 1h",
@@ -406,7 +410,7 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "sum(increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{Hostname=~\"$host\", gpu=~\"$gpu\"}[24h]) / 3600000)",
+            "expr": "sum(label_replace(label_replace((increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}[24h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}[24h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}[24h])\n or increase(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}[24h])), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\") / 3600000)",
             "hide": false,
             "instant": false,
             "legendFormat": "Last 24h",
@@ -415,7 +419,8 @@
           }
         ],
         "title": "GPU 总能耗",
-        "type": "stat"
+        "type": "stat",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -513,15 +518,16 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU 利用率",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -619,15 +625,16 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "Tensor Core 利用率",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -725,15 +732,16 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_FB_USED{Hostname=~\"$host\", gpu=~\"$gpu\"} / (DCGM_FI_DEV_FB_USED{Hostname=~\"$host\", gpu=~\"$gpu\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"$host\", gpu=~\"$gpu\"}))",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\") / (label_replace(label_replace((DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\") + label_replace(label_replace((DCGM_FI_DEV_FB_FREE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_FREE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_FREE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_FREE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\")))",
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU 显存使用占比",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -829,22 +837,23 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_FB_USED{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_FB_USED{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU 显存用量",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "description": "GPU 设备在内存复制操作过程中的利用率",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -923,8 +932,8 @@
         "targets": [
           {
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_MEM_COPY_UTIL{Hostname=~\"$host\", gpu=~\"$gpu\"})",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_MEM_COPY_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_MEM_COPY_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_MEM_COPY_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_MEM_COPY_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
@@ -1025,15 +1034,16 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_POWER_USAGE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_POWER_USAGE{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU Power Usage",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -1128,15 +1138,16 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_GPU_TEMP{Hostname=~\"$host\", gpu=~\"$gpu\"})",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_GPU_TEMP{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_TEMP{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\"))",
             "instant": false,
             "interval": "",
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "refId": "A"
           }
         ],
         "title": "GPU 温度",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       },
       {
         "datasource": {
@@ -1231,17 +1242,18 @@
               "uid": "$datasource"
             },
             "editorMode": "code",
-            "expr": "max by (Hostname,gpu) (DCGM_FI_DEV_SM_CLOCK{Hostname=~\"$host\", gpu=~\"$gpu\"} * 1000000)",
+            "expr": "max by (pod,Hostname,gpu) (label_replace(label_replace((DCGM_FI_DEV_SM_CLOCK{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_SM_CLOCK{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_SM_CLOCK{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_SM_CLOCK{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\") * 1000000)",
             "format": "time_series",
             "interval": "",
             "intervalFactor": 1,
-            "legendFormat": "{{Hostname}} - GPU {{gpu}}",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
         ],
         "title": "GPU SM Clocks",
-        "type": "timeseries"
+        "type": "timeseries",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。"
       }
     ],
     "preload": false,
@@ -1266,84 +1278,142 @@
           "type": "datasource"
         },
         {
-          "current": {
-            "text": "jupyter-baoxl-c1ad7",
-            "value": "jupyter-baoxl-c1ad7"
-          },
-          "definition": "label_values(kube_pod_info{created_by_kind=\"Job\", namespace=\"crater-workspace\"},created_by_name)",
-          "hide": 2,
-          "name": "job",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(kube_pod_info{created_by_kind=\"Job\", namespace=\"crater-workspace\"},created_by_name)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
-          "current": {
-            "text": "jupyter-baoxl-c1ad7-default0-0",
-            "value": "jupyter-baoxl-c1ad7-default0-0"
-          },
-          "definition": "label_values(kube_pod_info{created_by_kind=\"Job\", created_by_name=\"$job\"},pod)",
-          "includeAll": false,
-          "name": "pod",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(kube_pod_info{created_by_kind=\"Job\", created_by_name=\"$job\"},pod)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
-          "current": {
-            "text": "",
-            "value": ""
-          },
-          "definition": "label_values(DCGM_FI_DEV_GPU_TEMP{pod=\"$pod\"},Hostname)",
-          "includeAll": false,
-          "label": "Host",
-          "name": "host",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(DCGM_FI_DEV_GPU_TEMP{pod=\"$pod\"},Hostname)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
-          "current": {
-            "text": "All",
-            "value": "$__all"
-          },
+          "name": "namespace",
+          "type": "query",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "definition": "label_values(DCGM_FI_DEV_GPU_TEMP{pod=\"$pod\"},gpu)",
+          "refresh": 2,
+          "sort": 1,
           "includeAll": true,
-          "label": "GPU ID",
-          "multi": true,
-          "name": "gpu",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(DCGM_FI_DEV_GPU_TEMP{pod=\"$pod\"},gpu)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          "allValue": ".+",
+          "multi": false,
+          "current": {
+            "text": "All",
+            "value": "$__all"
           },
-          "refresh": 1,
-          "regex": "",
+          "options": [],
+          "definition": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bnamespace=\"([^\"]+)\"/"
+        },
+        {
+          "name": "workload_kind",
+          "type": "custom",
+          "query": "Job,Deployment",
+          "current": {
+            "text": "Job",
+            "value": "Job"
+          },
+          "options": [
+            {
+              "text": "Job",
+              "value": "Job",
+              "selected": true
+            },
+            {
+              "text": "Deployment",
+              "value": "Deployment",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        },
+        {
+          "name": "node_name",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": true,
+          "multi": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "options": [],
+          "definition": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
+          "query": {
+            "query": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bnode=\"([^\"]+)\"/",
+          "allValue": ".*"
+        },
+        {
+          "name": "job",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": false,
+          "multi": false,
+          "current": {},
+          "options": [],
+          "definition": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
+          "query": {
+            "query": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bworkload=\"([^\"]+)\"/"
+        },
+        {
+          "name": "pod",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": true,
+          "multi": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "options": [],
+          "definition": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
+          "query": {
+            "query": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bpod=\"([^\"]+)\"/"
+        },
+        {
+          "name": "gpu",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
           "sort": 3,
-          "type": "query"
+          "includeAll": true,
+          "multi": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "options": [],
+          "definition": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=~\"$pod\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=~\"$pod\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bgpu=\"([^\"]+)\"/",
+          "label": "GPU ID"
         }
       ]
     },
@@ -1355,6 +1425,6 @@
     "timezone": "",
     "title": "Crater Job NVIDIA Dashboard",
     "uid": "2CDE0AC7",
-    "version": 9,
+    "version": 10,
     "weekStart": ""
   }

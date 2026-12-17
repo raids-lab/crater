@@ -36,7 +36,7 @@ import {
 import { assertAccountListScope } from '@/services/query/account-list-scope'
 
 import { Hint, Notice } from './common'
-import { deploymentLink, maxInt } from './model'
+import { deploymentLink, isAdopting, maxInt } from './model'
 import { useDeployments } from './queries'
 
 type Action = 'scale' | 'restart' | 'pause' | 'resume' | 'delete' | 'rollback'
@@ -178,6 +178,7 @@ export function ActionBar({
   const { t } = useTranslation()
   const { open, pending, admin } = actions
   const restartBlocked = d.paused || d.rolling
+  const adopting = isAdopting(d)
   const edit = (
     <Link to="/portal/deployments/$name/edit" params={{ name: d.name }}>
       {t('deployments.edit')}
@@ -202,7 +203,7 @@ export function ActionBar({
           </DropdownMenuItem>
           {!admin && (
             <>
-              <DropdownMenuItem asChild>{edit}</DropdownMenuItem>
+              {!adopting && <DropdownMenuItem asChild>{edit}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => open(d, 'scale')}>
                 {t('deployments.scale')}
               </DropdownMenuItem>
@@ -216,7 +217,11 @@ export function ActionBar({
               )}
             </>
           )}
-          <DropdownMenuItem className="text-destructive" onSelect={() => open(d, 'delete')}>
+          <DropdownMenuItem
+            disabled={adopting}
+            className="text-destructive"
+            onSelect={() => open(d, 'delete')}
+          >
             {t('deployments.delete')}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -229,9 +234,11 @@ export function ActionBar({
           <Button size="sm" disabled={pending} onClick={() => open(d, 'scale')}>
             {t('deployments.scale')}
           </Button>
-          <Button size="sm" variant="outline" asChild>
-            {edit}
-          </Button>
+          {!adopting && (
+            <Button size="sm" variant="outline" asChild>
+              {edit}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -255,7 +262,7 @@ export function ActionBar({
         size="sm"
         variant="outline"
         className="text-destructive"
-        disabled={pending}
+        disabled={pending || adopting}
         onClick={() => open(d, 'delete')}
       >
         <Trash2 />

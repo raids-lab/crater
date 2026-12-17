@@ -88,7 +88,7 @@
             },
             "editorMode": "code",
             "exemplar": false,
-            "expr": "kube_pod_info{pod=\"$pod_name\"}",
+            "expr": "kube_pod_info{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\", node=\"$node_name\"}",
             "instant": true,
             "interval": "",
             "legendFormat": "{{ node }}",
@@ -153,7 +153,7 @@
             },
             "editorMode": "code",
             "exemplar": false,
-            "expr": "kube_pod_info{pod=\"$pod_name\"}",
+            "expr": "kube_pod_info{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\", node=\"$node_name\"}",
             "instant": true,
             "interval": "",
             "legendFormat": "{{ created_by_kind }}: {{ created_by_name }}",
@@ -264,7 +264,7 @@
               "uid": "prometheus"
             },
             "editorMode": "builder",
-            "expr": "irate(container_cpu_usage_seconds_total{pod=\"$pod_name\",container!=\"POD\",container!=\"\"}[4m])",
+            "expr": "irate(container_cpu_usage_seconds_total{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\",container!=\"POD\",container!=\"\"}[4m])",
             "hide": false,
             "legendFormat": "__auto",
             "range": true,
@@ -362,7 +362,7 @@
               "uid": "prometheus"
             },
             "editorMode": "builder",
-            "expr": "container_memory_working_set_bytes{pod=\"$pod_name\",container!=\"POD\",container!=\"\"}",
+            "expr": "container_memory_working_set_bytes{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\",container!=\"POD\",container!=\"\"}",
             "legendFormat": "__auto",
             "range": true,
             "refId": "A"
@@ -460,7 +460,7 @@
               "uid": "prometheus"
             },
             "editorMode": "builder",
-            "expr": "sum(increase(container_network_receive_bytes_total{pod=\"$pod_name\"}[5m]))",
+            "expr": "sum(increase(container_network_receive_bytes_total{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\"}[5m]))",
             "hide": false,
             "legendFormat": "__auto",
             "range": true,
@@ -559,7 +559,7 @@
               "uid": "prometheus"
             },
             "editorMode": "builder",
-            "expr": "sum(increase(container_network_transmit_bytes_total{pod=\"$pod_name\"}[5m]))",
+            "expr": "sum(increase(container_network_transmit_bytes_total{namespace=~\"$namespace\", pod=\"$pod_name\", pod!=\"\"}[5m]))",
             "hide": false,
             "legendFormat": "__auto",
             "range": true,
@@ -587,7 +587,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "description": "",
+        "description": "vGPU 指标来自绑定的物理卡，可能包含同卡其他任务的使用量。",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -675,8 +675,8 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "DCGM_FI_DEV_GPU_UTIL{pod=\"$pod_name\"}",
-            "legendFormat": "__auto",
+            "expr": "label_replace(label_replace((DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\", gpu=~\"$gpu\"}\n or DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\", gpu=~\"$gpu\"}), \"Hostname\", \"$1\", \"hostname\", \"(.+)\"), \"pod\", \"$1\", \"exported_pod\", \"(.+)\")",
+            "legendFormat": "{{pod}} · {{Hostname}} · GPU {{gpu}}",
             "range": true,
             "refId": "A"
           }
@@ -692,69 +692,93 @@
     "templating": {
       "list": [
         {
-          "current": {
-            "text": "dell-73",
-            "value": "dell-73"
-          },
+          "name": "namespace",
+          "type": "query",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "definition": "label_values(node)",
-          "includeAll": false,
-          "name": "node_name",
-          "options": [],
-          "query": {
-            "query": "label_values(node)",
-            "refId": "StandardVariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
-          "current": {
-            "text": "actgpu-cluster-gitlab-agent-v2-675f5fd855-zw4kh",
-            "value": "actgpu-cluster-gitlab-agent-v2-675f5fd855-zw4kh"
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "definition": "label_values(kube_pod_info{node=\"$node_name\"}, pod)",
-          "includeAll": false,
-          "name": "pod_name",
-          "options": [],
-          "query": {
-            "query": "label_values(kube_pod_info{node=\"$node_name\"}, pod)",
-            "refId": "StandardVariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": true,
+          "allValue": ".+",
+          "multi": false,
           "current": {
             "text": "All",
             "value": "$__all"
           },
+          "options": [],
+          "definition": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bnamespace=\"([^\"]+)\"/"
+        },
+        {
+          "name": "node_name",
+          "type": "query",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "definition": "label_values(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\"},gpu)",
-          "hide": 2,
-          "includeAll": true,
-          "name": "gpu",
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": false,
+          "multi": false,
+          "current": {},
           "options": [],
+          "definition": "query_result(max by (node) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node!=\"\"}[$__range])))",
           "query": {
-            "qryType": 1,
-            "query": "label_values(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\"},gpu)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            "query": "query_result(max by (node) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node!=\"\"}[$__range])))",
+            "refId": "StandardVariableQuery"
           },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
+          "regex": "/\\bnode=\"([^\"]+)\"/"
+        },
+        {
+          "name": "pod_name",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": false,
+          "multi": false,
+          "current": {},
+          "options": [],
+          "definition": "query_result(max by (pod) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node=\"$node_name\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (pod) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node=\"$node_name\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bpod=\"([^\"]+)\"/"
+        },
+        {
+          "name": "gpu",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 3,
+          "includeAll": true,
+          "multi": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "options": [],
+          "definition": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bgpu=\"([^\"]+)\"/",
+          "label": "GPU ID",
+          "hide": 2
         }
       ]
     },
@@ -766,6 +790,6 @@
     "timezone": "",
     "title": "Crater Pod Dashboard",
     "uid": "MhnFUFLSz",
-    "version": 4,
+    "version": 5,
     "weekStart": ""
   }

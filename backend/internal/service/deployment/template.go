@@ -31,6 +31,8 @@ const (
 	startScript  = "/crater-start.sh"
 	scriptVolume = "start-bash-script-volume"
 	scriptMode   = 0755
+	shmVolume    = "crater-dshm"
+	shmPath      = "/dev/shm"
 	appName      = "service"
 	imageMode    = "image"
 	customMode   = "custom"
@@ -52,6 +54,7 @@ type Probe struct {
 	Port                int32  `json:"port"`
 }
 type Logical struct {
+	ShmSize                       string             `json:"shmSize,omitempty"`
 	TerminationGracePeriodSeconds *int64             `json:"terminationGracePeriodSeconds,omitempty"`
 	VolumeMounts                  []util.VolumeMount `json:"volumeMounts,omitempty"`
 	CommandMode                   string             `json:"commandMode,omitempty" enums:"image,custom"`
@@ -212,6 +215,33 @@ func schedule(spec *v1.PodSpec, t *Template, id string) error {
 	return nil
 }
 
+// Both new submissions and historical revisions must pass the same checks.
+func sharedMemory(l *Logical, c *v1.Container) (*resource.Quantity, error) {
+	if len(l.VolumeMounts) > 0 {
+		pvc := config.GetConfig().Storage.PVC
+		// When read-only mounts have their own PVC, the final name depends
+		// on access rights and must be checked again after authorization.
+		if pvc.ReadWriteMany == shmVolume && ptr.Deref(pvc.ReadOnlyMany, shmVolume) == shmVolume {
+			return nil, invalid("The crater-dshm volume name is reserved")
+		}
+	}
+	for _, m := range l.VolumeMounts {
+		p := path.Clean(m.MountPath)
+		if p == "/" || p == shmPath || strings.HasPrefix(p, shmPath+"/") || strings.HasPrefix(shmPath, p+"/") {
+			return nil, invalid("Mount paths must not overlap /dev/shm")
+		}
+	}
+	if l.ShmSize == "" {
+		return nil, nil
+	}
+	q, err := resource.ParseQuantity(l.ShmSize)
+	if err != nil || q.Sign() <= 0 || q.Cmp(*c.Resources.Limits.Memory()) > 0 {
+		return nil, invalid("shmSize must be positive and cannot exceed the memory limit")
+	}
+	l.ShmSize = q.String()
+	return &q, nil
+}
+
 func BuildTemplate(t *Template, labels map[string]string) (v1.PodTemplateSpec, error) {
 	var out v1.PodTemplateSpec
 	c, err := containerFor(t)
@@ -228,6 +258,9 @@ func BuildTemplate(t *Template, labels map[string]string) (v1.PodTemplateSpec, e
 	}
 	out.Spec.TerminationGracePeriodSeconds = t.TerminationGracePeriodSeconds
 	if err := schedule(&out.Spec, t, labels[workload.Instance]); err != nil {
+		return out, err
+	}
+	if _, err := sharedMemory(&t.Logical, &c); err != nil {
 		return out, err
 	}
 	raw, err := json.Marshal(t.Logical)
@@ -321,6 +354,10 @@ func authorizeMounts(ctx context.Context, t util.JWTMessage, template *v1.PodTem
 		spec.Tolerations = nil
 	}
 	c := &spec.Containers[0]
+	size, err := sharedMemory(&l, c)
+	if err != nil {
+		return err
+	}
 	spec.Volumes = nil
 	c.VolumeMounts = nil
 	claims, paths := map[string]bool{}, map[string]bool{}
@@ -328,6 +365,9 @@ func authorizeMounts(ctx context.Context, t util.JWTMessage, template *v1.PodTem
 		mount, err := resolveMount(ctx, t, m)
 		if err != nil {
 			return err
+		}
+		if mount.Name == shmVolume {
+			return invalid("The crater-dshm volume name is reserved")
 		}
 		if paths[mount.MountPath] {
 			return invalid("Mount paths must be unique")
@@ -338,6 +378,12 @@ func authorizeMounts(ctx context.Context, t util.JWTMessage, template *v1.PodTem
 			spec.Volumes = append(spec.Volumes, util.CreateVolume(mount.Name))
 		}
 		c.VolumeMounts = append(c.VolumeMounts, mount)
+	}
+	if size != nil {
+		spec.Volumes = append(spec.Volumes, v1.Volume{Name: shmVolume, VolumeSource: v1.VolumeSource{
+			EmptyDir: &v1.EmptyDirVolumeSource{Medium: v1.StorageMediumMemory, SizeLimit: size},
+		}})
+		c.VolumeMounts = append(c.VolumeMounts, v1.VolumeMount{Name: shmVolume, MountPath: shmPath})
 	}
 	if l.UseCraterStartScript {
 		cm := &v1.ConfigMapVolumeSource{LocalObjectReference: v1.LocalObjectReference{Name: "custom-start-configmap"},

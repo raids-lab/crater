@@ -28,6 +28,9 @@ func (w *Reservations) Start(ctx context.Context) error {
 	timer := time.NewTicker(checkInterval)
 	defer timer.Stop()
 	for {
+		if err := SweepHostClaims(ctx, w.Store, "", time.Now()); err != nil {
+			klog.Warningf("Service host claim recovery: %v", err)
+		}
 		if err := w.Sweep(ctx, time.Now()); err != nil {
 			klog.Warningf("Workload reservation recovery: %v", err)
 		}

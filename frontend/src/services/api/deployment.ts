@@ -4,6 +4,8 @@ import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 import type { IResponse } from '@/services/types'
 
 export interface DeploymentCapabilities {
+  nodePortMin?: number
+  nodePortMax?: number
   enabled: boolean
   billingActive: boolean
   billingExempt: boolean
@@ -21,6 +23,7 @@ export interface Probe {
   successThreshold?: number
 }
 export interface DeploymentTemplate {
+  shmSize?: string
   image: string
   resources: Record<string, string>
   archs?: string[]
@@ -44,11 +47,11 @@ export interface DeploymentPort {
   name: string
   port: number
   exposure: 'ClusterIP' | 'Ingress' | 'NodePort'
+  host?: string
+  nodePort?: number
 }
 export interface Endpoint extends DeploymentPort {
   service: string
-  host?: string
-  nodePort?: number
 }
 export interface Revision {
   revision: number
@@ -96,6 +99,7 @@ export interface DeploymentDetail extends Deployment {
 }
 export type CreateDeployment = DeploymentConfig & { name: string; replicas: number }
 export type UpdateDeployment = DeploymentConfig & Version
+export type UpdateDeploymentNetwork = Version & Pick<DeploymentConfig, 'network'>
 type Result = IResponse<DeploymentDetail>
 const item = (name: string) => `deployments/${encodeURIComponent(name)}`
 const remove = (path: string, resourceVersion: string) =>
@@ -108,6 +112,8 @@ export const apiCreateDeployment = (input: CreateDeployment) =>
   apiV1Post<Result>('deployments', input)
 export const apiGetDeployment = (name: string) => apiV1Get<Result>(item(name))
 export const apiUpdateDeployment = (name: string, input: UpdateDeployment) =>
+  apiV1Put<Result>(item(name), input)
+export const apiUpdateDeploymentNetwork = (name: string, input: UpdateDeploymentNetwork) =>
   apiV1Put<Result>(item(name), input)
 export const apiDeleteDeployment = (name: string, version: string) => remove(item(name), version)
 export const apiScaleDeployment = (name: string, input: Version & { replicas: number }) =>

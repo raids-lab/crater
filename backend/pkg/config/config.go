@@ -88,7 +88,10 @@ func (c *TensorboardConfig) logSummary() {
 }
 
 type CustomDeploymentConfig struct {
-	AllowWhenBillingActive bool `json:"allowWhenBillingActive"`
+	AllowWhenBillingActive bool     `json:"allowWhenBillingActive"`
+	ReservedHostPrefixes   []string `json:"reservedHostPrefixes,omitempty" yaml:"reservedHostPrefixes,omitempty"`
+	NodePortMin            int32    `json:"nodePortMin,omitempty" yaml:"nodePortMin,omitempty"`
+	NodePortMax            int32    `json:"nodePortMax,omitempty" yaml:"nodePortMax,omitempty"`
 }
 
 type Config struct {

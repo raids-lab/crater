@@ -10,6 +10,7 @@ import (
 
 	apps "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	net "k8s.io/api/networking/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/reclaim"
@@ -97,9 +98,10 @@ func (m *Manager) View(ctx context.Context, d *apps.Deployment, detail bool) (*V
 	if err != nil {
 		return nil, err
 	}
-	network, err := readNetwork(d)
-	if err != nil {
-		return nil, err
+	network, parseErr := readNetwork(d)
+	if parseErr != nil {
+		// SyncChildren reports the per-service diagnostic below.
+		network = Network{Ports: []Port{}}
 	}
 	strategy := &Strategy{Type: string(d.Spec.Strategy.Type)}
 	if ru := d.Spec.Strategy.RollingUpdate; ru != nil {
@@ -129,6 +131,7 @@ func (m *Manager) View(ctx context.Context, d *apps.Deployment, detail bool) (*V
 	}
 	v.Endpoints, err = SyncChildren(ctx, m.Store, d, false)
 	if err != nil {
+		v.Endpoints = []Endpoint{}
 		v.ReconcileHealth = Degraded
 		v.Reason = "Could not verify dependent resources. Check service events"
 		if problem, ok := err.(childProblem); ok {
@@ -138,19 +141,42 @@ func (m *Manager) View(ctx context.Context, d *apps.Deployment, detail bool) (*V
 	return v, nil
 }
 
+// Share one cluster-wide Ingress snapshot across the rows of a single GET.
+// Scoped child lists and all reconciliation reads still go to the API server.
+type viewReader struct {
+	client.Reader
+	ingresses *net.IngressList
+	err       error
+}
+
+func (r *viewReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	routes, ok := list.(*net.IngressList)
+	if !ok || len(opts) != 0 {
+		return r.Reader.List(ctx, list, opts...)
+	}
+	if r.ingresses == nil {
+		r.ingresses = &net.IngressList{}
+		r.err = r.Reader.List(ctx, r.ingresses)
+	}
+	*routes = *r.ingresses
+	return r.err
+}
+
 func (m *Manager) Views(ctx context.Context, t util.JWTMessage, admin bool) ([]View, error) {
 	var list apps.DeploymentList
 	if err := m.Reader.List(ctx, &list, client.InNamespace(m.Namespace),
 		client.MatchingLabels{workload.ManagedBy: workload.Managed}); err != nil {
 		return nil, err
 	}
+	projection := *m
+	projection.Reader = &viewReader{Reader: m.Reader}
 	result := []View{}
 	for i := range list.Items {
 		d := &list.Items[i]
 		if !managed(d, t, admin) {
 			continue
 		}
-		v, err := m.View(ctx, d, false)
+		v, err := projection.View(ctx, d, false)
 		if err != nil {
 			return nil, err
 		}

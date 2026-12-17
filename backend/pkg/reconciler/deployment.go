@@ -8,6 +8,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	net "k8s.io/api/networking/v1"
 	policy "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,14 +33,18 @@ func (r *DeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// Never write the parent. Even annotation-only writes can advance its generation.
+// Only completed retirements require a parent annotation patch. Host claims
+// and child drift are reconciled without changing the Deployment spec.
 func (r *DeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	if req.Namespace != r.Store.Namespace {
 		return ctrl.Result{}, nil
 	}
 	d := &apps.Deployment{}
 	if err := r.Store.Reader.Get(ctx, req.NamespacedName, d); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, deployment.SweepHostClaims(ctx, r.Store, req.Name, time.Now())
+		}
+		return ctrl.Result{}, err
 	}
 	if d.Labels[workload.ManagedBy] != workload.Managed || d.Labels[workload.Instance] == "" || d.DeletionTimestamp != nil {
 		return ctrl.Result{}, nil
@@ -50,10 +55,17 @@ func (r *DeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if err := r.Store.Reader.Get(ctx, req.NamespacedName, current); err != nil {
 			return client.IgnoreNotFound(err)
 		}
-		if current.UID != uid || current.DeletionTimestamp != nil {
+		if current.UID != uid || current.DeletionTimestamp != nil || current.Labels[workload.ManagedBy] != workload.Managed ||
+			workload.DeploymentKey(current) != workload.DeploymentKey(d) {
 			return nil
 		}
+		if adopting, err := deployment.Adopting(current); err != nil || adopting {
+			return err
+		}
 		if _, err := deployment.SyncChildren(ctx, r.Store, current, true); err != nil {
+			return err
+		}
+		if err := deployment.SweepHostClaims(ctx, r.Store, current.Name, time.Now()); err != nil {
 			return err
 		}
 		return deployment.SyncUses(ctx, r.Store.Reader, current)

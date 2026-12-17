@@ -1,6 +1,8 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 // SPDX-License-Identifier: Apache-2.0
 import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { GaugeIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -12,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import {
   Table,
   TableBody,
@@ -23,12 +26,50 @@ import {
 
 import { LogCard } from '@/components/codeblock/log-dialog'
 import { TerminalCard } from '@/components/codeblock/terminal-dialog'
+import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 
 import type { DeploymentDetail } from '@/services/api/deployment'
 import { type ContainerInfo, apiGetPodContainers, apiGetPodEvents } from '@/services/api/tool'
 
+import { configGrafanaJobAtom } from '@/utils/store/config'
+
 import { Empty, Hint, Notice, Section } from './common'
 import { useDeployments } from './queries'
+
+function PodMonitor({ d, node, name }: { d: DeploymentDetail; node?: string; name: string }) {
+  const { t } = useTranslation()
+  const grafanaJob = useAtomValue(configGrafanaJobAtom)
+  const [open, setOpen] = useState(false)
+  if (!grafanaJob.pod) return null
+  return (
+    <>
+      <Hint text={node ? undefined : t('deployments.unscheduled')}>
+        <span className="inline-flex py-1" tabIndex={node ? undefined : 0}>
+          <Button variant="outline" size="sm" disabled={!node} onClick={() => setOpen(true)}>
+            <GaugeIcon />
+            {t('deployments.monitor')}
+          </Button>
+        </span>
+      </Hint>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent className="sm:max-w-4xl">
+          <SheetHeader>
+            <SheetTitle>
+              {t('deployments.monitor')} · {name}
+            </SheetTitle>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 px-4 pb-4">
+            {node && (
+              <GrafanaIframe
+                baseSrc={`${grafanaJob.pod}?orgId=1&refresh=5s&var-namespace=${encodeURIComponent(d.namespace)}&var-node_name=${encodeURIComponent(node)}&var-pod_name=${encodeURIComponent(name)}&var-gpu=All&from=now-15m&to=now`}
+              />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}
 
 function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
   const { admin, key } = useDeployments()
@@ -86,6 +127,7 @@ function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
         ) : (
           <Empty loading={containers.isPending} failed={containers.isError} />
         )}
+        <PodMonitor d={d} node={containers.data?.find((c) => c.node)?.node} name={name} />
         {view && (
           <Dialog
             open

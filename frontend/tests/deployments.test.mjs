@@ -8,11 +8,18 @@ import ts from 'typescript'
 
 import {
   address,
+  conflictingRules,
   createPayload,
+  deploymentError,
   deploymentLink,
   deploymentSchema,
+  hasGpu,
   imageArchitectures,
   initialValues,
+  isAdopting,
+  networkPayload,
+  nodePortRange,
+  portsSchema,
   probeDefaults,
   rolloutDefaults,
   statusOf,
@@ -68,6 +75,12 @@ test('deployment client uses the 14 authorized paths and puts delete versions on
     [exports.apiCreateDeployment(create), 'Post', 'deployments', create],
     [exports.apiGetDeployment('demo'), 'Get', base],
     [exports.apiUpdateDeployment('demo', update), 'Put', base, update],
+    [
+      exports.apiUpdateDeploymentNetwork('demo', networkPayload(sample, [])),
+      'Put',
+      base,
+      { resourceVersion: '902', network: { ports: [], pdb: false } },
+    ],
     [exports.apiDeleteDeployment('demo', version.resourceVersion), 'Delete', query],
     [exports.apiScaleDeployment('demo', scale), 'Put', base + '/scale', scale],
     [exports.apiRestartDeployment('demo', version), 'Post', base + '/restart', version],
@@ -400,6 +413,7 @@ test('deployment translations align in four languages, including interpolation a
       .sort()
   const placeholders = (s) => s.match(/{{[^}]+}}/g)?.sort() ?? []
   for (const d of dictionaries) {
+    assert.match(d['deployments.nodePortHint'], /{{min}}–{{max}}/)
     assert.deepEqual(keys(d), keys(dictionaries[0]))
     for (const k of keys(d)) {
       assert.ok(d[k].trim(), k)
@@ -470,6 +484,219 @@ test('deployment translations align in four languages, including interpolation a
       )
         assert.ok(!ts.isStringLiteral(node.initializer), file)
       if (ts.isStringLiteral(node)) assert.doesNotMatch(node.text, /\p{Script=Han}/u, file)
+      ts.forEachChild(node, visit)
+    }
+    visit(ast)
+  }
+})
+
+const ingress = { name: 'web', port: 8080, exposure: 'Ingress' }
+const nodePort = { name: 'tcp', port: 8080, exposure: 'NodePort' }
+
+test('editor and network dialog use the configured NodePort range and translated bounds', () => {
+  const caps = { nodePortMin: 20000, nodePortMax: 21000 }
+  const t = (key, range) => (range ? `${key} ${range.min}–${range.max}` : key)
+  const editor = deploymentSchema(t, caps)
+  const dialog = portsSchema(t, caps)
+  assert.deepEqual(nodePortRange(), { min: 30000, max: 32767 })
+  assert.deepEqual(nodePortRange(caps), { min: 20000, max: 21000 })
+  for (const value of [undefined, 20000, 20500, 21000, 19999, 21001, 30000]) {
+    const ports = [{ ...nodePort, nodePort: value }]
+    const valid = value == null || (value >= 20000 && value <= 21000)
+    for (const result of [editor.safeParse({ ...values(), ports }), dialog.safeParse(ports)]) {
+      assert.equal(result.success, valid)
+      if (!valid)
+        assert.equal(result.error.issues[0].message, 'deployments.nodePortHint 20000–21000')
+    }
+  }
+})
+
+test('optional hosts and node ports round-trip without persisting auto-allocated endpoints', () => {
+  const d = {
+    ...sample,
+    network: { pdb: true, ports: [ingress, nodePort] },
+    endpoints: [
+      { ...ingress, host: 'assigned.example.org', service: 'http' },
+      { ...nodePort, host: '10.0.0.1', nodePort: 32528, service: 'external' },
+    ],
+  }
+  const v = initialValues(d)
+  assert.deepEqual(v.ports, [ingress, nodePort])
+  assert.deepEqual(updatePayload(schema.parse(v), d).network, d.network)
+  v.ports[0].host = ' Demo.Example.org. '
+  v.ports[1].nodePort = 30916
+  assert.equal(d.network.ports[0].host, undefined)
+  assert.equal(d.network.ports[1].nodePort, undefined)
+  const next = createPayload(schema.parse(v))
+  assert.deepEqual(next.network.ports, [
+    { ...ingress, host: 'demo.example.org' },
+    { ...nodePort, nodePort: 30916 },
+  ])
+  const base = { ...d, ...next }
+  assert.deepEqual(updatePayload(schema.parse(initialValues(base)), base).network, next.network)
+  assert.deepEqual(networkPayload(d, [{ ...ingress, host: ' ' }, nodePort]).network, d.network)
+})
+
+test('rules validate DNS labels, exposure, port range and duplicates', () => {
+  const check = (ports) => schema.safeParse({ ...values(), ports }).success
+  for (const host of ['demo', '58d03', 'app.example.org', ''])
+    assert.ok(check([{ ...ingress, host }]))
+  for (const host of [
+    '*.example.com',
+    'a..b',
+    '-abc',
+    'demo:42',
+    'https://host',
+    'foo/bar',
+    'a'.repeat(64),
+    '.',
+  ])
+    assert.ok(!check([{ ...ingress, host }]), host)
+  for (const value of [30000, 32767]) assert.ok(check([{ ...nodePort, nodePort: value }]))
+  for (const value of [0, 29999, 32768, 30000.1, NaN, '30916'])
+    assert.ok(!check([{ ...nodePort, nodePort: value }]))
+  assert.ok(!check([{ ...nodePort, host: 'test' }]))
+  assert.ok(!check([{ ...ingress, nodePort: 30000 }]))
+  assert.ok(
+    !check([
+      { ...ingress, host: 'Web.' },
+      { ...ingress, name: 'other', host: 'web' },
+    ])
+  )
+  assert.ok(
+    !check([
+      { ...nodePort, nodePort: 31500 },
+      { ...nodePort, name: 'other', nodePort: 31500 },
+    ])
+  )
+})
+
+test('network updates retain the original version and PDB, strip stale fields and support removing all rules', () => {
+  const d = { ...sample, network: { pdb: true, ports: [ingress] } }
+  const changed = networkPayload(d, [
+    { ...nodePort, host: 'old', nodePort: 32528 },
+    { ...ingress, nodePort: 32000 },
+  ])
+  assert.deepEqual(changed, {
+    resourceVersion: '902',
+    network: { pdb: true, ports: [{ ...nodePort, nodePort: 32528 }, ingress] },
+  })
+  assert.deepEqual(networkPayload(d, []), {
+    resourceVersion: '902',
+    network: { pdb: true, ports: [] },
+  })
+  assert.deepEqual(
+    networkPayload(d, [{ ...ingress, exposure: 'ClusterIP', host: 'old', nodePort: 30916 }]).network
+      .ports,
+    [{ ...ingress, exposure: 'ClusterIP' }]
+  )
+})
+
+test('shmSize respects raw and standard memory limits, rejects overlapping mounts and can be removed', () => {
+  for (const shmSize of ['4Gi', '16Gi', '4096Mi', '1.5Gi', '16G', '1e9']) {
+    const d = { ...sample, ...createPayload(schema.parse({ ...values(), memory: 16, shmSize })) }
+    assert.equal(d.template.shmSize, shmSize)
+    const form = initialValues(d)
+    assert.equal(form.shmSize, shmSize)
+    assert.equal(updatePayload(schema.parse(form), d).template, d.template)
+    form.image.imageLink = 'demo:v2'
+    assert.equal(updatePayload(schema.parse(form), d).template.shmSize, shmSize)
+    form.shmSize = ''
+    assert.ok(!('shmSize' in updatePayload(schema.parse(form), d).template))
+  }
+  for (const shmSize of ['0', '0Gi', '-1Gi', '4GB', 'NaN', '1e999', '1025Mi', '2Gi'])
+    assert.ok(!schema.safeParse({ ...values(), shmSize }).success, shmSize)
+  const v = { ...values(), raw: true, memoryQuantity: '512Mi', shmSize: '0.5Gi' }
+  assert.ok(schema.safeParse(v).success)
+  assert.ok(!schema.safeParse({ ...v, shmSize: '537M' }).success)
+  for (const mountPath of ['/dev', '/dev/shm', '/dev/shm/sub'])
+    assert.ok(
+      !schema.safeParse({ ...v, volumeMounts: [{ type: 1, subPath: 'user', mountPath }] }).success
+    )
+})
+
+test('conflicts are classified by business code and saved failures take priority', () => {
+  for (const [code, kind] of [
+    [40902, 'version'],
+    [40908, 'host'],
+    [40909, 'nodePort'],
+    [40910, 'adopting'],
+    [40901, 'other'],
+  ])
+    assert.equal(deploymentError(code), kind)
+  assert.equal(deploymentError(40909, { resourceVersion: '903', uid: 'demo' }), 'saved')
+  assert.equal(deploymentError(50001, { resourceVersion: '904', uid: 'demo' }), 'saved')
+  assert.ok(
+    isAdopting({ ...sample, reconcileHealth: 'Degraded', reason: 'Network adoption in progress' })
+  )
+  assert.ok(!isAdopting({ ...sample, reconcileHealth: 'Degraded', reason: 'Other' }))
+})
+
+test('conflict markers prefer edited values and never highlight another exposure', () => {
+  const old = { ...ingress, host: 'held' }
+  const ports = [old, nodePort, { ...ingress, name: 'other', host: 'new' }]
+  assert.deepEqual(conflictingRules('host', ports, [old]), [2])
+  assert.deepEqual(conflictingRules('host', ports), [0, 2])
+  assert.deepEqual(conflictingRules('nodePort', ports), [1])
+})
+
+test('monitoring recognizes GPU and vGPU resource keys without treating CPU services as GPU services', () => {
+  assert.ok(!hasGpu(sample))
+  assert.ok(!hasGpu({}))
+  assert.ok(hasGpu(gpuDeployment()))
+  assert.ok(hasGpu({ template: { resources: { 'nvidia.com/gpu': '1' } } }))
+})
+
+test('network and monitor labels exist in every locale and JSX cannot hide untranslated text in expressions', () => {
+  for (const locale of ['zhCN', 'enUS', 'ja', 'ko']) {
+    const dict = JSON.parse(
+      readFileSync(
+        new URL('../src/i18n/locales/' + locale + '/translation.json', import.meta.url),
+        'utf8'
+      )
+    )
+    for (const key of [
+      'externalAccess',
+      'rules',
+      'manageRules',
+      'ingressRules',
+      'nodePortRules',
+      'ClusterIP',
+      'host',
+      'nodePort',
+      'shmSize',
+      'versionConflict',
+      'hostConflict',
+      'nodePortConflict',
+      'adopting',
+      'savedDegraded',
+      'basicMonitor',
+      'gpuMonitor',
+      'unscheduled',
+      'noMonitor',
+      'monitor',
+    ])
+      assert.ok(dict['deployments.' + key]?.trim(), locale + ' ' + key)
+  }
+  for (const file of ['network-dialog.tsx', 'pods.tsx', 'fields.tsx', 'editor.tsx', 'detail.tsx']) {
+    const source = readFileSync(
+      new URL('../src/components/deployment/' + file, import.meta.url),
+      'utf8'
+    )
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+    function visit(node) {
+      if (
+        ts.isJsxExpression(node) &&
+        node.expression &&
+        ts.isStringLiteralLike(node.expression) &&
+        !ts.isJsxAttribute(node.parent)
+      )
+        assert.doesNotMatch(node.expression.text, /\p{L}/u, file)
+      if (
+        ts.isJsxAttribute(node) &&
+        ['aria-description', 'description', 'label', 'help'].includes(node.name.getText(ast))
+      )
+        assert.ok(!ts.isStringLiteral(node.initializer), file)
       ts.forEachChild(node, visit)
     }
     visit(ast)

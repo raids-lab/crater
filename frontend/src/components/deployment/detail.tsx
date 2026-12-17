@@ -1,11 +1,25 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 // SPDX-License-Identifier: Apache-2.0
 import { useQuery } from '@tanstack/react-query'
-import { Copy, ExternalLink } from 'lucide-react'
-import { Children, type ReactNode } from 'react'
+import { useAtomValue } from 'jotai'
+import {
+  ActivityIcon,
+  BoxesIcon,
+  ContainerIcon,
+  CpuIcon,
+  EthernetPort,
+  FingerprintIcon,
+  GaugeIcon,
+  GpuIcon,
+  HeartPulseIcon,
+  HistoryIcon,
+  ListTreeIcon,
+  Settings2Icon,
+  UserIcon,
+  UsersIcon,
+} from 'lucide-react'
+import { Children, type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
-import { useCopyToClipboard } from 'usehooks-ts'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,67 +31,23 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import {
-  type DeploymentDetail,
-  type Endpoint,
-  apiListDeploymentRevisions,
-} from '@/services/api/deployment'
+import ResourceBadges from '@/components/badge/resource-badges'
+import DetailPage from '@/components/layout/detail-page'
+import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
+import PageTitle from '@/components/layout/page-title'
+
+import { type DeploymentDetail, apiListDeploymentRevisions } from '@/services/api/deployment'
+
+import { configGrafanaJobAtom } from '@/utils/store/config'
 
 import { ActionBar, type Actions, useActions } from './actions'
 import { Empty, Health, Hint, Notice, Progress, Refresh, Section, Status } from './common'
-import { address, probeDefaults, probes, timings } from './model'
+import { hasGpu, isAdopting, probeDefaults, probes, timings } from './model'
+import { EndpointAddress, NetworkDialog } from './network-dialog'
 import { Events, Pods } from './pods'
 import { useDeployments } from './queries'
 
-function Entry({ endpoint: e }: { endpoint: Endpoint }) {
-  const { t } = useTranslation()
-  const [, copy] = useCopyToClipboard()
-  const url = address(e)
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-sm last:border-0 last:pb-0">
-      <div>
-        <div className="flex items-center gap-2 font-medium">
-          {e.name}:{e.port}
-          <Badge variant="outline">{t('deployments.' + e.exposure)}</Badge>
-        </div>
-        <div className="text-muted-foreground mt-1 break-all">
-          {t('deployments.serviceName', { name: e.service })}
-        </div>
-      </div>
-      {url ? (
-        <div className="flex min-w-0 items-center gap-2 break-all">
-          {e.exposure === 'Ingress' ? (
-            <a
-              href={url}
-              className="text-primary hover:underline"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {url} <ExternalLink className="inline size-4" />
-            </a>
-          ) : (
-            <code>{url}</code>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('deployments.copy')}
-            onClick={async () => {
-              if (await copy(url)) toast.success(t('deployments.copied'))
-              else toast.error(t('deployments.copyFailed'))
-            }}
-          >
-            <Copy />
-          </Button>
-        </div>
-      ) : (
-        <span>{t('deployments.pending')}</span>
-      )}
-    </div>
-  )
-}
 function History({ d, actions }: { d: DeploymentDetail; actions: Actions }) {
   const { t } = useTranslation()
   const { key, admin } = useDeployments()
@@ -140,7 +110,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   const { t } = useTranslation()
   return (
     <div className="min-w-0 space-y-1 text-sm">
-      <dt className="text-muted-foreground text-xs">{t('deployments.' + label)}</dt>
+      <dt className="text-muted-foreground text-xs">{label}</dt>
       <dd className="break-all">
         {Children.toArray(children).some((v) => v !== '') ? children : t('deployments.none')}
       </dd>
@@ -155,15 +125,17 @@ function Config({ d }: { d: DeploymentDetail }) {
   return (
     <Section title={t('deployments.config')}>
       <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        <Item label="resources">
+        <Item label={t('deployments.resources')}>
           {Object.entries(tpl.resources).map(([k, v]) => (
             <div key={k}>
               {k} · {v}
             </div>
           ))}
         </Item>
-        <Item label="haMode">{t('deployments.' + (tpl.haMode ?? 'preferred'))}</Item>
-        <Item label="strategy">
+        <Item label={t('deployments.haMode')}>
+          {t('deployments.' + (tpl.haMode ?? 'preferred'))}
+        </Item>
+        <Item label={t('deployments.strategy')}>
           {t('deployments.' + s.type)}
           {s.type === 'RollingUpdate' && (
             <div>
@@ -172,15 +144,18 @@ function Config({ d }: { d: DeploymentDetail }) {
             </div>
           )}
         </Item>
-        <Item label="network">
+        <Item label={t('deployments.network')}>
           {d.network.ports?.map((p) => (
             <div key={p.name}>
               {p.name}:{p.port} · {t('deployments.' + p.exposure)}
+              {p.host && <span> · {p.host}</span>}
+              {p.nodePort && <span> · {p.nodePort}</span>}
             </div>
           ))}
           {t('deployments.pdb')} · {t(d.network.pdb ? 'deployments.on' : 'deployments.off')}
         </Item>
-        <Item label="mounts">
+        <Item label={t('deployments.shmSize')}>{tpl.shmSize}</Item>
+        <Item label={t('deployments.mounts')}>
           {tpl.volumeMounts?.map((m) => (
             <div key={m.mountPath}>
               {m.type === 1 ? m.subPath : t('deployments.dataset', { id: m.datasetID })} →{' '}
@@ -188,7 +163,7 @@ function Config({ d }: { d: DeploymentDetail }) {
             </div>
           ))}
         </Item>
-        <Item label="nodeSelector">
+        <Item label={t('deployments.nodeSelector')}>
           {Object.entries(tpl.nodeSelector ?? {}).map(([k, v]) => (
             <div key={k}>
               {k} = {v}
@@ -196,7 +171,7 @@ function Config({ d }: { d: DeploymentDetail }) {
           ))}
           {tpl.archs?.join(', ')}
         </Item>
-        <Item label="commandMode">
+        <Item label={t('deployments.commandMode')}>
           {t(tpl.commandMode === 'custom' ? 'deployments.custom' : 'deployments.imageMode')}
           {tpl.command && (
             <pre className="whitespace-pre-wrap">
@@ -204,15 +179,17 @@ function Config({ d }: { d: DeploymentDetail }) {
             </pre>
           )}
         </Item>
-        <Item label="script">
+        <Item label={t('deployments.script')}>
           {t(tpl.useCraterStartScript ? 'deployments.on' : 'deployments.off')}
         </Item>
-        <Item label="grace">{String(tpl.terminationGracePeriodSeconds ?? 30)}</Item>
-        <Item label="env">{tpl.env?.map((e) => e.name).join(', ')}</Item>
+        <Item label={t('deployments.grace')}>
+          {String(tpl.terminationGracePeriodSeconds ?? 30)}
+        </Item>
+        <Item label={t('deployments.env')}>{tpl.env?.map((e) => e.name).join(', ')}</Item>
         {probes.map((k) => {
           const p = tpl[k]
           return (
-            <Item key={k} label={k}>
+            <Item key={k} label={t('deployments.' + k)}>
               {p ? (
                 <>
                   {t('deployments.' + p.type)} · {p.port} {p.path}
@@ -233,9 +210,7 @@ function Config({ d }: { d: DeploymentDetail }) {
   )
 }
 export function DeploymentPage({ name }: { name: string }) {
-  const { t } = useTranslation()
   const { admin, scope, detailOptions, invalidate } = useDeployments()
-  const actions = useActions(true)
   const detail = useQuery({
     ...detailOptions(name),
     enabled: !!scope,
@@ -252,81 +227,236 @@ export function DeploymentPage({ name }: { name: string }) {
       </>
     )
   return (
-    <div className="space-y-4" key={d.uid}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold break-all">{name}</h1>
-          <Status d={d} />
-          {refresh}
-        </div>
-        <ActionBar d={d} actions={actions} />
-      </header>
-      {detail.isError && <Notice warn>{t('deployments.failed')}</Notice>}
-      {!admin && (d.paused || d.rolling) && (
-        <Notice>{t(d.paused ? 'deployments.pausedHint' : 'deployments.rollingHint')}</Notice>
-      )}
-      <dl className="bg-card grid grid-cols-2 gap-5 rounded-xl border p-5 shadow-sm md:grid-cols-3 xl:grid-cols-5">
-        <Item label="replicas">
-          <Progress d={d} detail />
-        </Item>
-        <Item label="instance">{d.instanceId}</Item>
-        <Item label="queue">{d.queue}</Item>
-        <Item label="image">{d.image}</Item>
-        <Item label="health">
-          <Health d={d} />
-          {d.reason && <div className="text-destructive">{d.reason}</div>}
-        </Item>
-        {d.template && (
-          <div className="col-span-full border-t pt-3">
-            <Item label="perReplica">
-              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs">
-                {Object.entries(d.template.resources).map(([key, value]) => (
-                  <span key={key}>
-                    {key}={value}
-                  </span>
-                ))}
-              </div>
-            </Item>
-          </div>
-        )}
-        {admin && (
+    <ServiceDetail
+      key={JSON.stringify([scope, admin, name, d.uid])}
+      d={d}
+      refresh={refresh}
+      failed={detail.isError}
+    />
+  )
+}
+
+function ServiceDetail({
+  d,
+  refresh,
+  failed,
+}: {
+  d: DeploymentDetail
+  refresh: ReactNode
+  failed: boolean
+}) {
+  const { t } = useTranslation()
+  const { admin } = useDeployments()
+  const actions = useActions(true)
+  const grafanaJob = useAtomValue(configGrafanaJobAtom)
+  const [currentTab, setCurrentTab] = useState('pods')
+  const [managing, setManaging] = useState(false)
+  const adopting = isAdopting(d)
+  const editable = !admin && !adopting
+  const gpu = !!grafanaJob.nvidia && hasGpu(d)
+  const hiddenTab = (currentTab === 'gpu' && !gpu) || (currentTab === 'basic' && !grafanaJob.basic)
+  useEffect(() => {
+    if (hiddenTab) setCurrentTab('pods')
+  }, [hiddenTab])
+  useEffect(() => {
+    if (!editable) setManaging(false)
+  }, [editable])
+
+  const monitor = (url: string) =>
+    d.replicas === 0 && !d.pods.length ? (
+      <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-sm">
+        <GaugeIcon className="size-8" />
+        {t('deployments.noMonitor')}
+      </div>
+    ) : (
+      <GrafanaIframe
+        baseSrc={`${url}?var-workload_kind=Deployment&var-namespace=${encodeURIComponent(d.namespace)}&var-job=${encodeURIComponent(d.name)}&from=now-1h&to=now`}
+      />
+    )
+  const accessButton = (label: string) =>
+    editable && (
+      <Button size="sm" variant="outline" onClick={() => setManaging(true)}>
+        <EthernetPort />
+        {label}
+      </Button>
+    )
+  const ports = d.network.ports ?? []
+  return (
+    <>
+      <DetailPage
+        currentTab={hiddenTab ? 'pods' : currentTab}
+        setCurrentTab={setCurrentTab}
+        header={
           <>
-            <Item label="user">{d.userID}</Item>
-            <Item label="account">{d.accountID}</Item>
+            <PageTitle
+              wrapActions
+              title={d.name}
+              description={d.instanceId}
+              descriptionCopiable
+              tipComponent={
+                <div className="flex shrink-0 items-center gap-2 text-sm font-normal">
+                  <Status d={d} />
+                  <Badge variant="outline">
+                    <Health d={d} />
+                  </Badge>
+                  {refresh}
+                </div>
+              }
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {accessButton(t('deployments.externalAccess'))}
+                <ActionBar d={d} actions={actions} />
+              </div>
+            </PageTitle>
+            {failed && <Notice warn>{t('deployments.failed')}</Notice>}
+            {adopting && <Notice>{t('deployments.adopting')}</Notice>}
+            {!admin && (d.paused || d.rolling) && (
+              <Notice>{t(d.paused ? 'deployments.pausedHint' : 'deployments.rollingHint')}</Notice>
+            )}
           </>
-        )}
-      </dl>
-      <Section title={t('deployments.endpoints')}>
-        {d.endpoints?.length ? (
-          d.endpoints.map((e) => <Entry endpoint={e} key={e.name} />)
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {t(d.network.ports?.length ? 'deployments.pending' : 'deployments.none')}
-          </p>
-        )}
-      </Section>
-      <Tabs defaultValue="pods" className="gap-4">
-        <TabsList className="h-auto max-w-full flex-wrap">
-          {['pods', 'history', 'events', 'config'].map((tab) => (
-            <TabsTrigger value={tab} key={tab}>
-              {t('deployments.' + tab)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="pods" className="bg-card rounded-xl border p-3">
-          <Pods d={d} />
-        </TabsContent>
-        <TabsContent value="history" className="bg-card space-y-3 rounded-xl border p-3">
-          <History d={d} actions={actions} />
-        </TabsContent>
-        <TabsContent value="events">
-          <Events d={d} />
-        </TabsContent>
-        <TabsContent value="config">
-          <Config d={d} />
-        </TabsContent>
-      </Tabs>
+        }
+        infoLayout="stacked"
+        info={[
+          { icon: BoxesIcon, title: t('deployments.replicas'), value: <Progress d={d} detail /> },
+          { icon: ListTreeIcon, title: t('deployments.queue'), value: d.queue },
+          { icon: FingerprintIcon, title: t('deployments.instance'), value: d.instanceId },
+          {
+            icon: ContainerIcon,
+            title: t('deployments.containerImage'),
+            value: (
+              <span className="line-clamp-2" title={d.image}>
+                {d.image}
+              </span>
+            ),
+          },
+          {
+            icon: HeartPulseIcon,
+            title: t('deployments.health'),
+            value: (
+              <>
+                <Health d={d} />
+                {d.reason && !adopting && (
+                  <span className="text-destructive line-clamp-2 text-xs" title={d.reason}>
+                    {d.reason}
+                  </span>
+                )}
+              </>
+            ),
+          },
+          {
+            icon: CpuIcon,
+            title: t('deployments.perReplica'),
+            value: (
+              <ResourceBadges
+                className="flex-row"
+                resources={d.template?.resources}
+                showEdit={false}
+              />
+            ),
+          },
+          ...(admin
+            ? [
+                { icon: UserIcon, title: t('deployments.user'), value: d.userID },
+                { icon: UsersIcon, title: t('deployments.account'), value: d.accountID },
+              ]
+            : []),
+        ]}
+        tabs={[
+          {
+            key: 'pods',
+            icon: BoxesIcon,
+            label: t('deployments.pods'),
+            scrollable: true,
+            children: (
+              <div className="grid min-w-0 grid-cols-1 gap-4 pb-4">
+                <Section
+                  title={t('deployments.endpoints')}
+                  action={accessButton(t('deployments.manageRules'))}
+                >
+                  {ports.length ? (
+                    <div className="divide-y">
+                      {ports.map((p) => {
+                        const endpoint = d.endpoints?.find(
+                          (e) => e.name === p.name && e.exposure === p.exposure
+                        )
+                        return (
+                          <div
+                            key={p.name}
+                            className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 py-3 first:pt-0 last:pb-0"
+                          >
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                              <Badge variant={p.exposure === 'ClusterIP' ? 'outline' : 'secondary'}>
+                                {t('deployments.' + p.exposure)}
+                              </Badge>
+                              <span className="text-sm font-medium tabular-nums">
+                                {p.name}:{p.port}
+                              </span>
+                              {endpoint && (
+                                <span className="text-muted-foreground text-xs break-all">
+                                  {t('deployments.serviceName', { name: endpoint.service })}
+                                </span>
+                              )}
+                            </div>
+                            <EndpointAddress endpoint={endpoint} />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">{t('deployments.noRules')}</p>
+                  )}
+                </Section>
+                <Section title={t('deployments.pods')}>
+                  <Pods d={d} />
+                </Section>
+              </div>
+            ),
+          },
+          {
+            key: 'basic',
+            icon: GaugeIcon,
+            label: t('deployments.basicMonitor'),
+            hidden: !grafanaJob.basic,
+            scrollable: false,
+            children: monitor(grafanaJob.basic),
+          },
+          {
+            key: 'gpu',
+            icon: GpuIcon,
+            label: t('deployments.gpuMonitor'),
+            hidden: !gpu,
+            scrollable: false,
+            children: monitor(grafanaJob.nvidia),
+          },
+          {
+            key: 'history',
+            icon: HistoryIcon,
+            label: t('deployments.history'),
+            scrollable: true,
+            children: (
+              <Section title={t('deployments.history')}>
+                <History d={d} actions={actions} />
+              </Section>
+            ),
+          },
+          {
+            key: 'events',
+            icon: ActivityIcon,
+            label: t('deployments.events'),
+            scrollable: true,
+            children: <Events d={d} />,
+          },
+          {
+            key: 'config',
+            icon: Settings2Icon,
+            label: t('deployments.config'),
+            scrollable: true,
+            children: <Config d={d} />,
+          },
+        ]}
+      />
       {actions.dialog}
-    </div>
+      {editable && managing && <NetworkDialog d={d} close={() => setManaging(false)} />}
+    </>
   )
 }

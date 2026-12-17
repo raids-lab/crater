@@ -37,7 +37,7 @@
         },
         "id": 8,
         "panels": [],
-        "title": "作业总体情况",
+        "title": "$workload_kind 总体情况",
         "type": "row"
       },
       {
@@ -112,7 +112,7 @@
               "uid": "${datasource}"
             },
             "editorMode": "code",
-            "expr": "sum(\n  kube_pod_container_resource_requests{\n    pod=~\"$pod\",\n    resource=\"cpu\"\n  }\n)\n",
+            "expr": "sum(\n  kube_pod_container_resource_requests{\n    namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",\n    resource=\"cpu\"\n  }\n)\n",
             "format": "time_series",
             "intervalFactor": 2,
             "legendFormat": "",
@@ -192,7 +192,7 @@
               "uid": "${datasource}"
             },
             "editorMode": "code",
-            "expr": "sum(\n  kube_pod_container_resource_requests{\n    pod=~\"$pod\",\n    resource=\"memory\"\n  }\n)\n",
+            "expr": "sum(\n  kube_pod_container_resource_requests{\n    namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",\n    resource=\"memory\"\n  }\n)\n",
             "format": "time_series",
             "intervalFactor": 2,
             "legendFormat": "__auto",
@@ -300,11 +300,11 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum(\n  rate(container_cpu_usage_seconds_total{\n    pod=~\"$pod\",\n    container!=\"\"\n  }[5m])\n)\n / sum(\n  kube_pod_container_resource_requests{\n    pod=~\"$pod\",\n    resource=\"cpu\"\n  }\n) * 100",
+            "expr": "sum(\n  rate(container_cpu_usage_seconds_total{\n    namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",\n    container!=\"\"\n  }[5m])\n)\n / sum(\n  kube_pod_container_resource_requests{\n    namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",\n    resource=\"cpu\"\n  }\n) * 100",
             "format": "time_series",
             "hide": false,
             "interval": "",
-            "legendFormat": "job: $job",
+            "legendFormat": "$workload_kind: $job",
             "range": true,
             "refId": "A"
           }
@@ -408,11 +408,11 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum (container_memory_working_set_bytes{pod=~\"$pod\",container!=\"\"})/sum(\n  kube_pod_container_resource_requests{\n    pod=~\"$pod\",\n    resource=\"memory\"\n  }\n) * 100",
+            "expr": "sum (container_memory_working_set_bytes{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"})/sum(\n  kube_pod_container_resource_requests{\n    namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",\n    resource=\"memory\"\n  }\n) * 100",
             "format": "time_series",
             "hide": false,
             "interval": "",
-            "legendFormat": "job: $job",
+            "legendFormat": "$workload_kind: $job",
             "range": true,
             "refId": "A"
           }
@@ -484,8 +484,8 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum(rate(container_network_receive_bytes_total{pod=~\"$pod\"}[$__rate_interval]))",
-            "legendFormat": "job: $job",
+            "expr": "sum(rate(container_network_receive_bytes_total{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
+            "legendFormat": "$workload_kind: $job",
             "range": true,
             "refId": "A"
           }
@@ -557,8 +557,8 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum(rate(container_network_transmit_bytes_total{pod=~\"$pod\"}[$__rate_interval]))",
-            "legendFormat": "job: $job",
+            "expr": "sum(rate(container_network_transmit_bytes_total{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
+            "legendFormat": "$workload_kind: $job",
             "range": true,
             "refId": "A"
           }
@@ -576,7 +576,7 @@
         },
         "id": 61,
         "panels": [],
-        "title": "Job 详情",
+        "title": "$workload_kind 详情",
         "type": "row"
       },
       {
@@ -672,7 +672,7 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{pod=~\"$pod\",container!=\"\"}[2m]))",
+            "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"}[2m]))",
             "interval": "",
             "legendFormat": "{{pod}}",
             "range": true,
@@ -776,7 +776,7 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum by (pod) (container_memory_working_set_bytes{pod=~\"$pod\",container!=\"\"})",
+            "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"})",
             "interval": "10s",
             "legendFormat": "working_set_bytes: {{pod}}",
             "range": true,
@@ -789,7 +789,7 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum by (pod) (container_memory_rss{namespace=\"$deployment_namespace\",pod=~\"$deployment_name.*\",container!=\"\"})",
+            "expr": "sum by (pod) (container_memory_rss{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"})",
             "hide": true,
             "interval": "",
             "legendFormat": "rss: {{pod}}",
@@ -803,7 +803,7 @@
             },
             "editorMode": "code",
             "exemplar": false,
-            "expr": "sum by (pod) (container_memory_cache{namespace=\"$deployment_namespace\",pod=~\"$deployment_name.*\",container!=\"\"})",
+            "expr": "sum by (pod) (container_memory_cache{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"})",
             "hide": true,
             "instant": true,
             "interval": "",
@@ -817,7 +817,7 @@
             },
             "editorMode": "code",
             "exemplar": true,
-            "expr": "sum by (pod) (container_memory_swap{namespace=\"$deployment_namespace\",pod=~\"$deployment_name.*\",container!=\"\"})",
+            "expr": "sum by (pod) (container_memory_swap{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\",container!=\"\"})",
             "hide": true,
             "interval": "",
             "legendFormat": "swap: {{pod}}",
@@ -959,10 +959,10 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum(irate(container_network_receive_bytes_total{pod=~\"$pod\"}[5m])) by (pod)",
+            "expr": "sum(irate(container_network_receive_bytes_total{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[5m])) by (pod)",
             "format": "time_series",
             "intervalFactor": 1,
-            "legendFormat": "$pod",
+            "legendFormat": "{{pod}}",
             "range": true,
             "refId": "A",
             "step": 10
@@ -1061,7 +1061,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum(rate(container_network_transmit_bytes_total{pod=~\"$pod\"}[$__rate_interval])) by (pod)",
+            "expr": "sum(rate(container_network_transmit_bytes_total{namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval])) by (pod)",
             "legendFormat": "__auto",
             "range": true,
             "refId": "A"
@@ -1153,7 +1153,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_reads_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_reads_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "A"
@@ -1164,7 +1164,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_writes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\",device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_writes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\",device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "B"
@@ -1175,7 +1175,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_reads_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]) + rate(container_fs_writes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\",  pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_reads_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]) + rate(container_fs_writes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\",  namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "C"
@@ -1186,7 +1186,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_reads_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_reads_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "D"
@@ -1197,7 +1197,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_writes_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_writes_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "E"
@@ -1208,7 +1208,7 @@
               "uid": "prometheus"
             },
             "editorMode": "code",
-            "expr": "sum by(container) (rate(container_fs_reads_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]) + rate(container_fs_writes_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", pod=~\"$pod\"}[$__rate_interval]))",
+            "expr": "sum by(container) (rate(container_fs_reads_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]) + rate(container_fs_writes_bytes_total{job=\"kubelet\", metrics_path=\"/metrics/cadvisor\", device=~\"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)\", container!=\"\", namespace=~\"$namespace\", pod=~\"$pod\", pod!=\"\"}[$__rate_interval]))",
             "format": "table",
             "instant": true,
             "refId": "F"
@@ -1272,70 +1272,118 @@
     "templating": {
       "list": [
         {
-          "current": {
-            "text": "inspur-gpu-03",
-            "value": "inspur-gpu-03"
-          },
+          "name": "namespace",
+          "type": "query",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "definition": "label_values(kube_pod_info{created_by_kind=\"Job\"},node)",
-          "includeAll": false,
-          "name": "node_name",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(kube_pod_info{created_by_kind=\"Job\"},node)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
-          "current": {
-            "text": "jupyter-fenggl25-20470",
-            "value": "jupyter-fenggl25-20470"
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "definition": "label_values(kube_pod_info{created_by_kind=\"Job\", node=\"$node_name\"},created_by_name)",
-          "includeAll": false,
-          "name": "job",
-          "options": [],
-          "query": {
-            "qryType": 1,
-            "query": "label_values(kube_pod_info{created_by_kind=\"Job\", node=\"$node_name\"},created_by_name)",
-            "refId": "PrometheusVariableQueryEditor-VariableQuery"
-          },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
-        },
-        {
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": true,
+          "allValue": ".+",
+          "multi": false,
           "current": {
             "text": "All",
             "value": "$__all"
           },
+          "options": [],
+          "definition": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+          "query": {
+            "query": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bnamespace=\"([^\"]+)\"/"
+        },
+        {
+          "name": "workload_kind",
+          "type": "custom",
+          "query": "Job,Deployment",
+          "current": {
+            "text": "Job",
+            "value": "Job"
+          },
+          "options": [
+            {
+              "text": "Job",
+              "value": "Job",
+              "selected": true
+            },
+            {
+              "text": "Deployment",
+              "value": "Deployment",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        },
+        {
+          "name": "node_name",
+          "type": "query",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "definition": "label_values(kube_pod_info{created_by_kind=\"Job\", created_by_name=\"$job\"},pod)",
+          "refresh": 2,
+          "sort": 1,
           "includeAll": true,
           "multi": true,
-          "name": "pod",
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
           "options": [],
+          "definition": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
           "query": {
-            "query": "label_values(kube_pod_info{created_by_kind=\"Job\", created_by_name=\"$job\"},pod)",
+            "query": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
             "refId": "StandardVariableQuery"
           },
-          "refresh": 1,
-          "regex": "",
-          "type": "query"
+          "regex": "/\\bnode=\"([^\"]+)\"/",
+          "allValue": ".*"
+        },
+        {
+          "name": "job",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": false,
+          "multi": false,
+          "current": {},
+          "options": [],
+          "definition": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
+          "query": {
+            "query": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bworkload=\"([^\"]+)\"/"
+        },
+        {
+          "name": "pod",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refresh": 2,
+          "sort": 1,
+          "includeAll": true,
+          "multi": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "options": [],
+          "definition": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
+          "query": {
+            "query": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
+            "refId": "StandardVariableQuery"
+          },
+          "regex": "/\\bpod=\"([^\"]+)\"/"
         }
       ]
     },
@@ -1347,6 +1395,6 @@
     "timezone": "",
     "title": "Crater Job Basic Dashboard",
     "uid": "R4ZPFfyIz",
-    "version": 66,
+    "version": 67,
     "weekStart": ""
   }

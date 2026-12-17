@@ -133,6 +133,6 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	}
 
 	// 初始化 ServiceManager
-	registerConfig.ServiceManager = crclient.NewServiceManager(mgr.GetClient(), registerConfig.KubeClient)
+	registerConfig.ServiceManager = crclient.NewServiceManager(mgr.GetClient(), registerConfig.KubeClient, mgr.GetAPIReader())
 	return nil
 }

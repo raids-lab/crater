@@ -297,6 +297,8 @@ function Combobox<T>({
     !parentPath.includes('\\') &&
     !parentPath.split('/').includes('..')
 
+  const selectedText = current ? getSelectedLabel(items, current) : undefined
+
   const triggerButton = (
     <FormControl>
       <Button
@@ -306,7 +308,7 @@ function Combobox<T>({
         aria-expanded={open}
         aria-describedby=""
         className={cn(
-          'w-full justify-between px-3 font-normal text-ellipsis whitespace-nowrap',
+          'w-full min-w-0 shrink justify-between overflow-hidden px-3 font-normal text-ellipsis whitespace-nowrap',
           'data-[state=open]:border-ring data-[state=open]:ring-ring/50 data-[state=open]:ring-[3px]',
           !current && 'text-muted-foreground',
           className
@@ -314,8 +316,8 @@ function Combobox<T>({
         disabled={disabled}
         onClick={() => !useDialog || setOpen(true)}
       >
-        <p className="truncate">
-          {current ? getSelectedLabel(items, current) : t('combobox.select', { formTitle })}
+        <p className="min-w-0 truncate" title={selectedText}>
+          {current ? selectedText : t('combobox.select', { formTitle })}
         </p>
         <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
       </Button>
