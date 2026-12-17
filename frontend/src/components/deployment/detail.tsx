@@ -47,6 +47,7 @@ import { hasGpu, isAdopting, probeDefaults, probes, timings } from './model'
 import { EndpointAddress, NetworkDialog } from './network-dialog'
 import { Events, Pods } from './pods'
 import { useDeployments } from './queries'
+import { rolloutNotice } from './rollout'
 
 function History({ d, actions }: { d: DeploymentDetail; actions: Actions }) {
   const { t } = useTranslation()
@@ -214,7 +215,6 @@ export function DeploymentPage({ name }: { name: string }) {
   const detail = useQuery({
     ...detailOptions(name),
     enabled: !!scope,
-    refetchInterval: 10000,
     retry: false,
   })
   const d = detail.data
@@ -252,6 +252,7 @@ function ServiceDetail({
   const [currentTab, setCurrentTab] = useState('pods')
   const [managing, setManaging] = useState(false)
   const adopting = isAdopting(d)
+  const notice = d.paused ? !admin && t('deployments.pausedHint') : rolloutNotice(d, t)
   const editable = !admin && !adopting
   const gpu = !!grafanaJob.nvidia && hasGpu(d)
   const hiddenTab = (currentTab === 'gpu' && !gpu) || (currentTab === 'basic' && !grafanaJob.basic)
@@ -310,14 +311,12 @@ function ServiceDetail({
             </PageTitle>
             {failed && <Notice warn>{t('deployments.failed')}</Notice>}
             {adopting && <Notice>{t('deployments.adopting')}</Notice>}
-            {!admin && (d.paused || d.rolling) && (
-              <Notice>{t(d.paused ? 'deployments.pausedHint' : 'deployments.rollingHint')}</Notice>
-            )}
+            {notice && <Notice>{notice}</Notice>}
           </>
         }
         infoLayout="stacked"
         info={[
-          { icon: BoxesIcon, title: t('deployments.replicas'), value: <Progress d={d} detail /> },
+          { icon: BoxesIcon, title: t('deployments.replicas'), value: <Progress d={d} /> },
           { icon: ListTreeIcon, title: t('deployments.queue'), value: d.queue },
           { icon: FingerprintIcon, title: t('deployments.instance'), value: d.instanceId },
           {

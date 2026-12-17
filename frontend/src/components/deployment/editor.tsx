@@ -38,6 +38,7 @@ import {
 import {
   type FormValues,
   type ResourceDiscovery,
+  cloneValues,
   conflictingRules,
   createPayload,
   deploymentLink,
@@ -50,23 +51,24 @@ import {
 } from './model'
 import { deploymentFailure, useCapabilities, useDeployments } from './queries'
 
-export function DeploymentEditor({ name }: { name?: string }) {
+export function DeploymentEditor({ name, clone }: { name?: string; clone?: string }) {
   const { scope, detailOptions } = useDeployments()
+  const sourceName = name ?? clone
+  const hasSource = !!sourceName && !!scope
   const detail = useQuery({
-    ...detailOptions(name ?? ''),
-    enabled: !!name && !!scope,
+    ...detailOptions(sourceName ?? ''),
+    enabled: hasSource,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.rolling ? 5000 : false),
+    refetchInterval: (q) => (name && q.state.data?.rolling ? 5000 : false),
   })
   const caps = useCapabilities()
-  const editing = !!name && !!scope
   const resources = useQuery({
     ...queryResources(true, (r) => r.amountSingleMax > 0 && (!r.type || r.type === 'gpu')),
-    enabled: editing,
+    enabled: hasSource,
     retry: false,
     staleTime: 0,
     refetchOnMount: 'always',
@@ -77,7 +79,7 @@ export function DeploymentEditor({ name }: { name?: string }) {
   const model = matchedGpu(detail.data?.template?.resources ?? {}, gpuModels)
   const id = gpus.find((gpu) => gpu.name === model)?.ID ?? 0
   const linked = {
-    enabled: editing && id > 0 && detail.isFetchedAfterMount && resources.isFetchedAfterMount,
+    enabled: hasSource && id > 0 && detail.isFetchedAfterMount && resources.isFetchedAfterMount,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
@@ -86,7 +88,7 @@ export function DeploymentEditor({ name }: { name?: string }) {
   const vgpu = useQuery({ ...queryResourceVGPU(id), ...linked })
   const networks = useQuery({ ...queryResourceNetworks(id), ...linked })
   if (
-    editing &&
+    hasSource &&
     (!resources.isFetchedAfterMount ||
       (linked.enabled && (!vgpu.isFetchedAfterMount || !networks.isFetchedAfterMount)))
   ) {
@@ -109,7 +111,10 @@ export function DeploymentEditor({ name }: { name?: string }) {
           : (networks.data?.data ?? []).filter((r) => r.amountSingleMax > 0).map((r) => r.name),
     },
   }
-  if (!scope || (name && (!detail.data?.template || !detail.isFetchedAfterMount || detail.isError)))
+  if (
+    !scope ||
+    (sourceName && (!detail.data?.template || !detail.isFetchedAfterMount || detail.isError))
+  )
     return (
       <>
         <Refresh busy={detail.isFetching} refresh={detail.refetch} />
@@ -121,8 +126,9 @@ export function DeploymentEditor({ name }: { name?: string }) {
     )
   return (
     <Editor
-      key={JSON.stringify([scope, name, detail.data?.uid, detail.data?.rolling])}
-      deployment={detail.data}
+      key={JSON.stringify([scope, name, clone, detail.data?.uid, name && detail.data?.rolling])}
+      deployment={name ? detail.data : undefined}
+      cloneSource={clone ? detail.data : undefined}
       discovery={discovery}
       disabled={
         name
@@ -136,11 +142,13 @@ export function DeploymentEditor({ name }: { name?: string }) {
 
 function Editor({
   deployment,
+  cloneSource,
   discovery: initialDiscovery,
   disabled,
   caps,
 }: {
   deployment?: DeploymentDetail
+  cloneSource?: DeploymentDetail
   discovery: ResourceDiscovery
   disabled: boolean
   caps: ReturnType<typeof useCapabilities>
@@ -151,7 +159,9 @@ function Editor({
   // Keep the version that populated the form, even if a background read updates the query.
   const [base, setBase] = useState(deployment)
   const [discovery] = useState(initialDiscovery)
-  const [defaults] = useState(() => initialValues(base, discovery))
+  const [defaults] = useState(() =>
+    cloneSource ? cloneValues(cloneSource, discovery) : initialValues(base, discovery)
+  )
   const [envOpen, setEnvOpen] = useState(!!defaults.env.length)
   const [nodesOpen, setNodesOpen] = useState(!!defaults.nodeSelector.length)
   const form = useForm<FormValues>({
@@ -237,6 +247,7 @@ function Editor({
           </Button>
         </PageTitle>
         <div className="space-y-3 empty:hidden lg:col-span-3">
+          {cloneSource && <Notice>{t('deployments.cloneHint', { name: cloneSource.name })}</Notice>}
           <Billing caps={caps.data} />
           {caps.isError && (
             <Notice warn>
@@ -276,7 +287,11 @@ function Editor({
                 <CardTitle icon={NetworkIcon}>{t('deployments.network')}</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-4">
-                <NetworkFields key={base?.resourceVersion} range={nodePortRange(caps.data)} />
+                <NetworkFields
+                  key={base?.resourceVersion}
+                  editing={!!base}
+                  range={nodePortRange(caps.data)}
+                />
               </CardContent>
             </Card>
             <AccordionCard

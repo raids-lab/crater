@@ -20,6 +20,7 @@ import useIsAdmin from '@/hooks/use-admin'
 import { showErrorToast } from '@/utils/toast'
 
 import { deploymentError } from './model'
+import { detailRefetchInterval } from './rollout'
 
 export function deploymentFailure(error: unknown) {
   const response = getApiErrorData(error)
@@ -37,12 +38,14 @@ export function useDeployments() {
     isCurrentScope,
     async () => (await (admin ? apiAdminListDeployments : apiListDeployments)()).data
   )
-  const detailOptions = (name: string) =>
-    accountListQueryOptions(
+  const detailOptions = (name: string) => ({
+    ...accountListQueryOptions(
       [...key, 'detail', name],
       isCurrentScope,
       async () => (await (admin ? apiAdminGetDeployment : apiGetDeployment)(name)).data
-    )
+    ),
+    refetchInterval: detailRefetchInterval,
+  })
   const invalidate = () => client.invalidateQueries({ queryKey: key })
   const failure = async (error: unknown, name: string, creating = false) => {
     if (!isCurrentScope()) return

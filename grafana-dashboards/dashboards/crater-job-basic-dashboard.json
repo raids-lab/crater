@@ -1290,8 +1290,9 @@
           "options": [],
           "definition": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bnamespace=\"([^\"]+)\"/"
         },
@@ -1336,8 +1337,9 @@
           "options": [],
           "definition": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (node) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bnode=\"([^\"]+)\"/",
           "allValue": ".*"
@@ -1357,8 +1359,9 @@
           "options": [],
           "definition": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (workload) ((label_replace((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")), \"workload\", \"$1\", \"created_by_name\", \"(.+)\")) or (label_replace((label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\") and on (namespace, created_by_name) max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range])), \"workload\", \"$1\", \"owner_name\", \"(.+)\"))))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bworkload=\"([^\"]+)\"/"
         },
@@ -1380,8 +1383,9 @@
           "options": [],
           "definition": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (pod) ((max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"Job\", node=~\"$node_name\", created_by_name=\"$job\"}[$__range]) and on (created_by_kind) label_replace(vector(1), \"created_by_kind\", \"$workload_kind\", \"\", \"\")) or (max_over_time(kube_pod_info{namespace=~\"$namespace\", created_by_kind=\"ReplicaSet\", node=~\"$node_name\"}[$__range]) and on (namespace, created_by_name) label_replace((max_over_time(kube_replicaset_owner{namespace=~\"$namespace\", owner_kind=\"Deployment\", owner_is_controller=\"true\", owner_name=\"$job\"}[$__range]) and on (owner_kind) label_replace(vector(1), \"owner_kind\", \"$workload_kind\", \"\", \"\")), \"created_by_name\", \"$1\", \"replicaset\", \"(.+)\"))) or on () label_replace(vector(0), \"pod\", \"__no_pods__\", \"\", \"\"))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bpod=\"([^\"]+)\"/"
         }

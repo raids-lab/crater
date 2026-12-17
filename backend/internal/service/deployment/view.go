@@ -11,6 +11,10 @@ import (
 	apps "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	net "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/reclaim"
@@ -35,12 +39,47 @@ type View struct {
 	Queue             string            `json:"queue"`
 	Paused            bool              `json:"paused"`
 	Rolling           bool              `json:"rolling"`
+	ActualReplicas    int32             `json:"actualReplicas"`
 	ReadyReplicas     int32             `json:"readyReplicas"`
 	UpdatedReplicas   int32             `json:"updatedReplicas"`
 	ReconcileHealth   string            `json:"reconcileHealth"`
 	Reason            string            `json:"reason,omitempty"`
 	Endpoints         []Endpoint        `json:"endpoints"`
 	Pods              []string          `json:"pods"`
+
+	PodInfo map[string]PodInfo `json:"podInfo,omitempty"`
+}
+
+type PodInfo struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Ready     bool      `json:"ready"`
+	Deleting  bool      `json:"deleting"`
+	IsCurrent *bool     `json:"isCurrent,omitempty"`
+}
+
+func podInfo(d *apps.Deployment, st *state) map[string]PodInfo {
+	target := cleanTemplate(&d.Spec.Template)
+	current := make(map[types.UID]*bool, len(st.Sets))
+	for _, rs := range st.Sets {
+		if rs.UID != "" {
+			current[rs.UID] = ptr.To(equality.Semantic.DeepEqual(cleanTemplate(&rs.Spec.Template), target))
+		}
+	}
+	result := make(map[string]PodInfo, len(st.Pods))
+	for _, p := range st.Pods {
+		info := PodInfo{CreatedAt: p.CreationTimestamp.UTC(), Deleting: p.DeletionTimestamp != nil}
+		for _, condition := range p.Status.Conditions {
+			if condition.Type == v1.PodReady {
+				info.Ready = condition.Status == v1.ConditionTrue
+				break
+			}
+		}
+		if owner := metav1.GetControllerOf(p); owner != nil {
+			info.IsCurrent = current[owner.UID]
+		}
+		result[p.Name] = info
+	}
+	return result
 }
 
 // Only expose event metadata. Controller messages can contain internal errors.
@@ -113,7 +152,8 @@ func (m *Manager) View(ctx context.Context, d *apps.Deployment, detail bool) (*V
 		Namespace: d.Namespace, UID: string(d.UID), UserID: workload.ID(d.Labels[workload.User]),
 		AccountID:  workload.ID(d.Labels[workload.Account]),
 		InstanceID: d.Labels[workload.Instance], Queue: d.Labels[workload.Queue], Paused: d.Spec.Paused, Rolling: st.rolling(d),
-		ReadyReplicas: d.Status.ReadyReplicas, UpdatedReplicas: d.Status.UpdatedReplicas, ReconcileHealth: Ready, Pods: []string{}}
+		ActualReplicas: d.Status.Replicas, ReadyReplicas: d.Status.ReadyReplicas, UpdatedReplicas: d.Status.UpdatedReplicas,
+		ReconcileHealth: Ready, Pods: []string{}}
 	if len(d.Spec.Template.Spec.Containers) == 1 {
 		v.Image = d.Spec.Template.Spec.Containers[0].Image
 	}
@@ -122,6 +162,7 @@ func (m *Manager) View(ctx context.Context, d *apps.Deployment, detail bool) (*V
 		v.CurrentRevision, _ = strconv.ParseInt(d.Annotations[revisionKey], 10, 64)
 		v.Revisions = revisions(&st)
 		v.PodPhases = make(map[string]string, len(st.Pods))
+		v.PodInfo = podInfo(d, &st)
 	}
 	for _, p := range st.Pods {
 		v.Pods = append(v.Pods, p.Name)

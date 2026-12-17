@@ -710,8 +710,9 @@
           "options": [],
           "definition": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (namespace) (max_over_time(kube_pod_info{namespace!=\"\"}[$__range])))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bnamespace=\"([^\"]+)\"/"
         },
@@ -730,8 +731,9 @@
           "options": [],
           "definition": "query_result(max by (node) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node!=\"\"}[$__range])))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (node) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node!=\"\"}[$__range])))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bnode=\"([^\"]+)\"/"
         },
@@ -750,8 +752,9 @@
           "options": [],
           "definition": "query_result(max by (pod) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node=\"$node_name\"}[$__range])))",
           "query": {
+            "qryType": 3,
             "query": "query_result(max by (pod) (max_over_time(kube_pod_info{namespace=~\"$namespace\",node=\"$node_name\"}[$__range])))",
-            "refId": "StandardVariableQuery"
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bpod=\"([^\"]+)\"/"
         },
@@ -771,10 +774,11 @@
             "value": "$__all"
           },
           "options": [],
-          "definition": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+          "definition": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
           "query": {
-            "query": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range])\n or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
-            "refId": "StandardVariableQuery"
+            "qryType": 3,
+            "query": "query_result(max by (gpu) (max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"$pod_name\", exported_pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=~\"$namespace\"}[$__range]) or max_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod=\"\", pod=\"$pod_name\", pod!=\"\", exported_namespace=\"\", namespace=~\"$namespace\"}[$__range])))",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
           },
           "regex": "/\\bgpu=\"([^\"]+)\"/",
           "label": "GPU ID",

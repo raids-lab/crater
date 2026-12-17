@@ -11,16 +11,25 @@ function dashboard(name) {
   const panels = dashboard.panels.flatMap((p) => [p, ...(p.panels ?? [])])
   const expressions = panels.flatMap((p) => p.targets?.map((t) => t.expr) ?? [])
   assert.ok(expressions.length)
-  for (const v of Object.values(variables).filter((v) => v.type === 'query')) {
-    assert.equal(v.query.query, v.definition)
-    assert.equal(v.refresh, 2)
-    assert.match(v.definition, /^query_result\(/)
-    assert.ok(v.regex)
-  }
   return { variables, expressions }
 }
 
 for (const name of ['job-basic', 'job-nvidia', 'pod']) {
+  test(name + ' uses single-line Grafana 11 Query Result variables', () => {
+    const { variables } = dashboard(name)
+    const queries = Object.values(variables).filter((v) => v.type === 'query')
+    assert.equal(queries.length, name === 'job-nvidia' ? 5 : 4)
+    for (const v of queries) {
+      assert.equal(v.query.query, v.definition, v.name)
+      assert.match(v.definition, /^query_result\((.+)\)\s*$/, v.name)
+      assert.doesNotMatch(v.definition, /[\r\n]/, v.name)
+      assert.equal(v.query.qryType, 3, v.name)
+      assert.equal(v.query.refId, 'PrometheusVariableQueryEditor-VariableQuery', v.name)
+      assert.equal(v.refresh, 2)
+      assert.ok(v.regex)
+    }
+  })
+
   test(name + ' defaults legacy links to all nonempty namespaces and accepts an explicit namespace', () => {
     const { variables, expressions } = dashboard(name)
     const ns = variables.namespace
