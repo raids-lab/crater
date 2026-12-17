@@ -6,6 +6,7 @@ import { GaugeIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -26,6 +27,7 @@ import {
 
 import { LogCard } from '@/components/codeblock/log-dialog'
 import { TerminalCard } from '@/components/codeblock/terminal-dialog'
+import { TimeDistance } from '@/components/custom/time-distance'
 import GrafanaIframe from '@/components/layout/embed/grafana-iframe'
 
 import type { DeploymentDetail } from '@/services/api/deployment'
@@ -35,6 +37,7 @@ import { configGrafanaJobAtom } from '@/utils/store/config'
 
 import { Empty, Hint, Notice, Section } from './common'
 import { useDeployments } from './queries'
+import { podRows } from './rollout'
 
 function PodMonitor({ d, node, name }: { d: DeploymentDetail; node?: string; name: string }) {
   const { t } = useTranslation()
@@ -71,7 +74,24 @@ function PodMonitor({ d, node, name }: { d: DeploymentDetail; node?: string; nam
   )
 }
 
-function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
+const podColors = {
+  Terminating: 'bg-muted text-muted-foreground',
+  Pending: 'bg-blue-500/10 text-blue-700 dark:text-blue-400',
+  Ready: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  NotReady: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  Running: 'bg-muted text-muted-foreground',
+  Unknown: 'bg-muted text-muted-foreground',
+}
+
+function Pod({
+  d,
+  row: { name, info, status },
+  mixed,
+}: {
+  d: DeploymentDetail
+  row: ReturnType<typeof podRows>['rows'][number]
+  mixed: boolean
+}) {
   const { admin, key } = useDeployments()
   const { t } = useTranslation()
   const { namespace, uid } = d
@@ -84,13 +104,29 @@ function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
   })
   const [view, setView] = useState<{ container: ContainerInfo; terminal: boolean }>()
   const target = useMemo(() => ({ namespace, name }), [namespace, name])
-  const phase = d.podPhases?.[name] || 'Pending'
   return (
     <TableRow>
-      <TableCell className="max-w-72 font-mono text-xs break-all whitespace-normal">
-        {name}
+      <TableCell className="max-w-72 whitespace-normal">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs break-all">{name}</span>
+          {mixed && info?.isCurrent !== undefined && (
+            <Badge
+              variant={info.isCurrent ? 'secondary' : 'outline'}
+              className="px-1.5 font-normal"
+            >
+              {t(info.isCurrent ? 'deployments.newVersion' : 'deployments.oldVersion')}
+            </Badge>
+          )}
+        </div>
       </TableCell>
-      <TableCell>{t('deployments.phase.' + phase)}</TableCell>
+      <TableCell>
+        <Badge variant="outline" className={podColors[status]}>
+          {t('deployments.phase.' + status)}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-muted-foreground">
+        {info?.createdAt ? <TimeDistance date={info.createdAt} /> : t('deployments.none')}
+      </TableCell>
       <TableCell>{containers.data?.find((c) => c.node)?.node || t('deployments.none')}</TableCell>
       <TableCell>
         {containers.data?.length ? (
@@ -168,19 +204,20 @@ function Pod({ d, name }: { d: DeploymentDetail; name: string }) {
 }
 export function Pods({ d }: { d: DeploymentDetail }) {
   const { t } = useTranslation()
-  if (!d.pods.length) return <Empty />
+  const { rows, mixed } = podRows(d)
+  if (!rows.length) return <Empty />
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          {['pod', 'status', 'node', 'containers'].map((k) => (
+          {['pod', 'status', 'createdAt', 'node', 'containers'].map((k) => (
             <TableHead key={k}>{t('deployments.' + k)}</TableHead>
           ))}
         </TableRow>
       </TableHeader>
       <TableBody>
-        {d.pods.map((name) => (
-          <Pod d={d} name={name} key={name} />
+        {rows.map((row) => (
+          <Pod d={d} row={row} mixed={mixed} key={row.name} />
         ))}
       </TableBody>
     </Table>

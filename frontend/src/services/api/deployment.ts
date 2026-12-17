@@ -81,6 +81,7 @@ export interface Deployment extends Version {
   queue: string
   paused: boolean
   rolling: boolean
+  actualReplicas: number
   readyReplicas: number
   updatedReplicas: number
   reconcileHealth: 'Ready' | 'Degraded'
@@ -89,11 +90,18 @@ export interface Deployment extends Version {
   pods: string[]
   image: string
 }
+export interface PodInfo {
+  createdAt: string
+  ready: boolean
+  deleting: boolean
+  isCurrent?: boolean
+}
 export interface DeploymentDetail extends Deployment {
   template?: DeploymentTemplate
   currentRevision?: number
   revisions?: Revision[]
   podPhases?: Record<string, string>
+  podInfo?: Record<string, PodInfo>
   events?: { type: string; reason: string; time: string; count: number }[]
   eventsUnavailable?: boolean
 }

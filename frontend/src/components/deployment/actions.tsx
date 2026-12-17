@@ -170,10 +170,12 @@ export function ActionBar({
   d,
   actions,
   menu = false,
+  canCreate = false,
 }: {
   d: Deployment
   actions: Actions
   menu?: boolean
+  canCreate?: boolean
 }) {
   const { t } = useTranslation()
   const { open, pending, admin } = actions
@@ -204,6 +206,13 @@ export function ActionBar({
           {!admin && (
             <>
               {!adopting && <DropdownMenuItem asChild>{edit}</DropdownMenuItem>}
+              {canCreate && (
+                <DropdownMenuItem asChild>
+                  <Link to="/portal/deployments/new" search={{ clone: d.name }}>
+                    {t('deployments.clone')}
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => open(d, 'scale')}>
                 {t('deployments.scale')}
               </DropdownMenuItem>

@@ -377,7 +377,7 @@ func pendingTemplate(d *apps.Deployment, st *state) bool {
 		if ptr.Deref(rs.Spec.Replicas, 1) == 0 && rs.Status.Replicas == 0 {
 			continue
 		}
-		current := cleanTemplate(rs)
+		current := cleanTemplate(&rs.Spec.Template)
 		if equality.Semantic.DeepEqual(current, &d.Spec.Template) {
 			return false
 		}
@@ -538,8 +538,8 @@ func revisions(st *state) []Revision {
 	return result
 }
 
-func cleanTemplate(rs *apps.ReplicaSet) *v1.PodTemplateSpec {
-	t := rs.Spec.Template.DeepCopy()
+func cleanTemplate(template *v1.PodTemplateSpec) *v1.PodTemplateSpec {
+	t := template.DeepCopy()
 	delete(t.Labels, apps.DefaultDeploymentUniqueLabelKey)
 	for k := range t.Annotations {
 		if strings.HasPrefix(k, "deployment.kubernetes.io/") {
@@ -555,7 +555,7 @@ func restore(d *apps.Deployment, st *state, revision int64) error {
 		if err != nil || n != revision || revision <= 0 || !metav1.IsControlledBy(rs, d) {
 			continue
 		}
-		target := cleanTemplate(rs)
+		target := cleanTemplate(&rs.Spec.Template)
 		if target.Labels[workload.Instance] != d.Labels[workload.Instance] {
 			return conflict("Revision belongs to another service instance")
 		}

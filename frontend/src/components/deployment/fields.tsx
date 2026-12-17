@@ -320,6 +320,7 @@ export function BasicFields({ editing }: { editing: boolean }) {
                   filters={filters}
                   renderLabel={(item) => <ImageItem item={item} />}
                   formTitle={t('imageFormField.comboboxFormTitle')}
+                  popoverClassName="w-[min(36rem,calc(100vw-2rem))]"
                 />
               </FormItem>
             )}
@@ -469,7 +470,7 @@ export function RuleFields({
     </div>
   )
 }
-export function NetworkFields({ range }: { range: NodePortRange }) {
+export function NetworkFields({ range, editing }: { range: NodePortRange; editing: boolean }) {
   const { t } = useTranslation()
   const { watch, control, setValue } = useFormContext<FormValues>()
   const { fields, append, remove } = useFieldArray({ control, name: 'ports' })
@@ -482,7 +483,7 @@ export function NetworkFields({ range }: { range: NodePortRange }) {
           className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-b pb-4"
           key={row.id}
         >
-          <RuleFields index={i} locked={existing.has(row.id)} range={range} />
+          <RuleFields index={i} locked={editing && existing.has(row.id)} range={range} />
           <Remove onClick={() => remove(i)} />
         </div>
       ))}

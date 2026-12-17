@@ -28,6 +28,7 @@ export function DeploymentList() {
   const { admin, scope, listOptions, invalidate } = useDeployments()
   const list = useQuery({ ...listOptions, enabled: !!scope, refetchInterval: 15000 })
   const caps = useCapabilities()
+  const canCreate = !!caps.data?.canCreate && !caps.isError
   const actions = useActions()
   const [search, setSearch] = useState('')
   const rows = list.data?.filter((d) =>
@@ -52,7 +53,7 @@ export function DeploymentList() {
           {!admin && (
             <Button
               size="sm"
-              disabled={!caps.data?.canCreate || caps.isError}
+              disabled={!canCreate}
               onClick={() => navigate({ to: '/portal/deployments/new' })}
             >
               <Plus />
@@ -124,7 +125,7 @@ export function DeploymentList() {
                   </>
                 )}
                 <TableCell>
-                  <ActionBar menu d={d} actions={actions} />
+                  <ActionBar menu d={d} actions={actions} canCreate={canCreate} />
                 </TableCell>
               </TableRow>
             ))}

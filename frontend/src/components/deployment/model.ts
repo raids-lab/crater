@@ -80,6 +80,11 @@ export function address(e: Endpoint) {
 }
 
 const label = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
+export function isDeploymentName(name: unknown): name is string {
+  return (
+    typeof name === 'string' && name.length <= 63 && name !== 'capabilities' && label.test(name)
+  )
+}
 const quantity = /^\+?(\d+\.?\d*|\.\d+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?\d+)?$/
 const validQuantity = (s: string) => quantity.test(s) && parseFloat(s) > 0
 function bytes(value: string) {
@@ -258,10 +263,7 @@ export function deploymentSchema(t: Translate, caps?: PortCapabilities) {
     .optional()
   return z
     .object({
-      name: text
-        .max(63, invalid)
-        .regex(label, t('deployments.nameHint'))
-        .refine((v) => v !== 'capabilities', t('deployments.nameHint')),
+      name: text.refine(isDeploymentName, t('deployments.nameHint')),
       image: z.object({ imageLink: text.trim().min(1, invalid), archs: z.array(text) }),
       replicas: number(0),
       haMode: z.enum(['preferred', 'required']),
@@ -467,6 +469,16 @@ export function initialValues(d?: DeploymentDetail, discovery = noDiscovery): Fo
     ...Object.fromEntries(probes.map((k) => [k, tpl?.[k] && probeDefaults(tpl[k])])),
   }
 }
+export function cloneValues(source: DeploymentDetail, discovery = noDiscovery): FormValues {
+  const values = structuredClone(initialValues(source, discovery))
+  values.name = ''
+  for (const port of values.ports) {
+    port.host = ''
+    delete port.nodePort
+  }
+  return values
+}
+
 const record = (items: FormValues['extra']) =>
   Object.fromEntries(items.map(({ name, value }) => [name, value]))
 function configuration(v: FormValues): DeploymentConfig {

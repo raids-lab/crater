@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { Deployment, DeploymentCapabilities } from '@/services/api/deployment'
 
 import { isAdopting, statusOf } from './model'
+import { replicaProgress } from './rollout'
 
 export function Hint({ text, children }: { text?: string; children?: ReactNode }) {
   if (!text) return children
@@ -112,16 +113,13 @@ export function Health({ d }: { d: Deployment }) {
     </Hint>
   )
 }
-export function Progress({ d, detail = false }: { d: Deployment; detail?: boolean }) {
+export function Progress({ d }: { d: Deployment }) {
   const { t } = useTranslation()
+  const { primary, secondary } = replicaProgress(d, t)
   return (
     <div className="space-y-1 tabular-nums">
-      <div>{t('deployments.readyCount', { ready: d.readyReplicas, total: d.replicas })}</div>
-      {(detail || d.rolling) && (
-        <div className="text-muted-foreground text-xs">
-          {t('deployments.updatedCount', { updated: d.updatedReplicas, total: d.replicas })}
-        </div>
-      )}
+      <div>{primary}</div>
+      {secondary && <div className="text-muted-foreground text-xs">{secondary}</div>}
     </div>
   )
 }

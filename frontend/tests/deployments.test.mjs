@@ -1,5 +1,6 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 // SPDX-License-Identifier: Apache-2.0
+import { createInstance } from 'i18next'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
@@ -8,6 +9,7 @@ import ts from 'typescript'
 
 import {
   address,
+  cloneValues,
   conflictingRules,
   createPayload,
   deploymentError,
@@ -17,6 +19,7 @@ import {
   imageArchitectures,
   initialValues,
   isAdopting,
+  isDeploymentName,
   networkPayload,
   nodePortRange,
   portsSchema,
@@ -25,6 +28,13 @@ import {
   statusOf,
   updatePayload,
 } from '../src/components/deployment/model.ts'
+import {
+  detailRefetchInterval,
+  podRows,
+  podStatus,
+  replicaProgress,
+  rolloutNotice,
+} from '../src/components/deployment/rollout.ts'
 
 const schema = deploymentSchema((key) => key)
 const values = () => ({
@@ -386,6 +396,114 @@ test('status reflects rollout, readiness, pause, dependencies and zero replicas'
   }
 })
 
+const deploymentTranslations = (locale) =>
+  JSON.parse(
+    readFileSync(
+      new URL('../src/i18n/locales/' + locale + '/translation.json', import.meta.url),
+      'utf8'
+    )
+  )
+
+test('replica progress compares readiness with actual replicas and shows a differing target once', async () => {
+  const t = await createInstance().init({
+    lng: 'zhCN',
+    resources: { zhCN: { translation: deploymentTranslations('zhCN') } },
+  })
+  for (const [replicas, actualReplicas, readyReplicas, primary, secondary] of [
+    [1, 1, 1, '就绪 1 / 1'],
+    [1, 1, 0, '就绪 0 / 1'],
+    [1, 2, 1, '就绪 1 / 2', '期望 1'],
+    [1, 2, 2, '就绪 2 / 2', '期望 1'],
+    [3, 1, 1, '就绪 1 / 1', '期望 3'],
+    [3, 0, 0, '当前 0 · 期望 3'],
+    [0, 1, 0, '就绪 0 / 1', '期望 0'],
+    [0, 0, 0, '0 / 0'],
+  ]) {
+    const result = replicaProgress({ ...sample, replicas, actualReplicas, readyReplicas }, t)
+    assert.equal(result.primary, primary)
+    assert.equal(result.secondary, secondary)
+  }
+})
+
+test('deletion overrides every phase and only ready running Pods are labeled ready', () => {
+  for (const phase of ['Pending', 'Running', 'Unknown', 'Succeeded', 'Failed', undefined]) {
+    assert.equal(podStatus(phase, { deleting: true, ready: true }), 'Terminating')
+  }
+  assert.equal(podStatus('Pending', { ready: true }), 'Pending')
+  assert.equal(podStatus('Running', { ready: true }), 'Ready')
+  assert.equal(podStatus('Running', { ready: false }), 'NotReady')
+  assert.equal(podStatus('Running'), 'Running')
+  assert.equal(podStatus('Unknown', { ready: true }), 'Unknown')
+})
+
+test('Pod rows keep unhealthy instances, hide finished history and sort newest first within each group', () => {
+  const podPhases = {
+    exiting: 'Running',
+    crashLoop: 'Running',
+    finished: 'Succeeded',
+    failed: 'Failed',
+    pulling: 'Pending',
+    unknown: 'Unknown',
+    cleanup: 'Failed',
+  }
+  const d = {
+    pods: Object.keys(podPhases),
+    podPhases,
+    podInfo: {
+      exiting: { createdAt: '2026-03-05T00:00:00Z', isCurrent: false, deleting: true },
+      crashLoop: { createdAt: '2026-03-01T00:00:00Z', isCurrent: true, ready: false },
+      pulling: { createdAt: '2026-03-03T00:00:00Z', isCurrent: true },
+      unknown: { createdAt: '2026-03-02T00:00:00Z' },
+      cleanup: { createdAt: '2026-03-06T00:00:00Z', deleting: true },
+    },
+  }
+  const { rows, mixed } = podRows(d)
+  assert.deepEqual(
+    rows.map(({ name, status }) => [name, status]),
+    [
+      ['pulling', 'Pending'],
+      ['unknown', 'Unknown'],
+      ['crashLoop', 'NotReady'],
+      ['cleanup', 'Terminating'],
+      ['exiting', 'Terminating'],
+    ]
+  )
+  assert.ok(mixed)
+  assert.ok(!podRows({ ...d, pods: ['pulling', 'unknown'] }).mixed)
+  assert.ok(!podRows({ ...d, pods: ['crashLoop'] }).mixed)
+  assert.deepEqual(podRows({ ...d, pods: ['failed', 'finished'] }).rows, [])
+  assert.deepEqual(d.pods, Object.keys(podPhases))
+})
+
+test('rollout notices use confirmed versions and live readiness, then disappear on completion', () => {
+  const t = (key, options) => [key, options]
+  const current = { isCurrent: true, ready: false }
+  const previous = { isCurrent: false, ready: true }
+  const exiting = { ...previous, deleting: true }
+  const notice = (podInfo, patch) =>
+    rolloutNotice({ ...sample, rolling: true, pods: Object.keys(podInfo), podInfo, ...patch }, t)
+  const waiting = { current, previous, another: previous, exiting }
+  assert.deepEqual(notice(waiting), ['deployments.rolloutWaiting', { count: 2 }])
+  assert.deepEqual(notice({ current: { ...current, ready: true }, exiting }), [
+    'deployments.rolloutTerminating',
+    undefined,
+  ])
+  const fallback = ['deployments.rolloutUpdating', undefined]
+  assert.deepEqual(notice(waiting, { strategy: { type: 'Recreate' } }), fallback)
+  assert.deepEqual(notice(waiting, { podInfo: undefined }), fallback)
+  assert.deepEqual(notice({ ...waiting, unknown: { ready: true } }), fallback)
+  assert.deepEqual(notice({ current, exiting }), fallback)
+  assert.deepEqual(notice({ previous }), fallback)
+  assert.deepEqual(notice({}), fallback)
+  assert.equal(notice(waiting, { rolling: false }), undefined)
+})
+
+test('detail queries poll every three seconds only during rollout', () => {
+  assert.equal(detailRefetchInterval({ state: {} }), 10000)
+  assert.equal(detailRefetchInterval({ state: { data: { rolling: true } } }), 3000)
+  assert.equal(detailRefetchInterval({ state: { data: { rolling: false } } }), 10000)
+})
+
 test('endpoint addresses distinguish TLS ingress, cluster DNS and allocated NodePorts', () => {
   assert.equal(address({ exposure: 'Ingress', host: 'test.example' }), 'https://test.example')
   assert.equal(address({ exposure: 'NodePort', host: 'node.example' }), undefined)
@@ -394,14 +512,7 @@ test('endpoint addresses distinguish TLS ingress, cluster DNS and allocated Node
 })
 
 test('deployment translations align in four languages, including interpolation and dynamic labels', () => {
-  const dictionaries = ['zhCN', 'enUS', 'ja', 'ko'].map((locale) =>
-    JSON.parse(
-      readFileSync(
-        new URL('../src/i18n/locales/' + locale + '/translation.json', import.meta.url),
-        'utf8'
-      )
-    )
-  )
+  const dictionaries = ['zhCN', 'enUS', 'ja', 'ko'].map(deploymentTranslations)
   const keys = (d) =>
     Object.keys(d)
       .filter(
@@ -450,6 +561,12 @@ test('deployment translations align in four languages, including interpolation a
     'add.args',
     'add.command',
     'phase.Running',
+    'phase.Ready',
+    'phase.NotReady',
+    'phase.Terminating',
+    'createdAt',
+    'clone',
+    'cloneHint',
     'phase.Pending',
     'phase.Failed',
     'phase.Succeeded',
@@ -701,4 +818,75 @@ test('network and monitor labels exist in every locale and JSX cannot hide untra
     }
     visit(ast)
   }
+})
+
+test('cloning preserves configuration and clears the service name and port reservations', () => {
+  const d = gpuDeployment()
+  Object.assign(d.template, {
+    commandMode: 'custom',
+    command: ['/bin/sh', '-c'],
+    args: ['echo ready'],
+    useCraterStartScript: true,
+    env: [{ name: 'MODE', value: 'demo' }],
+    volumeMounts: [
+      { type: 1, subPath: 'user/input', mountPath: '/input' },
+      { type: 2, datasetID: 42, mountPath: '/dataset' },
+    ],
+    shmSize: '512Mi',
+    nodeSelector: { region: 'east' },
+    haMode: 'required',
+    startupProbe: probeDefaults({ path: '/startup', failureThreshold: 15 }),
+    readinessProbe: probeDefaults({ path: '/ready', successThreshold: 2 }),
+    livenessProbe: probeDefaults({ path: '/live', timeoutSeconds: 3 }),
+    terminationGracePeriodSeconds: 0,
+  })
+  d.strategy = { type: 'RollingUpdate', maxSurge: '0', maxUnavailable: '25%' }
+  d.network = {
+    pdb: true,
+    ports: [
+      { ...ingress, host: 'web.example.org' },
+      { ...ingress, name: 'api', port: 8081, host: 'api.example.org' },
+      { ...nodePort, nodePort: 30080 },
+      { ...nodePort, name: 'metrics', port: 9090, nodePort: 30900 },
+      { name: 'local', port: 8000, exposure: 'ClusterIP' },
+    ],
+  }
+  const original = structuredClone(d)
+  const form = cloneValues(d, discovery)
+  assert.equal(form.name, '')
+  assert.equal(schema.safeParse(form).success, false)
+  assert.ok(!('resourceVersion' in form))
+  assert.ok(form.ports.every((p) => p.host === '' && p.nodePort === undefined))
+  assert.equal(form.gpuModel, gpu)
+  form.name = 'new-web'
+  const payload = createPayload(schema.parse(form))
+  assert.deepEqual(payload, {
+    name: 'new-web',
+    replicas: d.replicas,
+    template: d.template,
+    strategy: d.strategy,
+    network: {
+      pdb: true,
+      ports: d.network.ports.map(({ name, port, exposure }) => ({ name, port, exposure })),
+    },
+  })
+  form.env[0].value = 'changed'
+  assert.deepEqual(d, original)
+})
+
+test('a stopped service named new can be cloned without inheriting its identity', () => {
+  assert.ok(isDeploymentName('new'))
+  for (const invalid of ['capabilities', '..', '', 'a'.repeat(64), ['demo'], null])
+    assert.ok(!isDeploymentName(invalid))
+  const form = cloneValues({
+    ...sample,
+    name: 'new',
+    replicas: 0,
+    strategy: { type: 'Recreate' },
+    network: { pdb: false, ports: null },
+  })
+  assert.equal(form.name, '')
+  assert.equal(form.replicas, 0)
+  assert.deepEqual(form.ports, [])
+  assert.deepEqual(form.strategy, { type: 'Recreate' })
 })
