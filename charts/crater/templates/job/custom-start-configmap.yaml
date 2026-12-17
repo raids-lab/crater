@@ -28,7 +28,8 @@ data:
         groupadd --force --gid "${NB_GID}" --non-unique "${NB_GROUP:-${NB_USER}}"
     fi
     if ! id "${NB_USER}" &>/dev/null; then
-        useradd --no-log-init \
+        # Allow public-key SSH without matching crypt() failure markers.
+        useradd --no-log-init --password '*NP*' \
                 --home "/home/${NB_USER}" \
                 --shell "${DEFAULT_SHELL}" \
                 --uid "${NB_UID}" \
