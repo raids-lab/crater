@@ -49,30 +49,33 @@ func (r *DeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if d.Labels[workload.ManagedBy] != workload.Managed || d.Labels[workload.Instance] == "" || d.DeletionTimestamp != nil {
 		return ctrl.Result{}, nil
 	}
-	uid := d.UID
 	err := workloadlock.With(ctx, workload.ID(d.Labels[workload.Account]), workload.ID(d.Labels[workload.User]), func() error {
-		current := &apps.Deployment{}
-		if err := r.Store.Reader.Get(ctx, req.NamespacedName, current); err != nil {
-			return client.IgnoreNotFound(err)
-		}
-		if current.UID != uid || current.DeletionTimestamp != nil || current.Labels[workload.ManagedBy] != workload.Managed ||
-			workload.DeploymentKey(current) != workload.DeploymentKey(d) {
-			return nil
-		}
-		if adopting, err := deployment.Adopting(current); err != nil || adopting {
-			return err
-		}
-		if _, err := deployment.SyncChildren(ctx, r.Store, current, true); err != nil {
-			return err
-		}
-		if err := deployment.SweepHostClaims(ctx, r.Store, current.Name, time.Now()); err != nil {
-			return err
-		}
-		return deployment.SyncUses(ctx, r.Store.Reader, current)
+		return r.reconcileLocked(ctx, req, d)
 	})
 	if err != nil {
 		r.Recorder.Eventf(d, v1.EventTypeWarning, "ReconciliationFailed", "Could not reconcile service resources: %v", err)
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: time.Minute}, nil
+}
+
+func (r *DeploymentReconciler) reconcileLocked(ctx context.Context, req ctrl.Request, d *apps.Deployment) error {
+	current := &apps.Deployment{}
+	if err := r.Store.Reader.Get(ctx, req.NamespacedName, current); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if current.UID != d.UID || current.DeletionTimestamp != nil || current.Labels[workload.ManagedBy] != workload.Managed ||
+		workload.DeploymentKey(current) != workload.DeploymentKey(d) {
+		return nil
+	}
+	if adopting, err := deployment.Adopting(current); err != nil || adopting {
+		return err
+	}
+	if _, err := deployment.SyncChildren(ctx, r.Store, current, true); err != nil {
+		return err
+	}
+	if err := deployment.SweepHostClaims(ctx, r.Store, current.Name, time.Now()); err != nil {
+		return err
+	}
+	return deployment.SyncUses(ctx, r.Store.Reader, current)
 }

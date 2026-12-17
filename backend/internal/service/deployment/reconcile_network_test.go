@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	apps "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	net "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,7 +31,7 @@ func (w ingressDuringCAS) Create(ctx context.Context, obj client.Object, opts ..
 		if err := w.Writer.Create(ctx, other); err != nil {
 			return err
 		}
-		route := &net.Ingress{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "another-namespace"},
+		route := &net.Ingress{ObjectMeta: metav1.ObjectMeta{Name: otherID, Namespace: "another-namespace"},
 			Spec: net.IngressSpec{Rules: []net.IngressRule{{Host: "demo.example.test"}}}}
 		if err := w.Writer.Create(ctx, route); err != nil {
 			return err
@@ -59,58 +60,32 @@ func TestReconcileRescansOnClaimRace(t *testing.T) {
 	}
 }
 
+const conflictHost = "demo.example.test"
+
 func TestReconcileHostConflicts(t *testing.T) {
 	testDomain(t)
-	const host = "demo.example.test"
 	ctx := t.Context()
 	for _, scenario := range []string{"missing", "drift", "other port", "other UID", "pending", "replaced binding"} {
 		t.Run(scenario, func(t *testing.T) {
 			d := fixture(t, 1)
-			if err := setOptions(d, &Input{Network: ingressNetwork(host)}); err != nil {
+			if err := setOptions(d, &Input{Network: ingressNetwork(conflictHost)}); err != nil {
 				t.Fatal(err)
 			}
 			if scenario == "replaced binding" {
 				d.Annotations[bindingsKey] = `{"ports":{"web":{"ingressName":"legacy","ingressUID":"original"}}}`
 			}
-			plan, err := desired(d)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var route *net.Ingress
-			objects := []client.Object{d}
-			for _, obj := range plan.objects {
-				if ing, ok := obj.(*net.Ingress); ok {
-					route = ing
-				} else {
-					objects = append(objects, obj)
-				}
-			}
-			switch scenario {
-			case "missing", "drift":
-				other := &net.Ingress{ObjectMeta: metav1.ObjectMeta{Name: route.Name, Namespace: "another-namespace", UID: "other"},
-					Spec: net.IngressSpec{Rules: []net.IngressRule{{Host: host}}}}
-				if scenario == "drift" {
-					other.Spec.Rules[0].Host = "*.example.test"
-					route.Spec.Rules[0].Host = "old.example.test"
-					objects = append(objects, route)
-				}
-				objects = append(objects, other)
-			case "replaced binding":
-				route.UID = "replacement"
-				objects = append(objects, route)
-			}
-			m := newManager(t, objects...)
+			m := hostConflictManager(t, d, scenario)
 			claim := hostclaim.Claim{DeploymentKey: workload.DeploymentKey(d), PortName: "web", OwnerUID: string(d.UID)}
 			switch scenario {
 			case "other port":
-				claim.PortName = "other"
+				claim.PortName = otherID
 			case "other UID":
-				claim.OwnerUID = "other"
+				claim.OwnerUID = otherID
 			case "pending":
 				claim.RequestID = "unconfirmed"
 			}
 			if err := ledger(m.Store).Change(ctx, func(entries map[string]hostclaim.Claim) error {
-				entries[host] = claim
+				entries[conflictHost] = claim
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -126,11 +101,43 @@ func TestReconcileHostConflicts(t *testing.T) {
 			if err != nil || v.ReconcileHealth != Degraded || v.Reason != problem.Error() {
 				t.Fatal("missing conflict in view", v, err)
 			}
-			if w.creates+w.updates+w.deletes != 0 || claimsFor(t, m)[host] != claim {
+			if w.creates+w.updates+w.deletes != 0 || claimsFor(t, m)[conflictHost] != claim {
 				t.Fatal("conflict changed a route or claim", w)
 			}
 		})
 	}
+}
+
+func hostConflictManager(t *testing.T, d *apps.Deployment, scenario string) *Manager {
+	t.Helper()
+	plan, err := desired(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route *net.Ingress
+	objects := []client.Object{d}
+	for _, obj := range plan.objects {
+		if ing, ok := obj.(*net.Ingress); ok {
+			route = ing
+		} else {
+			objects = append(objects, obj)
+		}
+	}
+	switch scenario {
+	case "missing", "drift":
+		other := &net.Ingress{ObjectMeta: metav1.ObjectMeta{Name: route.Name, Namespace: "another-namespace", UID: otherID},
+			Spec: net.IngressSpec{Rules: []net.IngressRule{{Host: conflictHost}}}}
+		if scenario == "drift" {
+			other.Spec.Rules[0].Host = "*.example.test"
+			route.Spec.Rules[0].Host = "old.example.test"
+			objects = append(objects, route)
+		}
+		objects = append(objects, other)
+	case "replaced binding":
+		route.UID = replacementUID
+		objects = append(objects, route)
+	}
+	return newManager(t, objects...)
 }
 
 func TestReconcileRestoresHostClaim(t *testing.T) {
@@ -173,7 +180,7 @@ func TestStoredNetworksRemainRepairable(t *testing.T) {
 			testDomain(t)
 			ctx := t.Context()
 			d, other := fixture(t, 1), fixture(t, 1)
-			other.Name, other.UID = "healthy", "other"
+			other.Name, other.UID = "healthy", otherID
 			n := ingressNetwork("demo")
 			if scenario == "narrower range" {
 				n = nodeNetwork(31000)
@@ -192,20 +199,7 @@ func TestStoredNetworksRemainRepairable(t *testing.T) {
 				d.Annotations[bindingsKey] = `{"ports":{"web":{"serviceName":"old","serviceUID":"original"}}}`
 			}
 			m := newManager(t, d, other)
-			views, err := m.Views(ctx, tenant, false)
-			if err != nil || len(views) != 2 || views[0].ReconcileHealth != Degraded ||
-				views[0].Reason == "" || views[1].ReconcileHealth != Ready {
-				t.Fatal("bad network affected the list", views, err)
-			}
-			if scenario != "malformed JSON" {
-				stored, err := readNetwork(d)
-				if err != nil || len(stored.Ports) != 1 || stored.Ports[0] != n.Ports[0] ||
-					views[0].Network.Ports[0] != n.Ports[0] {
-					t.Fatal("stored network is not readable", err)
-				}
-				_, err = updateNetwork(t, m, n)
-				assertCode(t, err, bizerr.BadRequest.ParameterError)
-			}
+			checkStoredNetworkViews(t, m, d, n, scenario)
 			repaired, err := updateNetwork(t, m, &Network{Ports: []Port{}})
 			if err != nil {
 				t.Fatal("could not clear obsolete network", err)
@@ -215,6 +209,25 @@ func TestStoredNetworksRemainRepairable(t *testing.T) {
 				t.Fatal("repair did not converge", v, err)
 			}
 		})
+	}
+}
+
+func checkStoredNetworkViews(t *testing.T, m *Manager, d *apps.Deployment, n *Network, scenario string) {
+	t.Helper()
+	ctx := t.Context()
+	views, err := m.Views(ctx, tenant, false)
+	if err != nil || len(views) != 2 || views[0].ReconcileHealth != Degraded ||
+		views[0].Reason == "" || views[1].ReconcileHealth != Ready {
+		t.Fatal("bad network affected the list", views, err)
+	}
+	if scenario != "malformed JSON" {
+		stored, err := readNetwork(d)
+		if err != nil || len(stored.Ports) != 1 || stored.Ports[0] != n.Ports[0] ||
+			views[0].Network.Ports[0] != n.Ports[0] {
+			t.Fatal("stored network is not readable", err)
+		}
+		_, err = updateNetwork(t, m, n)
+		assertCode(t, err, bizerr.BadRequest.ParameterError)
 	}
 }
 
@@ -259,10 +272,16 @@ func testRepairMalformedMixedNetwork(t *testing.T, raw string) {
 		t.Fatal(err)
 	}
 	// The adopted name can be reused immediately after deletion.
-	external := &v1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: d.Namespace, Name: "legacy", UID: "replacement", Labels: d.Labels}}
+	external := &v1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: d.Namespace, Name: "legacy", UID: replacementUID, Labels: d.Labels}}
 	if err := m.Writer.Create(ctx, external); err != nil {
 		t.Fatal(err)
 	}
+	checkMixedNetworkRepair(t, m, d, external)
+}
+
+func checkMixedNetworkRepair(t *testing.T, m *Manager, d *apps.Deployment, external *v1.Service) {
+	t.Helper()
+	ctx := t.Context()
 	for range 3 {
 		live, err := m.Get(ctx, tenant, d.Name, false)
 		if err != nil {
@@ -296,7 +315,7 @@ func TestRepairRejectsUnverifiedIngress(t *testing.T) {
 				t.Fatal(err)
 			}
 			route := plan.objects[childName("ci", d.Name, digest(d, "web"))].(*net.Ingress)
-			route.UID = "replacement"
+			route.UID = replacementUID
 			d.Annotations[networkKey] = "{"
 			b := networkBindings{Ports: map[string]Binding{}}
 			if scenario == "reused managed name" {

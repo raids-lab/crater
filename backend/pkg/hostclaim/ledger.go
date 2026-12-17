@@ -108,6 +108,11 @@ func conflict() error {
 	return bizerr.Conflict.IngressHostConflict.New("This Ingress host is already in use")
 }
 
+func (prev Claim) conflictsWith(next Claim) bool {
+	return prev.DeploymentKey != next.DeploymentKey || prev.PortName != next.PortName ||
+		prev.OwnerUID != "" && prev.OwnerUID != next.OwnerUID || prev.RequestID != ""
+}
+
 // check runs inside Change so every CAS retry also repeats the cluster scan.
 func (s Store) check(ctx context.Context, entries, wanted map[string]Claim, own func(string, *net.Ingress) bool) error {
 	for host, next := range wanted {
@@ -115,8 +120,7 @@ func (s Store) check(ctx context.Context, entries, wanted map[string]Claim, own 
 			return bizerr.BadRequest.ParameterError.New("Invalid Ingress host or port name")
 		}
 		prev, exists := entries[host]
-		if exists && (prev.DeploymentKey != next.DeploymentKey || prev.PortName != next.PortName ||
-			prev.OwnerUID != "" && prev.OwnerUID != next.OwnerUID || prev.RequestID != "") {
+		if exists && prev.conflictsWith(next) {
 			return conflict()
 		}
 	}
@@ -135,7 +139,7 @@ func (s Store) check(ctx context.Context, entries, wanted map[string]Claim, own 
 	return nil
 }
 
-var ErrMissing = errors.New("Ingress host claim is missing or incomplete")
+var ErrMissing = errors.New("ingress host claim is missing or incomplete")
 
 // Ensure repairs claims for an already persisted parent without opening a
 // submission ticket. Read-only callers verify the same invariants.

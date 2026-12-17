@@ -19,7 +19,7 @@ func TestIncompleteNetworkBindings(t *testing.T) {
 	for _, field := range []string{"serviceName", "serviceUID", "ingressName", "ingressUID"} {
 		t.Run(field, func(t *testing.T) {
 			d := fixture(t, 1)
-			d.Annotations[networkKey] = `{"ports":[{"name":"web","port":80,"exposure":"Ingress"}]}`
+			d.Annotations[networkKey] = webIngressJSON
 			d.Annotations[bindingsKey] = `{"ports":{"web":{"` + field + `":"only"}}}`
 			m := newManager(t, d)
 			w := &childWrites{Writer: m.Writer}
@@ -59,52 +59,66 @@ func (w *replaceBeforeDelete) Delete(ctx context.Context, obj client.Object, opt
 	if err := w.Writer.Delete(ctx, obj); err != nil {
 		return err
 	}
-	copy := obj.DeepCopyObject().(client.Object)
-	copy.SetUID("replacement")
-	copy.SetResourceVersion("")
-	if err := w.Writer.Create(ctx, copy); err != nil {
+	dup := obj.DeepCopyObject().(client.Object)
+	dup.SetUID(replacementUID)
+	dup.SetResourceVersion("")
+	if err := w.Create(ctx, dup); err != nil {
 		return err
 	}
-	return apierrors.NewConflict(schema.GroupResource{Resource: "ingresses"}, obj.GetName(), errors.New("UID changed"))
+	return apierrors.NewConflict(schema.GroupResource{Resource: "ingresses"}, obj.GetName(), plainErr("UID changed"))
 }
 
 func TestRetirementSurvivesNameReuse(t *testing.T) {
 	testDomain(t)
 	ctx := t.Context()
 	d := fixture(t, 1)
-	d.Annotations[networkKey] = `{"ports":[{"name":"web","port":80,"exposure":"Ingress"}]}`
+	d.Annotations[networkKey] = webIngressJSON
 	d.Annotations[bindingsKey] = `{"ports":{"web":{"serviceName":"legacy","serviceUID":"original-service","ingressName":"legacy","ingressUID":"original-route"}}}`
-	plan, err := desired(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var svc *v1.Service
-	var route *net.Ingress
-	for _, obj := range plan.objects {
-		switch o := obj.(type) {
-		case *v1.Service:
-			svc = o
-		case *net.Ingress:
-			route = o
-		}
-	}
+	svc, route := boundNetworkChildren(t, d)
 	old := d.DeepCopy()
 	if err := setOptions(d, &Input{Network: &Network{Ports: []Port{}}}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := bindings(d)
-	if err != nil || len(b.Retired) != 2 || b.Retired[0] != (retiredChild{"Service", "legacy", "original-service"}) ||
-		b.Retired[1] != (retiredChild{"Ingress", "legacy", "original-route"}) {
+	if err != nil || len(b.Retired) != 2 || b.Retired[0] != (retiredChild{serviceKind, "legacy", "original-service"}) ||
+		b.Retired[1] != (retiredChild{ingressMode, "legacy", "original-route"}) {
 		t.Fatal("identity pins not saved with parent", b, err)
 	}
 	// The Service is replaced before the first GET, the Ingress during DELETE.
-	svc.UID = "replacement"
+	svc.UID = replacementUID
 	m := newManager(t, d, svc, route)
 	if err := checkRetired(ctx, m.Reader, old, d, children{}); err != nil {
 		t.Fatal("unbinding a replaced child should be safe", err)
 	}
 	w := &replaceBeforeDelete{Writer: m.Writer, t: t}
 	m.Writer = w
+	live := checkReplacementProtection(t, m, d, b, w)
+	detachReplacements(t, m, svc, route)
+	if _, err := SyncChildren(ctx, m.Store, live, true); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := bindings(live); err != nil || len(stored.Retired) != 0 || w.calls != 1 {
+		t.Fatal("retirement did not converge after replacements detached", stored, w.calls, err)
+	}
+}
+
+func detachReplacements(t *testing.T, m *Manager, objects ...client.Object) {
+	t.Helper()
+	ctx := t.Context()
+	for _, obj := range objects {
+		if err := m.Reader.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil || obj.GetUID() != replacementUID {
+			t.Fatal("same-name replacement was deleted", obj, err)
+		}
+		obj.SetOwnerReferences(nil)
+		if err := m.Writer.Update(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkReplacementProtection(t *testing.T, m *Manager, d *apps.Deployment, b networkBindings, w *replaceBeforeDelete) *apps.Deployment {
+	t.Helper()
+	ctx := t.Context()
 	for range 3 {
 		live, err := m.Get(ctx, tenant, d.Name, false)
 		if err != nil {
@@ -125,21 +139,24 @@ func TestRetirementSurvivesNameReuse(t *testing.T) {
 	if stored, err := bindings(live); err != nil || !slices.Equal(stored.Retired, b.Retired) || w.calls != 1 {
 		t.Fatal("replacement lost original UID protection", stored, w.calls, err)
 	}
-	for _, obj := range []client.Object{svc, route} {
-		if err := m.Reader.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil || obj.GetUID() != "replacement" {
-			t.Fatal("same-name replacement was deleted", obj, err)
-		}
-		obj.SetOwnerReferences(nil)
-		if err := m.Writer.Update(ctx, obj); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := SyncChildren(ctx, m.Store, live, true); err != nil {
+	return live
+}
+
+func boundNetworkChildren(t *testing.T, d *apps.Deployment) (svc *v1.Service, route *net.Ingress) {
+	t.Helper()
+	plan, err := desired(d)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := bindings(live); err != nil || len(stored.Retired) != 0 || w.calls != 1 {
-		t.Fatal("retirement did not converge after replacements detached", stored, w.calls, err)
+	for _, obj := range plan.objects {
+		switch o := obj.(type) {
+		case *v1.Service:
+			svc = o
+		case *net.Ingress:
+			route = o
+		}
 	}
+	return svc, route
 }
 
 func TestRetirementWaitsForFinalizers(t *testing.T) {
