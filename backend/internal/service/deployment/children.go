@@ -32,6 +32,7 @@ import (
 
 const (
 	ingressMode  = "Ingress"
+	serviceKind  = "Service"
 	nodePortMode = "NodePort"
 	internalMode = "ClusterIP"
 	hashLength   = 8
@@ -333,9 +334,18 @@ func unverifiedChild(obj client.Object) childProblem {
 	return childProblem(fmt.Sprintf("Cannot verify identity of obsolete network resource %s", obj.GetName()))
 }
 
+// Keep the original pin while a replacement copies our ownership markers.
+// A subsequent repair must never rediscover that replacement as generated.
+func checkRetiredReplacement(d *apps.Deployment, name string, current client.Object) error {
+	if ownChild(d, current, name, "") {
+		return unverifiedChild(current)
+	}
+	return nil
+}
+
 func pruneRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment, plan children, retired retiredChild, apply bool) error {
 	var obj client.Object = &v1.Service{}
-	if retired.Kind == "Ingress" {
+	if retired.Kind == ingressMode {
 		obj = &net.Ingress{}
 	}
 	key := client.ObjectKey{Namespace: d.Namespace, Name: retired.Name}
@@ -350,16 +360,8 @@ func pruneRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment
 	if plan.contains(obj) {
 		return nil
 	}
-	// Keep the original pin while a replacement copies our ownership markers.
-	// A subsequent repair must never rediscover that replacement as generated.
-	checkReplacement := func(current client.Object) error {
-		if ownChild(d, current, retired.Name, "") {
-			return unverifiedChild(current)
-		}
-		return nil
-	}
 	if obj.GetUID() != uid {
-		return checkReplacement(obj)
+		return checkRetiredReplacement(d, retired.Name, obj)
 	}
 	if !ownChild(d, obj, retired.Name, retired.UID) {
 		return childProblem("Retired network resource has changed ownership")
@@ -370,8 +372,12 @@ func pruneRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment
 	if err := checkParent(ctx, s.Reader, d); err != nil {
 		return err
 	}
-	rv := obj.GetResourceVersion()
-	err = s.Writer.Delete(ctx, obj, client.Preconditions{UID: &uid, ResourceVersion: &rv})
+	return deleteRetiredChild(ctx, s, d, obj, retired)
+}
+
+func deleteRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment, obj client.Object, retired retiredChild) error {
+	uid, rv := types.UID(retired.UID), obj.GetResourceVersion()
+	err := s.Writer.Delete(ctx, obj, client.Preconditions{UID: &uid, ResourceVersion: &rv})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
@@ -381,7 +387,7 @@ func pruneRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment
 	// A conflict may mean the name was reused between GET and DELETE.
 	// A successful DELETE may still be waiting for finalizers.
 	current := emptyChild(obj)
-	if err := s.Reader.Get(ctx, key, current); err != nil {
+	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: retired.Name}, current); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil
 		}
@@ -390,7 +396,7 @@ func pruneRetiredChild(ctx context.Context, s workload.Store, d *apps.Deployment
 	if current.GetUID() == uid {
 		return childProblem("Network resource retirement is pending")
 	}
-	return checkReplacement(current)
+	return checkRetiredReplacement(d, retired.Name, current)
 }
 
 func pruneRetired(ctx context.Context, s workload.Store, d *apps.Deployment, plan children, apply bool) error {
@@ -433,7 +439,9 @@ func pruneRetired(ctx context.Context, s workload.Store, d *apps.Deployment, pla
 	return firstErr
 }
 
-func obsoleteChildren(ctx context.Context, r client.Reader, d *apps.Deployment, plan children, list client.ObjectList) ([]client.Object, error) {
+func obsoleteChildren(
+	ctx context.Context, r client.Reader, d *apps.Deployment, plan children, list client.ObjectList,
+) ([]client.Object, error) {
 	if err := r.List(ctx, list, client.InNamespace(d.Namespace),
 		client.MatchingLabels{workload.Instance: d.Labels[workload.Instance]}); err != nil {
 		return nil, err
@@ -508,6 +516,51 @@ func currentParent(ctx context.Context, r client.Reader, d *apps.Deployment) (*a
 	return &live, nil
 }
 
+// Apply fixed allocations before automatic ones, and ensure the backends
+// exist before publishing Ingress rules.
+func (plan children) syncOrder() (ordered, routes []client.Object) {
+	ordered = make([]client.Object, 0, len(plan.objects))
+	var automatic []client.Object
+	for _, obj := range plan.objects {
+		switch want := obj.(type) {
+		case *net.Ingress:
+			routes = append(routes, obj)
+		case *v1.Service:
+			if want.Spec.Type == v1.ServiceTypeNodePort && want.Spec.Ports[0].NodePort == 0 {
+				automatic = append(automatic, obj)
+			} else {
+				ordered = append(ordered, obj)
+			}
+		default:
+			ordered = append(ordered, obj)
+		}
+	}
+	return append(ordered, automatic...), routes
+}
+
+func (plan children) syncBackends(ctx context.Context, s workload.Store, d *apps.Deployment, ordered []client.Object, apply bool) error {
+	for _, want := range ordered {
+		obj, err := syncChild(ctx, s, d, want, apply)
+		if err != nil {
+			return err
+		}
+		if svc, ok := obj.(*v1.Service); ok && svc.Spec.Type == v1.ServiceTypeNodePort && !apply {
+			host, err := nodeIP(ctx, s.Reader)
+			if err != nil {
+				return err
+			}
+			for i := range plan.endpoints {
+				ep := &plan.endpoints[i]
+				if ep.Service == svc.Name {
+					ep.NodePort = svc.Spec.Ports[0].NodePort
+					ep.Host = host
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func SyncChildren(ctx context.Context, s workload.Store, d *apps.Deployment, apply bool) ([]Endpoint, error) {
 	adopting, err := Adopting(d)
 	if err != nil {
@@ -523,43 +576,9 @@ func SyncChildren(ctx context.Context, s workload.Store, d *apps.Deployment, app
 	if err != nil {
 		return nil, err
 	}
-	// Apply fixed allocations before automatic ones, and ensure the backends
-	// exist before publishing Ingress rules.
-	ordered := make([]client.Object, 0, len(plan.objects))
-	var automatic, routes []client.Object
-	for _, obj := range plan.objects {
-		switch want := obj.(type) {
-		case *net.Ingress:
-			routes = append(routes, obj)
-		case *v1.Service:
-			if want.Spec.Type == v1.ServiceTypeNodePort && want.Spec.Ports[0].NodePort == 0 {
-				automatic = append(automatic, obj)
-			} else {
-				ordered = append(ordered, obj)
-			}
-		default:
-			ordered = append(ordered, obj)
-		}
-	}
-	ordered = append(ordered, automatic...)
-	for _, want := range ordered {
-		obj, err := syncChild(ctx, s, d, want, apply)
-		if err != nil {
-			return nil, err
-		}
-		if svc, ok := obj.(*v1.Service); ok && svc.Spec.Type == v1.ServiceTypeNodePort && !apply {
-			host, err := nodeIP(ctx, s.Reader)
-			if err != nil {
-				return nil, err
-			}
-			for i := range plan.endpoints {
-				ep := &plan.endpoints[i]
-				if ep.Service == svc.Name {
-					ep.NodePort = svc.Spec.Ports[0].NodePort
-					ep.Host = host
-				}
-			}
-		}
+	ordered, routes := plan.syncOrder()
+	if err := plan.syncBackends(ctx, s, d, ordered, apply); err != nil {
+		return nil, err
 	}
 	// Commit missing claims and scan for conflicts before publishing any route.
 	if len(routes) > 0 {

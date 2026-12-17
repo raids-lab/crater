@@ -185,17 +185,24 @@ func setOptions(d *apps.Deployment, in *Input) error {
 	return nil
 }
 
-func (m *Manager) Apply(ctx context.Context, t util.JWTMessage, c *Change) (*apps.Deployment, error) {
+func (c *Change) validate() error {
 	if c.Op == Update {
 		if c.Template == nil && c.Strategy == nil && c.Network == nil && c.Replicas == nil {
-			return nil, invalid("Specify a service change")
+			return invalid("Specify a service change")
 		}
 		if c.Network != nil && strings.TrimSpace(c.ResourceVersion) == "" {
-			return nil, invalid("Network updates require resourceVersion")
+			return invalid("Network updates require resourceVersion")
 		}
 	}
 	if c.Network != nil && c.Network.Ports == nil {
-		return nil, invalid("Specify network.ports, using [] to remove all ports")
+		return invalid("Specify network.ports, using [] to remove all ports")
+	}
+	return nil
+}
+
+func (m *Manager) Apply(ctx context.Context, t util.JWTMessage, c *Change) (*apps.Deployment, error) {
+	if err := c.validate(); err != nil {
+		return nil, err
 	}
 	var out *apps.Deployment
 	err := workloadlock.With(ctx, t.AccountID, t.UserID, func() error {
@@ -235,6 +242,10 @@ func isGrowth(op string, old, d *apps.Deployment, rollout bool) bool {
 	return rollout || replicas(d) > replicas(old) || op == Resume
 }
 
+func (c *Change) networkOnly() bool {
+	return c.Op == Update && c.Network != nil && c.Template == nil && c.Strategy == nil && c.Replicas == nil
+}
+
 func (m *Manager) apply(ctx context.Context, t util.JWTMessage, c *Change, old *apps.Deployment) (*apps.Deployment, error) {
 	var st state
 	var d *apps.Deployment
@@ -246,7 +257,7 @@ func (m *Manager) apply(ctx context.Context, t util.JWTMessage, c *Change, old *
 		if d.Annotations == nil {
 			d.Annotations = map[string]string{}
 		}
-		if c.Op == Update && c.Network != nil && c.Template == nil && c.Strategy == nil && c.Replicas == nil {
+		if c.networkOnly() {
 			if err := m.Member(ctx, t.AccountID, t.UserID); err != nil {
 				return nil, err
 			}
@@ -270,26 +281,33 @@ func (m *Manager) apply(ctx context.Context, t util.JWTMessage, c *Change, old *
 		return nil, err
 	}
 	growth := isGrowth(c.Op, old, d, rollout)
-	if err := m.checkDormant(ctx, t, old, growth); err != nil {
+	if err := m.checkChange(ctx, t, c, old, d, &st, growth); err != nil {
 		return nil, err
+	}
+	return d, m.save(ctx, &submission{token: t, op: c.Op, old: old, next: d, state: &st,
+		growth: growth, rollout: rollout}, c.Network != nil)
+}
+
+func (m *Manager) checkChange(ctx context.Context, t util.JWTMessage, c *Change, old, d *apps.Deployment, st *state, growth bool) error {
+	if err := m.checkDormant(ctx, t, old, growth); err != nil {
+		return err
 	}
 	if !growth && c.Strategy != nil && replicas(d) > 0 {
 		if err := checkHA(ctx, m.Reader, d); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if growth {
-		if err := m.checkGrowth(ctx, t, d, old, &st); err != nil {
-			return nil, err
+		if err := m.checkGrowth(ctx, t, d, old, st); err != nil {
+			return err
 		}
 	}
 	if old != nil && !growth && c.Network != nil {
 		if err := m.Member(ctx, t.AccountID, t.UserID); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return d, m.save(ctx, &submission{token: t, op: c.Op, old: old, next: d, state: &st,
-		growth: growth, rollout: rollout}, c.Network != nil)
+	return nil
 }
 
 func (m *Manager) checkDormant(ctx context.Context, t util.JWTMessage, old *apps.Deployment, growth bool) error {

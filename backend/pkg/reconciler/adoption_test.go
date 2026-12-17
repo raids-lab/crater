@@ -20,7 +20,7 @@ func TestReconcileDuringAdoptionAndRestart(t *testing.T) {
 	d := &apps.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "jobs", UID: "d",
 		Labels: map[string]string{workload.ManagedBy: workload.Managed, workload.Instance: "instance"},
 		Annotations: map[string]string{
-			key: `{"adopting":true,"ports":{"web":{"ingressName":"old","ingressUID":"i"},"np":{"serviceName":"np","serviceUID":"s"}}}`,
+			key:                       `{"adopting":true,"ports":{"web":{"ingressName":"old","ingressUID":"i"},"np":{"serviceName":"np","serviceUID":"s"}}}`,
 			"crater.raids.io/network": `{"ports":[{"name":"web","port":80,"exposure":"ClusterIP"}]}`,
 		}}}
 	controller := *metav1.NewControllerRef(d, apps.SchemeGroupVersion.WithKind("Deployment"))

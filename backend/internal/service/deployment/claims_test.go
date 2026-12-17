@@ -75,7 +75,7 @@ func TestHostClusterScanAndRuleIdentity(t *testing.T) {
 		}
 	}
 	renamed := ingressNetwork("own")
-	renamed.Ports[0].Name = "other"
+	renamed.Ports[0].Name = otherID
 	_, err := updateNetwork(t, m, renamed)
 	assertCode(t, err, bizerr.Conflict.IngressHostConflict)
 }
@@ -102,10 +102,11 @@ func TestHostConcurrentCAS(t *testing.T) {
 	r := &concurrentReader{Reader: m.Reader, arrived: make(chan struct{}, 2), proceed: make(chan struct{})}
 	m.Reader = r
 	results := make(chan error, 2)
-	for i, name := range []string{"one", "two"} {
+	names := [...]string{"one", "two"}
+	for i := uint(0); i < uint(len(names)); i++ {
 		go func() {
-			token := util.JWTMessage{UserID: uint(i + 20), AccountID: uint(i + 10)}
-			_, err := m.Apply(t.Context(), token, &Change{Op: Create, Input: Input{Name: name, Template: validTemplate(),
+			token := util.JWTMessage{UserID: i + 20, AccountID: i + 10}
+			_, err := m.Apply(t.Context(), token, &Change{Op: Create, Input: Input{Name: names[i], Template: validTemplate(),
 				Replicas: ptr.To(int32(0)), Network: ingressNetwork("race")}})
 			results <- err
 		}()
@@ -134,6 +135,10 @@ func TestHostConcurrentCAS(t *testing.T) {
 	}
 }
 
+type plainErr string
+
+func (e plainErr) Error() string { return string(e) }
+
 type faultWriter struct {
 	client.Writer
 	mode string
@@ -144,7 +149,7 @@ func (w *faultWriter) Update(ctx context.Context, obj client.Object, opts ...cli
 	case *apps.Deployment:
 		switch w.mode {
 		case "reject":
-			return apierrors.NewConflict(schema.GroupResource{Resource: "deployments"}, obj.GetName(), errors.New("version"))
+			return apierrors.NewConflict(schema.GroupResource{Resource: "deployments"}, obj.GetName(), plainErr("version"))
 		case "lost":
 			if err := w.Writer.Update(ctx, obj, opts...); err != nil {
 				return err
@@ -155,7 +160,7 @@ func (w *faultWriter) Update(ctx context.Context, obj client.Object, opts ...cli
 		}
 	case *net.Ingress:
 		if w.mode == "ingress" {
-			return errors.New("injected failure")
+			return plainErr("injected failure")
 		}
 	}
 	return w.Writer.Update(ctx, obj, opts...)
@@ -167,6 +172,50 @@ func TestHostCompensationAndRecovery(t *testing.T) {
 	m := newManager(t, d)
 	w := &faultWriter{Writer: m.Writer, mode: "reject"}
 	m.Writer = w
+	ctx := t.Context()
+	checkHostWriteFailures(t, m, w)
+	w.mode = "ingress"
+	got, err := updateNetwork(t, m, ingressNetwork("second"))
+	var saved *SavedError
+	if !errors.As(err, &saved) || len(claimsFor(t, m)) != 2 {
+		t.Fatal("old host freed while still routed", err)
+	}
+	w.mode = ""
+	if _, err := SyncChildren(ctx, m.Store, got, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepHostClaims(ctx, m.Store, d.Name, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if claims := claimsFor(t, m); len(claims) != 1 || claims["second.example.test"].OwnerUID != string(d.UID) {
+		t.Fatal("old claim not released", claims)
+	}
+	checkOrphanClaimCleanup(t, m, d.Name)
+}
+
+func checkOrphanClaimCleanup(t *testing.T, m *Manager, name string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := m.Delete(ctx, tenant, name, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepHostClaims(ctx, m.Store, name, time.Now()); err != nil || len(claimsFor(t, m)) != 1 {
+		t.Fatal("deleted parent freed a live ingress", err)
+	}
+	var routes net.IngressList
+	if err := m.Reader.List(ctx, &routes); err != nil || len(routes.Items) != 1 {
+		t.Fatal(err)
+	}
+	if err := m.Writer.Delete(ctx, &routes.Items[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepHostClaims(ctx, m.Store, "", time.Now()); err != nil || len(claimsFor(t, m)) != 0 {
+		t.Fatal("orphan not collected", err)
+	}
+}
+
+func checkHostWriteFailures(t *testing.T, m *Manager, w *faultWriter) {
+	t.Helper()
 	ctx := t.Context()
 	if _, err := updateNetwork(t, m, ingressNetwork("first")); !apierrors.IsConflict(err) || len(claimsFor(t, m)) != 0 {
 		t.Fatal("definite failure kept a reservation", err)
@@ -182,37 +231,5 @@ func TestHostCompensationAndRecovery(t *testing.T) {
 	got, err := updateNetwork(t, m, ingressNetwork("first"))
 	if err != nil || claimsFor(t, m)["first.example.test"].OwnerUID != string(got.UID) {
 		t.Fatal("did not confirm saved update", err)
-	}
-	w.mode = "ingress"
-	got, err = updateNetwork(t, m, ingressNetwork("second"))
-	var saved *SavedError
-	if !errors.As(err, &saved) || len(claimsFor(t, m)) != 2 {
-		t.Fatal("old host freed while still routed", err)
-	}
-	w.mode = ""
-	if _, err := SyncChildren(ctx, m.Store, got, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := SweepHostClaims(ctx, m.Store, d.Name, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if claims := claimsFor(t, m); len(claims) != 1 || claims["second.example.test"].OwnerUID != string(d.UID) {
-		t.Fatal("old claim not released", claims)
-	}
-	if err := m.Delete(ctx, tenant, d.Name, "", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := SweepHostClaims(ctx, m.Store, d.Name, time.Now()); err != nil || len(claimsFor(t, m)) != 1 {
-		t.Fatal("deleted parent freed a live ingress", err)
-	}
-	var routes net.IngressList
-	if err := m.Reader.List(ctx, &routes); err != nil || len(routes.Items) != 1 {
-		t.Fatal(err)
-	}
-	if err := m.Writer.Delete(ctx, &routes.Items[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err := SweepHostClaims(ctx, m.Store, "", time.Now()); err != nil || len(claimsFor(t, m)) != 0 {
-		t.Fatal("orphan not collected", err)
 	}
 }

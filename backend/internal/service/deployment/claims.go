@@ -40,8 +40,10 @@ func reserveNetwork(ctx context.Context, s workload.Store, old, d *apps.Deployme
 	return ledger(s).Reserve(ctx, wanted, own)
 }
 
-func ingressClaims(d *apps.Deployment, plan children) (map[string]hostclaim.Claim, func(string, *net.Ingress) bool, error) {
-	wanted := make(map[string]hostclaim.Claim)
+func ingressClaims(d *apps.Deployment, plan children) (
+	wanted map[string]hostclaim.Claim, own func(string, *net.Ingress) bool, err error,
+) {
+	wanted = make(map[string]hostclaim.Claim)
 	ingresses := make(map[string]*net.Ingress)
 	for _, obj := range plan.objects {
 		ing, ok := obj.(*net.Ingress)
@@ -56,7 +58,7 @@ func ingressClaims(d *apps.Deployment, plan children) (map[string]hostclaim.Clai
 		wanted[host] = hostclaim.Claim{DeploymentKey: workload.DeploymentKey(d),
 			PortName: ing.Annotations["crater.raids.io/port-name"], OwnerUID: string(d.UID)}
 	}
-	own := func(host string, live *net.Ingress) bool {
+	own = func(host string, live *net.Ingress) bool {
 		want := ingresses[host]
 		return ownChild(d, live, want.Name, string(want.UID))
 	}
@@ -124,22 +126,9 @@ func (m *Manager) save(ctx context.Context, t *submission, syncNetwork bool) err
 	recovery, stop := context.WithTimeout(context.WithoutCancel(ctx), hostclaim.WriteLimit)
 	defer stop()
 	if err != nil {
-		if ticket == nil {
+		if err := m.recoverSubmission(recovery, d, ticket, attempted, err); err != nil {
 			return err
 		}
-		if !attempted || apierrors.IsAlreadyExists(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err) ||
-			apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) || apierrors.IsNotFound(err) ||
-			apierrors.IsUnauthorized(err) || apierrors.IsTooManyRequests(err) {
-			return errors.Join(err, ticket.Finish(recovery, false, ""))
-		}
-		// A lost write response is not a rejection. Leave a bounded pending
-		// claim for recovery unless the exact submission can be confirmed.
-		var live apps.Deployment
-		if readErr := m.Reader.Get(recovery, client.ObjectKeyFromObject(d), &live); readErr != nil ||
-			workload.DeploymentKey(&live) != workload.DeploymentKey(d) || live.Annotations[networkRequest] != ticket.RequestID() {
-			return err
-		}
-		*d = live
 	}
 	if err := ticket.Finish(recovery, true, string(d.UID)); err != nil {
 		return savedError(err)
@@ -157,29 +146,42 @@ func (m *Manager) save(ctx context.Context, t *submission, syncNetwork bool) err
 	return nil
 }
 
+func writeRejected(err error) bool {
+	return apierrors.IsAlreadyExists(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err) ||
+		apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) || apierrors.IsNotFound(err) ||
+		apierrors.IsUnauthorized(err) || apierrors.IsTooManyRequests(err)
+}
+
+func (m *Manager) recoverSubmission(ctx context.Context, d *apps.Deployment, ticket *hostclaim.Ticket, attempted bool, err error) error {
+	if ticket == nil {
+		return err
+	}
+	if !attempted || writeRejected(err) {
+		return errors.Join(err, ticket.Finish(ctx, false, ""))
+	}
+	// A lost write response is not a rejection. Leave a bounded pending
+	// claim for recovery unless the exact submission can be confirmed.
+	var live apps.Deployment
+	if readErr := m.Reader.Get(ctx, client.ObjectKeyFromObject(d), &live); readErr != nil ||
+		workload.DeploymentKey(&live) != workload.DeploymentKey(d) || live.Annotations[networkRequest] != ticket.RequestID() {
+		return err
+	}
+	*d = live
+	return nil
+}
+
 // SweepHostClaims handles renames, asynchronous garbage collection and lost
 // write responses. A blank name also covers parents deleted during downtime.
 func SweepHostClaims(ctx context.Context, s workload.Store, name string, now time.Time) error {
 	return ledger(s).Change(ctx, func(entries map[string]hostclaim.Claim) error {
 		var list *net.IngressList
-		parents := make(map[string]*apps.Deployment)
-		// The periodic sweep uses one namespace snapshot, not one GET per host.
-		if name == "" && len(entries) > 0 {
-			var all apps.DeploymentList
-			if err := s.Reader.List(ctx, &all, client.InNamespace(s.Namespace),
-				client.MatchingLabels{workload.ManagedBy: workload.Managed}); err != nil {
-				return err
-			}
-			for i := range all.Items {
-				parents[all.Items[i].Name] = &all.Items[i]
-			}
+		parents, err := sweepParents(ctx, s, name == "" && len(entries) > 0)
+		if err != nil {
+			return err
 		}
 		for host, c := range entries {
 			parts := strings.Split(c.DeploymentKey, "/")
-			if len(parts) != 4 || parts[1] != s.Namespace || name != "" && parts[2] != name {
-				continue
-			}
-			if c.RequestID != "" && now.Unix() < c.Expires {
+			if !claimDueForSweep(parts, s.Namespace, name, c, now) {
 				continue
 			}
 			switch parts[0] {
@@ -191,30 +193,12 @@ func SweepHostClaims(ctx context.Context, s workload.Store, name string, now tim
 			default:
 				continue
 			}
-			d, found := parents[parts[2]]
-			if !found && name != "" {
-				d = &apps.Deployment{}
-				err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: parts[2]}, d)
-				if apierrors.IsNotFound(err) {
-					d = nil
-				} else if err != nil {
-					return err
-				}
-				parents[parts[2]] = d
+			d, err := parents.lookup(ctx, s, parts[2], name != "")
+			if err != nil {
+				return err
 			}
-			if d != nil && workload.DeploymentKey(d) == c.DeploymentKey && (c.OwnerUID == "" || string(d.UID) == c.OwnerUID) {
-				if guardNetwork(d) != nil || d.DeletionTimestamp != nil {
-					continue
-				}
-				n, err := readNetwork(d)
-				if err != nil {
-					continue
-				}
-				if n.hosts(d)[c.PortName] == host {
-					c.OwnerUID, c.RequestID, c.Expires = string(d.UID), "", 0
-					entries[host] = c
-					continue
-				}
+			if retainHostClaim(entries, host, c, d) {
+				continue
 			}
 			if list == nil {
 				list = &net.IngressList{}
@@ -222,17 +206,78 @@ func SweepHostClaims(ctx context.Context, s workload.Store, name string, now tim
 					return err
 				}
 			}
-			inUse := false
-			for i := range list.Items {
-				if hostclaim.Matches(&list.Items[i], host) {
-					inUse = true
-					break
-				}
-			}
-			if !inUse {
+			if !hostInUse(list, host) {
 				delete(entries, host)
 			}
 		}
 		return nil
 	})
+}
+
+func claimDueForSweep(parts []string, namespace, name string, c hostclaim.Claim, now time.Time) bool {
+	if len(parts) != 4 || parts[1] != namespace || name != "" && parts[2] != name {
+		return false
+	}
+	return c.RequestID == "" || now.Unix() >= c.Expires
+}
+
+type claimParents map[string]*apps.Deployment
+
+func sweepParents(ctx context.Context, s workload.Store, snapshot bool) (claimParents, error) {
+	parents := make(claimParents)
+	// The periodic sweep uses one namespace snapshot, not one GET per host.
+	if snapshot {
+		var all apps.DeploymentList
+		if err := s.Reader.List(ctx, &all, client.InNamespace(s.Namespace),
+			client.MatchingLabels{workload.ManagedBy: workload.Managed}); err != nil {
+			return nil, err
+		}
+		for i := range all.Items {
+			parents[all.Items[i].Name] = &all.Items[i]
+		}
+	}
+	return parents, nil
+}
+
+func (parents claimParents) lookup(ctx context.Context, s workload.Store, name string, fetch bool) (*apps.Deployment, error) {
+	d, found := parents[name]
+	if !found && fetch {
+		d = &apps.Deployment{}
+		err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: name}, d)
+		if apierrors.IsNotFound(err) {
+			d = nil
+		} else if err != nil {
+			return nil, err
+		}
+		parents[name] = d
+	}
+	return d, nil
+}
+
+func retainHostClaim(entries map[string]hostclaim.Claim, host string, c hostclaim.Claim, d *apps.Deployment) bool {
+	if d == nil || workload.DeploymentKey(d) != c.DeploymentKey || (c.OwnerUID != "" && string(d.UID) != c.OwnerUID) {
+		return false
+	}
+	if guardNetwork(d) != nil || d.DeletionTimestamp != nil {
+		return true
+	}
+	n, err := readNetwork(d)
+	if err != nil {
+		return true
+	}
+	if n.hosts(d)[c.PortName] != host {
+		return false
+	}
+	c.OwnerUID, c.RequestID, c.Expires = string(d.UID), "", 0
+	entries[host] = c
+	return true
+}
+
+func hostInUse(list *net.IngressList, host string) bool {
+	for i := range list.Items {
+		if hostclaim.Matches(&list.Items[i], host) {
+			return true
+		}
+	}
+	return false
 }

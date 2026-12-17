@@ -23,6 +23,12 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 )
 
+const (
+	otherID        = "other"
+	replacementUID = "replacement"
+	webIngressJSON = `{"ports":[{"name":"web","port":80,"exposure":"Ingress"}]}`
+)
+
 func testDomain(t *testing.T) {
 	t.Helper()
 	cfg := config.GetConfig()
@@ -129,7 +135,7 @@ func TestAdoptionFreezeAndIdentity(t *testing.T) {
 	testDomain(t)
 	ctx := t.Context()
 	d := fixture(t, 1)
-	d.Annotations[networkKey] = `{"ports":[{"name":"web","port":80,"exposure":"Ingress"}]}`
+	d.Annotations[networkKey] = webIngressJSON
 	d.Annotations[bindingsKey] = `{"adopting":true,"ports":{"web":{"serviceName":"original","serviceUID":"s","ingressName":"original","ingressUID":"i"}}}`
 	owner := *metav1.NewControllerRef(d, apps.SchemeGroupVersion.WithKind("Deployment"))
 	meta := metav1.ObjectMeta{Name: "pending", Namespace: testNS, Labels: d.Labels, OwnerReferences: []metav1.OwnerReference{owner}}
@@ -154,12 +160,26 @@ func TestAdoptionFreezeAndIdentity(t *testing.T) {
 	if err != nil || len(plan.objects) != 2 || plan.endpoints[0].Service != "original" {
 		t.Fatal("lost binding", err)
 	}
+	checkBoundChildIdentity(t, m, d, plan, w.Writer)
+	if w.creates+w.updates+w.deletes != 0 {
+		t.Fatalf("unsafe writes: %+v", w)
+	}
+	assertCode(t, checkRetired(ctx, m.Reader, d, d.DeepCopy(), children{}), bizerr.Conflict.DependencyConflict)
+	v, err := m.View(ctx, d, true)
+	if err != nil || v.ReconcileHealth != Degraded || v.Reason == "" {
+		t.Fatal("missing degradation", err)
+	}
+}
+
+func checkBoundChildIdentity(t *testing.T, m *Manager, d *apps.Deployment, plan children, writer client.Writer) {
+	t.Helper()
+	ctx := t.Context()
 	for _, want := range plan.objects {
 		for _, missing := range []bool{true, false} {
 			if !missing {
 				other := want.DeepCopyObject().(client.Object)
 				other.SetUID("impostor")
-				if err := w.Writer.Create(ctx, other); err != nil {
+				if err := writer.Create(ctx, other); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -169,14 +189,6 @@ func TestAdoptionFreezeAndIdentity(t *testing.T) {
 				t.Fatal("missing or replaced bound child accepted", err)
 			}
 		}
-	}
-	if w.creates+w.updates+w.deletes != 0 {
-		t.Fatalf("unsafe writes: %+v", w)
-	}
-	assertCode(t, checkRetired(ctx, m.Reader, d, d.DeepCopy(), children{}), bizerr.Conflict.DependencyConflict)
-	v, err := m.View(ctx, d, true)
-	if err != nil || v.ReconcileHealth != Degraded || v.Reason == "" {
-		t.Fatal("missing degradation", err)
 	}
 }
 
@@ -215,24 +227,7 @@ func TestBoundIngressConvergenceAndSwitch(t *testing.T) {
 	m := newManager(t, d, ing, plan.objects["legacy"])
 	w := &childWrites{Writer: m.Writer}
 	m.Writer = w
-	for range 3 {
-		// The first pass restores the missing host ledger and repairs the route.
-		if _, err := SyncChildren(ctx, m.Store, d, true); err != nil || w.updates != 1 || w.creates != 1 || w.deletes != 0 {
-			t.Fatal("unexpected writes", err, w)
-		}
-	}
-	var live net.Ingress
-	if err := m.Reader.Get(ctx, client.ObjectKeyFromObject(ing), &live); err != nil {
-		t.Fatal(err)
-	}
-	expected := map[string]string{"crater.raids.io/port-name": "web", "external": "keep",
-		"nginx.ingress.kubernetes.io/force-ssl-redirect": "true", "nginx.ingress.kubernetes.io/proxy-body-size": "20480m",
-		"nginx.ingress.kubernetes.io/proxy-connect-timeout": "300", "nginx.ingress.kubernetes.io/proxy-send-timeout": "300",
-		"nginx.ingress.kubernetes.io/proxy-read-timeout": "300"}
-	if !reflect.DeepEqual(live.Annotations, expected) || live.Labels["external"] != "keep" ||
-		*live.Spec.IngressClassName != class || live.Spec.TLS[0].SecretName != "original-tls" {
-		t.Fatal("lost metadata", live)
-	}
+	checkIngressConvergence(t, m, d, ing, w, class)
 	n := nodeNetwork(30916)
 	n.Ports[0].Name = "web"
 	updated, err := updateNetwork(t, m, n)
@@ -252,6 +247,29 @@ func TestBoundIngressConvergenceAndSwitch(t *testing.T) {
 	}
 	if b, err = bindings(updated); err != nil || len(b.Ports) != 0 {
 		t.Fatal("stale bindings", b, err)
+	}
+}
+
+func checkIngressConvergence(t *testing.T, m *Manager, d *apps.Deployment, ing *net.Ingress, w *childWrites, class string) {
+	t.Helper()
+	ctx := t.Context()
+	for range 3 {
+		// The first pass restores the missing host ledger and repairs the route.
+		if _, err := SyncChildren(ctx, m.Store, d, true); err != nil || w.updates != 1 || w.creates != 1 || w.deletes != 0 {
+			t.Fatal("unexpected writes", err, w)
+		}
+	}
+	var live net.Ingress
+	if err := m.Reader.Get(ctx, client.ObjectKeyFromObject(ing), &live); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]string{"crater.raids.io/port-name": "web", "external": "keep",
+		"nginx.ingress.kubernetes.io/force-ssl-redirect": "true", "nginx.ingress.kubernetes.io/proxy-body-size": "20480m",
+		"nginx.ingress.kubernetes.io/proxy-connect-timeout": "300", "nginx.ingress.kubernetes.io/proxy-send-timeout": "300",
+		"nginx.ingress.kubernetes.io/proxy-read-timeout": "300"}
+	if !reflect.DeepEqual(live.Annotations, expected) || live.Labels["external"] != "keep" ||
+		*live.Spec.IngressClassName != class || live.Spec.TLS[0].SecretName != "original-tls" {
+		t.Fatal("lost metadata", live)
 	}
 }
 
@@ -288,13 +306,28 @@ func TestNodePortMergeAndConflicts(t *testing.T) {
 	_, err = updateNetwork(t, m, rename)
 	assertCode(t, err, bizerr.Conflict.NodePortConflict)
 	for _, kind := range []v1.ServiceType{v1.ServiceTypeNodePort, v1.ServiceTypeLoadBalancer} {
-		other := &v1.Service{ObjectMeta: metav1.ObjectMeta{Name: "private", Namespace: "other", UID: "other"},
+		other := &v1.Service{ObjectMeta: metav1.ObjectMeta{Name: "private", Namespace: otherID, UID: otherID},
 			Spec: v1.ServiceSpec{Type: kind, Ports: []v1.ServicePort{{}, {NodePort: 31003}}, HealthCheckNodePort: 31004}}
 		for _, port := range []int32{31003, 31004} {
 			_, err := updateNetwork(t, newManager(t, d, svc, other), nodeNetwork(port))
 			assertCode(t, err, bizerr.Conflict.NodePortConflict)
 		}
 	}
+	checkNodePortRemoval(t, d, svc)
+	bad := func(reason string) error {
+		return apierrors.NewInvalid(schema.GroupKind{Kind: serviceKind}, "demo", field.ErrorList{
+			field.Invalid(field.NewPath("spec", "ports").Index(0).Child("nodePort"), 31001, reason)})
+	}
+	assertCode(t, childWriteError(svc, bad("provided port is already allocated")), bizerr.Conflict.NodePortConflict)
+	unrelated := bad("port out of range")
+	plain := plainErr("provided port is already allocated")
+	if !errors.Is(childWriteError(svc, unrelated), unrelated) || !errors.Is(childWriteError(svc, plain), plain) {
+		t.Fatal("misclassified validation failure")
+	}
+}
+
+func checkNodePortRemoval(t *testing.T, d *apps.Deployment, svc *v1.Service) {
+	t.Helper()
 	for _, mode := range []string{internalMode, ingressMode} {
 		n := nodeNetwork(0)
 		n.Ports[0].Exposure = mode
@@ -310,16 +343,6 @@ func TestNodePortMergeAndConflicts(t *testing.T) {
 		if old.Spec.Type != v1.ServiceTypeClusterIP || old.Spec.Ports[0].NodePort != 0 || old.Spec.ExternalTrafficPolicy != "" {
 			t.Fatal("retained node settings", old)
 		}
-	}
-	bad := func(reason string) error {
-		return apierrors.NewInvalid(schema.GroupKind{Kind: "Service"}, "demo", field.ErrorList{
-			field.Invalid(field.NewPath("spec", "ports").Index(0).Child("nodePort"), 31001, reason)})
-	}
-	assertCode(t, childWriteError(svc, bad("provided port is already allocated")), bizerr.Conflict.NodePortConflict)
-	unrelated := bad("port out of range")
-	plain := errors.New("provided port is already allocated")
-	if childWriteError(svc, unrelated) != unrelated || childWriteError(svc, plain) != plain {
-		t.Fatal("misclassified validation failure")
 	}
 }
 
@@ -344,25 +367,30 @@ func TestNetworkOnlyDoesNotRollPods(t *testing.T) {
 				return nil
 			}
 			var n Network
-			if err := json.Unmarshal([]byte(`{"ports":[{"name":"web","port":80,"exposure":"Ingress"}]}`), &n); err != nil {
+			if err := json.Unmarshal([]byte(webIngressJSON), &n); err != nil {
 				t.Fatal(err)
 			}
 			got, err := updateNetwork(t, m, &n)
 			if err != nil || !member || !equality.Semantic.DeepEqual(got.Spec, d.Spec) {
 				t.Fatal("network update changed deployment spec or skipped membership", err)
 			}
-			v, err := m.View(t.Context(), got, true)
-			if err != nil || v.ReconcileHealth != Ready || len(v.Endpoints) != 1 || v.Network.Ports[0].Host != "" ||
-				!strings.HasPrefix(v.Endpoints[0].Host, "cs-") || v.Endpoints[0].Port != 80 || v.Endpoints[0].Service == "" {
-				t.Fatal("incorrect network projection", err, v)
-			}
-			var list policy.PodDisruptionBudgetList
-			if err := m.Reader.List(t.Context(), &list); err != nil || mode != "zero" && len(list.Items) != 1 {
-				t.Fatal("PDB lost", err)
-			}
+			checkNetworkProjection(t, m, got, mode)
 			m.Member = func(context.Context, uint, uint) error { return bizerr.Forbidden.NoProjectAccess.New("denied") }
 			_, err = updateNetwork(t, m, &Network{Ports: []Port{}})
 			assertCode(t, err, bizerr.Forbidden.NoProjectAccess)
 		})
+	}
+}
+
+func checkNetworkProjection(t *testing.T, m *Manager, got *apps.Deployment, mode string) {
+	t.Helper()
+	v, err := m.View(t.Context(), got, true)
+	if err != nil || v.ReconcileHealth != Ready || len(v.Endpoints) != 1 || v.Network.Ports[0].Host != "" ||
+		!strings.HasPrefix(v.Endpoints[0].Host, "cs-") || v.Endpoints[0].Port != 80 || v.Endpoints[0].Service == "" {
+		t.Fatal("incorrect network projection", err, v)
+	}
+	var list policy.PodDisruptionBudgetList
+	if err := m.Reader.List(t.Context(), &list); err != nil || mode != "zero" && len(list.Items) != 1 {
+		t.Fatal("PDB lost", err)
 	}
 }

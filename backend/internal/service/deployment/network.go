@@ -66,7 +66,7 @@ func bindings(d *apps.Deployment) (networkBindings, error) {
 			}
 		}
 		for _, r := range b.Retired {
-			if (r.Kind != "Service" && r.Kind != "Ingress") || r.Name == "" || r.UID == "" {
+			if (r.Kind != serviceKind && r.Kind != ingressMode) || r.Name == "" || r.UID == "" {
 				return b, childProblem("Invalid retired network binding")
 			}
 		}
@@ -105,10 +105,10 @@ func trimBindings(d *apps.Deployment, n *Network) error {
 	}
 	for name, previous := range b.Ports {
 		if previous.ServiceName != "" && next[name].ServiceName == "" {
-			b.Retired = append(b.Retired, retiredChild{"Service", previous.ServiceName, previous.ServiceUID})
+			b.Retired = append(b.Retired, retiredChild{serviceKind, previous.ServiceName, previous.ServiceUID})
 		}
 		if previous.IngressName != "" && next[name].IngressName == "" {
-			b.Retired = append(b.Retired, retiredChild{"Ingress", previous.IngressName, previous.IngressUID})
+			b.Retired = append(b.Retired, retiredChild{ingressMode, previous.IngressName, previous.IngressUID})
 		}
 	}
 	b.Ports = next
@@ -119,7 +119,7 @@ func domain(s string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
 }
 
-func normalizeHost(raw string, held string) (string, error) {
+func normalizeHost(raw, held string) (string, error) {
 	host, root := domain(raw), domain(config.GetConfig().Host)
 	label := strings.TrimSuffix(host, "."+root)
 	if root == "" || host == root || len(validation.IsDNS1123Label(label)) != 0 {
@@ -155,9 +155,9 @@ func (n *Network) validate() error {
 	return n.normalize(nil)
 }
 
-func nodePortRange() (int32, int32) {
+func nodePortRange() (low, high int32) {
 	cfg := config.GetConfig().CustomDeployment
-	low, high := cfg.NodePortMin, cfg.NodePortMax
+	low, high = cfg.NodePortMin, cfg.NodePortMax
 	if low == 0 {
 		low = 30000
 	}
@@ -179,27 +179,43 @@ func (n *Network) normalize(held map[string]string) error {
 		if p.Exposure != ingressMode && p.Exposure != nodePortMode && p.Exposure != internalMode {
 			return invalid("Invalid port exposure type")
 		}
-		if p.Host != "" {
-			if p.Exposure != ingressMode {
-				return invalid("Only Ingress rules accept a host")
-			}
-			host, err := normalizeHost(p.Host, held[p.Name])
-			if err != nil {
-				return err
-			}
-			if hosts[host] {
-				return invalid("Ingress hosts must be unique")
-			}
-			hosts[host], p.Host = true, host
+		if err := p.normalizeHost(held, hosts); err != nil {
+			return err
 		}
-		if p.NodePort != 0 {
-			if p.Exposure != nodePortMode || p.NodePort < 1 || p.NodePort > maxPort ||
-				p.NodePort < low || p.NodePort > high || ports[p.NodePort] {
-				return invalid(fmt.Sprintf("Use unique NodePorts between %d and %d only on NodePort rules", low, high))
-			}
-			ports[p.NodePort] = true
+		if err := p.checkNodePort(low, high, ports); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func (p *Port) checkNodePort(low, high int32, ports map[int32]bool) error {
+	if p.NodePort == 0 {
+		return nil
+	}
+	if p.Exposure != nodePortMode || p.NodePort < 1 || p.NodePort > maxPort ||
+		p.NodePort < low || p.NodePort > high || ports[p.NodePort] {
+		return invalid(fmt.Sprintf("Use unique NodePorts between %d and %d only on NodePort rules", low, high))
+	}
+	ports[p.NodePort] = true
+	return nil
+}
+
+func (p *Port) normalizeHost(held map[string]string, hosts map[string]bool) error {
+	if p.Host == "" {
+		return nil
+	}
+	if p.Exposure != ingressMode {
+		return invalid("Only Ingress rules accept a host")
+	}
+	host, err := normalizeHost(p.Host, held[p.Name])
+	if err != nil {
+		return err
+	}
+	if hosts[host] {
+		return invalid("Ingress hosts must be unique")
+	}
+	hosts[host], p.Host = true, host
 	return nil
 }
 
@@ -245,34 +261,11 @@ func checkRetired(ctx context.Context, r client.Reader, old, d *apps.Deployment,
 		if next.contains(obj) {
 			continue
 		}
-		var kind string
-		switch obj.(type) {
-		case *v1.Service:
-			kind = "Service"
-		case *net.Ingress:
-			kind = "Ingress"
-		default:
-			continue
-		}
-		if obj.GetUID() != "" {
-			// A bound child must already be pinned by trimBindings.
-			if !slices.Contains(b.Retired, retiredChild{kind, obj.GetName(), string(obj.GetUID())}) {
-				return bizerr.Conflict.DependencyConflict.New("Missing identity for retired network resource")
-			}
-			continue
-		}
-		live := emptyChild(obj)
-		err := r.Get(ctx, client.ObjectKeyFromObject(obj), live)
-		if apierrors.IsNotFound(err) {
-			continue
-		}
+		pinned, err := b.pinRetiredChild(ctx, r, old, obj)
 		if err != nil {
 			return err
 		}
-		if !ownChild(old, live, obj.GetName(), "") {
-			return bizerr.Conflict.DependencyConflict.New("The bound network resource has changed identity")
-		}
-		if b.pinGenerated(kind, live) {
+		if pinned {
 			added = true
 		}
 	}
@@ -280,6 +273,37 @@ func checkRetired(ctx context.Context, r client.Reader, old, d *apps.Deployment,
 		return b.store(d)
 	}
 	return nil
+}
+
+func (b *networkBindings) pinRetiredChild(ctx context.Context, r client.Reader, old *apps.Deployment, obj client.Object) (bool, error) {
+	var kind string
+	switch obj.(type) {
+	case *v1.Service:
+		kind = serviceKind
+	case *net.Ingress:
+		kind = ingressMode
+	default:
+		return false, nil
+	}
+	if obj.GetUID() != "" {
+		// A bound child must already be pinned by trimBindings.
+		if !slices.Contains(b.Retired, retiredChild{kind, obj.GetName(), string(obj.GetUID())}) {
+			return false, bizerr.Conflict.DependencyConflict.New("Missing identity for retired network resource")
+		}
+		return false, nil
+	}
+	live := emptyChild(obj)
+	err := r.Get(ctx, client.ObjectKeyFromObject(obj), live)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !ownChild(old, live, obj.GetName(), "") {
+		return false, bizerr.Conflict.DependencyConflict.New("The bound network resource has changed identity")
+	}
+	return b.pinGenerated(kind, live), nil
 }
 
 func (b *networkBindings) pinGenerated(kind string, obj client.Object) bool {
@@ -301,9 +325,9 @@ func recoverRetired(ctx context.Context, r client.Reader, d *apps.Deployment, ne
 			return err
 		}
 		for _, obj := range objects {
-			kind, prefix := "Service", "cs"
+			kind, prefix := serviceKind, "cs"
 			if _, ok := obj.(*net.Ingress); ok {
-				kind, prefix = "Ingress", "ci"
+				kind, prefix = ingressMode, "ci"
 			}
 			if strings.HasPrefix(obj.GetName(), childPrefix(prefix, d.Name)) {
 				b.pinGenerated(kind, obj)
