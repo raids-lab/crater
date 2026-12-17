@@ -10,9 +10,15 @@ port: :8088
 # Optional: leave it unset to keep the endpoint off; set it only when debugging the extender
 # schedulerExtenderPort: :8089
 
-# Allow unbilled custom deployments while billing is active.
+# Online service billing and network policy
 customDeployment:
+  # Allow unbilled custom deployments while billing is active.
   allowWhenBillingActive: false
+  # Additional host labels reserved under the configured domain.
+  reservedHostPrefixes: []
+  # Inclusive range for explicit NodePorts, within the cluster's allocation range.
+  nodePortMin: 30000
+  nodePortMax: 32767
 
 # Model download functionality configurations
 # Optional: If not specified, default values will be used

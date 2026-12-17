@@ -149,6 +149,18 @@ func (h *Handler) remove(c *gin.Context, admin bool) {
 func (h *Handler) apply(c *gin.Context, change *svc.Change) {
 	ctx := c.Request.Context()
 	d, err := h.manager.Apply(ctx, util.GetToken(c), change)
+	var saved *svc.SavedError
+	if d != nil && errors.As(err, &saved) {
+		if b, ok := bizerr.FromError(err); ok {
+			view, viewErr := h.manager.View(ctx, d, true)
+			if viewErr != nil {
+				view = &svc.View{Input: svc.Input{Name: d.Name, ResourceVersion: d.ResourceVersion}, UID: string(d.UID)}
+			}
+			view.ReconcileHealth, view.Reason = svc.Degraded, b.Message
+			resputil.ErrorWithData(c, b, view)
+			return
+		}
+	}
 	if err != nil {
 		respond(c, nil, err)
 		return

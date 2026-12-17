@@ -69,6 +69,8 @@ type Capabilities struct {
 	BillingActive bool   `json:"billingActive"`
 	BillingExempt bool   `json:"billingExempt"`
 	CanCreate     bool   `json:"canCreate"`
+	NodePortMin   int32  `json:"nodePortMin"`
+	NodePortMax   int32  `json:"nodePortMax"`
 	Reason        string `json:"reason"`
 }
 type Manager struct {
@@ -87,6 +89,7 @@ func (m *Manager) Capabilities(ctx context.Context) (Capabilities, error) {
 	}
 	exempt := config.GetConfig().CustomDeployment.AllowWhenBillingActive
 	c := Capabilities{Enabled: true, BillingActive: active, BillingExempt: exempt, CanCreate: !active || exempt}
+	c.NodePortMin, c.NodePortMax = nodePortRange()
 	if !c.CanCreate {
 		c.Reason = "Online services cannot start while billing is active"
 	}
@@ -113,11 +116,14 @@ func (m *Manager) Delete(ctx context.Context, t util.JWTMessage, name, rv string
 	if err != nil {
 		return err
 	}
-	uid := d.UID
-	opts := client.Preconditions{UID: &uid}
-	if rv != "" {
-		opts.ResourceVersion = &rv
+	if err := guardNetwork(d); err != nil {
+		return err
 	}
+	if rv != "" && rv != d.ResourceVersion {
+		return conflict("The service changed. Refresh and retry")
+	}
+	// Fence a concurrent transition into adoption even for unversioned deletes.
+	opts := client.Preconditions{UID: &d.UID, ResourceVersion: &d.ResourceVersion}
 	return m.Writer.Delete(ctx, d, opts)
 }
 
@@ -144,7 +150,7 @@ func setOptions(d *apps.Deployment, in *Input) error {
 		}
 		d.Spec.Replicas = ptr.To(*in.Replicas)
 	}
-	if in.Strategy != nil || d.Spec.Strategy.Type == "" {
+	if in.Strategy != nil || d.Spec.Strategy.Type == "" && in.Template != nil {
 		s, err := strategy(ptr.Deref(in.Strategy, Strategy{}))
 		if err != nil {
 			return err
@@ -152,7 +158,22 @@ func setOptions(d *apps.Deployment, in *Input) error {
 		d.Spec.Strategy = s
 	}
 	if in.Network != nil {
-		if err := in.Network.validate(); err != nil {
+		if err := guardNetwork(d); err != nil {
+			return err
+		}
+		previous, err := readNetwork(d)
+		if err != nil {
+			// A replacement can repair malformed JSON. Never infer a held
+			// reserved host from an annotation that could not be parsed.
+			previous = Network{}
+		}
+		if in.Network.pdbOmitted {
+			in.Network.PDB = previous.PDB
+		}
+		if err := in.Network.normalize(previous.hosts(d)); err != nil {
+			return err
+		}
+		if err := trimBindings(d, in.Network); err != nil {
 			return err
 		}
 		data, err := json.Marshal(in.Network)
@@ -165,6 +186,17 @@ func setOptions(d *apps.Deployment, in *Input) error {
 }
 
 func (m *Manager) Apply(ctx context.Context, t util.JWTMessage, c *Change) (*apps.Deployment, error) {
+	if c.Op == Update {
+		if c.Template == nil && c.Strategy == nil && c.Network == nil && c.Replicas == nil {
+			return nil, invalid("Specify a service change")
+		}
+		if c.Network != nil && strings.TrimSpace(c.ResourceVersion) == "" {
+			return nil, invalid("Network updates require resourceVersion")
+		}
+	}
+	if c.Network != nil && c.Network.Ports == nil {
+		return nil, invalid("Specify network.ports, using [] to remove all ports")
+	}
 	var out *apps.Deployment
 	err := workloadlock.With(ctx, t.AccountID, t.UserID, func() error {
 		var initial *apps.Deployment
@@ -214,6 +246,15 @@ func (m *Manager) apply(ctx context.Context, t util.JWTMessage, c *Change, old *
 		if d.Annotations == nil {
 			d.Annotations = map[string]string{}
 		}
+		if c.Op == Update && c.Network != nil && c.Template == nil && c.Strategy == nil && c.Replicas == nil {
+			if err := m.Member(ctx, t.AccountID, t.UserID); err != nil {
+				return nil, err
+			}
+			if err := setOptions(d, &c.Input); err != nil {
+				return nil, err
+			}
+			return d, m.save(ctx, &submission{token: t, op: c.Op, old: old, next: d}, true)
+		}
 		if !safetyExit(c) {
 			st, err = observe(ctx, m.Reader, old)
 		}
@@ -242,7 +283,13 @@ func (m *Manager) apply(ctx context.Context, t util.JWTMessage, c *Change, old *
 			return nil, err
 		}
 	}
-	return d, m.submit(ctx, t, c.Op, old, d, &st, growth, rollout)
+	if old != nil && !growth && c.Network != nil {
+		if err := m.Member(ctx, t.AccountID, t.UserID); err != nil {
+			return nil, err
+		}
+	}
+	return d, m.save(ctx, &submission{token: t, op: c.Op, old: old, next: d, state: &st,
+		growth: growth, rollout: rollout}, c.Network != nil)
 }
 
 func (m *Manager) checkDormant(ctx context.Context, t util.JWTMessage, old *apps.Deployment, growth bool) error {
@@ -373,11 +420,20 @@ func (m *Manager) checkGrowth(ctx context.Context, t util.JWTMessage, d, old *ap
 	return checkHA(ctx, m.Reader, d)
 }
 
-func (m *Manager) submit(ctx context.Context, t util.JWTMessage, op string, old, d *apps.Deployment, st *state,
-	growth, rollout bool) error {
+type submission struct {
+	token           util.JWTMessage
+	op              string
+	old, next       *apps.Deployment
+	state           *state
+	growth, rollout bool
+}
+
+func (m *Manager) submit(ctx context.Context, sub *submission, write func(context.Context, *apps.Deployment, bool) error) error {
+	t, op, old, d := sub.token, sub.op, sub.old, sub.next
+	st, growth, rollout := sub.state, sub.growth, sub.rollout
 	down := old != nil && replicas(old) > replicas(d)
 	if !growth && !down {
-		return m.write(ctx, d, old == nil)
+		return write(ctx, d, old == nil)
 	}
 	var registration reclaim.Reservation
 	var err error
@@ -415,7 +471,7 @@ func (m *Manager) submit(ctx context.Context, t util.JWTMessage, op string, old,
 		registration.Release()
 		return err
 	}
-	err = m.write(ctx, d, old == nil)
+	err = write(ctx, d, old == nil)
 	registration.CompleteSubmission(err)
 	if err != nil {
 		// Never remove on an ambiguous result. Recovery reads the object under the same lock.

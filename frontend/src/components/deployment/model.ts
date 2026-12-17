@@ -5,13 +5,23 @@ import { z } from 'zod'
 import type {
   CreateDeployment,
   Deployment,
+  DeploymentCapabilities,
   DeploymentConfig,
   DeploymentDetail,
+  DeploymentPort,
   DeploymentTemplate,
   Endpoint,
   Probe,
   UpdateDeployment,
+  UpdateDeploymentNetwork,
 } from '@/services/api/deployment'
+
+import {
+  ERROR_INGRESS_HOST_CONFLICT,
+  ERROR_NETWORK_ADOPTING,
+  ERROR_NODE_PORT_CONFLICT,
+  ERROR_RESOURCE_STATUS_ERROR,
+} from '../../services/error_code.ts'
 
 export const probes = ['readinessProbe', 'livenessProbe', 'startupProbe'] as const
 export const exposures = ['ClusterIP', 'Ingress', 'NodePort'] as const
@@ -72,6 +82,134 @@ export function address(e: Endpoint) {
 const label = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 const quantity = /^\+?(\d+\.?\d*|\.\d+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?\d+)?$/
 const validQuantity = (s: string) => quantity.test(s) && parseFloat(s) > 0
+function bytes(value: string) {
+  const match = quantity.exec(value)
+  if (!match) return NaN
+  const [, amount, unit = ''] = match
+  if (!unit || (unit.length > 1 && !unit.endsWith('i'))) return Number(value)
+  if (unit.endsWith('i')) return Number(amount) * 1024 ** ('KMGTPE'.indexOf(unit[0]) + 1)
+  const exponent = 'num kMGTPE'.indexOf(unit) - 3
+  return Number(amount) * 1000 ** exponent
+}
+
+// The current GET view exposes adoption only as a child health reason.
+export function isAdopting(d: Deployment) {
+  return d.reconcileHealth === 'Degraded' && d.reason === 'Network adoption in progress'
+}
+
+export function deploymentError(code?: number, data?: unknown) {
+  if (data && typeof data === 'object' && 'resourceVersion' in data && 'uid' in data) return 'saved'
+  switch (code) {
+    case ERROR_RESOURCE_STATUS_ERROR:
+      return 'version'
+    case ERROR_INGRESS_HOST_CONFLICT:
+      return 'host'
+    case ERROR_NODE_PORT_CONFLICT:
+      return 'nodePort'
+    case ERROR_NETWORK_ADOPTING:
+      return 'adopting'
+    default:
+      return 'other'
+  }
+}
+
+export function hasGpu(d: DeploymentDetail) {
+  return Object.keys(d.template?.resources ?? {}).some((key) => /gpu/i.test(key))
+}
+
+// A conflict identifies the field but never discloses the conflicting value or owner.
+export function conflictingRules(
+  field: 'host' | 'nodePort',
+  ports: DeploymentPort[],
+  original: DeploymentPort[] = []
+) {
+  const candidates = ports.flatMap((p, i) =>
+    p.exposure === (field === 'host' ? 'Ingress' : 'NodePort') ? [i] : []
+  )
+  const changed = candidates.filter((i) => {
+    const port = ports[i]
+    return port[field] && !original.some((p) => p.name === port.name && p[field] === port[field])
+  })
+  return changed.length ? changed : candidates
+}
+
+function desiredPort({ name, port, exposure, host, nodePort }: DeploymentPort): DeploymentPort {
+  return {
+    name,
+    port,
+    exposure,
+    ...(exposure === 'Ingress' && host?.trim()
+      ? { host: host.trim().toLowerCase().replace(/\.$/, '') }
+      : {}),
+    ...(exposure === 'NodePort' && nodePort != null ? { nodePort } : {}),
+  }
+}
+
+export function networkPayload(
+  d: Pick<Deployment, 'network' | 'resourceVersion'>,
+  ports: DeploymentPort[]
+): UpdateDeploymentNetwork {
+  return {
+    resourceVersion: d.resourceVersion,
+    network: { ports: ports.map(desiredPort), pdb: d.network.pdb },
+  }
+}
+
+type PortCapabilities = Pick<DeploymentCapabilities, 'nodePortMin' | 'nodePortMax'>
+export function nodePortRange(caps?: PortCapabilities) {
+  return { min: caps?.nodePortMin ?? 30000, max: caps?.nodePortMax ?? 32767 }
+}
+export type NodePortRange = ReturnType<typeof nodePortRange>
+type Translate = (key: string, options?: NodePortRange) => string
+
+export function portsSchema(t: Translate, caps?: PortCapabilities) {
+  const invalid = t('deployments.invalid')
+  const range = nodePortRange(caps)
+  const hint = t('deployments.nodePortHint', range)
+  const numeric = z.number({ invalid_type_error: invalid, required_error: invalid }).int(invalid)
+  return z
+    .array(
+      z.object({
+        name: z
+          .string()
+          .max(15, invalid)
+          .regex(label, invalid)
+          .regex(/[a-z]/, invalid)
+          .refine((v) => !v.includes('--'), invalid),
+        port: numeric.min(1, invalid).max(65535, invalid),
+        exposure: z.enum(exposures),
+        host: z.string().trim().optional(),
+        nodePort: numeric.min(range.min, hint).max(range.max, hint).optional(),
+      })
+    )
+    .superRefine((ports, ctx) => {
+      const names = new Set<string>(),
+        hosts = new Set<string>(),
+        numbers = new Set<number>()
+      ports.forEach(({ name, exposure, host, nodePort }, i) => {
+        const issue = (field: string, message: string) =>
+          ctx.addIssue({ code: 'custom', path: [i, field], message })
+        if (names.has(name)) issue('name', t('deployments.duplicate'))
+        names.add(name)
+        if (host) {
+          const domain = host.toLowerCase().replace(/\.$/, '')
+          if (
+            exposure !== 'Ingress' ||
+            domain.length > 253 ||
+            !domain.split('.').every((part) => part.length <= 63 && label.test(part))
+          )
+            issue('host', t('deployments.hostHint'))
+          else if (hosts.has(domain)) issue('host', t('deployments.hostConflict'))
+          hosts.add(domain)
+        }
+        if (nodePort != null) {
+          if (exposure !== 'NodePort') issue('nodePort', invalid)
+          else if (numbers.has(nodePort)) issue('nodePort', t('deployments.nodePortConflict'))
+          numbers.add(nodePort)
+        }
+      })
+    })
+}
 const validPath = (p: string) =>
   !p.includes('\\') &&
   !p.includes('\0') &&
@@ -87,7 +225,7 @@ const validResource = (s: string) => {
         parts[0].split('.').every((part) => part.length <= 63 && label.test(part))))
   )
 }
-export function deploymentSchema(t: (key: string) => string) {
+export function deploymentSchema(t: Translate, caps?: PortCapabilities) {
   const invalid = t('deployments.invalid')
   const number = (min: number, max = maxInt) =>
     z
@@ -131,17 +269,8 @@ export function deploymentSchema(t: (key: string) => string) {
         z.object({ type: z.literal('RollingUpdate'), maxSurge: rollout, maxUnavailable: rollout }),
         z.object({ type: z.literal('Recreate') }),
       ]),
-      ports: z.array(
-        z.object({
-          name: text
-            .max(15, invalid)
-            .regex(label, invalid)
-            .regex(/[a-z]/, invalid)
-            .refine((v) => !v.includes('--'), invalid),
-          port,
-          exposure: z.enum(exposures),
-        })
-      ),
+      ports: portsSchema(t, caps),
+      shmSize: text.trim().optional(),
       pdb: z.boolean(),
       commandMode: z.enum(['image', 'custom']),
       command: z.array(text),
@@ -204,6 +333,12 @@ export function deploymentSchema(t: (key: string) => string) {
         if (v.raw && !validQuantity(v[(k + 'Quantity') as 'cpuQuantity' | 'memoryQuantity']))
           issue([k + 'Quantity'])
       }
+      if (v.shmSize) {
+        const size = bytes(v.shmSize)
+        const limit = v.raw ? bytes(v.memoryQuantity) : v.memory * 1024 ** 3
+        if (!Number.isFinite(size) || size <= 0 || size > limit)
+          issue(['shmSize'], t('deployments.shmHint'))
+      }
       const resources = new Set(['cpu', 'memory'])
       const addResource = (key: string, path: (string | number)[]) => {
         if (!validResource(key)) issue(path)
@@ -221,7 +356,7 @@ export function deploymentSchema(t: (key: string) => string) {
           })
         }
       }
-      for (const k of ['ports', 'env', 'nodeSelector', 'extra'] as const) {
+      for (const k of ['env', 'nodeSelector', 'extra'] as const) {
         const seen = k === 'extra' ? resources : new Set<string>()
         v[k].forEach(({ name }, i) => {
           if (seen.has(name)) issue([k, i, 'name'], t('deployments.duplicate'))
@@ -234,6 +369,9 @@ export function deploymentSchema(t: (key: string) => string) {
           !mountPath.startsWith('/') ||
           !validPath(mountPath.slice(1)) ||
           mountPath === '/crater-start.sh' ||
+          mountPath === '/dev' ||
+          mountPath === '/dev/shm' ||
+          mountPath.startsWith('/dev/shm/') ||
           paths.has(mountPath)
         )
           issue(['volumeMounts', i, 'mountPath'], t('deployments.mountError'))
@@ -302,7 +440,8 @@ export function initialValues(d?: DeploymentDetail, discovery = noDiscovery): Fo
     replicas: d?.replicas ?? 1,
     haMode: tpl?.haMode ?? 'preferred',
     strategy: d?.strategy ?? { type: 'RollingUpdate', ...rolloutDefaults('preferred') },
-    ports: d?.network.ports ?? [],
+    ports: d?.network.ports?.map(desiredPort) ?? [],
+    shmSize: tpl?.shmSize ?? '',
     pdb: d?.network.pdb ?? false,
     commandMode: tpl?.commandMode ?? 'image',
     command: tpl?.command ?? [],
@@ -343,6 +482,7 @@ function configuration(v: FormValues): DeploymentConfig {
   }
   const template: DeploymentTemplate = {
     image: v.image.imageLink,
+    ...(v.shmSize?.trim() ? { shmSize: v.shmSize.trim() } : {}),
     resources,
     haMode: v.haMode,
     commandMode: v.commandMode,
@@ -369,7 +509,11 @@ function configuration(v: FormValues): DeploymentConfig {
     const { path, ...rest } = p
     template[k] = p.type === 'HTTPGet' ? { ...rest, path } : rest
   }
-  return { template, strategy: v.strategy, network: { ports: v.ports, pdb: v.pdb } }
+  return {
+    template,
+    strategy: v.strategy,
+    network: { ports: v.ports.map(desiredPort), pdb: v.pdb },
+  }
 }
 export function createPayload(v: FormValues): CreateDeployment {
   return { name: v.name, replicas: v.replicas, ...configuration(v) }

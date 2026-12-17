@@ -38,14 +38,17 @@ import {
 import {
   type FormValues,
   type ResourceDiscovery,
+  conflictingRules,
   createPayload,
   deploymentLink,
   deploymentSchema,
   initialValues,
+  isAdopting,
   matchedGpu,
+  nodePortRange,
   updatePayload,
 } from './model'
-import { useCapabilities, useDeployments } from './queries'
+import { deploymentFailure, useCapabilities, useDeployments } from './queries'
 
 export function DeploymentEditor({ name }: { name?: string }) {
   const { scope, detailOptions } = useDeployments()
@@ -122,7 +125,9 @@ export function DeploymentEditor({ name }: { name?: string }) {
       deployment={detail.data}
       discovery={discovery}
       disabled={
-        name ? !!detail.data?.rolling || detail.isError : !caps.data?.canCreate || caps.isError
+        name
+          ? !!detail.data?.rolling || (!!detail.data && isAdopting(detail.data)) || detail.isError
+          : !caps.data?.canCreate || caps.isError
       }
       caps={caps}
     />
@@ -150,7 +155,7 @@ function Editor({
   const [envOpen, setEnvOpen] = useState(!!defaults.env.length)
   const [nodesOpen, setNodesOpen] = useState(!!defaults.nodeSelector.length)
   const form = useForm<FormValues>({
-    resolver: zodResolver(deploymentSchema(t)),
+    resolver: zodResolver(deploymentSchema(t, caps.data)),
     defaultValues: defaults,
   })
   const goBack = (name?: string) =>
@@ -171,6 +176,15 @@ function Editor({
     },
     onError: async (error, values) => {
       const latest = await failure(error, values.name, !base)
+      const kind = deploymentFailure(error)
+      if (isCurrentScope() && (kind === 'host' || kind === 'nodePort')) {
+        for (const i of conflictingRules(kind, values.ports, base?.network.ports ?? []))
+          form.setError(`ports.${i}.${kind}`, {
+            message: t(
+              kind === 'host' ? 'deployments.hostConflict' : 'deployments.nodePortConflict'
+            ),
+          })
+      }
       if (!isCurrentScope() || !latest) return
       if (!base) {
         await goBack(latest.name)
@@ -231,14 +245,17 @@ function Editor({
             </Notice>
           )}
           {deployment?.rolling && <Notice warn>{t('deployments.rollingHint')}</Notice>}
+          {deployment && isAdopting(deployment) && (
+            <Notice warn>{t('deployments.adopting')}</Notice>
+          )}
         </div>
-        <fieldset disabled={busy || deployment?.rolling} className="contents">
-          <div className="flex flex-col gap-4 md:gap-6 lg:col-span-2">
+        <fieldset disabled={busy || (!!deployment && disabled)} className="contents">
+          <div className="flex min-w-0 flex-col gap-4 md:gap-6 lg:col-span-2">
             <Card>
               <CardHeader>
                 <CardTitle icon={LayoutGridIcon}>{t('deployments.basic')}</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-5">
+              <CardContent className="grid grid-cols-1 gap-5">
                 <BasicFields editing={!!base} />
                 <CommandFields />
               </CardContent>
@@ -247,19 +264,19 @@ function Editor({
               <CardHeader>
                 <CardTitle icon={BoxesIcon}>{t('deployments.ha')}</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-5">
+              <CardContent className="grid grid-cols-1 gap-5">
                 <RolloutFields editing={!!base} />
               </CardContent>
             </Card>
           </div>
-          <div className="flex flex-col gap-4 md:gap-6">
+          <div className="flex min-w-0 flex-col gap-4 md:gap-6">
             <VolumeMountsCard form={form} />
             <Card>
               <CardHeader>
                 <CardTitle icon={NetworkIcon}>{t('deployments.network')}</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-4">
-                <NetworkFields />
+              <CardContent className="grid grid-cols-1 gap-4">
+                <NetworkFields key={base?.resourceVersion} range={nodePortRange(caps.data)} />
               </CardContent>
             </Card>
             <AccordionCard

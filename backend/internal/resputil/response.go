@@ -70,6 +70,12 @@ func Success(c *gin.Context, data any) {
 	emit(c, http.StatusOK, OK, "", data)
 }
 
+// ErrorWithData returns the persisted state when a follow-up operation failed.
+func ErrorWithData(c *gin.Context, err *bizerr.BizError, data any) {
+	logServerError(err, err)
+	emit(c, httpStatusFromError(err), err.Code, err.Message, data)
+}
+
 func respond(c *gin.Context, httpCode int, bErr *bizerr.BizError) {
 	emit(c, httpCode, bErr.Code, bErr.Message, nil)
 }

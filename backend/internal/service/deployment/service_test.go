@@ -11,6 +11,8 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	apps "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	net "k8s.io/api/networking/v1"
+	policy "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -41,7 +43,9 @@ func validTemplate() *Template {
 func newManager(t *testing.T, objects ...client.Object) *Manager {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{apps.AddToScheme, v1.AddToScheme, batch.AddToScheme, scheduling.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{
+		apps.AddToScheme, v1.AddToScheme, net.AddToScheme, policy.AddToScheme, batch.AddToScheme, scheduling.AddToScheme,
+	} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}

@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import type { Deployment, DeploymentCapabilities } from '@/services/api/deployment'
 
-import { statusOf } from './model'
+import { isAdopting, statusOf } from './model'
 
 export function Hint({ text, children }: { text?: string; children?: ReactNode }) {
   if (!text) return children
@@ -36,18 +36,21 @@ export function Hint({ text, children }: { text?: string; children?: ReactNode }
 export function Section({
   title,
   help,
+  action,
   children,
 }: {
   title: string
   help?: string
+  action?: ReactNode
   children: ReactNode
 }) {
   return (
     <Card className="min-w-0 gap-4 py-5">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {title}
           <Hint text={help} />
+          {action && <div className="ml-auto">{action}</div>}
         </CardTitle>
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">{children}</CardContent>
@@ -99,7 +102,7 @@ export function Status({ d }: { d: Deployment }) {
 export function Health({ d }: { d: Deployment }) {
   const { t } = useTranslation()
   return (
-    <Hint text={d.reason}>
+    <Hint text={isAdopting(d) ? t('deployments.adopting') : d.reason}>
       <span
         tabIndex={d.reason ? 0 : undefined}
         className={d.reconcileHealth === 'Ready' ? 'text-emerald-600' : 'text-destructive'}
