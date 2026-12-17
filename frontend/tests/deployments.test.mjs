@@ -484,11 +484,15 @@ test('rollout notices use confirmed versions and live readiness, then disappear 
     rolloutNotice({ ...sample, rolling: true, pods: Object.keys(podInfo), podInfo, ...patch }, t)
   const waiting = { current, previous, another: previous, exiting }
   assert.deepEqual(notice(waiting), ['deployments.rolloutWaiting', { count: 2 }])
-  assert.deepEqual(notice({ current: { ...current, ready: true }, exiting }), [
+  assert.deepEqual(notice({ current: { ...current, ready: true }, exiting }, { replicas: 1 }), [
     'deployments.rolloutTerminating',
     undefined,
   ])
   const fallback = ['deployments.rolloutUpdating', undefined]
+  assert.deepEqual(
+    notice({ current: { ...current, ready: true }, previous, exiting }, { replicas: 2 }),
+    fallback
+  )
   assert.deepEqual(notice(waiting, { strategy: { type: 'Recreate' } }), fallback)
   assert.deepEqual(notice(waiting, { podInfo: undefined }), fallback)
   assert.deepEqual(notice({ ...waiting, unknown: { ready: true } }), fallback)
