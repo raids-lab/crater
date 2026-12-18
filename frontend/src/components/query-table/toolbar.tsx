@@ -83,6 +83,7 @@ export function DataTableToolbar<TData>({
             {filterInput && (
               <Input
                 placeholder={filterInput.placeholder}
+                aria-label={filterInput.placeholder}
                 value={(table.getColumn(filterInput.key)?.getFilterValue() as string) ?? ''}
                 onChange={(event) =>
                   table.getColumn(filterInput.key)?.setFilterValue(event.target.value)
