@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { t } from 'i18next'
 import {
   CalendarArrowDown,
   CalendarOff,
@@ -63,7 +64,7 @@ const decodeBase64ToUtf8 = (base64: string): string => {
     return new TextDecoder('utf-8').decode(bytes)
   } catch (error) {
     logger.error('Base64解码失败:', error)
-    return '日志解码失败'
+    return t('deployments.decodeError')
   }
 }
 
@@ -144,22 +145,22 @@ export function LogCard({
 
   const copyCode = () => {
     if (!logText) {
-      toast.warning('没有日志可供复制')
+      toast.warning(t('deployments.noLog'))
       return
     }
     copy(logText)
       .then(() => {
         setCopied(true)
-        toast.success('已复制到剪贴板')
+        toast.success(t('deployments.copied'))
       })
       .catch(() => {
-        toast.error('复制失败')
+        toast.error(t('deployments.copyFailed'))
       })
   }
 
   const handleDownload = () => {
     if (!logText) {
-      toast.warning('没有日志可供下载')
+      toast.warning(t('deployments.noLog'))
       return
     }
     downloadAllLog()
@@ -228,11 +229,11 @@ export function LogCard({
 
       const reader = response.body?.getReader()
       if (!reader) {
-        throw new Error('无法获取响应流')
+        throw new Error(t('deployments.streamError'))
       }
 
       setStreaming(true)
-      toast.info('流式日志连接成功')
+      toast.info(t('deployments.streamReady'))
 
       // 读取流数据
       const decoder = new TextDecoder()
@@ -286,7 +287,7 @@ export function LogCard({
     } catch (error) {
       if (error instanceof Error && error.name !== 'AbortError') {
         logger.error('流式日志连接失败:', error)
-        toast.error('流式日志连接已断开')
+        toast.error(t('deployments.streamError'))
         refetch()
       }
     } finally {
@@ -299,7 +300,7 @@ export function LogCard({
     if (streamAbortController.current) {
       streamAbortController.current.abort()
       streamAbortController.current = null
-      toast.info('已停止流式日志')
+      toast.info(t('deployments.streamEnd'))
     }
     setStreaming(false)
     setStreamedLogs([]) // 清空之前的日志
@@ -333,7 +334,7 @@ export function LogCard({
               {showMore && (
                 <div className="flex justify-center pt-5 select-none">
                   <Button size="sm" onClick={handleShowMore}>
-                    显示更多
+                    {t('deployments.more')}
                   </Button>
                 </div>
               )}
@@ -345,12 +346,12 @@ export function LogCard({
           </ScrollArea>
           <ButtonGroup className="border-input bg-background text-foreground absolute top-5 right-5 rounded-md border">
             <TooltipButton
-              tooltipContent="刷新"
+              tooltipContent={t('deployments.refresh')}
               onClick={handleRefresh}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              title="刷新"
+              title={t('deployments.refresh')}
             >
               <RefreshCcw className="size-4" />
             </TooltipButton>
@@ -359,7 +360,7 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={timestamps ? '隐藏时间戳' : '显示时间戳'}
+              tooltipContent={timestamps ? t('deployments.hideTime') : t('deployments.showTime')}
             >
               {timestamps ? (
                 <CalendarOff className="size-4" />
@@ -372,7 +373,7 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent="复制"
+              tooltipContent={t('deployments.copy')}
             >
               {copied ? <CopyCheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
             </TooltipButton>
@@ -381,7 +382,7 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent="下载"
+              tooltipContent={t('deployments.download')}
             >
               <DownloadIcon className="size-4" />
             </TooltipButton>
@@ -390,7 +391,9 @@ export function LogCard({
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={streamingPaused ? '继续自动滚动' : '暂停自动滚动'}
+              tooltipContent={
+                streamingPaused ? t('deployments.scroll') : t('deployments.stopScroll')
+              }
               hidden={!streaming}
             >
               {streamingPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
@@ -400,7 +403,7 @@ export function LogCard({
               className="hover:text-primary border-0 focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={streaming ? '停止实时日志' : '启动实时日志'}
+              tooltipContent={streaming ? t('deployments.stopLog') : t('deployments.startLog')}
             >
               {streaming ? (
                 <Square className="size-4" /> // 停止图标

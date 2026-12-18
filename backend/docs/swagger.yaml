@@ -1301,6 +1301,30 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_deployment_Revision:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Revision'
+        type: array
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_deployment_View:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.View'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_pkg_crclient_Pod:
     properties:
       code:
@@ -1686,6 +1710,26 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.UserJobPermissions'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_Capabilities:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Capabilities'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.View'
       msg:
         type: string
     type: object
@@ -2713,6 +2757,254 @@ definitions:
     properties:
       containerSysAdminEnabled:
         type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Capabilities:
+    properties:
+      billingActive:
+        type: boolean
+      billingExempt:
+        type: boolean
+      canCreate:
+        type: boolean
+      enabled:
+        type: boolean
+      reason:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Endpoint:
+    properties:
+      exposure:
+        enum:
+        - Ingress
+        - NodePort
+        - ClusterIP
+        type: string
+      host:
+        type: string
+      name:
+        type: string
+      nodePort:
+        type: integer
+      port:
+        type: integer
+      service:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.EnvPair:
+    properties:
+      name:
+        type: string
+      value:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Input:
+    properties:
+      name:
+        type: string
+      network:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Network'
+      replicas:
+        type: integer
+      resourceVersion:
+        type: string
+      strategy:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Strategy'
+      template:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Template'
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Network:
+    properties:
+      pdb:
+        type: boolean
+      ports:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Port'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Port:
+    properties:
+      exposure:
+        enum:
+        - Ingress
+        - NodePort
+        - ClusterIP
+        type: string
+      name:
+        type: string
+      port:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Probe:
+    properties:
+      failureThreshold:
+        type: integer
+      initialDelaySeconds:
+        type: integer
+      path:
+        type: string
+      periodSeconds:
+        type: integer
+      port:
+        type: integer
+      successThreshold:
+        type: integer
+      timeoutSeconds:
+        type: integer
+      type:
+        enum:
+        - HTTPGet
+        - TCPSocket
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Revision:
+    properties:
+      image:
+        type: string
+      name:
+        type: string
+      revision:
+        type: integer
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.ServiceEvent:
+    properties:
+      count:
+        type: integer
+      reason:
+        type: string
+      time:
+        type: string
+      type:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Strategy:
+    properties:
+      maxSurge:
+        type: string
+      maxUnavailable:
+        type: string
+      type:
+        enum:
+        - RollingUpdate
+        - Recreate
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.Template:
+    properties:
+      archs:
+        items:
+          type: string
+        type: array
+      args:
+        items:
+          type: string
+        type: array
+      command:
+        items:
+          type: string
+        type: array
+      commandMode:
+        enum:
+        - image
+        - custom
+        type: string
+      env:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.EnvPair'
+        type: array
+      haMode:
+        enum:
+        - preferred
+        - required
+        type: string
+      image:
+        type: string
+      livenessProbe:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Probe'
+      nodeSelector:
+        additionalProperties:
+          type: string
+        type: object
+      readinessProbe:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Probe'
+      resources:
+        additionalProperties:
+          type: string
+        type: object
+      startupProbe:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Probe'
+      terminationGracePeriodSeconds:
+        type: integer
+      useCraterStartScript:
+        type: boolean
+      volumeMounts:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_util.VolumeMount'
+        type: array
+    type: object
+  github_com_raids-lab_crater_internal_service_deployment.View:
+    properties:
+      accountID:
+        type: integer
+      currentRevision:
+        type: integer
+      endpoints:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Endpoint'
+        type: array
+      events:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.ServiceEvent'
+        type: array
+      eventsUnavailable:
+        type: boolean
+      image:
+        type: string
+      instanceId:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+      network:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Network'
+      paused:
+        type: boolean
+      podPhases:
+        additionalProperties:
+          type: string
+        type: object
+      pods:
+        items:
+          type: string
+        type: array
+      queue:
+        type: string
+      readyReplicas:
+        type: integer
+      reason:
+        type: string
+      reconcileHealth:
+        type: string
+      replicas:
+        type: integer
+      resourceVersion:
+        type: string
+      revisions:
+        items:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Revision'
+        type: array
+      rolling:
+        type: boolean
+      strategy:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Strategy'
+      template:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Template'
+      uid:
+        type: string
+      updatedReplicas:
+        type: integer
+      userID:
+        type: integer
     type: object
   github_com_raids-lab_crater_internal_service_vcjob.ForwardType:
     enum:
@@ -4832,6 +5124,32 @@ definitions:
     required:
     - image
     - name
+    type: object
+  internal_handler_deployment.PauseRequest:
+    properties:
+      paused:
+        type: boolean
+      resourceVersion:
+        type: string
+    type: object
+  internal_handler_deployment.RollbackRequest:
+    properties:
+      resourceVersion:
+        type: string
+      revision:
+        type: integer
+    type: object
+  internal_handler_deployment.ScaleRequest:
+    properties:
+      replicas:
+        type: integer
+      resourceVersion:
+        type: string
+    type: object
+  internal_handler_deployment.Version:
+    properties:
+      resourceVersion:
+        type: string
     type: object
   internal_handler_image.ChangeImagePublicStatusRequest:
     properties:
@@ -7811,6 +8129,123 @@ paths:
       summary: 管理员对用户分享数据集
       tags:
       - Dataset
+  /v1/admin/deployments:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Admin List custom deployment
+      tags:
+      - Deployments
+  /v1/admin/deployments/{name}:
+    delete:
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Expected version
+        in: query
+        name: resourceVersion
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Admin Delete custom deployment
+      tags:
+      - Deployments
+    get:
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Admin Detail custom deployment
+      tags:
+      - Deployments
   /v1/admin/gpu-analysis:
     get:
       description: 按创建时间降序列出所有 GPU 分析记录，并附带关联作业的类型、资源和节点信息
@@ -12003,6 +12438,477 @@ paths:
       summary: 更新数据集
       tags:
       - Dataset
+  /v1/deployments:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User List custom deployment
+      tags:
+      - Deployments
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service operation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Input'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Create custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}:
+    delete:
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Expected version
+        in: query
+        name: resourceVersion
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Delete custom deployment
+      tags:
+      - Deployments
+    get:
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Detail custom deployment
+      tags:
+      - Deployments
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Service operation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Input'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Update custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}/pause:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Service operation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_deployment.PauseRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Pause custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}/restart:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Service operation
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_handler_deployment.Version'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Restart custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}/revisions:
+    get:
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_internal_service_deployment_Revision'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Revisions custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}/rollback:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Service operation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_deployment.RollbackRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Rollback custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/{name}/scale:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Service name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Service operation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_deployment.ScaleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Scale custom deployment
+      tags:
+      - Deployments
+  /v1/deployments/capabilities:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_deployment_Capabilities'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: User Capabilities custom deployment
+      tags:
+      - Deployments
   /v1/images/account:
     get:
       consumes:

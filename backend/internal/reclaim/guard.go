@@ -89,13 +89,15 @@ func inManagedTree(relative string) bool {
 }
 
 type Reference struct {
-	Kind      string
-	Namespace string
-	Name      string
-	ReadOnly  bool
+	InstanceID string
+	Kind       string
+	Namespace  string
+	Name       string
+	ReadOnly   bool
 }
 
 type Reservation struct {
+	deadline  time.Time
 	db        *gorm.DB
 	key       string
 	id        string
@@ -103,7 +105,7 @@ type Reservation struct {
 	temporary bool
 }
 
-func (reservation Reservation) database() *gorm.DB {
+func (reservation *Reservation) database() *gorm.DB {
 	if reservation.db != nil {
 		return reservation.db
 	}
@@ -117,38 +119,41 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 // BeginUseWithDB acquires and releases the reservation in the caller's database.
 // A nil db uses the application's default database connection.
 func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ...string) (Reservation, error) {
+	return beginUse(ctx, db, ref, &model.DataReclaimReference{}, rawPaths...)
+}
+
+func beginUse(ctx context.Context, db *gorm.DB, ref Reference, initial *model.DataReclaimReference,
+	rawPaths ...string) (Reservation, error) {
 	key := storageKey()
-	if key == "" || (ref.Kind != "" && !trackedWorkloadKind(ref.Kind)) {
+	if key == "" || !ref.tracked() {
 		return Reservation{}, nil
 	}
-	var mounts pathIndex
-	for _, raw := range rawPaths {
-		relative, err := DownloadPath(raw)
-		if err != nil {
-			return Reservation{}, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
-		}
-		if inManagedTree(relative) {
-			mounts.add(relative)
-		}
+	mounts, err := managedPaths(rawPaths)
+	if err != nil {
+		return Reservation{}, err
 	}
 	paths := mounts.roots("")
 	if len(paths) == 0 {
 		return Reservation{}, nil
 	}
-	registration := model.DataReclaimReference{
-		ID: uuid.NewString(), StorageKey: key, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name,
-		ReadOnly: ref.ReadOnly,
-	}
+	registration := *initial
+	registration.ID, registration.StorageKey = uuid.NewString(), key
+	registration.Kind, registration.Namespace, registration.Name = ref.Kind, ref.Namespace, ref.Name
+	registration.ReadOnly = ref.ReadOnly
 	reservation := Reservation{db: db, key: key, id: registration.ID, temporary: ref.Kind == ""}
 	if reservation.temporary {
 		registration.RequestOwner = currentRequestOwner()
 	}
-	err := reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := lockDatasets(tx, paths)
 		if err != nil {
 			return err
 		}
 		registration.CreatedAt = time.Now().UTC()
+		if ref.Kind == deploymentKind {
+			reservation.deadline = registration.CreatedAt.Add(submitWindow)
+			registration.SubmitDeadline = &reservation.deadline
+		}
 		for i := range rows {
 			row := &rows[i]
 			info := row.ReclaimInfo.Data()
@@ -214,7 +219,7 @@ const (
 
 // BindSubmission lets the watcher correlate an ambiguous Kubernetes response
 // with this specific request, even when workload names have been reused.
-func (reservation Reservation) BindSubmission(object metav1.Object) {
+func (reservation *Reservation) BindSubmission(object metav1.Object) {
 	annotations := object.GetAnnotations()
 	if len(reservation.rows) == 0 {
 		if _, exists := annotations[registrationAnnotation]; exists {
@@ -230,21 +235,22 @@ func (reservation Reservation) BindSubmission(object metav1.Object) {
 	object.SetAnnotations(annotations)
 }
 
-func (reservation Reservation) Release() {
+func (reservation *Reservation) Release() {
 	reservation.finish(false)
 }
 
 // CompleteSubmission retains unknown results until a controller confirms the outcome.
-func (reservation Reservation) CompleteSubmission(err error) {
+func (reservation *Reservation) CompleteSubmission(err error) {
 	if err == nil {
 		reservation.finish(true)
 	} else if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) ||
-		apierrors.IsBadRequest(err) || apierrors.IsMethodNotSupported(err) || apierrors.IsAlreadyExists(err) {
+		apierrors.IsBadRequest(err) || apierrors.IsNotFound(err) ||
+		(reservation.deadline.IsZero() && (apierrors.IsMethodNotSupported(err) || apierrors.IsAlreadyExists(err))) {
 		reservation.Release()
 	}
 }
 
-func (reservation Reservation) finish(confirm bool) {
+func (reservation *Reservation) finish(confirm bool) {
 	if len(reservation.rows) == 0 {
 		return
 	}
@@ -256,7 +262,7 @@ func (reservation Reservation) finish(confirm bool) {
 	}
 }
 
-func (reservation Reservation) retryRelease() {
+func (reservation *Reservation) retryRelease() {
 	time.AfterFunc(reclaimRetryDelay, func() {
 		if err := reservation.update(false); err != nil {
 			reservation.retryRelease()
@@ -264,7 +270,7 @@ func (reservation Reservation) retryRelease() {
 	})
 }
 
-func (reservation Reservation) update(confirm bool) error {
+func (reservation *Reservation) update(confirm bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), reservationUpdateTimeout)
 	defer cancel()
 	return reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -288,7 +294,8 @@ func updateUses(tx *gorm.DB, rows []model.Dataset, key string, decide func(model
 		previous := workloadUseCount(info.Uses)
 		dirty := false
 		uses := info.Uses[:0]
-		for _, use := range info.Uses {
+		for index := range info.Uses {
+			use := info.Uses[index]
 			release, confirm := false, false
 			if use.StorageKey == key {
 				release, confirm = decide(use)
@@ -317,14 +324,19 @@ func updateUses(tx *gorm.DB, rows []model.Dataset, key string, decide func(model
 	return saveDatasetReclaim(tx, changed)
 }
 
+func (ref Reference) tracked() bool {
+	return ref.Kind == "" || trackedWorkloadKind(ref.Kind) && (ref.Kind != deploymentKind || ref.InstanceID != "")
+}
+
 func trackedWorkloadKind(kind string) bool {
-	return kind == volcanoJobKind || kind == imageBuildJobKind
+	return kind == deploymentKind || kind == volcanoJobKind || kind == imageBuildJobKind
 }
 
 // 作业和镜像构建的挂载参与空闲计时，文件请求等临时保护只阻止并发回收。
 func workloadUseCount(uses []model.DataReclaimReference) int {
 	count := 0
-	for _, use := range uses {
+	for i := range uses {
+		use := &uses[i]
 		if trackedWorkloadKind(use.Kind) {
 			count++
 		}
@@ -349,7 +361,11 @@ func BeginVolcanoJob(ctx context.Context, job *batch.Job) (Reservation, error) {
 }
 
 func configuredSharedClaim(claim string) bool {
-	cfg := settings.Load().Storage.PVC
+	current := settings.Load()
+	if current == nil {
+		return false
+	}
+	cfg := current.Storage.PVC
 	return claim == cfg.ReadWriteMany || (cfg.ReadOnlyMany != nil && claim == *cfg.ReadOnlyMany)
 }
 
@@ -392,4 +408,18 @@ func mapPodPaths(spec *v1.PodSpec, project func(string, string) (string, bool)) 
 		}
 	}
 	return paths
+}
+
+func managedPaths(rawPaths []string) (pathIndex, error) {
+	var mounts pathIndex
+	for _, raw := range rawPaths {
+		relative, err := DownloadPath(raw)
+		if err != nil {
+			return mounts, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
+		}
+		if inManagedTree(relative) {
+			mounts.add(relative)
+		}
+	}
+	return mounts, nil
 }

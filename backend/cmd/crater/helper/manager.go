@@ -18,6 +18,8 @@ import (
 
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/reclaim"
+	"github.com/raids-lab/crater/internal/service/deployment"
+	"github.com/raids-lab/crater/internal/service/workload"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	aisystemv1alpha1 "github.com/raids-lab/crater/pkg/apis/aijob/v1alpha1"
 	recommenddljob "github.com/raids-lab/crater/pkg/apis/recommenddljob/v1"
@@ -44,15 +46,13 @@ func NewManagerSetup(cfg *rest.Config, backendConfig *config.Config) *ManagerSet
 	}
 }
 
-// CreateCRDManager 创建CRD管理器
-func (ms *ManagerSetup) CreateCRDManager() (manager.Manager, error) {
-	// create manager
+func (ms *ManagerSetup) managerOptions() ctrl.Options {
 	scheme := runtime.NewScheme()
 
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(schedulerpluginsv1alpha1.AddToScheme(scheme))
 
-	options := ctrl.Options{
+	return ctrl.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress: "0",
@@ -61,8 +61,11 @@ func (ms *ManagerSetup) CreateCRDManager() (manager.Manager, error) {
 		LeaderElection:         ms.backendConfig.EnableLeaderElection && !ms.backendConfig.DisableBackgroundWorkers,
 		LeaderElectionID:       "0566f233.crater.raids-lab.github.io",
 	}
+}
 
-	mgr, err := ctrl.NewManager(ms.kubeConfig, options)
+// CreateCRDManager 创建CRD管理器
+func (ms *ManagerSetup) CreateCRDManager() (manager.Manager, error) {
+	mgr, err := ctrl.NewManager(ms.kubeConfig, ms.managerOptions())
 	if err != nil {
 		return nil, fmt.Errorf("unable to create manager: %w", err)
 	}
@@ -205,11 +208,32 @@ func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *ha
 	return nil
 }
 
+func (ms *ManagerSetup) setupWorkloadStore(mgr manager.Manager, registerConfig *handler.RegisterConfig) workload.Store {
+	store := workload.Store{Reader: mgr.GetAPIReader(), Writer: mgr.GetClient(), Namespace: ms.backendConfig.Namespaces.Job}
+	registerConfig.QueueQuotaService.ExtraUsageProvider = store.ExtraUsage
+	return store
+}
+
+func (ms *ManagerSetup) setupDeployments(mgr manager.Manager, store workload.Store) error {
+	dep := &reconciler.DeploymentReconciler{
+		Store:    store,
+		Recorder: mgr.GetEventRecorderFor("custom-service"),
+	}
+	if err := dep.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("register deployment reconciler: %w", err)
+	}
+	if err := mgr.Add(&deployment.Reservations{Store: store}); err != nil {
+		return fmt.Errorf("register reservation worker: %w", err)
+	}
+	return nil
+}
+
 // setupVolcano 设置Volcano相关组件
 func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handler.RegisterConfig) error {
 	utilruntime.Must(scheduling.AddToScheme(mgr.GetScheme()))
 	utilruntime.Must(batch.AddToScheme(mgr.GetScheme()))
 
+	store := ms.setupWorkloadStore(mgr, registerConfig)
 	queueWarnings := extender.NewQueueWarnings(registerConfig.KubeClient, ms.backendConfig.Namespaces.Job)
 	if err := mgr.Add(queueWarnings); err != nil {
 		return fmt.Errorf("unable to add queue warnings informer: %w", err)
@@ -219,6 +243,9 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 		return nil
 	}
 
+	if err := ms.setupDeployments(mgr, store); err != nil {
+		return err
+	}
 	vcjobReconciler := reconciler.NewVcJobReconciler(
 		mgr.GetClient(),
 		mgr.GetScheme(),
@@ -238,6 +265,7 @@ func (ms *ManagerSetup) setupVolcano(mgr manager.Manager, registerConfig *handle
 			registerConfig.QueueQuotaService,
 			registerConfig.ConfigService,
 			ms.backendConfig.SchedulerExtenderPort,
+			store,
 		)
 		if err := mgr.Add(extenderServer); err != nil {
 			return fmt.Errorf("unable to add volcano extender endpoint: %w", err)

@@ -61,6 +61,9 @@ export const ERROR_DEPENDENCY_CONFLICT: ErrorCode = 40904
 export const ERROR_JOB_ADMISSION_FAILED: ErrorCode = 40905
 export const ERROR_NO_ELIGIBLE_RECLAIM_RESOURCES: ErrorCode = 40906
 export const ERROR_UPLOAD_STAGING_FULL: ErrorCode = 40907
+export const ERROR_INGRESS_HOST_CONFLICT: ErrorCode = 40908
+export const ERROR_NODE_PORT_CONFLICT: ErrorCode = 40909
+export const ERROR_NETWORK_ADOPTING: ErrorCode = 40910
 
 // 413xx - Payload Too Large
 export const ERROR_PAYLOAD_TOO_LARGE: ErrorCode = 41301

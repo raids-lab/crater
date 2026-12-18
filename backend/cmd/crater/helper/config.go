@@ -96,6 +96,7 @@ func (ci *ConfigInitializer) InitializeRegisterConfig() (*handler.RegisterConfig
 // SetupManagerDependencies 设置管理器依赖项
 func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) error {
 	registerConfig.Client = mgr.GetClient()
+	registerConfig.APIReader = mgr.GetAPIReader()
 
 	registerConfig.ConfigService = service.NewConfigService(query.Q)
 	registerConfig.AgentConfigService = service.NewAgentConfigService(query.GetDB(), registerConfig.ConfigService)
@@ -132,6 +133,6 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	}
 
 	// 初始化 ServiceManager
-	registerConfig.ServiceManager = crclient.NewServiceManager(mgr.GetClient(), registerConfig.KubeClient)
+	registerConfig.ServiceManager = crclient.NewServiceManager(mgr.GetClient(), registerConfig.KubeClient, mgr.GetAPIReader())
 	return nil
 }

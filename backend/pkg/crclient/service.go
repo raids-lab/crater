@@ -2,6 +2,7 @@ package crclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	v1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -19,6 +21,7 @@ import (
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
 	"github.com/raids-lab/crater/pkg/config"
+	"github.com/raids-lab/crater/pkg/hostclaim"
 )
 
 type CraterJobType string
@@ -116,14 +119,20 @@ type ServiceManagerInterface interface {
 // serviceManagerImpl 实现 ServiceManager 接口
 type serviceManagerImpl struct {
 	client     client.Client
+	reader     client.Reader
 	kubeClient kubernetes.Interface
 	config     *config.Config
 }
 
 // NewServiceManager 创建新的 ServiceManager 实例
-func NewServiceManager(cl client.Client, kubeClient kubernetes.Interface) ServiceManagerInterface {
+func NewServiceManager(cl client.Client, kubeClient kubernetes.Interface, direct ...client.Reader) ServiceManagerInterface {
+	var reader client.Reader = cl
+	if len(direct) > 0 {
+		reader = direct[0]
+	}
 	return &serviceManagerImpl{
 		client:     cl,
+		reader:     reader,
 		kubeClient: kubeClient,
 		config:     config.GetConfig(),
 	}
@@ -403,7 +412,26 @@ func (s *serviceManagerImpl) CreateNamedIngress(
 	namespace := s.config.Namespaces.Job
 	labels := s.GenerateLabels(podSelector)
 
-	subdomain := fmt.Sprintf("%s.%s", randomPrefix, host)
+	subdomain := strings.ToLower(randomPrefix + "." + strings.TrimSuffix(host, "."))
+	// Path-based routes share the platform root. Only dedicated job hosts
+	// contend with online services. Hold the CAS entry until the API server
+	// has made the Ingress visible to the next uncached conflict scan.
+	ctx, cancel := context.WithTimeout(ctx, hostclaim.WriteLimit)
+	defer cancel()
+	store := hostclaim.Store{Reader: s.reader, Writer: s.client, Namespace: namespace}
+	claim := hostclaim.Claim{DeploymentKey: "job-ingress/" + namespace + "/" + randomPrefix + "/" + uuid.NewString(), PortName: port.Name}
+	ticket, err := store.Reserve(ctx, map[string]hostclaim.Claim{subdomain: claim}, nil)
+	if err != nil {
+		return "", err
+	}
+	uncertain := false
+	defer func() {
+		if !uncertain {
+			recovery, stop := context.WithTimeout(context.WithoutCancel(ctx), hostclaim.WriteLimit)
+			defer stop()
+			err = errors.Join(err, ticket.Finish(recovery, false, ""))
+		}
+	}()
 
 	serviceName := fmt.Sprintf("svc-%s-%s-%s", username, randomPrefix, port.Name)
 	svc := &v1.Service{
@@ -479,6 +507,7 @@ func (s *serviceManagerImpl) CreateNamedIngress(
 	}
 
 	if err = s.client.Create(ctx, ingress); err != nil {
+		uncertain = !apierrors.IsInvalid(err) && !apierrors.IsAlreadyExists(err) && !apierrors.IsForbidden(err) && !apierrors.IsBadRequest(err)
 		return "", fmt.Errorf("failed to create ingress: %w", err)
 	}
 

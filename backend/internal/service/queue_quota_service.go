@@ -74,9 +74,12 @@ type UserResourceUsageSummary struct {
 	Resources   map[string]UserResourceUsageSummaryItem
 }
 
+type ExtraUsageProvider func(context.Context, uint, uint, string) (v1.ResourceList, v1.ResourceList, error)
+
 type QueueQuotaService struct {
-	q             *query.Query
-	configService *ConfigService
+	ExtraUsageProvider ExtraUsageProvider
+	q                  *query.Query
+	configService      *ConfigService
 }
 
 type resourceUsageMetric struct {
@@ -237,9 +240,24 @@ func applyLimitQuantity(metric *resourceUsageMetric, quantity apiresource.Quanti
 	metric.hasLimit = true
 }
 
+func applyDeploymentUsage(metrics map[string]*resourceUsageMetric, extra []v1.ResourceList) {
+	for i, list := range extra {
+		for name, q := range list {
+			metric := ensureResourceUsageMetric(metrics, string(name))
+			applyUsedQuantity(metric, q)
+			if i == 0 {
+				applyRunningQuantity(metric, q)
+			} else {
+				applyPendingQuantity(metric, q)
+			}
+		}
+	}
+}
+
 func buildUserResourceUsageSummary(
 	resolved *ResolvedQueueQuota,
 	jobs []*model.Job,
+	extra ...v1.ResourceList,
 ) *UserResourceUsageSummary {
 	if resolved == nil {
 		resolved = &ResolvedQueueQuota{}
@@ -280,6 +298,7 @@ func buildUserResourceUsageSummary(
 		}
 	}
 
+	applyDeploymentUsage(metrics, extra)
 	if quotaEnabled {
 		for resourceName, limitStr := range resolved.Quota {
 			limitQty, err := apiresource.ParseQuantity(limitStr)
@@ -519,7 +538,14 @@ func (s *QueueQuotaService) getUserResourceUsageSummaryWithResolved(
 		return nil, err
 	}
 
-	return buildUserResourceUsageSummary(resolved, jobs), nil
+	if s.ExtraUsageProvider == nil {
+		return buildUserResourceUsageSummary(resolved, jobs), nil
+	}
+	running, pending, err := s.ExtraUsageProvider(ctx, userID, accountID, resolved.Name)
+	if err != nil {
+		return nil, err
+	}
+	return buildUserResourceUsageSummary(resolved, jobs, running, pending), nil
 }
 
 func (s *QueueQuotaService) listUserQueueOccupiedJobs(

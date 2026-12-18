@@ -26,13 +26,14 @@ import (
 func snapshotUse(ref Reference, at time.Time) model.DataReclaimReference {
 	return model.DataReclaimReference{
 		ID: uuid.NewString(), StorageKey: storageKey(), Kind: ref.Kind,
-		Namespace: ref.Namespace, Name: ref.Name, CreatedAt: at, Confirmed: true,
+		Namespace: ref.Namespace, Name: ref.Name, InstanceID: ref.InstanceID, CreatedAt: at, Confirmed: true,
 	}
 }
 
 func addSnapshotUse(uses []model.DataReclaimReference, ref Reference, at time.Time) []model.DataReclaimReference {
-	for _, use := range uses {
-		if use.StorageKey == storageKey() && use.Kind == ref.Kind && use.Namespace == ref.Namespace && use.Name == ref.Name {
+	for i := range uses {
+		use := &uses[i]
+		if use.StorageKey == storageKey() && matches(use, ref) {
 			return uses
 		}
 	}
@@ -76,6 +77,7 @@ func (service *Service) watchLifecycle(ctx context.Context) {
 		klog.Warningf("Idle data reclaim Volcano Job watch: %v", err)
 	}
 	factory.Start(ctx.Done())
+	go recheckDeployments(ctx, queue)
 	go service.watchImageBuilds(ctx, queue)
 	go service.recheckWorkloadsAtMidnight(ctx, queue)
 	// Restart recovery also checks releases missed while the backend was stopped.
@@ -105,9 +107,11 @@ func enqueueStoredWorkloads(ctx context.Context, queue workqueue.TypedRateLimiti
 		return err
 	}
 	for i := range rows {
-		for _, use := range rows[i].ReclaimInfo.Data().Uses {
+		uses := rows[i].ReclaimInfo.Data().Uses
+		for j := range uses {
+			use := &uses[j]
 			if use.StorageKey == storageKey() && trackedWorkloadKind(use.Kind) {
-				queue.Add(Reference{Kind: use.Kind, Namespace: use.Namespace, Name: use.Name})
+				queue.Add(Reference{Kind: use.Kind, Namespace: use.Namespace, Name: use.Name, InstanceID: use.InstanceID})
 			}
 		}
 	}
@@ -115,15 +119,23 @@ func enqueueStoredWorkloads(ctx context.Context, queue workqueue.TypedRateLimiti
 }
 
 func registeredWorkload(tx *gorm.DB, ref Reference) *gorm.DB {
-	selector, _ := json.Marshal(map[string]any{"uses": []map[string]string{{
-		"storageKey": storageKey(), "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name,
-	}}})
+	item := map[string]string{"storageKey": storageKey(), "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name}
+	if ref.InstanceID != "" {
+		item["instanceId"] = ref.InstanceID
+	}
+	selector, _ := json.Marshal(map[string]any{"uses": []map[string]string{item}})
+	if tx.Name() != "postgres" {
+		return tx.Unscoped().Model(&model.Dataset{}).Where("reclaim_info IS NOT NULL")
+	}
 	return tx.Unscoped().Model(&model.Dataset{}).Where("reclaim_info @> CAST(? AS jsonb)", string(selector))
 }
 
 func (service *Service) reconcileWorkload(ctx context.Context, ref Reference) error {
 	ctx, cancel := context.WithTimeout(ctx, workloadReconcileTimeout)
 	defer cancel()
+	if ref.Kind == deploymentKind {
+		return service.reconcileDeployment(ctx, ref)
+	}
 	db := query.GetDB().WithContext(ctx)
 	var ids []uint
 	if err := registeredWorkload(db, ref).Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
@@ -147,7 +159,7 @@ func (service *Service) reconcileWorkload(ctx context.Context, ref Reference) er
 			return err
 		}
 		return updateUses(tx, rows, storageKey(), func(use model.DataReclaimReference) (bool, bool) {
-			useRef := Reference{Kind: use.Kind, Namespace: use.Namespace, Name: use.Name}
+			useRef := Reference{Kind: use.Kind, Namespace: use.Namespace, Name: use.Name, InstanceID: use.InstanceID}
 			if useRef != ref || !use.CreatedAt.Before(started) {
 				return false, false
 			}
@@ -163,6 +175,14 @@ func (service *Service) reconcileWorkload(ctx context.Context, ref Reference) er
 }
 
 func (service *Service) getWorkload(ctx context.Context, ref Reference) (obj metav1.Object, finished bool, err error) {
+	if ref.Kind == deploymentKind {
+		d, err := service.kube.AppsV1().Deployments(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if err != nil {
+			return nil, false, err
+		}
+		return d, d.Labels[instanceLabel] != ref.InstanceID || d.DeletionTimestamp != nil || (d.Spec.Replicas != nil &&
+			*d.Spec.Replicas == 0), nil
+	}
 	if ref.Kind == imageBuildJobKind {
 		job, err := service.kube.BatchV1().Jobs(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
 		if err != nil || !isDockerfileBuild(job) {
@@ -183,6 +203,9 @@ func (service *Service) verifyWorkloadPodsStopped(ctx context.Context, ref Refer
 		label = nativeJobNameLabel
 	}
 	selector := labels.Set{label: ref.Name}.AsSelector().String()
+	if ref.Kind == deploymentKind {
+		selector = labels.Set{instanceLabel: ref.InstanceID}.AsSelector().String()
+	}
 	pods, err := service.kube.CoreV1().Pods(ref.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return err
@@ -197,6 +220,10 @@ func (service *Service) verifyWorkloadPodsStopped(ctx context.Context, ref Refer
 }
 
 func podBelongsToWorkload(pod *v1.Pod, ref Reference) bool {
+	if ref.Kind == deploymentKind {
+		return pod.Namespace == ref.Namespace && pod.Labels[instanceLabel] == ref.InstanceID &&
+			pod.Labels[serviceName] == ref.Name && pod.Labels[managedLabel] == "custom-service"
+	}
 	if ref.Kind == imageBuildJobKind {
 		owner := imageBuildPodOwner(pod)
 		return owner != nil && owner.Name == ref.Name
