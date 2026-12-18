@@ -1,10 +1,18 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 // SPDX-License-Identifier: Apache-2.0
+import {
+  createTable,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+} from '@tanstack/react-table'
 import { createInstance } from 'i18next'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import { runInNewContext } from 'node:vm'
+import { compileFunction, runInNewContext } from 'node:vm'
+import * as jsxRuntime from 'react/jsx-runtime'
 import ts from 'typescript'
 
 import {
@@ -35,6 +43,7 @@ import {
   replicaProgress,
   rolloutNotice,
 } from '../src/components/deployment/rollout.ts'
+import { getClampedPageIndex } from '../src/components/query-table/remote-state.ts'
 
 const schema = deploymentSchema((key) => key)
 const values = () => ({
@@ -394,6 +403,125 @@ test('status reflects rollout, readiness, pause, dependencies and zero replicas'
   ]) {
     assert.equal(statusOf({ ...sample, ...patch }), expected)
   }
+})
+
+// Exercise the list's actual column definitions with TanStack's in-memory row models.
+function deploymentTable(admin, data, pageIndex = 0) {
+  const source = readFileSync(
+    new URL('../src/components/deployment/list.tsx', import.meta.url),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  })
+  const exports = {}
+  const modules = {
+    'react/jsx-runtime': jsxRuntime,
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    '@tanstack/react-router': { useNavigate: () => {} },
+    '@tanstack/react-query': {
+      useQuery: ({ refetchInterval }) => {
+        assert.equal(refetchInterval, 15000)
+        return { data }
+      },
+    },
+    './model': { statusOf },
+    './actions': { useActions: () => ({}) },
+    './queries': {
+      useDeployments: () => ({ admin, scope: 'test' }),
+      useCapabilities: () => ({}),
+    },
+  }
+  // TanStack checks filter functions against the current realm's Function constructor.
+  const load = compileFunction(outputText, ['exports', 'require'])
+  load(exports, (name) => modules[name] ?? {})
+  const { columns, query, pageSizeOptions, toolbarConfig, getRowId } =
+    exports.DeploymentList().props.children[0].props
+  assert.deepEqual([...pageSizeOptions], [10, 20, 50, 100])
+  const table = createTable({
+    columns,
+    data: query.data,
+    getRowId,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    autoResetPageIndex: false,
+    onStateChange: (update) =>
+      table.setOptions((options) => ({ ...options, state: update(options.state) })),
+  })
+  table.setOptions((options) => ({ ...options, state: table.initialState }))
+  table.setPageIndex(pageIndex)
+  return {
+    table,
+    search: table.getColumn(toolbarConfig.filterInput.key),
+    status: table.getColumn(toolbarConfig.filterOptions[0].key),
+  }
+}
+
+const services = Array.from({ length: 23 }, (_, i) => ({
+  ...sample,
+  uid: String(i),
+  name: 'service-' + i,
+  image: 'registry/app:v1',
+  queue: 'GPU-team',
+  userID: 9384,
+  accountID: 7156,
+  paused: i % 2 === 1,
+}))
+
+test('deployment search trims and folds case, restricts ID matches to admins and intersects status facets', () => {
+  for (const admin of [false, true]) {
+    const { table, search, status } = deploymentTable(admin, services)
+    const count = () => table.getFilteredRowModel().rows.length
+    for (const term of ['  REGISTRY/app ', 'gpu-TEAM', '  ']) {
+      search.setFilterValue(term)
+      assert.equal(count(), 23)
+    }
+    for (const id of ['9384', '7156']) {
+      search.setFilterValue(id)
+      assert.equal(count(), admin ? 23 : 0)
+    }
+    search.setFilterValue('Service-1')
+    status.setFilterValue(['paused'])
+    assert.equal(count(), 6)
+    status.setFilterValue(['running', 'paused'])
+    assert.equal(count(), 11)
+    status.setFilterValue(['stopped'])
+    assert.equal(count(), 0)
+    table.resetColumnFilters()
+    assert.equal(count(), 23)
+  }
+})
+
+test('deployment pages use filtered totals and only fall back when a refresh removes the current page', () => {
+  const { table, status } = deploymentTable(false, services, 2)
+  const ids = () => table.getRowModel().rows.map((row) => row.id)
+  assert.deepEqual(ids(), ['20', '21', '22'])
+  const refresh = (data) => {
+    table.setOptions((options) => ({ ...options, data }))
+    const { pageIndex, pageSize } = table.getState().pagination
+    return getClampedPageIndex(pageIndex, pageSize, table.getFilteredRowModel().rows.length)
+  }
+  assert.equal(getClampedPageIndex(2, 10, undefined), 2)
+  assert.equal(refresh(services.slice(0, 21)), 2)
+  assert.deepEqual(ids(), ['20'])
+  assert.equal(refresh(services.slice(0, 20)), 1)
+  status.setFilterValue(['paused'])
+  assert.equal(refresh(services), 1)
+  assert.equal(refresh([]), 0)
+  refresh(services)
+  table.resetColumnFilters()
+  table.setPagination({ pageIndex: 0, pageSize: 20 })
+  table.setSorting([{ id: 'name', desc: true }])
+  assert.equal(ids().length, 20)
+  assert.equal(ids()[0], '22')
+  table.nextPage()
+  assert.equal(ids().length, 3)
 })
 
 const deploymentTranslations = (locale) =>

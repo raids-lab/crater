@@ -39,6 +39,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import usePaginationWithStorage from '@/hooks/use-pagination-with-storage'
 
 import { type MultipleHandler } from './pagination'
+import { getClampedPageIndex } from './remote-state'
 import { DataTableShell } from './shell'
 import { type DataTableToolbarConfig } from './toolbar'
 
@@ -57,6 +58,8 @@ interface DataTableProps<TData, TValue> extends React.HTMLAttributes<HTMLDivElem
     'data' | 'error' | 'isError' | 'isLoading' | 'dataUpdatedAt'
   > & { refetch: () => void }
   columns: ColumnDef<TData, TValue>[]
+  getRowId?: (row: TData) => string
+  pageSizeOptions?: number[]
   toolbarConfig?: DataTableToolbarConfig
   multipleHandlers?: MultipleHandler<TData>[]
   briefChildren?: React.ReactNode
@@ -70,6 +73,8 @@ export function LocalDataTable<TData, TValue>({
   storageKey,
   query,
   columns,
+  getRowId,
+  pageSizeOptions,
   toolbarConfig,
   multipleHandlers,
   children,
@@ -152,6 +157,7 @@ export function LocalDataTable<TData, TValue>({
   const table = useReactTable({
     data: data,
     columns: columnsWithSelection,
+    getRowId,
     state: {
       sorting,
       columnVisibility,
@@ -176,13 +182,16 @@ export function LocalDataTable<TData, TValue>({
     getFacetedUniqueValues: getFacetedUniqueValues(),
   })
 
-  const pageCount = table.getPageCount()
+  const pageIndex = getClampedPageIndex(
+    pagination.pageIndex,
+    pagination.pageSize,
+    queryData && !isLoading ? table.getFilteredRowModel().rows.length : undefined
+  )
   React.useEffect(() => {
-    const lastPageIndex = Math.max(pageCount - 1, 0)
-    if (pagination.pageIndex > lastPageIndex) {
-      setPagination((state) => ({ ...state, pageIndex: lastPageIndex }))
+    if (pagination.pageIndex !== pageIndex) {
+      setPagination((state) => ({ ...state, pageIndex }))
     }
-  }, [pageCount, pagination.pageIndex, setPagination])
+  }, [pageIndex, pagination.pageIndex, setPagination])
 
   return (
     <DataTableShell
@@ -198,6 +207,7 @@ export function LocalDataTable<TData, TValue>({
       errorMessage={error?.message}
       refetch={() => void refetch()}
       dataUpdatedAt={dataUpdatedAt}
+      pageSizeOptions={pageSizeOptions}
     >
       {children}
     </DataTableShell>

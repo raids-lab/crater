@@ -2,25 +2,42 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { ColumnDef, HeaderContext } from '@tanstack/react-table'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+
+import { DataTable } from '@/components/query-table'
+import { DataTableColumnHeader } from '@/components/query-table/column-header'
+
+import type { Deployment } from '@/services/api/deployment'
 
 import { ActionBar, useActions } from './actions'
-import { Billing, Empty, Health, Notice, Progress, Refresh, Status } from './common'
-import { address, deploymentLink } from './model'
+import { Billing, Health, Notice, Progress, Status } from './common'
+import { address, deploymentLink, statusOf } from './model'
 import { useCapabilities, useDeployments } from './queries'
+
+const statuses = ['running', 'progressing', 'paused', 'stopped', 'degraded'] as const
+
+function Endpoints({ d }: { d: Deployment }) {
+  const { t } = useTranslation()
+  if (!d.endpoints?.length)
+    return t(d.network.ports?.length ? 'deployments.pending' : 'deployments.none')
+
+  return d.endpoints.map((e) => {
+    const label = `${t('deployments.' + e.exposure)} · ${e.name}:${e.port}`
+    return (
+      <div
+        key={e.name}
+        className="truncate text-xs"
+        title={[label, address(e)].filter(Boolean).join('\n')}
+      >
+        {label}
+      </div>
+    )
+  })
+}
 
 export function DeploymentList() {
   const { t } = useTranslation()
@@ -30,110 +47,150 @@ export function DeploymentList() {
   const caps = useCapabilities()
   const canCreate = !!caps.data?.canCreate && !caps.isError
   const actions = useActions()
-  const [search, setSearch] = useState('')
-  const rows = list.data?.filter((d) =>
-    [d.name, d.image, d.queue, ...(admin ? [d.userID, d.accountID] : [])]
-      .join(' ')
-      .toLowerCase()
-      .includes(search.trim().toLowerCase())
+  const getHeader = (key: string) => t('deployments.' + key)
+  const header = ({ column }: HeaderContext<Deployment, unknown>) => (
+    <DataTableColumnHeader column={column} title={getHeader(column.id)} />
   )
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t('navigation.onlineServices')}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            className="w-52"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('deployments.search')}
-            aria-label={t('deployments.search')}
-          />
-          <Refresh busy={list.isFetching || caps.isFetching} refresh={invalidate} />
-          {!admin && (
-            <Button
-              size="sm"
-              disabled={!canCreate}
-              onClick={() => navigate({ to: '/portal/deployments/new' })}
-            >
-              <Plus />
-              {t('deployments.create')}
-            </Button>
-          )}
+
+  const columns: ColumnDef<Deployment>[] = [
+    {
+      accessorKey: 'name',
+      header,
+      meta: { className: 'w-[18%] min-w-24 max-w-px' },
+      filterFn: ({ original: d }, _id, search: string) =>
+        [d.name, d.image, d.queue, ...(admin ? [d.userID, d.accountID] : [])]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
+      cell: ({ row: { original: d } }) => (
+        <Link
+          className="text-primary block truncate font-medium hover:underline"
+          title={d.name}
+          {...deploymentLink(d.name, admin)}
+        >
+          {d.name}
+        </Link>
+      ),
+    },
+    {
+      id: 'status',
+      accessorFn: statusOf,
+      header,
+      filterFn: (row, id, selected: string[]) => selected.includes(row.getValue(id)),
+      cell: ({ row }) => <Status d={row.original} />,
+    },
+    {
+      accessorKey: 'replicas',
+      header,
+      meta: { className: 'whitespace-normal text-xs' },
+      cell: ({ row }) => <Progress d={row.original} />,
+    },
+    {
+      id: 'health',
+      accessorKey: 'reconcileHealth',
+      header,
+      enableSorting: false,
+      meta: { className: 'whitespace-normal' },
+      cell: ({ row }) => <Health d={row.original} />,
+    },
+    {
+      accessorKey: 'image',
+      header,
+      meta: { className: 'w-[15%] min-w-20 max-w-px' },
+      cell: ({ row }) => (
+        <div className="truncate" title={row.original.image}>
+          {row.original.image}
         </div>
-      </div>
-      <Billing caps={caps.data} />
-      {caps.isError && <Notice warn>{t('deployments.failed')}</Notice>}
-      <div className="bg-card overflow-hidden rounded-xl border shadow-sm">
-        <Table>
-          <TableHeader className="bg-muted/40">
-            <TableRow>
-              {[
-                'name',
-                'status',
-                'replicas',
-                'health',
-                'image',
-                'endpoints',
-                'queue',
-                ...(admin ? ['user', 'account'] : []),
-                'actions',
-              ].map((col) => (
-                <TableHead className="px-4" key={col}>
-                  {t('deployments.' + col)}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows?.map((d) => (
-              <TableRow key={d.uid} className="[&>td]:px-4 [&>td]:py-3">
-                <TableCell>
-                  <Link
-                    className="text-primary font-medium hover:underline"
-                    {...deploymentLink(d.name, admin)}
-                  >
-                    {d.name}
-                  </Link>
-                </TableCell>
-                <TableCell>
-                  <Status d={d} />
-                </TableCell>
-                <TableCell>
-                  <Progress d={d} />
-                </TableCell>
-                <TableCell>
-                  <Health d={d} />
-                </TableCell>
-                <TableCell className="max-w-60 truncate" title={d.image}>
-                  {d.image}
-                </TableCell>
-                <TableCell>
-                  {d.endpoints?.length
-                    ? d.endpoints.map((e) => (
-                        <div key={e.name} className="max-w-60 truncate text-xs" title={address(e)}>
-                          {t('deployments.' + e.exposure)} · {e.name}:{e.port}
-                        </div>
-                      ))
-                    : t(d.network.ports?.length ? 'deployments.pending' : 'deployments.none')}
-                </TableCell>
-                <TableCell>{d.queue}</TableCell>
-                {admin && (
-                  <>
-                    <TableCell>{d.userID}</TableCell>
-                    <TableCell>{d.accountID}</TableCell>
-                  </>
-                )}
-                <TableCell>
-                  <ActionBar menu d={d} actions={actions} canCreate={canCreate} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {!rows?.length && <Empty loading={list.isPending} failed={list.isError} />}
-      </div>
+      ),
+    },
+    {
+      accessorKey: 'endpoints',
+      header,
+      enableSorting: false,
+      meta: { className: 'w-[14%] min-w-20 max-w-px' },
+      cell: ({ row }) => <Endpoints d={row.original} />,
+    },
+    {
+      accessorKey: 'queue',
+      header,
+      meta: { className: 'w-[12%] min-w-24 max-w-px' },
+      cell: ({ row }) => (
+        <div className="truncate" title={row.original.queue}>
+          {row.original.queue}
+        </div>
+      ),
+    },
+  ]
+  if (admin) {
+    columns.push(
+      { id: 'user', accessorKey: 'userID', header },
+      { id: 'account', accessorKey: 'accountID', header }
+    )
+  }
+  columns.push({
+    id: 'actions',
+    header,
+    enableHiding: false,
+    cell: ({ row }) => <ActionBar menu d={row.original} actions={actions} canCreate={canCreate} />,
+  })
+
+  const storageKey = `deployments-${admin ? 'admin' : 'portal'}-${scope}`
+  return (
+    <>
+      <DataTable
+        key={storageKey}
+        storageKey={storageKey}
+        withI18n
+        className="min-w-0 [&_td]:px-2 [&_th]:px-2"
+        info={{
+          title: t('navigation.onlineServices'),
+          description: t('deployments.listDescription'),
+        }}
+        briefChildren={
+          <>
+            <Billing caps={caps.data} />
+            {caps.isError && <Notice warn>{t('deployments.failed')}</Notice>}
+          </>
+        }
+        query={{
+          data: list.data,
+          isLoading: list.isPending,
+          isError: list.isError,
+          error: list.error,
+          dataUpdatedAt: list.dataUpdatedAt,
+          refetch: invalidate,
+        }}
+        columns={columns}
+        getRowId={(d) => d.uid}
+        pageSizeOptions={[10, 20, 50, 100]}
+        toolbarConfig={{
+          getHeader,
+          filterInput: {
+            key: 'name',
+            placeholder: t(admin ? 'deployments.searchAdmin' : 'deployments.search'),
+          },
+          filterOptions: [
+            {
+              key: 'status',
+              title: getHeader('status'),
+              option: statuses.map((value) => ({ value, label: getHeader(value) })),
+              showZeroCountOptions: true,
+            },
+          ],
+        }}
+      >
+        {!admin && (
+          <Button
+            size="sm"
+            disabled={!canCreate}
+            onClick={() => navigate({ to: '/portal/deployments/new' })}
+          >
+            <Plus />
+            {t('deployments.create')}
+          </Button>
+        )}
+      </DataTable>
       {actions.dialog}
-    </div>
+    </>
   )
 }
