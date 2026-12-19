@@ -8,24 +8,28 @@ description: 本指南描述了 Crater 平台在生产级 Kubernetes 集群中�
 | 项目 | 说明 |
 | ---- | ---- |
 | 操作系统 | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
-| 容器运行时 | containerd 1.7.x |
+| Kubernetes | 推荐使用 Kubernetes 官方仍在维护的稳定版本，并更新至对应分支的最新补丁版本 |
+| 容器运行时 | containerd（请按 Kubernetes 版本参考 [containerd 官方支持说明](https://containerd.io/releases/#kubernetes-support) 选择仍在维护的版本） |
 | Helm | v3.x |
 | 节点配置 | 控制节点 1 个，工作节点 ≥ 2 个 |
 | 网络要求 | 节点间需内网互通；至少一台节点可访问外网或配置代理 |
 
+<Callout title="Kubernetes 安全更新提示" type="warn">
+关于 [CVE-2026-124275](https://github.com/kubernetes/kubernetes/issues/144789)（影响 `kube-apiserver`，详见官方公告），请确保集群控制面已更新至各维护分支的最低修复版本或更高版本：`v1.35.12`、`v1.36.8`、`v1.37.4`。
+</Callout>
+
 示例：
 ```bash
 kubectl get nodes -o wide
-````
+```
 
 输出示例：
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---
