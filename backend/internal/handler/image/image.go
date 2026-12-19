@@ -28,6 +28,7 @@ import (
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	UploadImageRequest	true	"创建Image entity"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/images/image [POST]
 func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	req := &UploadImageRequest{}
@@ -41,8 +42,50 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
 	if err != nil {
 		klog.Errorf("fetch user failed, params: %+v err:%v", req, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("User not found."))
+			return
+		}
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to fetch user."))
 		return
 	}
+
+	imageQuery := query.Image
+	existingImages, err := imageQuery.WithContext(c).
+		Where(imageQuery.UserID.Eq(token.UserID), imageQuery.ImageLink.Eq(req.ImageLink)).
+		Order(imageQuery.ID.Desc()).
+		Find()
+	if err != nil {
+		klog.Errorf("check existing images failed, params: %+v err:%v", req, err)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to check existing images."))
+		return
+	}
+
+	for _, existing := range existingImages {
+		if existing.ImageSource == model.ImageCreateType || (existing.ImagePackName != nil && *existing.ImagePackName != "") {
+			resputil.HandleError(c, bizerr.Conflict.ResourceAlreadyExists.New(fmt.Sprintf(
+				"Image %q already exists in your built images. Delete the existing image build or use a different image link.",
+				req.ImageLink,
+			)))
+			return
+		}
+	}
+
+	if len(existingImages) > 0 {
+		target := existingImages[0]
+		target.Description = &req.Description
+		target.TaskType = req.TaskType
+		target.Tags = datatypes.NewJSONType(req.Tags)
+		target.Archs = datatypes.NewJSONType(req.Archs)
+		if err := imageQuery.WithContext(c).Save(target); err != nil {
+			klog.Errorf("update existing uploaded image failed, params: %+v err:%v", target, err)
+			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to update existing image."))
+			return
+		}
+		resputil.Success(c, "")
+		return
+	}
+
 	imageEntity := &model.Image{
 		UserID:      token.UserID,
 		User:        *user,
@@ -54,9 +97,10 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		Archs:       datatypes.NewJSONType(req.Archs),
 		ImageSource: model.ImageUploadType,
 	}
-	imageQuery := query.Image
 	if err := imageQuery.WithContext(c).Create(imageEntity); err != nil {
-		klog.Errorf("create imagepack entity failed, params: %+v", imageEntity)
+		klog.Errorf("create imagepack entity failed, params: %+v err:%v", imageEntity, err)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to save image."))
+		return
 	}
 	resputil.Success(c, "")
 }
