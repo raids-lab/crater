@@ -14,7 +14,10 @@ import (
 func testProfileExpressions(t *testing.T, interval string, input []map[string]string, expressions []map[string]any) {
 	t.Helper()
 	if _, err := exec.LookPath("promtool"); err != nil {
-		t.Fatal("promtool is required to evaluate the generated PromQL")
+		if os.Getenv("CRATER_REQUIRE_PROMTOOL") != "" {
+			t.Fatal("promtool is required to evaluate the generated PromQL")
+		}
+		t.Skip("promtool not found in PATH; set CRATER_REQUIRE_PROMTOOL=1 to require it")
 	}
 	fixture, err := yaml.Marshal(map[string]any{
 		"evaluation_interval": interval,

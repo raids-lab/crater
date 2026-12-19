@@ -10,7 +10,8 @@ help: ## Display this help message
 	@echo "  make install          - Install dependencies with the configured Node.js version"
 	@echo "  make run              - Start the local docs site"
 	@echo "  make build            - Build the docs site"
-	@echo "  make pre-commit-check - Run pre-commit checks (WebP images and Chart version)"
+	@echo "  make test             - Run docs versioning and redirect tests"
+	@echo "  make pre-commit-check - Run pre-commit checks (docs tests, WebP images and Chart version)"
 
 .PHONY: install
 install: ## Install dependencies with the configured Node.js version.
@@ -24,8 +25,12 @@ run: ## Start the local docs site.
 build: ## Build the docs site.
 	@$(NVM_EXEC) pnpm build
 
+.PHONY: test
+test: ## Run documentation versioning and redirect tests.
+	@node --test scripts/docs-versioning.test.mjs
+
 .PHONY: pre-commit-check
-pre-commit-check: ## Run pre-commit checks.
+pre-commit-check: test ## Run pre-commit checks.
 	@if [ ! -f scripts/check-webp-images.sh ]; then \
 		echo "❌ Error: scripts/check-webp-images.sh not found"; \
 		exit 1; \
