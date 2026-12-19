@@ -81,6 +81,7 @@ export const detailLinkOptions = (tab: string) =>
   })
 
 interface DetailPageProps extends DetailPageCoreProps {
+  notice?: ReactNode
   header: ReactNode
   info: DetailInfoProps[]
   infoLayout?: 'inline' | 'stacked'
@@ -88,6 +89,7 @@ interface DetailPageProps extends DetailPageCoreProps {
 }
 
 export default function DetailPage({
+  notice,
   header,
   info,
   infoLayout = 'inline',
@@ -132,6 +134,7 @@ export default function DetailPage({
       <div
         className={cn('shrink-0 space-y-6', infoLayout === 'stacked' && '@container/detail-info')}
       >
+        {notice}
         {header}
         <div
           className={cn(

@@ -24,13 +24,11 @@ import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
@@ -39,34 +37,15 @@ import {
   defineAgentFormFields,
   useAgentFormCapability,
 } from '@/components/agent/use-agent-form-capability'
-import { FileSelectDialog } from '@/components/file/file-select-dialog'
-import FormLabelMust from '@/components/form/form-label-must'
-import { TagsInput } from '@/components/form/tags-input'
+import { DatasetFormFields } from '@/components/file/dataset-form-fields'
+import { datasetFieldsSchema } from '@/components/file/dataset-form-schema'
 import { SandwichLayout } from '@/components/sheet/sandwich-sheet'
 
 import { apiDatasetCreate } from '@/services/api/dataset'
 import { invalidateDatasetLists } from '@/services/query/pagination-cache'
 
-export const dataFormSchema = z.object({
-  datasetName: z
-    .string()
-    .min(1, {
-      message: '名称不能为空',
-    })
-    .max(256, {
-      message: '名称最多包含 256 个字符',
-    }),
-  describe: z.string(),
-  url: z.string(),
+const dataFormSchema = datasetFieldsSchema.extend({
   type: z.enum(['dataset', 'model', 'sharefile']),
-  tags: z
-    .array(
-      z.object({
-        value: z.string(),
-      })
-    )
-    .optional(),
-  weburl: z.string(),
   ispublic: z.boolean().default(true),
   readOnly: z.boolean().default(true),
 })
@@ -213,103 +192,7 @@ export function DataCreateForm({ closeSheet, type }: DataCreateFormProps) {
             </div>
           }
         >
-          <FormField
-            control={form.control}
-            name="datasetName"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {dataTypeLabel}名称
-                  <FormLabelMust />
-                </FormLabel>
-                <FormControl>
-                  <Input {...field} />
-                </FormControl>
-                {/* <FormMessage>请输入仓库地址</FormMessage> */}
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="describe"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {dataTypeLabel}描述
-                  <FormLabelMust />
-                </FormLabel>
-                <FormControl>
-                  <Input {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="url"
-                render={({ field }) => (
-                  <FormItem className="sm:col-span-2">
-                    <FormLabel>
-                      {dataTypeLabel}地址
-                      <FormLabelMust />
-                    </FormLabel>
-                    <FormControl>
-                      <FileSelectDialog
-                        resourcePath
-                        value={field.value.split('/').pop()}
-                        isrw={false}
-                        title={`选择${dataTypeLabel}地址`}
-                        handleSubmit={(item) => {
-                          field.onChange(item.id)
-                          form.setValue('url', item.id)
-                        }}
-                      />
-                    </FormControl>
-                    <FormDescription>请选择文件或文件夹</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-          </div>
-          {type !== 'sharefile' && (
-            <TagsInput
-              form={form}
-              tagsPath="tags"
-              label={`${dataTypeLabel}标签`}
-              description={`为${dataTypeLabel}添加标签，以便分类和搜索`}
-              customTags={[
-                { value: '大语言模型' },
-                { value: '数据科学' },
-                { value: '自然语言处理' },
-                { value: '计算机视觉' },
-                { value: '强化学习' },
-                { value: 'Llama' },
-                { value: 'Qwen' },
-                { value: 'DeepSeek' },
-              ]}
-            />
-          )}
-          {type !== 'sharefile' && (
-            <FormField
-              control={form.control}
-              name="weburl"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dataTypeLabel}仓库地址</FormLabel>
-                  <FormControl>
-                    <Input {...field} />
-                  </FormControl>
-                  <FormDescription>可提供{dataTypeLabel}开源仓库地址</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
+          <DatasetFormFields typeLabel={dataTypeLabel} showMetadata={type !== 'sharefile'} />
           {type !== 'sharefile' && (
             <FormField
               control={form.control}
