@@ -4025,6 +4025,23 @@ definitions:
       vendorDomain:
         type: string
     type: object
+  internal_handler.RestoreUserReq:
+    properties:
+      identityVerified:
+        type: boolean
+      projectsVerified:
+        type: boolean
+      reason:
+        maxLength: 2000
+        type: string
+      spaceVerified:
+        type: boolean
+      userId:
+        type: integer
+    required:
+    - reason
+    - userId
+    type: object
   internal_handler.ReviewApprovalOrderReq:
     properties:
       reviewNotes:
@@ -4524,6 +4541,8 @@ definitions:
         type: boolean
       createdAt:
         type: string
+      deletedAt:
+        type: string
       extraBalance:
         description: 用户额外点数
         type: number
@@ -4531,6 +4550,8 @@ definitions:
         description: 用户ID
         type: integer
       lastLoginAt:
+        type: string
+      ldapIdentity:
         type: string
       name:
         description: 用户名称
@@ -4542,6 +4563,8 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Role'
         description: 用户角色
+      space:
+        type: string
       status:
         allOf:
         - $ref: '#/definitions/github_com_raids-lab_crater_dao_model.Status'
@@ -10003,6 +10026,10 @@ paths:
         in: query
         name: sort
         type: string
+      - description: Include soft-deleted platform accounts
+        in: query
+        name: includeDeleted
+        type: boolean
       produces:
       - application/json
       responses:
@@ -10176,6 +10203,34 @@ paths:
       security:
       - Bearer: []
       summary: 调整用户额外点数
+      tags:
+      - User
+  /v1/admin/users/{name}/restore:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: username
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: 核验记录和原用户 ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.RestoreUserReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 恢复已删除用户（需核验目录身份、空间归属和项目权限）
       tags:
       - User
   /v1/admin/users/{name}/role:

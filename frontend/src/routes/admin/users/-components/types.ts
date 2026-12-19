@@ -1,6 +1,9 @@
 import { IUserAttributes, IUserBanRestrictions } from '@/services/api/admin/user'
 
 export interface AdminUserRow {
+  deletedAt?: string | null
+  ldapIdentity?: string
+  space?: string
   createdAt: string
   lastLoginAt?: string | null
   containerSysAdminEnabled: boolean

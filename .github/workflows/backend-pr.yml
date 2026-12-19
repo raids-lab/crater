@@ -59,6 +59,9 @@ jobs:
       - name: Run make lint
         run: make lint
 
+      - name: Test authentication and deleted-account recovery
+        run: make test-auth
+
       - name: Test pagination handlers and contracts
         run: |
           export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"

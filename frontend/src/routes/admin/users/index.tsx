@@ -70,6 +70,7 @@ import { AdminUserRow } from './-components/types'
 import { UserAdjustBalanceDialog } from './-components/user-adjust-balance-dialog'
 import { UserBanDialog, UserBanDialogMode } from './-components/user-ban-dialog'
 import { UserEditDialog } from './-components/user-edit-dialog'
+import { UserRestoreDialog } from './-components/user-restore-dialog'
 
 export const Route = createFileRoute('/admin/users/')({
   component: UserList,
@@ -177,8 +178,10 @@ function UserList() {
   const [dialog, setDialog, checkDialogTarget] = useRemoteRowAction(
     page,
     userQuery,
-    (items, action: { kind: 'edit' | 'adjust' | UserBanDialogMode; user: AdminUserRow }) =>
-      items.some((row) => row.id === action.user.id && row.name === action.user.name)
+    (
+      items,
+      action: { kind: 'edit' | 'adjust' | 'restore' | UserBanDialogMode; user: AdminUserRow }
+    ) => items.some((row) => row.id === action.user.id && row.name === action.user.name)
   )
   const currentRows = useRef<{ page: string; users: AdminUserRow[] } | undefined>(undefined)
   useLayoutEffect(() => {
@@ -284,7 +287,12 @@ function UserList() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t('userTable.headers.status')} />
         ),
-        cell: ({ row }) => <UserStatusBadge status={row.getValue('status')} />,
+        cell: ({ row }) =>
+          row.original.deletedAt ? (
+            <span className="text-destructive">{t('userRestore.deleted')}</span>
+          ) : (
+            <UserStatusBadge status={row.getValue('status')} />
+          ),
         filterFn: (row, id, value) => (value as string[]).includes(row.getValue(id)),
       },
       {
@@ -346,6 +354,18 @@ function UserList() {
       cell: ({ row }) => {
         const user = row.original
         const isSelf = user.name === userInfo?.name
+        if (user.deletedAt) {
+          return (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!rowsActive}
+              onClick={() => setDialog({ kind: 'restore', user })}
+            >
+              {t('userRestore.action')}
+            </Button>
+          )
+        }
         return (
           <AlertDialog key={JSON.stringify([page, rowsActive])}>
             <DropdownMenu modal={false}>
@@ -503,6 +523,13 @@ function UserList() {
         getRowId={(row) => String(row.id)}
         toolbarConfig={toolbarConfig}
       />
+      {dialog?.kind === 'restore' && (
+        <UserRestoreDialog
+          user={dialog.user}
+          onClose={() => setDialog(null)}
+          checkTarget={checkDialogTarget}
+        />
+      )}
       {dialog?.kind === 'edit' && (
         <UserEditDialog
           open
@@ -519,15 +546,18 @@ function UserList() {
           checkTarget={checkDialogTarget}
         />
       )}
-      {dialog && dialog.kind !== 'edit' && dialog.kind !== 'adjust' && (
-        <UserBanDialog
-          open
-          onOpenChange={() => setDialog(null)}
-          user={dialog.user}
-          mode={dialog.kind}
-          checkTarget={checkDialogTarget}
-        />
-      )}
+      {dialog &&
+        dialog.kind !== 'edit' &&
+        dialog.kind !== 'adjust' &&
+        dialog.kind !== 'restore' && (
+          <UserBanDialog
+            open
+            onOpenChange={() => setDialog(null)}
+            user={dialog.user}
+            mode={dialog.kind}
+            checkTarget={checkDialogTarget}
+          />
+        )}
     </>
   )
 }

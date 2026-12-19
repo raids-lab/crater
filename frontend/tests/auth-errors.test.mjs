@@ -8,6 +8,8 @@ import { authMutationOptions } from '../src/services/auth-mutation.ts'
 import { AuthStorageUnavailable, withAuthStorageLock } from '../src/services/auth-storage-lock.ts'
 import {
   ERROR_ACCOUNT_DISABLED,
+  ERROR_ACCOUNT_DELETED,
+  ERROR_DIRECTORY_IDENTITY_MISMATCH,
   ERROR_ACCOUNT_LOCKED,
   ERROR_ACCOUNT_NOT_ACTIVATED,
   ERROR_USER_BANNED,
@@ -48,6 +50,8 @@ test('account state hints distinguish activation, disabling, locking, and bans',
   for (const [status, code, expected] of [
     [401, ERROR_ACCOUNT_NOT_ACTIVATED, /未激活/],
     [403, ERROR_ACCOUNT_DISABLED, /已停用/],
+    [403, ERROR_ACCOUNT_DELETED, /已删除.*联系管理员恢复/],
+    [403, ERROR_DIRECTORY_IDENTITY_MISMATCH, /身份.*不一致/],
     [401, ERROR_ACCOUNT_LOCKED, /已锁定/],
     [403, ERROR_USER_BANNED, /已封禁/],
   ]) {
@@ -59,7 +63,7 @@ test('account state hints distinguish activation, disabling, locking, and bans',
     assert.doesNotMatch(message, /密码错误|LDAP|HTTP|diagnostics/)
     messages.add(message)
   }
-  assert.equal(messages.size, 4)
+  assert.equal(messages.size, 6)
 })
 
 test(

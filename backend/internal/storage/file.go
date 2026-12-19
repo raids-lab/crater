@@ -75,7 +75,7 @@ func CheckJWTToken(c *gin.Context) (util.JWTMessage, error) {
 	if err != nil {
 		return tmp, util.TokenValidationError(err)
 	}
-	user, err := util.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID)
+	user, err := util.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID, token)
 	if err != nil {
 		return tmp, err
 	}
