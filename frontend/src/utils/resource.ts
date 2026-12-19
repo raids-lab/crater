@@ -13,8 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { showErrorToast } from './toast'
-
 export type V1ResourceList = Record<string, string> | undefined
 
 export type Resources = {
@@ -23,39 +21,35 @@ export type Resources = {
   others?: Record<string, string>
 }
 
+const bytesPerGiB = 1024 ** 3
+const quantityScales: Record<string, number> = {
+  n: 1e-9,
+  u: 1e-6,
+  m: 1e-3,
+  k: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  P: 1e15,
+  E: 1e18,
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: bytesPerGiB,
+  Ti: 1024 ** 4,
+  Pi: 1024 ** 5,
+  Ei: 1024 ** 6,
+}
+
 export const convertKResourceToResource = (key: string, value?: string): number | undefined => {
-  // key is cpu or memory or others
-  if (!value) {
-    return undefined
-  }
-  switch (key) {
-    case 'cpu':
-      // 100m -> 0.1
-      if (value.includes('m')) {
-        return parseFloat(value.replace('m', '')) / 1000
-      } else {
-        return parseFloat(value)
-      }
-    case 'memory':
-      // "Ki", "Mi", "Gi" "Ti" => "Gi"
-      if (value.includes('Ki')) {
-        return parseInt(value.replace('Ki', '')) / 1024 / 1024
-      } else if (value.includes('Mi')) {
-        return parseInt(value.replace('Mi', '')) / 1024
-      } else if (value.includes('Gi')) {
-        return parseInt(value.replace('Gi', ''))
-      } else if (value.includes('Ti')) {
-        return parseInt(value.replace('Ti', '')) * 1024
-      } else if (/^\d+$/.test(value)) {
-        // Pure number, treat as bytes, convert to GiB
-        return parseInt(value) / 1024 / 1024 / 1024
-      } else {
-        showErrorToast(`Invalid memory ${value} with unrecognized unit`)
-        return 0
-      }
-    default:
-      return parseInt(value)
-  }
+  const match = value?.match(
+    /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))([eE][+-]?\d+|[numkMGTPE]|[KMGTPE]i)?$/
+  )
+  if (!match) return undefined
+
+  const [, number, suffix = ''] = match
+  const scale = suffix === '' ? 1 : (quantityScales[suffix] ?? 10 ** Number(suffix.slice(1)))
+  const amount = (Number(number) * scale) / (key === 'memory' ? bytesPerGiB : 1)
+  return Number.isFinite(amount) ? amount : undefined
 }
 
 export const betterResourceQuantity = (key: string, value?: number, withUnit?: boolean): string => {

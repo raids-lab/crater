@@ -4,6 +4,7 @@ export interface AdminUserRow {
   createdAt: string
   lastLoginAt?: string | null
   containerSysAdminEnabled: boolean
+  modelDeploymentEnabled: boolean
   id: number
   name: string
   role: string

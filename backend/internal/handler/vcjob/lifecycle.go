@@ -2,8 +2,11 @@ package vcjob
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/raids-lab/crater/dao/query"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
@@ -18,8 +21,8 @@ import (
 	vcjobadmission "github.com/raids-lab/crater/pkg/vcjob/admission"
 )
 
-// submitJob hands the job straight to volcano. Queue quota and timeout blocking are decided by the
-// extender endpoint during volcano's scheduling session, not here.
+// submitJob serializes the shared submission checks before handing the job to Volcano.
+// The extender checks availability when Volcano schedules the job.
 func (mgr *VolcanojobMgr) submitJob(
 	ctx context.Context,
 	token util.JWTMessage,
@@ -33,6 +36,19 @@ func (mgr *VolcanojobMgr) submitJob(
 	if err := service.ApplyUserJobCapabilities(ctx, token.UserID, sysAdminEnabled, pods...); err != nil {
 		return err
 	}
+	if mgr.queueQuotaSvc == nil {
+		return mgr.admitAndActivateJob(ctx, token, job)
+	}
+	return service.WithWorkloadAdmission(ctx, token.UserID, token.AccountID, func() error {
+		if err := service.CheckWorkloadSubmission(ctx, query.Q, mgr.userBanService, mgr.billingService,
+			mgr.queueQuotaSvc, token.UserID, token.AccountID); err != nil {
+			return err
+		}
+		return mgr.admitAndActivateJob(ctx, token, job)
+	})
+}
+
+func (mgr *VolcanojobMgr) admitAndActivateJob(ctx context.Context, token util.JWTMessage, job *batch.Job) error {
 	if err := mgr.ensureJobAdmitted(ctx, job); err != nil {
 		return err
 	}
@@ -112,6 +128,10 @@ func formatExceededResourceLimitDetails(details []service.ResourceLimitDetail) s
 
 // handleJobSubmissionError preserves business codes and classifies other submission errors.
 func handleJobSubmissionError(c *gin.Context, err error) {
+	var billingErr *service.BillingPrecheckError
+	if errors.As(err, &billingErr) {
+		recordAgentJobError(c, "billing_blocked")
+	}
 	if _, ok := bizerr.FromError(err); ok {
 		resputil.HandleError(c, err)
 		return

@@ -96,6 +96,7 @@ func (ci *ConfigInitializer) InitializeRegisterConfig() (*handler.RegisterConfig
 // SetupManagerDependencies 设置管理器依赖项
 func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.RegisterConfig, mgr ctrl.Manager) error {
 	registerConfig.Client = mgr.GetClient()
+	registerConfig.APIReader = mgr.GetAPIReader()
 
 	registerConfig.ConfigService = service.NewConfigService(query.Q)
 	registerConfig.AgentConfigService = service.NewAgentConfigService(query.GetDB(), registerConfig.ConfigService)
@@ -103,6 +104,7 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	registerConfig.BillingService = service.NewBillingService(query.Q)
 	registerConfig.StatisticsService = service.NewStatisticsService(query.Q)
 	registerConfig.QueueQuotaService = service.NewQueueQuotaService(query.Q, registerConfig.ConfigService)
+	registerConfig.QueueQuotaService.SetServingClient(mgr.GetAPIReader(), config.GetConfig().Namespaces.Job)
 	registerConfig.UserBanService = service.NewUserBanService(query.Q)
 
 	registerConfig.GpuAnalysisService = service.NewGpuAnalysisService(

@@ -86,7 +86,7 @@ func (s *ModelDownloadQuotaService) Reserve(
 }
 
 func lockModelDownloadQuota(db *gorm.DB, userID uint) error {
-	if db.Name() != "postgres" {
+	if db.Name() != postgresDialect {
 		return nil
 	}
 	quotaIdentity := fmt.Sprintf("model-download-quota:%d", userID)

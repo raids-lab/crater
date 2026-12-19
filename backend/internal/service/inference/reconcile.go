@@ -1,0 +1,87 @@
+package inference
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"reflect"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/retry"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/kthena"
+)
+
+const kthenaRequestHashAnnotation = "crater.raids.io/request-hash"
+
+func kthenaRequestHash(req *kthena.CreateSpec) (string, error) {
+	// Only user-selected fields determine whether a retry is the same submission.
+	intent := struct {
+		Name, CPU, Memory, GPU, GPUModel string
+		ModelID                          uint
+	}{
+		req.Name, req.CPU, req.Memory, req.GPU, req.GPUModel, req.PlatformModelID,
+	}
+	raw, err := json.Marshal(intent)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func (mgr *Service) reconcileKthenaNetworking(ctx context.Context, serving *unstructured.Unstructured) error {
+	if !serving.GetDeletionTimestamp().IsZero() {
+		return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
+	}
+	deployment, err := kthena.ReadDeployment(serving)
+	if err != nil {
+		return err
+	}
+	children := kthena.BuildNetworking(serving, deployment.Engine, deployment.ServedModel, deployment.Port)
+	return mgr.ensureKthenaNetworking(ctx, serving, children)
+}
+
+func (mgr *Service) ensureKthenaNetworking(
+	ctx context.Context, serving *unstructured.Unstructured, children []*unstructured.Unstructured,
+) error {
+	reader := mgr.reader()
+	for _, desired := range children {
+		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			current := &unstructured.Unstructured{}
+			current.SetGroupVersionKind(desired.GroupVersionKind())
+			key := client.ObjectKeyFromObject(desired)
+			err := reader.Get(ctx, key, current)
+			if apierrors.IsNotFound(err) {
+				if err = mgr.client.Create(ctx, desired.DeepCopy()); !apierrors.IsAlreadyExists(err) {
+					return err
+				}
+				// Creation and reconciliation can both observe a missing child.
+				err = reader.Get(ctx, key, current)
+			}
+			if err != nil {
+				return err
+			}
+			if !kthena.OwnedBy(current, serving) {
+				return apierrors.NewAlreadyExists(schema.GroupResource{Group: desired.GroupVersionKind().Group, Resource: desired.GetKind()}, key.Name)
+			}
+			base := current.DeepCopy()
+			if err := kthena.RepairNetworking(current, desired); err != nil {
+				return err
+			}
+			if reflect.DeepEqual(base.Object["spec"], current.Object["spec"]) {
+				return nil
+			}
+			return mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

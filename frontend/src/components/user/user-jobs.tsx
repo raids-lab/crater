@@ -13,16 +13,9 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import JobPhaseLabel from '@/components/badge/job-phase-badge'
-import JobTypeLabel from '@/components/badge/job-type-badge'
-import NodeBadges from '@/components/badge/node-badges'
-import ResourceBadges from '@/components/badge/resource-badges'
-import { TimeDistance } from '@/components/custom/time-distance'
-import { jobClientColumn } from '@/components/job/job-client-column'
+import { jobColumns } from '@/components/job/job-columns'
 import { JobActionsMenu } from '@/components/job/overview/job-actions-menu'
 import { getRemoteJobToolbarConfig } from '@/components/job/statuses'
-import { JobNameCell } from '@/components/label/job-name-label'
-import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildFacetQueryKey, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
@@ -33,7 +26,6 @@ import {
   apiGetUserJobFacets,
   apiGetUserJobs,
   apiJobDeleteForAdmin,
-  getDisplayJobPhase,
 } from '@/services/api/vcjob'
 
 import useIsAdmin from '@/hooks/use-admin'
@@ -99,94 +91,7 @@ export function UserJobsOverview({ username }: UserJobsOverviewProps) {
   // Define table columns
   const userJobsColumns = useMemo<ColumnDef<IJobInfo>[]>(() => {
     const columns: ColumnDef<IJobInfo>[] = [
-      {
-        accessorKey: 'jobType',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.jobType')} />
-        ),
-        cell: ({ row }) => <JobTypeLabel jobType={row.original.jobType} />,
-      },
-      jobClientColumn(),
-      ...(isAdmin
-        ? ([
-            {
-              accessorKey: 'name',
-              header: ({ column }) => (
-                <DataTableColumnHeader column={column} title={t('jobs.headers.jobName')} />
-              ),
-              cell: ({ row }) => <JobNameCell jobInfo={row.original} />,
-            },
-          ] as ColumnDef<IJobInfo>[])
-        : []),
-      {
-        accessorKey: 'queue',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.queue')} />
-        ),
-        cell: ({ row }) => <div>{row.getValue('queue')}</div>,
-      },
-      {
-        accessorKey: 'nodes',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.nodes')} />
-        ),
-        cell: ({ row }) => {
-          const nodes = row.getValue('nodes') as string[]
-          return <NodeBadges nodes={nodes} />
-        },
-      },
-      {
-        accessorKey: 'resources',
-        enableSorting: false,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.resources')} />
-        ),
-        cell: ({ row }) => {
-          const resources = row.getValue('resources') as Record<string, string> | undefined
-          return <ResourceBadges resources={resources} />
-        },
-      },
-      {
-        accessorFn: (row) => getDisplayJobPhase(row.status),
-        id: 'status',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.status')} />
-        ),
-        cell: ({ row }) => (
-          <JobPhaseLabel
-            jobPhase={row.original.status}
-            podGroupPhase={row.original.podGroupPhase}
-          />
-        ),
-        filterFn: (row, id, value) => {
-          return (value as string[]).includes(row.getValue(id))
-        },
-      },
-      {
-        accessorKey: 'createdAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.createdAt')} />
-        ),
-        cell: ({ row }) => <TimeDistance date={row.original.createdAt} />,
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'startedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.startedAt')} />
-        ),
-        cell: ({ row }) => <TimeDistance date={row.getValue('startedAt')} />,
-        sortingFn: 'datetime',
-      },
-      {
-        accessorKey: 'completedAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('jobs.headers.completedAt')} />
-        ),
-        cell: ({ row }) => <TimeDistance date={row.getValue('completedAt')} />,
-        sortingFn: 'datetime',
-      },
+      ...jobColumns({ layout: 'user', billingVisible: false, showName: isAdmin }),
       ...(isAdmin
         ? ([
             {
@@ -209,7 +114,7 @@ export function UserJobsOverview({ username }: UserJobsOverviewProps) {
     ]
 
     return columns
-  }, [t, deleteJob, isAdmin, refetchJobs])
+  }, [deleteJob, isAdmin, refetchJobs])
 
   return (
     <RemoteDataTable

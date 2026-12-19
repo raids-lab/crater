@@ -67,6 +67,7 @@ export interface BillingPriceResource {
   id: number
   name: string
   label: string
+  type?: string
   unitPrice: number
 }
 

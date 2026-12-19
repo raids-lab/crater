@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -189,15 +188,4 @@ func quantityToRat(q resource.Quantity) (*big.Rat, error) {
 		return nil, fmt.Errorf("failed to parse quantity %q", q.String())
 	}
 	return r, nil
-}
-
-func ratFloorToInt64(r *big.Rat) int64 {
-	if r == nil || r.Sign() <= 0 {
-		return 0
-	}
-	n := new(big.Int).Quo(r.Num(), r.Denom())
-	if !n.IsInt64() {
-		return math.MaxInt64
-	}
-	return n.Int64()
 }

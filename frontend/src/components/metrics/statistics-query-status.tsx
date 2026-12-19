@@ -8,9 +8,10 @@ import { type StatisticsQueryState, statisticsQueryStatus } from './statistics-q
 
 interface StatisticsQueryStatusProps {
   query: StatisticsQueryState & { refetch: () => Promise<unknown> }
+  errorDetail?: string
 }
 
-export function StatisticsQueryStatus({ query }: StatisticsQueryStatusProps) {
+export function StatisticsQueryStatus({ query, errorDetail }: StatisticsQueryStatusProps) {
   const { t } = useTranslation()
   const status = statisticsQueryStatus(query)
   if (status === 'ready') return null
@@ -26,7 +27,9 @@ export function StatisticsQueryStatus({ query }: StatisticsQueryStatusProps) {
 
   return (
     <div className="text-destructive flex flex-wrap items-center gap-2 text-sm" role="alert">
-      <span>{t(status === 'stale' ? 'statistics.refreshError' : 'statistics.loadError')}</span>
+      <span className="wrap-anywhere">
+        {errorDetail || t(status === 'stale' ? 'statistics.refreshError' : 'statistics.loadError')}
+      </span>
       <Button
         type="button"
         variant="outline"

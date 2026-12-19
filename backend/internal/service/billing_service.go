@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/big"
 	"strconv"
 	"sync"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	v1 "k8s.io/api/core/v1"
 	"k8s.io/klog/v2"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
@@ -131,9 +129,12 @@ func (s *BillingService) UpdateStatus(ctx context.Context, req BillingUpdate) er
 		targets.targetFeatureEnabled,
 		targets.targetActive,
 	)
-	settleAt := time.Now()
 	updates := buildBillingStatusConfigUpdates(req, targets)
 	err = query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, true); err != nil {
+			return err
+		}
+		settleAt := time.Now().UTC().Truncate(time.Microsecond)
 		return s.applyStatusUpdateTx(
 			ctx,
 			tx,
@@ -191,19 +192,32 @@ func (s *BillingService) applyStatusUpdateTx(
 	settleAt time.Time,
 	updates map[string]string,
 ) error {
+	before, err := billingEnabledTx(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if shouldPreSettleBeforeConfigUpdate {
-		if _, err := s.settleAllRunningJobsAtTx(ctx, tx, settleAt); err != nil {
+		if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 			return err
 		}
 	}
 	if err := applySystemConfigUpdates(ctx, tx, updates); err != nil {
 		return err
 	}
+	after, err := billingEnabledTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if before != after {
+		if err := tx.Create(&model.ServingBillingChange{EffectiveAt: settleAt, PreviousEnabled: before, Enabled: after}).Error; err != nil {
+			return err
+		}
+	}
 	if err := s.bootstrapOnFirstFeatureEnable(ctx, tx, req, currentFeatureEnabled); err != nil {
 		return err
 	}
 	if shouldIssueOnActivation {
-		if _, _, err := s.issueNeverIssuedAccountsNowTx(ctx, tx, settleAt); err != nil {
+		if _, _, err := s.issueConfiguredAccountsNowTx(ctx, tx, settleAt, true); err != nil {
 			return err
 		}
 	}
@@ -392,7 +406,7 @@ func shouldBlockJobCreateForBalance(periodFreeBalance, extraBalance int64) bool 
 }
 
 func (s *BillingService) OnJobFinishedSettlement(ctx context.Context, job *model.Job) error {
-	if job == nil || !s.IsFeatureEnabled(ctx) || !s.IsActive(ctx) {
+	if job == nil || !s.IsFeatureEnabled(ctx) {
 		return nil
 	}
 	settleAt := job.CompletedTimestamp
@@ -478,7 +492,12 @@ func (s *BillingService) IssueDueAccounts(ctx context.Context) (int, error) {
 
 	now := time.Now()
 	issued := 0
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// These transactions settle accounts in account order. Acquire the
+		// timeline lock before any rows so bulk settlement cannot interleave.
+		if err := lockBillingTimeline(tx, true); err != nil {
+			return err
+		}
 		issueConfig := loadBillingIssueConfigTx(ctx, tx)
 		accountQuery := query.Use(tx).Account
 		accounts, err := accountQuery.WithContext(ctx).
@@ -510,7 +529,10 @@ func (s *BillingService) IssueDueAccounts(ctx context.Context) (int, error) {
 
 func (s *BillingService) IssueAccountNow(ctx context.Context, accountID uint) error {
 	now := time.Now()
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, false); err != nil {
+			return err
+		}
 		issueConfig := loadBillingIssueConfigTx(ctx, tx)
 		accountQuery := query.Use(tx).Account
 		account, err := accountQuery.WithContext(ctx).
@@ -588,7 +610,7 @@ func (s *BillingService) issueAccountNowTx(
 	now time.Time,
 ) (int, error) {
 	if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
-		if _, err := settleRunningJobsForAccountAtTx(ctx, tx, accountID, now); err != nil {
+		if _, err := settleRunningJobsAtTx(ctx, tx, accountID, now); err != nil {
 			return 0, err
 		}
 	}
@@ -603,13 +625,7 @@ func (s *BillingService) issueAccountNowTx(
 	if err != nil {
 		return 0, err
 	}
-	userAccounts := make([]model.UserAccount, 0, len(foundUserAccounts))
-	for i := range foundUserAccounts {
-		userAccounts = append(userAccounts, *foundUserAccounts[i])
-	}
-
-	for i := range userAccounts {
-		ua := &userAccounts[i]
+	for _, ua := range foundUserAccounts {
 		issueAmountForUser := resolveUserIssueAmount(issueAmount, ua, amountOverrideEnabled)
 		if _, err := uaQuery.WithContext(tx.Statement.Context).
 			Where(uaQuery.UserID.Eq(ua.UserID), uaQuery.AccountID.Eq(ua.AccountID), uaQuery.DeletedAt.IsNull()).
@@ -624,7 +640,7 @@ func (s *BillingService) issueAccountNowTx(
 		Update(accountQuery.BillingLastIssuedAt, now); err != nil {
 		return 0, err
 	}
-	return len(userAccounts), nil
+	return len(foundUserAccounts), nil
 }
 
 func (s *BillingService) issueUserAccountNowTx(ctx context.Context, tx *query.Query, userID, accountID uint) error {
@@ -657,9 +673,12 @@ func (s *BillingService) issueUserAccountNowTx(ctx context.Context, tx *query.Qu
 
 func (s *BillingService) runRunningSettlementTickOnce(ctx context.Context, settleAt time.Time) (int, error) {
 	settledJobs := 0
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, false); err != nil {
+			return err
+		}
 		var err error
-		settledJobs, err = s.settleAllRunningJobsAtTx(ctx, tx, settleAt)
+		settledJobs, err = settleRunningJobsAtTx(ctx, tx, 0, settleAt)
 		return err
 	})
 	if err == nil {
@@ -668,39 +687,12 @@ func (s *BillingService) runRunningSettlementTickOnce(ctx context.Context, settl
 	return settledJobs, err
 }
 
-func (s *BillingService) settleAllRunningJobsAtTx(ctx context.Context, tx *gorm.DB, settleAt time.Time) (int, error) {
-	txQuery := query.Use(tx)
-	priceMap, err := loadUnitPriceMapTx(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	jobQuery := txQuery.Job
-	foundJobs, err := jobQuery.WithContext(ctx).
-		Where(jobQuery.DeletedAt.IsNull(), jobQuery.Status.Eq(string(batch.Running))).
-		Find()
-	if err != nil {
-		return 0, err
-	}
-	runningJobs := make([]model.Job, 0, len(foundJobs))
-	for i := range foundJobs {
-		runningJobs = append(runningJobs, *foundJobs[i])
-	}
-	settledJobs := 0
-	for i := range runningJobs {
-		charged, err := settleOneJobTx(ctx, tx, runningJobs[i].ID, settleAt, priceMap)
-		if err != nil {
-			return 0, err
-		}
-		if charged > 0 {
-			settledJobs++
-		}
-	}
-	return settledJobs, nil
-}
-
 func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID uint, unitPrice int64) error {
-	settleAt := time.Now()
-	return s.q.TransactionWithContext(ctx, func(txQuery *query.Query) error {
+	return s.q.User.WithContext(ctx).UnderlyingDB().Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, true); err != nil {
+			return err
+		}
+		txQuery := query.Use(tx)
 		resourceQuery := txQuery.Resource
 		resource, err := resourceQuery.WithContext(ctx).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -712,10 +704,17 @@ func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID
 		if resource.UnitPrice == unitPrice {
 			return nil
 		}
-		if s.IsFeatureEnabled(ctx) && s.IsActive(ctx) {
-			if _, err := s.settleAllRunningJobsAtTx(ctx, txQuery.Resource.WithContext(ctx).UnderlyingDB(), settleAt); err != nil {
+		settleAt := time.Now().Truncate(time.Microsecond)
+		if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingFeature) &&
+			getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
+			if _, err := settleRunningJobsAtTx(ctx, tx, 0, settleAt); err != nil {
 				return err
 			}
+		}
+		change := model.ServingPriceChange{ResourceName: resource.ResourceName, EffectiveAt: settleAt,
+			PreviousPrice: resource.UnitPrice, UnitPrice: unitPrice}
+		if err := tx.Create(&change).Error; err != nil {
+			return err
 		}
 		_, err = resourceQuery.WithContext(ctx).
 			Where(resourceQuery.ID.Eq(resourceID), resourceQuery.DeletedAt.IsNull()).
@@ -726,59 +725,62 @@ func (s *BillingService) UpdateResourceUnitPrice(ctx context.Context, resourceID
 
 func (s *BillingService) settleOneJobByIdentity(ctx context.Context, jobID uint, jobName string, settleAt time.Time) (int64, error) {
 	var charged int64
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		txQuery := query.Use(tx)
-		priceMap, err := loadUnitPriceMapTx(ctx, tx)
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, false); err != nil {
+			return err
+		}
+		jobs := query.Use(tx).Job
+		target := jobs.JobName.Eq(jobName)
+		if jobID > 0 {
+			target = jobs.ID.Eq(jobID)
+		}
+		job, err := jobs.WithContext(ctx).Where(target, jobs.DeletedAt.IsNull()).
+			Clauses(clause.Locking{Strength: "UPDATE"}).First()
 		if err != nil {
 			return err
 		}
-		var targetID uint
-		if jobID > 0 {
-			targetID = jobID
-		} else {
-			jobQuery := txQuery.Job
-			job, err := jobQuery.WithContext(ctx).
-				Where(jobQuery.JobName.Eq(jobName), jobQuery.DeletedAt.IsNull()).
-				First()
-			if err != nil {
-				return err
-			}
-			targetID = job.ID
+		if job.RunningTimestamp.IsZero() {
+			return nil
 		}
-		charged, err = settleOneJobTx(ctx, tx, targetID, settleAt, priceMap)
+		timeline, err := loadBillingTimeline(ctx, tx, settlementStart(job.RunningTimestamp, job.LastSettledAt))
+		if err != nil {
+			return err
+		}
+		charged, err = settleLockedJob(tx, job, settleAt, timeline)
 		return err
 	})
 	return charged, err
 }
 
-func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.Time, priceMap map[string]int64) (int64, error) {
-	job, err := loadJobForSettlementTx(tx, jobID)
-	if err != nil {
-		return 0, err
-	}
-	if job == nil || job.RunningTimestamp.IsZero() {
-		return 0, nil
-	}
-	jobFreeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
-	if jobFreeMinutes < 0 {
-		jobFreeMinutes = defaultBillingJobFreeMinutes
-	}
-	billableDuration, billedUntil, ok := computeSettlementWindow(job, settleAt, jobFreeMinutes)
+func settleLockedJob(tx *gorm.DB, job *model.Job, settleAt time.Time, timeline billingTimeline) (int64, error) {
+	duration, until, ok := computeSettlementWindow(job.RunningTimestamp, job.LastSettledAt, settleAt, timeline.freeMinutes)
 	if !ok {
 		return 0, nil
 	}
-	newTotalMicro, jobCost := calcSettlementCharge(job, priceMap, billableDuration)
-	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(tx, job, jobCost)
+	amount := timeline.charge(job.Resources.Data(), until.Add(-duration), until)
+	cost, fraction, err := roundSettlement(amount, job.BilledPointsTotal, job.BillingFraction)
 	if err != nil {
 		return 0, err
 	}
-	if err := persistJobSettlementState(tx, job.ID, billedUntil, newTotalMicro); err != nil {
+	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(tx, job.UserID, job.AccountID, cost)
+	if err != nil {
 		return 0, err
 	}
-
+	jobs := query.Use(tx).Job
+	_, err = jobs.WithContext(tx.Statement.Context).
+		Where(jobs.ID.Eq(job.ID), jobs.DeletedAt.IsNull()).
+		Updates(map[string]any{
+			"last_settled_at":     until,
+			"billed_points_total": job.BilledPointsTotal + cost,
+			"billing_fraction":    fraction,
+			"updated_at":          time.Now(),
+		})
+	if err != nil {
+		return 0, err
+	}
 	klog.Infof("[Billing] settled job=%s window=%s charged=%d free=%d extra=%d debt=%d",
-		job.JobName, billableDuration, jobCost, freeDeduct, extraDeduct, freeDebt)
-	return jobCost, nil
+		job.JobName, duration, cost, freeDeduct, extraDeduct, freeDebt)
+	return cost, nil
 }
 
 func validateBillingUpdate(req BillingUpdate) error {
@@ -900,22 +902,6 @@ func (s *BillingService) shouldPreSettleBeforeStatusUpdate(
 	return false
 }
 
-func (s *BillingService) issueAllConfiguredAccountsNowTx(
-	ctx context.Context,
-	tx *gorm.DB,
-	now time.Time,
-) (accountsAffected, userAccountsAffected int, err error) {
-	return s.issueConfiguredAccountsNowTx(ctx, tx, now, false)
-}
-
-func (s *BillingService) issueNeverIssuedAccountsNowTx(
-	ctx context.Context,
-	tx *gorm.DB,
-	now time.Time,
-) (accountsAffected, userAccountsAffected int, err error) {
-	return s.issueConfiguredAccountsNowTx(ctx, tx, now, true)
-}
-
 func (s *BillingService) issueConfiguredAccountsNowTx(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -931,13 +917,7 @@ func (s *BillingService) issueConfiguredAccountsNowTx(
 	if err != nil {
 		return 0, 0, err
 	}
-	accounts := make([]model.Account, 0, len(foundAccounts))
-	for i := range foundAccounts {
-		accounts = append(accounts, *foundAccounts[i])
-	}
-
-	for i := range accounts {
-		account := &accounts[i]
+	for _, account := range foundAccounts {
 		if onlyNeverIssued && account.BillingLastIssuedAt != nil && !account.BillingLastIssuedAt.IsZero() {
 			continue
 		}
@@ -955,8 +935,11 @@ func (s *BillingService) issueConfiguredAccountsNowTx(
 func (s *BillingService) ResetAllPeriodFreeBalances(ctx context.Context) (*BillingResetAllResult, error) {
 	now := time.Now()
 	result := &BillingResetAllResult{IssuedAt: now}
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		accountsAffected, userAccountsAffected, err := s.issueAllConfiguredAccountsNowTx(ctx, tx, now)
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockBillingTimeline(tx, true); err != nil {
+			return err
+		}
+		accountsAffected, userAccountsAffected, err := s.issueConfiguredAccountsNowTx(ctx, tx, now, false)
 		if err != nil {
 			return err
 		}
@@ -991,70 +974,7 @@ func ensureBillingBaseLoopCronConfig(ctx context.Context, tx *gorm.DB, targetFea
 	return cronErr
 }
 
-func loadJobForSettlementTx(tx *gorm.DB, jobID uint) (*model.Job, error) {
-	jobQuery := query.Use(tx).Job
-	return jobQuery.WithContext(tx.Statement.Context).
-		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where(jobQuery.ID.Eq(jobID), jobQuery.DeletedAt.IsNull()).
-		First()
-}
-
-func computeSettlementWindow(
-	job *model.Job,
-	settleAt time.Time,
-	freeMinutes int,
-) (billableDuration time.Duration, billedUntil time.Time, ok bool) {
-	startAt := job.RunningTimestamp
-	if startAt.IsZero() || !settleAt.After(startAt) {
-		return 0, time.Time{}, false
-	}
-
-	lastSettledAt := startAt
-	if job.LastSettledAt != nil && job.LastSettledAt.After(startAt) {
-		lastSettledAt = *job.LastSettledAt
-	}
-	if !settleAt.After(lastSettledAt) {
-		return 0, time.Time{}, false
-	}
-
-	elapsed := settleAt.Sub(lastSettledAt)
-	freeBudget := time.Duration(freeMinutes) * time.Minute
-	if freeBudget < 0 {
-		freeBudget = 0
-	}
-
-	consumedFree := time.Duration(0)
-	if job.LastSettledAt != nil && job.LastSettledAt.After(job.RunningTimestamp) {
-		consumedFree = job.LastSettledAt.Sub(job.RunningTimestamp)
-		if consumedFree > freeBudget {
-			consumedFree = freeBudget
-		}
-	}
-	remainingFree := freeBudget - consumedFree
-	if remainingFree < 0 {
-		remainingFree = 0
-	}
-
-	if elapsed <= remainingFree {
-		return 0, settleAt, true
-	}
-	return elapsed - remainingFree, settleAt, true
-}
-
-func calcSettlementCharge(job *model.Job, priceMap map[string]int64, billableDuration time.Duration) (newTotalMicro, jobCost int64) {
-	windowCostMicro := calcJobCostMicroPoints(job.Resources.Data(), priceMap, billableDuration)
-	if windowCostMicro < 0 {
-		windowCostMicro = 0
-	}
-	newTotalMicro = job.BilledPointsTotal + windowCostMicro
-	if newTotalMicro < job.BilledPointsTotal {
-		newTotalMicro = job.BilledPointsTotal
-	}
-	jobCost = newTotalMicro - job.BilledPointsTotal
-	return newTotalMicro, jobCost
-}
-
-func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduct, extraDeduct, freeDebt int64, err error) {
+func deductSettlementCost(tx *gorm.DB, userID, accountID uint, jobCost int64) (freeDeduct, extraDeduct, freeDebt int64, err error) {
 	if jobCost <= 0 {
 		return 0, 0, 0, nil
 	}
@@ -1062,7 +982,7 @@ func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduc
 	uaQuery := txQuery.UserAccount
 	ua, err := uaQuery.WithContext(tx.Statement.Context).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where(uaQuery.UserID.Eq(job.UserID), uaQuery.AccountID.Eq(job.AccountID), uaQuery.DeletedAt.IsNull()).
+		Where(uaQuery.UserID.Eq(userID), uaQuery.AccountID.Eq(accountID), uaQuery.DeletedAt.IsNull()).
 		First()
 	if err != nil {
 		return 0, 0, 0, err
@@ -1070,7 +990,7 @@ func deductSettlementCost(tx *gorm.DB, job *model.Job, jobCost int64) (freeDeduc
 	userQuery := txQuery.User
 	user, err := userQuery.WithContext(tx.Statement.Context).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where(userQuery.ID.Eq(job.UserID), userQuery.DeletedAt.IsNull()).
+		Where(userQuery.ID.Eq(userID), userQuery.DeletedAt.IsNull()).
 		First()
 	if err != nil {
 		return 0, 0, 0, err
@@ -1119,28 +1039,34 @@ func computeSettlementDeductions(periodFreeBalance, extraBalance, jobCost int64)
 	return freeDeduct, extraDeduct, freeDebt
 }
 
-func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time) (int, error) {
+func settleRunningJobsAtTx(ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time) (int, error) {
 	txQuery := query.Use(tx)
-	priceMap, err := loadUnitPriceMapTx(ctx, tx)
+	// Final Pod settlement locks its usage row before a balance. Reserve those rows in
+	// the same order here, before training jobs can acquire any of the shared balances.
+	usages, err := unsettledServingUsages(tx, accountID)
 	if err != nil {
 		return 0, err
 	}
-
 	jobQuery := txQuery.Job
-	foundJobs, err := jobQuery.WithContext(ctx).
-		Where(
-			jobQuery.DeletedAt.IsNull(),
-			jobQuery.AccountID.Eq(accountID),
-			jobQuery.Status.Eq(string(batch.Running)),
-		).
-		Find()
+	jobs := jobQuery.WithContext(ctx).Where(jobQuery.DeletedAt.IsNull(), jobQuery.Status.Eq(string(batch.Running)))
+	if accountID != 0 {
+		jobs = jobs.Where(jobQuery.AccountID.Eq(accountID))
+	}
+	foundJobs, err := jobs.Order(jobQuery.ID).Clauses(clause.Locking{Strength: "UPDATE"}).Find()
 	if err != nil {
 		return 0, err
 	}
 
+	if len(foundJobs)+len(usages) == 0 {
+		return 0, nil
+	}
+	timeline, err := loadBillingTimeline(ctx, tx, earliestSettlementStart(settleAt, foundJobs, usages))
+	if err != nil {
+		return 0, err
+	}
 	settledJobs := 0
-	for i := range foundJobs {
-		charged, settleErr := settleOneJobTx(ctx, tx, foundJobs[i].ID, settleAt, priceMap)
+	for _, job := range foundJobs {
+		charged, settleErr := settleLockedJob(tx, job, settleAt, timeline)
 		if settleErr != nil {
 			return 0, settleErr
 		}
@@ -1148,68 +1074,31 @@ func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID
 			settledJobs++
 		}
 	}
-
+	for i := range usages {
+		charged, err := settleServingUsageTx(tx, &usages[i], timeline)
+		if err != nil {
+			return 0, err
+		}
+		if charged > 0 {
+			settledJobs++
+		}
+	}
 	return settledJobs, nil
 }
 
-func persistJobSettlementState(tx *gorm.DB, jobID uint, billedUntil time.Time, newTotalMicro int64) error {
-	jobQuery := query.Use(tx).Job
-	_, err := jobQuery.WithContext(tx.Statement.Context).
-		Where(jobQuery.ID.Eq(jobID), jobQuery.DeletedAt.IsNull()).
-		Updates(map[string]any{
-			"last_settled_at":     billedUntil,
-			"billed_points_total": newTotalMicro,
-			"updated_at":          time.Now(),
-		})
-	return err
-}
-
-func loadUnitPriceMapTx(_ context.Context, tx *gorm.DB) (map[string]int64, error) {
-	resourceQuery := query.Use(tx).Resource
-	foundResources, err := resourceQuery.WithContext(tx.Statement.Context).
-		Where(resourceQuery.DeletedAt.IsNull()).
-		Find()
-	if err != nil {
-		return nil, err
-	}
-	resources := make([]model.Resource, 0, len(foundResources))
-	for i := range foundResources {
-		resources = append(resources, *foundResources[i])
-	}
-	priceMap := make(map[string]int64, len(resources))
-	for i := range resources {
-		priceMap[resources[i].ResourceName] = resources[i].UnitPrice
-	}
-	return priceMap, nil
-}
-
-func calcJobCostMicroPoints(
-	resources v1.ResourceList,
-	priceMap map[string]int64,
-	billableDuration time.Duration,
-) int64 {
-	if billableDuration <= 0 || len(resources) == 0 || len(priceMap) == 0 {
-		return 0
-	}
-	total := new(big.Rat)
-	durationRat := big.NewRat(billableDuration.Nanoseconds(), int64(time.Hour))
-	for name, qty := range resources {
-		price := priceMap[string(name)]
-		if price <= 0 {
-			continue
+func earliestSettlementStart(settleAt time.Time, foundJobs []*model.Job, usages []model.ServingUsage) time.Time {
+	since := settleAt
+	for _, job := range foundJobs {
+		if start := settlementStart(job.RunningTimestamp, job.LastSettledAt); !start.IsZero() && start.Before(since) {
+			since = start
 		}
-		amountRat, err := quantityToRat(qty)
-		if err != nil || amountRat.Sign() <= 0 {
-			continue
+	}
+	for i := range usages {
+		if start := settlementStart(usages[i].StartedAt, usages[i].LastSettledAt); start.Before(since) {
+			since = start
 		}
-		line := new(big.Rat).Mul(amountRat, big.NewRat(price, 1))
-		line.Mul(line, durationRat)
-		total.Add(total, line)
 	}
-	if total.Sign() <= 0 {
-		return 0
-	}
-	return ratFloorToInt64(total)
+	return since
 }
 
 func resolveEffectiveIssueConfig(

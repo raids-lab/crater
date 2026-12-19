@@ -56,6 +56,7 @@ func main() {
 		model.SystemConfig{},
 		model.QueueQuotaLimit{},
 		model.UserBanRecord{},
+		model.ServingUsage{},
 	)
 
 	// 执行并生成代码

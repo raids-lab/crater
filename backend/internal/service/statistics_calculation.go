@@ -37,15 +37,20 @@ func ResourceAmounts(resources v1.ResourceList) map[string]float64 {
 		if strings.HasPrefix(key, "requests.") || strings.HasPrefix(key, "limits.") {
 			continue
 		}
-		amount := quantity.AsApproximateFloat64()
-		if name == v1.ResourceMemory {
-			amount /= bytesPerGiB
-		}
+		amount := quantity.AsApproximateFloat64() / float64(resourceUnitDivisor(name))
 		if amount > 0 {
 			amounts[key] = amount
 		}
 	}
 	return amounts
+}
+
+// resourceUnitDivisor converts Kubernetes quantities to platform resource units.
+func resourceUnitDivisor(name v1.ResourceName) int64 {
+	if name == v1.ResourceMemory {
+		return bytesPerGiB
+	}
+	return 1
 }
 
 type usageKey struct {

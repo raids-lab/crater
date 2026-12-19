@@ -1,10 +1,9 @@
 // Copyright 2026 The Crater Project Team, RAIDS-Lab
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
-
 import Combobox from '@/components/form/combobox'
 import DatasetItem from '@/components/form/dataset-item'
+import { ListQueryField } from '@/components/form/list-query-field'
 
 import type { IDataset } from '@/services/api/dataset'
 
@@ -28,29 +27,7 @@ export function DatasetMountSelect({
   disabledValues,
 }: DatasetMountSelectProps) {
   const { t } = useTranslation()
-  if (candidates.isError) {
-    return (
-      <div role="alert" className="flex items-center gap-2 text-sm">
-        <span>{t('dataList.loadError')}</span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={candidates.isFetching}
-          onClick={() => void candidates.refetch()}
-        >
-          {t('dataList.retry')}
-        </Button>
-      </div>
-    )
-  }
-  if (candidates.isPending) {
-    return (
-      <p role="status" className="text-muted-foreground text-sm">
-        {t('common.loading')}
-      </p>
-    )
-  }
+  if (!candidates.isSuccess) return <ListQueryField query={candidates}>{null}</ListQueryField>
   if (candidates.data.length === 0) {
     return (
       <p role="status" className="text-muted-foreground text-sm">

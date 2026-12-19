@@ -13,16 +13,25 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { apiAdminUpdateResourceUnitPrice } from '@/services/api/billing'
 import { invalidateResourceBillingPrices } from '@/services/query/pagination-cache'
 
-import { formatBillingPoints } from '@/utils/billing'
+import { billingResourceUnit, formatBillingUnitPrice } from '@/utils/billing'
 
 interface UnitPriceCellProps {
   resourceId: number
+  resourceName: string
+  resourceType?: string
   unitPrice: number | undefined
   isLoading: boolean
   isError: boolean
 }
 
-export function UnitPriceCell({ resourceId, unitPrice, isLoading, isError }: UnitPriceCellProps) {
+export function UnitPriceCell({
+  resourceId,
+  resourceName,
+  resourceType,
+  unitPrice,
+  isLoading,
+  isError,
+}: UnitPriceCellProps) {
   const { t } = useTranslation()
   if (isLoading) {
     return <span role="status">{t('resources.unitPrice.loading')}</span>
@@ -37,14 +46,21 @@ export function UnitPriceCell({ resourceId, unitPrice, isLoading, isError }: Uni
   if (unitPrice == null || !Number.isFinite(unitPrice) || unitPrice < 0) {
     return <span role="status">{t('resources.unitPrice.missing')}</span>
   }
-  return <EditableUnitPriceCell resourceId={resourceId} unitPrice={unitPrice} />
+  return (
+    <EditableUnitPriceCell
+      resourceId={resourceId}
+      unitPrice={unitPrice}
+      unit={t(billingResourceUnit(resourceName, resourceType))}
+    />
+  )
 }
 
-const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
+const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number; unit: string }> = ({
   resourceId,
   unitPrice,
+  unit,
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [nextPrice, setNextPrice] = useState<number>(unitPrice)
@@ -52,6 +68,11 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
     Number.isFinite(nextPrice) &&
     nextPrice >= 0 &&
     Math.abs(nextPrice * 100 - Math.round(nextPrice * 100)) < 1e-8
+
+  const rate = t('billing.preview.unitPrice', {
+    points: formatBillingUnitPrice(unitPrice, i18n.resolvedLanguage),
+    unit,
+  })
 
   useEffect(() => {
     setNextPrice(unitPrice)
@@ -79,7 +100,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
             aria-label={t('resources.unitPrice.editTitle')}
             variant="secondary"
           >
-            {formatBillingPoints(unitPrice)}
+            {rate}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-72 space-y-3 p-4">
@@ -88,7 +109,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
               defaultValue: '修改小时单价',
             })}
           </div>
-          <p className="text-muted-foreground text-xs">资源单价单位为点数 / 单位 / 小时。</p>
+          <p className="text-muted-foreground text-xs">{rate}</p>
           <Input
             type="number"
             aria-label={t('resources.columns.unitPrice')}
@@ -98,7 +119,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
             onChange={(e) => setNextPrice(e.target.valueAsNumber)}
           />
           {!isValidPrice ? (
-            <p className="text-destructive text-xs">请输入非负的小时单价，最多保留两位小数。</p>
+            <p className="text-destructive text-xs">{t('resources.unitPrice.invalid')}</p>
           ) : null}
           <div className="flex justify-end gap-2">
             <Button

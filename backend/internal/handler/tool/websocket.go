@@ -137,6 +137,9 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
+	if _, ok := getJobToolPod(c, mgr.kubeClient, req.Namespace, req.PodName); !ok {
+		return
+	}
 	var upgrade = websocket.Upgrader{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,

@@ -1,124 +1,125 @@
 import { useQuery } from '@tanstack/react-query'
 import { CoinsIcon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
+
+import ResourceBadges from '@/components/badge/resource-badges'
 
 import { apiBillingPriceList } from '@/services/api/billing'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 
-import {
-  BillingPriceEntryInput,
-  formatBillingPoints,
-  summarizeBillingPriceEntries,
-} from '@/utils/billing'
+import { estimateBillingPrice, formatBillingUnitPrice } from '@/utils/billing'
 import { isBillingVisibleForUser } from '@/utils/billing-visibility'
+import { aggregateResourceLists } from '@/utils/form'
+import type { V1ResourceList } from '@/utils/resource'
 
-import { cn } from '@/lib/utils'
-
-interface BillingPricePreviewProps {
-  entries: BillingPriceEntryInput[]
-  className?: string
-}
-
-export function BillingPricePreview({ entries, className }: BillingPricePreviewProps) {
-  const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status', 'price-preview'],
+export function BillingPricePreview({
+  tasks,
+  serving = false,
+}: {
+  tasks: { label?: string; replicas: number; resources: V1ResourceList }[]
+  serving?: boolean
+}) {
+  const { t, i18n } = useTranslation()
+  const billing = useQuery({
+    queryKey: ['system-config', 'billing-status'],
     queryFn: () => apiGetBillingStatus().then((res) => res.data),
-    staleTime: 60 * 1000,
+    staleTime: 60_000,
   })
-  const billingVisible = isBillingVisibleForUser(billingStatus)
-  const { data: priceSources } = useQuery({
+  const enabled = isBillingVisibleForUser(billing.data)
+  const prices = useQuery({
     queryKey: ['resources', 'billing-price-preview'],
-    queryFn: () => apiBillingPriceList(),
-    select: (res) =>
-      res.data.reduce<Record<string, { label: string; unitPrice: number }>>((acc, resource) => {
-        acc[resource.name] = {
-          label: resource.label || resource.name,
-          unitPrice: resource.unitPrice ?? 0,
-        }
-        return acc
-      }, {}),
-    staleTime: 60 * 1000,
-    enabled: billingVisible,
+    queryFn: () => apiBillingPriceList().then((res) => res.data),
+    select: (rows) => Object.fromEntries(rows.map((resource) => [resource.name, resource])),
+    staleTime: 60_000,
+    enabled,
   })
 
-  const summaries = summarizeBillingPriceEntries(entries, priceSources ?? {})
-  const visibleSummaries = summaries.filter((entry) => entry.items.length > 0)
-  const totalPerHour = visibleSummaries.reduce((sum, entry) => sum + entry.subtotalPerHour, 0)
-  const uniqueItems = new Map<string, { label: string; unitPrice: number }>()
+  const complete = tasks.every(
+    ({ resources, replicas }) => resources && Number.isInteger(replicas) && replicas > 0
+  )
+  const resources = complete ? aggregateResourceLists(tasks) : undefined
+  const estimate = estimateBillingPrice(resources, prices.data ?? {})
+  const failure = billing.isError || (enabled && prices.isError)
+  const format = (value: number) => formatBillingUnitPrice(value, i18n.resolvedLanguage)
+  const freeMinutes = billing.data?.jobFreeMinutes ?? 0
+  const distributed = tasks.length > 1
 
-  visibleSummaries.forEach((summary) => {
-    summary.items.forEach((item) => {
-      if (!uniqueItems.has(item.name)) {
-        uniqueItems.set(item.name, {
-          label: item.label,
-          unitPrice: item.unitPrice,
-        })
-      }
-    })
-  })
-
-  if (!billingVisible || entries.length === 0) {
-    return null
-  }
+  let status: string | undefined
+  if (failure) status = t('billing.preview.failed')
+  else if (billing.isPending || (enabled && prices.isPending)) status = t('billing.preview.loading')
+  else if (!enabled)
+    status = t(billing.data?.featureEnabled ? 'billing.preview.paused' : 'billing.preview.disabled')
+  else if (estimate.state === 'incomplete') status = t('billing.preview.incomplete')
+  else if (estimate.state === 'missing')
+    status = t('billing.preview.missing', { names: estimate.names.join(', ') })
 
   return (
-    <div className={cn('bg-muted/20 rounded-xl border p-4', className)}>
+    <div className="bg-muted/20 space-y-3 rounded-xl border p-4">
       <div className="flex items-center gap-2 text-sm font-medium">
-        <CoinsIcon className="text-primary size-4" />
-        资源价格预览（点/单位/小时）
+        <CoinsIcon className="text-primary size-4 shrink-0" />
+        {t('billing.preview.title')}
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {uniqueItems.size > 0 ? (
-          Array.from(uniqueItems.entries()).map(([name, item]) => (
-            <Badge key={name} variant="outline" className="bg-background font-normal">
-              <span className="text-muted-foreground mr-1">{item.label}</span>
-              <span className="font-mono">{formatBillingPoints(item.unitPrice)}</span>
-            </Badge>
-          ))
-        ) : (
-          <div className="text-muted-foreground bg-background rounded-lg border border-dashed px-3 py-2 text-xs">
-            当前配置中的资源单价均为 0.00，表示免费或暂未配置计费。
-          </div>
-        )}
-      </div>
-
-      {visibleSummaries.length > 1 && (
-        <div className="mt-3 grid gap-2">
-          {visibleSummaries.map((summary, index) => (
-            <div
-              key={`${summary.label ?? 'default'}-${index}`}
-              className="bg-background/80 flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
-            >
-              <span className="text-muted-foreground">
-                {summary.label}
-                {summary.multiplier > 1 ? ` x${summary.multiplier}` : ''}
-              </span>
-              <span className="font-mono">{formatBillingPoints(summary.subtotalPerHour)}</span>
+      {enabled && distributed && (
+        <dl className="text-muted-foreground grid gap-2 text-xs">
+          {tasks.map(({ label, replicas, resources }) => (
+            <div key={label}>
+              <dt>
+                {t('billing.preview.role', {
+                  label,
+                  replicas: Number.isInteger(replicas) && replicas > 0 ? replicas : '—',
+                })}
+              </dt>
+              <dd>{resources ? <ResourceBadges resources={resources} /> : '—'}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       )}
-
-      <div className="bg-background mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
-        <div>
-          <div className="text-sm font-medium">当前配置理论总价（点/小时）</div>
-          <div className="text-muted-foreground text-xs">
-            按小时展示并保留两位小数；0.00 表示免费或暂未配置，不参与提交前额度校验
-          </div>
-        </div>
-        <div className="font-mono text-sm font-semibold">{formatBillingPoints(totalPerHour)}</div>
-      </div>
-
-      <div className="bg-background mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
-        <div>
-          <div className="text-sm font-medium">当前每个作业免费时长</div>
-          <div className="text-muted-foreground text-xs">超出后按资源单价进入计费。</div>
-        </div>
-        <div className="font-mono text-sm font-semibold">
-          {billingStatus?.jobFreeMinutes ?? 0} 分钟
-        </div>
-      </div>
+      {status ? (
+        <p
+          role={failure ? 'alert' : 'status'}
+          className="text-muted-foreground text-sm wrap-anywhere"
+        >
+          {status}
+        </p>
+      ) : (
+        estimate.state === 'ready' && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {estimate.items.map(({ name, label, unitPrice, amount, unit }) => (
+                <Badge
+                  key={name}
+                  variant="outline"
+                  className="bg-background max-w-full font-normal whitespace-normal"
+                >
+                  <span className="wrap-anywhere">
+                    {label} {t('billing.preview.quantity', { amount, unit: t(unit) })}
+                  </span>
+                  <span className="text-muted-foreground wrap-anywhere">
+                    {t('billing.preview.unitPrice', { points: format(unitPrice), unit: t(unit) })}
+                  </span>
+                </Badge>
+              ))}
+            </div>
+            <div className="bg-background flex flex-wrap items-baseline justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
+              <span className="font-medium">
+                {t(distributed ? 'billing.preview.jobHourly' : 'billing.preview.hourly')}
+              </span>
+              <span className="font-mono font-semibold">
+                {t('billing.preview.pointsPerHour', { points: format(estimate.pointsPerHour) })}
+              </span>
+            </div>
+          </>
+        )
+      )}
+      {enabled && freeMinutes > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {t(serving ? 'billing.preview.freePodMinutes' : 'billing.preview.freeMinutes', {
+            count: freeMinutes,
+          })}
+        </p>
+      )}
     </div>
   )
 }

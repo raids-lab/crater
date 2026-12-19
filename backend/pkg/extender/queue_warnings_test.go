@@ -32,7 +32,7 @@ func TestQueueWarningsIndexObservesEventUpdates(t *testing.T) {
 		return true, changes, nil
 	})
 	warnings := NewQueueWarnings(kube, namespace)
-	if _, err := warnings.ByJobUID(uid); err == nil {
+	if _, err := warnings.Latest(uid, "job", time.Now()); err == nil {
 		t.Fatal("lookup before initial sync succeeded")
 	}
 
@@ -50,8 +50,8 @@ func TestQueueWarningsIndexObservesEventUpdates(t *testing.T) {
 	if !cache.WaitForCacheSync(ctx.Done(), warnings.informer.HasSynced) {
 		t.Fatal("queue warnings did not sync")
 	}
-	if events, err := warnings.ByJobUID(uid); err != nil || len(events) != 1 || events[0].Count != 1 {
-		t.Fatalf("initial warning lookup returned %v, %v", events, err)
+	if event, err := warnings.Latest(uid, "job", time.Now()); err != nil || event == nil || event.Count != 1 {
+		t.Fatalf("initial warning lookup returned %v, %v", event, err)
 	}
 
 	updated := initial.DeepCopy()
@@ -60,21 +60,20 @@ func TestQueueWarningsIndexObservesEventUpdates(t *testing.T) {
 	updated.LastTimestamp = metav1.NewTime(initial.LastTimestamp.Add(time.Minute))
 	changes.Modify(updated)
 	if err := wait.PollUntilContextCancel(ctx, time.Millisecond, true, func(context.Context) (bool, error) {
-		events, err := warnings.ByJobUID(uid)
-		return len(events) == 1 && events[0].LastTimestamp.Equal(&updated.LastTimestamp), err
+		event, err := warnings.Latest(uid, "job", time.Now())
+		return event != nil && event.LastTimestamp.Equal(&updated.LastTimestamp), err
 	}); err != nil {
 		t.Fatalf("index did not observe the updated warning: %v", err)
 	}
-	if events, err := warnings.ByJobUID("another-job"); err != nil || len(events) != 0 {
-		t.Fatalf("another job lookup returned %v, %v", events, err)
+	if event, err := warnings.Latest("another-job", "job", time.Now()); err != nil || event != nil {
+		t.Fatalf("another job lookup returned %v, %v", event, err)
 	}
 	assertQueueWarningListAndWatch(t, namespace, kube.Actions())
 }
 
 func assertQueueWarningListAndWatch(t *testing.T, namespace string, actions []kubetesting.Action) {
 	t.Helper()
-	const selector = "involvedObject.apiVersion=batch.volcano.sh/v1alpha1,involvedObject.kind=Job," +
-		"source=crater-volcano-extender,type=Warning"
+	const selector = "source=crater-volcano-extender,type=Warning"
 	if len(actions) != 2 {
 		t.Fatalf("expected only initial list and watch, got %v", actions)
 	}

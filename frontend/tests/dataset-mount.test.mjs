@@ -96,10 +96,16 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
       },
     },
   })
+  const { ListQueryField } = load('components/form/list-query-field.tsx', {
+    'react/jsx-runtime': jsx,
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    '@/components/ui/button': { Button: 'button' },
+  })
   const { DatasetMountSelect } = load('components/form/dataset-mount-select.tsx', {
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
     '@/components/ui/button': { Button: 'button' },
+    '@/components/form/list-query-field': { ListQueryField },
     '@/components/form/combobox': { default: 'mock-combobox' },
     '@/components/form/dataset-item': { default: 'mock-dataset-item' },
   })
@@ -122,7 +128,7 @@ test('mount selector distinguishes loading, failure and empty, retries, and pick
   const failure = render()
   assert.match(renderToStaticMarkup(failure), /role="alert".*dataList.loadError.*dataList.retry/)
   response = rows
-  failure.props.children[1].props.onClick()
+  ListQueryField(failure.props).props.children[1].props.onClick()
   await setImmediate()
   const selector = render().props
   assert.equal(selector.items.length, 201)

@@ -49,21 +49,25 @@ func TestQueueReasonsUseLatestFreshEventForWaitingUID(t *testing.T) {
 }
 
 func TestQueueReasonsKeepStableOrderForTiedWarnings(t *testing.T) {
+	const namespace, uid = "jobs", "held-uid"
 	now := time.Now().Truncate(time.Second)
 	event := func(name, reason string) *v1.Event {
 		return &v1.Event{
-			ObjectMeta:     metav1.ObjectMeta{Name: name},
-			InvolvedObject: v1.ObjectReference{Name: "held"},
+			ObjectMeta:     metav1.ObjectMeta{Name: name, Namespace: namespace},
+			InvolvedObject: v1.ObjectReference{Name: "held", UID: uid, Kind: "Job", APIVersion: "batch.volcano.sh/v1alpha1"},
+			Source:         v1.EventSource{Component: extender.EventSource},
+			Type:           v1.EventTypeWarning,
 			Reason:         reason,
 			LastTimestamp:  metav1.NewTime(now),
 		}
 	}
 	first := event("held.1", extender.ReasonQueueQuotaExceeded)
 	second := event("held.2", extender.ReasonBlockedByTimedOutJob)
-	for _, events := range [][]*v1.Event{{first, second}, {second, first}} {
-		if got := latestQueueReason(events, "held", now); got != first.Reason {
-			t.Fatalf("latestQueueReason for equal timestamps = %q, want %q", got, first.Reason)
-		}
+	warnings := extender.NewQueueWarnings(fake.NewSimpleClientset(second, first), namespace)
+	startQueueWarnings(t, warnings)
+	warning, err := warnings.Latest(uid, "held", now)
+	if err != nil || warning == nil || warning.Reason != first.Reason {
+		t.Fatalf("latest tied warning = %+v, err %v, want %q", warning, err, first.Reason)
 	}
 }
 
@@ -78,8 +82,7 @@ func startQueueWarnings(t *testing.T, warnings *extender.QueueWarnings) {
 	}()
 	t.Cleanup(func() { <-stopped })
 	if err := wait.PollUntilContextTimeout(t.Context(), time.Millisecond, 3*time.Second, true, func(context.Context) (bool, error) {
-		_, err := warnings.ByJobUID("probe")
-		return err == nil, nil
+		return warnings.Synced(), nil
 	}); err != nil {
 		t.Fatalf("queue warnings informer did not sync: %v", err)
 	}
