@@ -49,9 +49,9 @@ func TestAdminJobExecContractVersion(t *testing.T) {
 	}
 }
 
-func TestApprovalOrderSortContractVersion(t *testing.T) {
-	if APIVersion != 13 || MinSupportedCLIAPIVersion != 13 {
-		t.Fatalf("approval order sort contract = %d, minimum CLI = %d, want 13/13", APIVersion, MinSupportedCLIAPIVersion)
+func TestImagePlatformContractVersion(t *testing.T) {
+	if APIVersion != 14 || MinSupportedCLIAPIVersion != 13 {
+		t.Fatalf("image platform contract = %d, minimum CLI = %d, want 14/13", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
 

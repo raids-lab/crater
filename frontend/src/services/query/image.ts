@@ -16,8 +16,6 @@
 import { CancelledError, queryOptions } from '@tanstack/react-query'
 import { getDefaultStore } from 'jotai'
 
-import { ComboboxItem } from '@/components/form/combobox'
-
 import { apiAdminGetKaniko } from '@/services/api/admin/imagepack'
 import { ImageInfoResponse, apiUserGetKaniko } from '@/services/api/imagepack'
 import { JobType, apiJTaskImageList } from '@/services/api/vcjob'
@@ -59,35 +57,35 @@ export const queryBaseImages = (type: JobType = JobType.Jupyter) => {
     queryKey: ['images', type],
     queryFn: () => apiJTaskImageList(type),
     select: (res) => {
-      const items = Array.from(
-        new Map(res.data.images.map((item) => [item.imageLink, item])).values()
-      )
-        // Filter out items with invalid or empty data
-        .filter(
-          (item) =>
-            item &&
-            item.imageLink &&
-            item.description &&
-            item.userInfo &&
-            item.userInfo.nickname &&
-            item.userInfo.username
-        )
-        // Sort by creation time, newest first
-        .sort((a, b) => {
-          // Adjust the field name if needed based on your data structure
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        })
-        .map(
-          (item) =>
-            ({
-              value: item.imageLink,
-              label: `${item.description} (${item.imageLink}) [${item.userInfo.nickname} ${item.userInfo.username}]`,
-              selectedLabel: item.description,
-              detail: item,
-              tags: item.tags,
-            }) as ComboboxItem<ImageInfoResponse>
-        )
-      return items
+      // /available is newest first. Keep that display row, but do not let its
+      // architecture hint override another registration for the same reference.
+      const images = new Map<string, ImageInfoResponse>()
+      for (const image of res.data.images) {
+        if (!image?.imageLink || !image.userInfo) continue
+        const archs = [...new Set(image.archs ?? [])].sort()
+        const existing = images.get(image.imageLink)
+        if (existing) {
+          if (
+            existing.archs.length !== archs.length ||
+            archs.some((a, i) => a !== existing.archs[i])
+          ) {
+            existing.archs = []
+          }
+        } else {
+          images.set(image.imageLink, { ...image, archs })
+        }
+      }
+      return Array.from(images.values(), (image) => {
+        const description = image.description || image.imageLink
+        return {
+          value: image.imageLink,
+          label: `${description} (${image.imageLink}) [${image.userInfo.nickname} ${image.userInfo.username}]`,
+          selectedLabel: description,
+          detail: image,
+          tags: image.tags,
+          selectable: image.archs.length > 0,
+        }
+      })
     },
   })
 }

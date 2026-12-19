@@ -216,9 +216,9 @@ func TestUserFieldsContractCompatibility(t *testing.T) {
 	}
 }
 
-func TestApprovalOrderSortContractCompatibility(t *testing.T) {
-	if APIVersion != 13 || MinSupportedBackendAPIVersion != 12 {
-		t.Fatalf("approval order sort contract = %d, minimum backend = %d, want 13/12", APIVersion, MinSupportedBackendAPIVersion)
+func TestImagePlatformContractCompatibility(t *testing.T) {
+	if APIVersion != 14 || MinSupportedBackendAPIVersion != 12 {
+		t.Fatalf("image platform contract = %d, minimum backend = %d, want 14/12", APIVersion, MinSupportedBackendAPIVersion)
 	}
 	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
 		t.Fatalf("backend API 13: got %s, want compatible", got)

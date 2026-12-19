@@ -99,6 +99,9 @@ const (
 type ImageBaseInfo struct {
 	ImageLink string   `json:"imageLink"`
 	Archs     []string `json:"archs"`
+
+	// Set only during job creation. A non-nil slice replaces the legacy architecture heuristic.
+	schedulingArchs []string
 }
 
 func GenerateVolumeMounts(
@@ -196,66 +199,51 @@ func DetermineArchitectureType(archs []string) ArchitectureType {
 	}
 }
 
-// GenerateArchitectureNodeAffinity generates node affinity based on image architecture
-// Rules:
-// - AMD64-only images: schedule only to amd64 nodes
-// - ARM64-only images: schedule only to arm64 nodes
-// - Multi-arch images (both AMD64 and ARM64): no architecture-specific affinity
-func GenerateArchitectureNodeAffinity(imageInfo ImageBaseInfo, baseAffinity *v1.Affinity) *v1.Affinity {
-	archType := DetermineArchitectureType(imageInfo.Archs)
-
-	// For multi-arch images, don't add architecture-specific affinity
-	if archType == ArchTypeMulti {
-		return baseAffinity
-	}
-
-	// Determine the architecture selector based on image type
-	var archSelector v1.NodeSelectorRequirement
-	if archType == ArchTypeARM {
-		archSelector = v1.NodeSelectorRequirement{
-			Key:      "kubernetes.io/arch",
-			Operator: v1.NodeSelectorOpIn,
-			Values:   []string{"arm64"},
-		}
-	} else { // ArchTypeAMD
-		archSelector = v1.NodeSelectorRequirement{
-			Key:      "kubernetes.io/arch",
-			Operator: v1.NodeSelectorOpIn,
-			Values:   []string{"amd64"},
-		}
-	}
-
-	// Create a deep copy of baseAffinity to avoid modifying the original
-	var newAffinity *v1.Affinity
-	if baseAffinity == nil {
-		newAffinity = &v1.Affinity{}
-	} else {
-		newAffinity = baseAffinity.DeepCopy()
-	}
-
-	// Initialize NodeAffinity if needed
-	if newAffinity.NodeAffinity == nil {
-		newAffinity.NodeAffinity = &v1.NodeAffinity{}
-	}
-
-	// Add architecture requirement to required affinity
-	if newAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
-		newAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &v1.NodeSelector{
-			NodeSelectorTerms: []v1.NodeSelectorTerm{
-				{
-					MatchExpressions: []v1.NodeSelectorRequirement{archSelector},
-				},
-			},
+// GenerateArchitectureNodeAffinity intersects the runtime platform with every required node selector term.
+func GenerateArchitectureNodeAffinity(image ImageBaseInfo, base *v1.Affinity) *v1.Affinity {
+	var expressions []v1.NodeSelectorRequirement
+	archs := image.schedulingArchs
+	if archs == nil {
+		// Other job types still use the legacy form's architecture hints.
+		switch DetermineArchitectureType(image.Archs) {
+		case ArchTypeMulti:
+			return base
+		case ArchTypeARM:
+			archs = []string{"arm64"}
+		default:
+			archs = []string{"amd64"}
 		}
 	} else {
-		// Add architecture requirement to all existing terms
-		for i := range newAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms {
-			newAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[i].MatchExpressions =
-				append(newAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[i].MatchExpressions, archSelector)
+		expressions = append(expressions, v1.NodeSelectorRequirement{
+			Key: v1.LabelOSStable, Operator: v1.NodeSelectorOpIn, Values: []string{"linux"},
+		})
+	}
+	expressions = append(expressions, v1.NodeSelectorRequirement{
+		Key: v1.LabelArchStable, Operator: v1.NodeSelectorOpIn, Values: archs,
+	})
+
+	affinity := base.DeepCopy()
+	if affinity == nil {
+		affinity = &v1.Affinity{}
+	}
+	if affinity.NodeAffinity == nil {
+		affinity.NodeAffinity = &v1.NodeAffinity{}
+	}
+	required := affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+	if required == nil {
+		affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &v1.NodeSelector{
+			NodeSelectorTerms: []v1.NodeSelectorTerm{{MatchExpressions: expressions}},
+		}
+		return affinity
+	}
+	for i := range required.NodeSelectorTerms {
+		term := &required.NodeSelectorTerms[i]
+		// Kubernetes treats an empty selector term as matching no nodes.
+		if len(term.MatchExpressions) != 0 || len(term.MatchFields) != 0 {
+			term.MatchExpressions = append(term.MatchExpressions, expressions...)
 		}
 	}
-
-	return newAffinity
+	return affinity
 }
 
 // GenerateEnvs generates environment variables for the pod

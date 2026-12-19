@@ -22,7 +22,8 @@ const (
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
-	APIVersion = 13
+	// v14 verifies image platforms at import and job submission.
+	APIVersion = 14
 
 	// MinSupportedCLIAPIVersion is the oldest CLI API contract the backend supports.
 	// CLIs through v12 reorder full approval lists by status but use the server's order for single pages.

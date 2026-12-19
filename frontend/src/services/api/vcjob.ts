@@ -614,11 +614,17 @@ const createJob = async (
   confirm?: ConfirmJobSubmission
 ) => {
   const url = `${JOB_URL}/${route}`
-  if (!confirm) return apiV1Post<IResponse<IJobCreateResult>>(url, task)
+  // Only Volcano checks task images sequentially, with up to 15s per distinct reference.
+  const options =
+    JOB_URL === 'vcjobs'
+      ? { timeout: 10_000 + ('tasks' in task ? task.tasks.length : 1) * 15_000 }
+      : undefined
+  if (!confirm) return apiV1Post<IResponse<IJobCreateResult>>(url, task, options)
 
   const body = JSON.stringify(task)
   const reference = await confirm(bytesToHex(sha256(body)))
   return apiV1Post<IResponse<IJobCreateResult>>(url, undefined, {
+    ...options,
     body,
     headers: {
       'Content-Type': 'application/json',

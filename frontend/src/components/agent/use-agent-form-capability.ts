@@ -115,7 +115,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   const resourceErrorRef = useRef(false)
   const imageErrorRef = useRef(false)
   resourcesRef.current = resourceResponse?.data
-  imagesRef.current = images
+  imagesRef.current = images?.filter((image) => image.selectable)
   resourceErrorRef.current = resourceError
   imageErrorRef.current = imageError
 
@@ -298,7 +298,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
             if (!selected) throw new Error(t('craterAgent.formOptionUnavailable'))
             changes.push({ path, value: selected.value })
           } else if (path.endsWith('.image.imageLink')) {
-            const selected = resolveUniqueOption(imagesRef.current, patch.value as string)
+            const selected = imagesRef.current?.find((image) => image.value === patch.value)
             if (!selected) throw new Error(t('craterAgent.formOptionUnavailable'))
             changes.push({
               path: path.slice(0, -'.imageLink'.length) as FieldPath<TValues>,

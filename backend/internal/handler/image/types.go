@@ -49,7 +49,8 @@ type (
 		TaskType    model.JobType `json:"taskType"`
 		Description string        `json:"description"`
 		Tags        []string      `json:"tags"`
-		Archs       []string      `json:"archs"`
+		// Deprecated: architectures are detected during registration. Older clients may still send this field.
+		Archs []string `json:"archs"`
 	}
 
 	DeleteKanikoByIDRequest struct {
