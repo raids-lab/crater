@@ -4,7 +4,7 @@ import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 
 import {
-  imageBuildFinishedCountKey,
+  harborImagesKey,
   invalidateApprovalOrderLists,
   invalidateDatasetLists,
   invalidateImageBuildLists,
@@ -21,13 +21,13 @@ test('mutations invalidate every matching page, filter and related count', async
     {
       invalidate: () => invalidateImageLists(client),
       resources: ['imagelink-user', 'imagelink-admin'],
-      related: [['images', 'Jupyter'], ['allImageTags']],
+      related: [['images', 'Jupyter'], ['allImageTags'], [...harborImagesKey, 'account-a']],
     },
     {
       invalidate: () => invalidateImageBuildLists(client),
       resources: ['imagepack-user', 'imagepack-admin'],
       related: [
-        [...imageBuildFinishedCountKey, 'account-a'],
+        [...harborImagesKey, 'account-a'],
         ['imagepack', 'quota'],
       ],
     },
@@ -146,11 +146,11 @@ test('global billing writes invalidate derived account and user views across rol
   assert.equal(client.getQueryState(unrelated)?.isInvalidated, false)
 })
 
-test('image build refresh completes while the finished count is still fetching', async (t) => {
+test('image build refresh completes while the Harbor inventory is still fetching', async (t) => {
   const client = new QueryClient()
   const listKey = ['remote-list', 'imagepack-user', { page: 2 }]
-  const activeCountKey = [...imageBuildFinishedCountKey, 'account-a']
-  const inactiveCountKey = [...imageBuildFinishedCountKey, 'account-b']
+  const activeCountKey = [...harborImagesKey, 'account-a']
+  const inactiveCountKey = [...harborImagesKey, 'account-b']
   client.setQueryData(listKey, [101, 102])
   client.setQueryData(activeCountKey, 2)
   client.setQueryData(inactiveCountKey, 5)
@@ -182,7 +182,7 @@ test('image build refresh completes while the finished count is still fetching',
   assert.equal(count.getCurrentResult().isFetching, true)
   assert.equal(client.getQueryState(inactiveCountKey)?.isInvalidated, true)
   assert.equal(client.getQueryData(inactiveCountKey), 5)
-  assert.equal(finished, true, 'image build completion must not await the count request')
+  assert.equal(finished, true, 'image build completion must not await the inventory request')
 })
 
 for (const [operation, invalidate, keys] of [

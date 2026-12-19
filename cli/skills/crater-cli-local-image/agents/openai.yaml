@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build and Push Crater Images"
+  short_description: "Publish local Docker images for Crater jobs"
+  default_prompt: "Use $crater-cli-local-image to publish my Dockerfile or existing image to Crater."

@@ -266,11 +266,9 @@ func datasetReclaimMigration() *gormigrate.Migration {
 	}
 }
 
-//nolint:gocyclo // The migration registry initializes the existing schema and seed data.
-func main() {
-	db := query.GetDB()
-
-	m := gormigrate.New(db, gormigrate.DefaultOptions, []*gormigrate.Migration{
+//nolint:gocyclo // The registry keeps migration and rollback steps in version order.
+func migrations() []*gormigrate.Migration {
+	return []*gormigrate.Migration{
 		// your migrations here
 		// See https://pkg.go.dev/github.com/go-gormigrate/gormigrate/v2#Migration for details.
 		//
@@ -1829,7 +1827,52 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
-	})
+		{
+			ID: "202612081820",
+			Migrate: func(tx *gorm.DB) error {
+				type Kaniko struct {
+					PublishedDigest *string `gorm:"type:varchar(71);comment:构建产物的镜像 digest"`
+				}
+				type Image struct {
+					ImageLink string `gorm:"type:varchar(512);not null"`
+				}
+				return tx.Transaction(func(tx *gorm.DB) error {
+					migrator := tx.Migrator()
+					if err := migrator.AddColumn(&Kaniko{}, "PublishedDigest"); err != nil {
+						return err
+					}
+					return migrator.AlterColumn(&Image{}, "ImageLink")
+				})
+			},
+			Rollback: func(tx *gorm.DB) error {
+				type Kaniko struct {
+					PublishedDigest *string
+				}
+				type Image struct {
+					ImageLink string `gorm:"type:varchar(128);not null;check:image_link_rollback_length,char_length(image_link) <= 128"`
+				}
+				return tx.Transaction(func(tx *gorm.DB) error {
+					migrator := tx.Migrator()
+					// PostgreSQL's explicit varchar cast truncates longer links.
+					if err := migrator.CreateConstraint(&Image{}, "image_link_rollback_length"); err != nil {
+						return err
+					}
+					if err := migrator.AlterColumn(&Image{}, "ImageLink"); err != nil {
+						return err
+					}
+					if err := migrator.DropConstraint(&Image{}, "image_link_rollback_length"); err != nil {
+						return err
+					}
+					return migrator.DropColumn(&Kaniko{}, "PublishedDigest")
+				})
+			},
+		},
+	}
+}
+
+func main() {
+	db := query.GetDB()
+	m := gormigrate.New(db, gormigrate.DefaultOptions, migrations())
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
 			&model.User{},

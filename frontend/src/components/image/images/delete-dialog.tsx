@@ -15,6 +15,7 @@
  */
 import { AlertTriangle, Trash2, X } from 'lucide-react'
 import { type FC } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -31,12 +32,13 @@ interface DeleteDialogProps {
 }
 
 export const DeleteDialog: FC<DeleteDialogProps> = ({ imageLinks, onDeleteImageList }) => {
+  const { t } = useTranslation()
   return (
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-xl">
           <Trash2 className="text-destructive h-5 w-5" />
-          <span>删除镜像</span>
+          <span>{t('imageActions.removeRegistration')}</span>
         </DialogTitle>
       </DialogHeader>
 
@@ -45,7 +47,9 @@ export const DeleteDialog: FC<DeleteDialogProps> = ({ imageLinks, onDeleteImageL
           <div className="flex items-start gap-3">
             <AlertTriangle className="text-destructive mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <p className="text-destructive font-medium">将删除以下镜像</p>
+              <p className="text-destructive font-medium">
+                {t('imageActions.removeRegistrationDescription')}
+              </p>
               <p className="text-muted-foreground mt-1 text-sm">
                 {'『' + imageLinks.join('』,『') + '』'}
               </p>
