@@ -55,6 +55,7 @@ func (mgr *ImagePackMgr) UserCreateByPipApt(c *gin.Context) {
 		Tags:         req.Tags,
 		Template:     req.Template,
 		BuildSource:  model.PipApt,
+		ClientInfo:   util.ParseClientInfo(c.Request.UserAgent()),
 		Archs:        req.Archs,
 	}
 	mgr.buildFromDockerfile(c, buildData)
@@ -101,6 +102,7 @@ func (mgr *ImagePackMgr) UserCreateByDockerfile(c *gin.Context) {
 		Tags:         req.Tags,
 		Template:     req.Template,
 		BuildSource:  model.Dockerfile,
+		ClientInfo:   util.ParseClientInfo(c.Request.UserAgent()),
 		Archs:        req.Archs,
 		VolumeMounts: req.VolumeMounts,
 	}
@@ -176,6 +178,7 @@ func (mgr *ImagePackMgr) UserCreateByEnvd(c *gin.Context) {
 		Tags:        req.Tags,
 		Template:    req.Template,
 		BuildSource: req.BuildSource,
+		ClientInfo:  util.ParseClientInfo(c.Request.UserAgent()),
 		Archs:       req.Archs,
 	}
 	mgr.buildFromEnvd(c, buildData)
@@ -212,6 +215,7 @@ func (mgr *ImagePackMgr) AdminCreate(c *gin.Context) {
 		Tags:        req.Tags,
 		Template:    req.Template,
 		BuildSource: model.Dockerfile,
+		ClientInfo:  util.ParseClientInfo(c.Request.UserAgent()),
 	}
 	mgr.buildFromDockerfile(c, buildData)
 }
@@ -272,6 +276,7 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 		Tags:         data.Tags,
 		Template:     data.Template,
 		BuildSource:  data.BuildSource,
+		ClientInfo:   data.ClientInfo,
 		Archs:        data.Archs,
 		VolumeMounts: data.VolumeMounts,
 		Token:        token,
@@ -313,6 +318,7 @@ func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
 		Tags:        data.Tags,
 		Template:    data.Template,
 		BuildSource: data.BuildSource,
+		ClientInfo:  data.ClientInfo,
 		Archs:       data.Archs,
 	}
 

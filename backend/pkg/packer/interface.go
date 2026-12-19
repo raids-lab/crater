@@ -29,6 +29,7 @@ type BuildKitReq struct {
 	Tags         []string
 	Template     string
 	BuildSource  model.BuildSource
+	ClientInfo   util.ClientInfo
 	Archs        []string
 	VolumeMounts []util.VolumeMount
 	Token        util.JWTMessage // Token information for volume resolution
@@ -61,6 +62,7 @@ type EnvdReq struct {
 	Tags         []string
 	Template     string
 	BuildSource  model.BuildSource
+	ClientInfo   util.ClientInfo
 	Archs        []string
 }
 
@@ -104,6 +106,7 @@ const (
 	AnnotationKeySource      = "build-data/Source"      // 镜像构建来源
 	AnnotationKeyTemplate    = "build-data/Template"    // 镜像模板（提交表单转化为Json格式）
 	AnnotationKeyArchs       = "build-data/Archs"       // 镜像架构
+	AnnotationKeyClientInfo  = "build-data/ClientInfo"  // 提交构建的客户端元数据
 )
 
 func GetImagePackerMgr(cli client.Client) ImagePackerInterface {
@@ -111,4 +114,8 @@ func GetImagePackerMgr(cli client.Client) ImagePackerInterface {
 		client: cli,
 	}
 	return b
+}
+
+func clientInfoAnnotation(info util.ClientInfo) string {
+	return string(util.EncodeClientInfo(info))
 }

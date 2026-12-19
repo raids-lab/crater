@@ -21,7 +21,7 @@ import {
 import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
-import { IUserInfo } from './vcjob'
+import { IUserInfo, JobClientInfo } from './vcjob'
 
 export interface CreateModelDownloadReq {
   name: string
@@ -73,6 +73,7 @@ export interface ModelDownload {
   modelType: string
   parameterCount: number
   sourceCreatedAt?: string
+  clientInfo?: JobClientInfo | null
 }
 
 export const apiCreateModelDownload = (data: CreateModelDownloadReq) =>
