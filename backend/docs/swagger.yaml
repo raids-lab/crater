@@ -4299,7 +4299,14 @@ definitions:
       label:
         type: string
       type:
-        $ref: '#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType'
+        description: Omit to retain the current classification, or pass null to clear
+          it.
+        enum:
+        - gpu
+        - rdma
+        - vgpu
+        type: string
+        x-nullable: true
     type: object
   internal_handler.UpdateResourceUnitPriceReq:
     properties:
