@@ -63,8 +63,8 @@ func TestUpdateDatasetWithReclaim(t *testing.T) {
 			requireListSuccess(t, db.Exec("CREATE UNIQUE INDEX dataset_update_test_name ON datasets (name)").Error)
 			requestDatasetUpdate(t, dataset.ID, "changed", "public/Models/destination", http.StatusInternalServerError, "failed to update dataset")
 			assertDatasetUpdateRegistration(t, db, dataset, dataset.URL, dataset.Describe)
-			// Skipped shows that the guard ran; no remaining references shows that it was released.
-			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimSkipped)
+			// Cancellation shows that the guard ran; no remaining references shows that it was released.
+			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimCancelled)
 		}},
 		{"legacy collection root can be edited and moved", func(t *testing.T, db *gorm.DB, dataset *model.Dataset) {
 			requireListSuccess(t, db.Model(dataset).UpdateColumn("url", publicModels).Error)
@@ -75,7 +75,7 @@ func TestUpdateDatasetWithReclaim(t *testing.T) {
 
 			requestDatasetUpdate(t, dataset.ID, "moved description", "public/Models/destination", http.StatusOK, "")
 			assertDatasetUpdateRegistration(t, db, dataset, filepath.FromSlash(target.URL), "moved description")
-			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimSkipped)
+			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimCancelled)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,7 +126,7 @@ func openDatasetUpdateReclaimTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	requireListSuccess(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Dataset{}))
+	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Dataset{}, &model.OperationLog{}))
 	requireListSuccess(t, db.Create(&model.User{Name: "alice", Space: "alice", Role: model.RoleUser, Status: model.StatusActive}).Error)
 	query.SetDefault(db)
 	return db

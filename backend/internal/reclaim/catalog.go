@@ -21,6 +21,13 @@ const (
 )
 
 type Candidate struct {
+	DownloadID    uint   `json:"downloadId,omitempty"`
+	Identity      string `json:"identity,omitempty"`
+	State         string `json:"state,omitempty"`
+	BatchID       string `json:"batchId,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	needsIdentity bool
+
 	DetailDatasetID     *uint                  `json:"detailDatasetId"`
 	DatasetID           uint                   `json:"datasetId"`
 	Name                string                 `json:"name"`
@@ -40,6 +47,7 @@ type Candidate struct {
 
 type catalog struct {
 	candidates map[string]*Candidate
+	tasks      []Candidate
 	blocked    pathIndex
 }
 
@@ -82,7 +90,29 @@ func loadCatalog(tx *gorm.DB) (*catalog, error) {
 		}).Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	return catalogForRows(tx, rows)
+	data, err := catalogForRows(tx, rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := data.addFailedDownloads(tx, rows); err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		row := &rows[i]
+		op := row.ReclaimInfo.Data().Operation
+		if op == nil || op.StorageKey != storageKey() || (op.State != model.DataReclaimQueued && !slices.Contains(protectedStates, op.State)) {
+			continue
+		}
+		data.blocked.add(op.Path)
+		item := Candidate{DatasetID: row.ID, Name: row.Name, Category: model.DownloadCategory(row.Type), CreatedAt: row.CreatedAt,
+			Path: op.Path, SizeBytes: op.SizeBytes, State: string(op.State), BatchID: op.BatchID, Reason: op.Reason,
+			IdleSince: datasetIdleSince(row), UserInfo: model.UserInfo{Username: row.User.Name, Nickname: row.User.Nickname}}
+		if !row.DeletedAt.Valid {
+			item.DetailDatasetID = &row.ID
+		}
+		data.tasks = append(data.tasks, item)
+	}
+	return data, nil
 }
 
 func catalogForRows(tx *gorm.DB, rows []model.Dataset) (*catalog, error) {
@@ -91,6 +121,15 @@ func catalogForRows(tx *gorm.DB, rows []model.Dataset) (*catalog, error) {
 	downloads, err := lookupCatalogDownloads(tx, paths)
 	if err != nil {
 		return nil, err
+	}
+	// Registered parent/child paths must never be removed through one another.
+	for relative := range groups {
+		for parent := path.Dir(relative); parent != "."; parent = path.Dir(parent) {
+			if _, ok := groups[parent]; ok {
+				output.blocked.add(parent)
+				break
+			}
+		}
 	}
 	for relative, group := range groups {
 		candidate := candidateForPath(relative, group, downloads[relative], &output.blocked)
@@ -133,7 +172,9 @@ func groupDatasetPaths(rows []model.Dataset, blocked *pathIndex) (groups map[str
 		groups[relative] = append(groups[relative], row)
 		if _, ok := datasetRepositoryPath(row); ok {
 			exact[relative] = struct{}{}
-			exact["public/"+strings.TrimPrefix(relative, PublicPath("")+"/")] = struct{}{}
+			if sub, ok := strings.CutPrefix(relative, PublicPath("")+"/"); ok {
+				exact["public/"+sub] = struct{}{}
+			}
 		}
 	}
 
@@ -148,10 +189,12 @@ func lookupCatalogDownloads(tx *gorm.DB, paths []string) (map[string][]*model.Mo
 	}
 	for batch := range slices.Chunk(paths, downloadLookupBatchSize) {
 		var downloads []model.ModelDownload
-		err := tx.Unscoped().Where(column+" IN ? AND status IN ?", batch, []model.ModelDownloadStatus{
-			model.ModelDownloadStatusReady, model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading,
-			model.ModelDownloadStatusPaused,
-		}).Select("id", "name", "status", "category", "path", "size_bytes", "deleted_at", "updated_at", "model_dataset_source_id").
+		err := tx.Unscoped().Where(column+" IN ? AND status IN ?", batch,
+			[]model.ModelDownloadStatus{
+				model.ModelDownloadStatusReady, model.ModelDownloadStatusPending, model.ModelDownloadStatusDownloading,
+				model.ModelDownloadStatusPaused, model.ModelDownloadStatusFailed,
+			}).
+			Select("id", "name", "status", "category", "path", "size_bytes", "deleted_at", "updated_at", "model_dataset_source_id", "message").
 			Order("updated_at DESC, id DESC").Find(&downloads).Error
 		if err != nil {
 			return nil, err
@@ -175,38 +218,91 @@ func candidateForPath(relative string, group []*model.Dataset, downloads []*mode
 			blocked.add(relative)
 		}
 	}
+	reclaimedAt := lastReclaimedAt(relative, group)
 	for _, row := range group {
-		info := row.ReclaimInfo.Data()
-		if len(info.Uses) != 0 || (info.Operation != nil && slices.Contains(protectedStates, info.Operation.State)) {
-			blocked.add(relative)
-		}
-		download := matchingReadyDownload(row, downloads)
-		if download == nil {
-			if !row.DeletedAt.Valid {
-				blocked.add(relative)
-			}
-			continue
-		}
-		idle := datasetIdleSince(row)
-		// A newer download can restore the Dataset row as a new generation.
-		if !idle.IsZero() && download.UpdatedAt.After(idle) {
-			idle = download.UpdatedAt
-		}
-		if idle.IsZero() {
-			blocked.add(relative)
-		}
-		candidate.addDataset(row, download, info.Operation, idle)
+		candidate.considerDataset(row, downloads, reclaimedAt, blocked)
 	}
 	return candidate
 }
 
+func lastReclaimedAt(relative string, group []*model.Dataset) time.Time {
+	// A successful cleanup covers every registration of the same physical path.
+	var reclaimedAt time.Time
+	for _, row := range group {
+		op := row.ReclaimInfo.Data().Operation
+		if op != nil && op.Path == relative && op.StorageKey == storageKey() && op.ReclaimedAt != nil && op.ReclaimedAt.After(reclaimedAt) {
+			reclaimedAt = *op.ReclaimedAt
+		}
+	}
+	return reclaimedAt
+}
+
+func (candidate *Candidate) considerDataset(
+	row *model.Dataset, downloads []*model.ModelDownload, reclaimedAt time.Time, blocked *pathIndex,
+) {
+	relative := candidate.Path
+	info := row.ReclaimInfo.Data()
+	if len(info.Uses) != 0 || (info.Operation != nil && slices.Contains(protectedStates, info.Operation.State)) {
+		blocked.add(relative)
+	}
+	if _, ok := datasetRepositoryPath(row); !ok {
+		if !row.DeletedAt.Valid {
+			blocked.add(relative)
+		}
+		return
+	}
+	download := matchingReclaimableDownload(row, downloads)
+	if !hasReclaimableData(row, download, relative, reclaimedAt) {
+		return
+	}
+	if candidate.DatasetID != 0 && row.Type != model.DataType(candidate.Category) {
+		blocked.add(relative)
+		return
+	}
+	idle := datasetIdleSinceWithDownload(row, download)
+	if idle.IsZero() {
+		blocked.add(relative)
+	}
+	candidate.addDataset(row, download, info.Operation, idle)
+}
+
+func hasReclaimableData(row *model.Dataset, download *model.ModelDownload, relative string, reclaimedAt time.Time) bool {
+	if row.DeletedAt.Valid && (download == nil || !isRepository(row, download)) {
+		return false
+	}
+	if !reclaimedAt.IsZero() && !row.CreatedAt.After(reclaimedAt) && (download == nil || !download.UpdatedAt.After(reclaimedAt)) {
+		return false
+	}
+	op := row.ReclaimInfo.Data().Operation
+	if op != nil && op.StorageKey == storageKey() && op.Path == relative &&
+		op.State == model.DataReclaimDeleted && op.ReclaimedAt == nil {
+		return false
+	}
+	return true
+}
+
+func datasetIdleSinceWithDownload(row *model.Dataset, download *model.ModelDownload) time.Time {
+	idle := datasetIdleSince(row)
+	// A newer download can restore the Dataset row as a new generation.
+	if download != nil && !idle.IsZero() && download.UpdatedAt.After(idle) {
+		idle = download.UpdatedAt
+	}
+	return idle
+}
+
 func (candidate *Candidate) addDataset(row *model.Dataset, download *model.ModelDownload, op *model.DataReclaimOperation, idle time.Time) {
+	if download == nil || download.Status == model.ModelDownloadStatusFailed || !isRepository(row, download) {
+		candidate.needsIdentity = true
+	}
+	if download != nil && download.Status == model.ModelDownloadStatusFailed {
+		candidate.State = "DownloadFailed"
+	}
 	if candidate.DatasetID == 0 {
 		candidate.DatasetID = row.ID
 		candidate.Name = row.Name
-		candidate.Category = download.Category
+		candidate.Category = model.DownloadCategory(row.Type)
 		candidate.SizeBytes = row.SizeBytes
-		if candidate.SizeBytes == 0 {
+		if candidate.SizeBytes == 0 && download != nil {
 			candidate.SizeBytes = download.SizeBytes
 		}
 		candidate.CreatedAt = row.CreatedAt
@@ -218,6 +314,9 @@ func (candidate *Candidate) addDataset(row *model.Dataset, download *model.Model
 	} else if idle.After(candidate.IdleSince) {
 		candidate.IdleSince = idle
 	}
+	if candidate.DatasetID != row.ID {
+		candidate.Version += fmt.Sprintf(":%d:%d", row.ID, row.UpdatedAt.UnixNano())
+	}
 	if candidate.DetailDatasetID == nil && !row.DeletedAt.Valid {
 		id := row.ID
 		candidate.DetailDatasetID = &id
@@ -227,13 +326,16 @@ func (candidate *Candidate) addDataset(row *model.Dataset, download *model.Model
 
 // Ready 记录可能先于 Dataset 更新，版本必须涵盖两者。
 func resourceVersion(row *model.Dataset, download *model.ModelDownload) string {
+	if download == nil {
+		return fmt.Sprintf("dataset:%d:%d", row.ID, row.UpdatedAt.UnixNano())
+	}
 	return fmt.Sprintf("%d:%d:%d", row.UpdatedAt.UnixNano(), download.ID, download.UpdatedAt.UnixNano())
 }
 
 func datasetRepositoryPath(row *model.Dataset) (string, bool) {
-	return managedDownloadPath(&model.ModelDownload{
-		Name: row.Name, Category: model.DownloadCategory(row.Type), Path: row.URL,
-	})
+	relative, err := datasetStoragePath(row.URL)
+	return relative, err == nil && strings.TrimSpace(row.URL) == row.URL &&
+		(row.Type == model.DataTypeDataset || row.Type == model.DataTypeModel) && SafeResourceDirectory(relative)
 }
 
 func activeDownload(download *model.ModelDownload) bool {
@@ -241,21 +343,18 @@ func activeDownload(download *model.ModelDownload) bool {
 		download.Status == model.ModelDownloadStatusDownloading || download.Status == model.ModelDownloadStatusPaused)
 }
 
-func matchingReadyDownload(row *model.Dataset, downloads []*model.ModelDownload) *model.ModelDownload {
-	if row.Extra.Data().Editable {
-		return nil
-	}
-	if _, ok := datasetRepositoryPath(row); !ok {
-		return nil
-	}
+func isRepository(row *model.Dataset, download *model.ModelDownload) bool {
+	p, ok := managedDownloadPath(download)
+	return ok && p != "" && download.Name == row.Name && !row.Extra.Data().Editable
+}
+
+func matchingReclaimableDownload(row *model.Dataset, downloads []*model.ModelDownload) *model.ModelDownload {
 	for _, download := range downloads {
-		_, managed := managedDownloadPath(download)
-		if !managed || download.Name != row.Name || string(download.Category) != string(row.Type) ||
-			download.Status != model.ModelDownloadStatusReady {
+		if string(download.Category) != string(row.Type) {
 			continue
 		}
-		if slices.Contains(row.Extra.Data().Tags, "auto-download") || row.ModelDatasetSourceID != nil &&
-			download.ModelDatasetSourceID != nil && *row.ModelDatasetSourceID == *download.ModelDatasetSourceID {
+		if download.Status == model.ModelDownloadStatusReady ||
+			(download.Status == model.ModelDownloadStatusFailed && !download.DeletedAt.Valid) {
 			return download
 		}
 	}
