@@ -16,16 +16,21 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/datatypes"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -33,6 +38,11 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
+	"github.com/raids-lab/crater/pkg/constants"
 )
 
 func TestConfirmAndStopJobSucceedsWhenJobWasAlreadyDeleted(t *testing.T) {
@@ -116,6 +126,148 @@ func TestConfirmAndStopJobDoesNotMarkReviewWhenKubernetesLookupFails(t *testing.
 	}
 }
 
+func TestConfirmAndStopJobCreatesOnePersonalNotice(t *testing.T) {
+	db, target, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_personal_notice", "job-owner", "hogging-job", true)
+	recorder := requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody)
+	response := decodeConfirmAndStopResponse(t, recorder)
+	if !response.Stopped || response.AlreadyStopped || response.NoticeID == nil {
+		t.Fatalf("unexpected confirm response: %+v", response)
+	}
+	assertStopNotice(t, db, target.ID, "hogging-job")
+
+	repeated := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if !repeated.AlreadyStopped || repeated.NoticeID != nil {
+		t.Fatalf("repeated confirm = %+v", repeated)
+	}
+	var count int64
+	if err := db.Model(&model.Notice{}).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("notice count = %d, err = %v", count, err)
+	}
+}
+
+func newGpuNoticeFixture(
+	t *testing.T, dbName, userName, jobName string, withResources bool,
+) (*gorm.DB, model.User, model.GpuAnalysis, *GpuAnalysisMgr) {
+	t.Helper()
+	db := newGpuAnalysisHandlerTestDB(t, dbName)
+	target := model.User{Name: userName, Nickname: userName, Role: model.RoleUser, Status: model.StatusActive, Space: "/home/" + userName}
+	if err := db.Create(&target).Error; err != nil {
+		t.Fatal(err)
+	}
+	job := model.Job{
+		Name: jobName, JobName: jobName, UserID: target.ID, AccountID: 1, JobType: model.JobTypeCustom,
+		Status: batch.Running,
+	}
+	if withResources {
+		job.Resources = datatypes.NewJSONType(v1.ResourceList{
+			"nvidia.com/gpu": resource.MustParse("2"),
+		})
+		job.Nodes = datatypes.NewJSONType([]string{"node-a"})
+	}
+	if err := db.Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	analysis := model.GpuAnalysis{JobID: job.ID, JobName: jobName, UserID: target.ID, ReviewStatus: model.ReviewStatusPending}
+	if err := db.Create(&analysis).Error; err != nil {
+		t.Fatal(err)
+	}
+	mgr := &GpuAnalysisMgr{
+		client:        newGpuAnalysisFakeClientWithJob(t, jobName),
+		noticeService: service.NewNoticeService(db),
+	}
+	return db, target, analysis, mgr
+}
+
+func decodeConfirmAndStopResponse(t *testing.T, recorder *httptest.ResponseRecorder) ConfirmAndStopResp {
+	t.Helper()
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("confirm-stop returned HTTP %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var response resputil.Response[ConfirmAndStopResp]
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	return response.Data
+}
+
+func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName string) {
+	t.Helper()
+	var notice model.Notice
+	if err := db.First(&notice).Error; err != nil {
+		t.Fatal(err)
+	}
+	if notice.Audience != model.NoticeAudienceUser || notice.UserID == nil || *notice.UserID != userID ||
+		notice.Source != model.NoticeSourceSystem || notice.TemplateKey != "notice.system.gpuStopped" ||
+		notice.SourceKey == nil || notice.RelatedType == nil || *notice.RelatedType != model.NoticeRelatedTypeJob {
+		t.Fatalf("unexpected personal notice: %+v", notice)
+	}
+	var params map[string]string
+	if err := json.Unmarshal(notice.TemplateParams, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params["jobName"] != jobName || params["gpu"] != "2" || params["nodes"] != "node-a" {
+		t.Fatalf("unexpected template params: %+v", params)
+	}
+}
+
+func TestConfirmAndStopJobOptionalPlatformAnnouncement(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_announcement", "announcement-owner", "announcement-job", false)
+	body := `{"announcement":{"title":"资源使用提醒","content":"请合理使用 GPU 资源。","severity":"important"}}`
+	recorder := requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("confirm-stop returned HTTP %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var platform model.Notice
+	if err := db.Where("audience = ?", model.NoticeAudiencePlatform).First(&platform).Error; err != nil {
+		t.Fatal(err)
+	}
+	if platform.Source != model.NoticeSourceAdmin || platform.CreatedBy != "gpu-admin" {
+		t.Fatalf("unexpected platform announcement: %+v", platform)
+	}
+	var logs []model.OperationLog
+	if err := db.Find(&logs).Error; err != nil || len(logs) != 1 || logs[0].OperationType != constants.OpTypePublishNotice {
+		t.Fatalf("announcement audit logs = %+v, err=%v", logs, err)
+	}
+}
+
+func TestConfirmAndStopJobNotificationFailureStillStops(t *testing.T) {
+	db := newGpuAnalysisHandlerTestDB(t, "confirm_stop_notice_failure")
+	target := model.User{Name: "failure-owner", Nickname: "Owner", Role: model.RoleUser, Status: model.StatusActive, Space: "/home/failure-owner"}
+	if err := db.Create(&target).Error; err != nil {
+		t.Fatal(err)
+	}
+	jobName := "failure-job"
+	job := model.Job{
+		Name: jobName, JobName: jobName, UserID: target.ID, AccountID: 1, JobType: model.JobTypeCustom,
+		Status: batch.Running,
+	}
+	if err := db.Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	analysis := model.GpuAnalysis{JobID: job.ID, JobName: jobName, UserID: target.ID, ReviewStatus: model.ReviewStatusPending}
+	if err := db.Create(&analysis).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&model.Notice{}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &GpuAnalysisMgr{
+		client:        newGpuAnalysisFakeClientWithJob(t, jobName),
+		noticeService: service.NewNoticeService(db),
+	}
+	recorder := requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("confirm-stop returned HTTP %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var response resputil.Response[ConfirmAndStopResp]
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.Data.Stopped || response.Data.Warning == "" {
+		t.Fatalf("notification failure response = %+v", response.Data)
+	}
+}
+
 func newGpuAnalysisHandlerTestDB(t *testing.T, name string) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{
@@ -124,15 +276,41 @@ func newGpuAnalysisHandlerTestDB(t *testing.T, name string) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.GpuAnalysis{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.GpuAnalysis{}, &model.Notice{}, &model.NoticeRead{}, &model.OperationLog{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`CREATE TABLE jobs (
 		id INTEGER PRIMARY KEY,
+		created_at DATETIME,
+		updated_at DATETIME,
 		deleted_at DATETIME,
+		name TEXT,
 		job_name TEXT NOT NULL,
+		user_id INTEGER,
+		account_id INTEGER,
+		job_type TEXT,
+		client_info TEXT,
+		waiting_tolerance_seconds INTEGER,
 		status TEXT,
-		completed_timestamp DATETIME
+		queue TEXT,
+		pod_group_phase TEXT,
+		creation_timestamp DATETIME,
+		running_timestamp DATETIME,
+		completed_timestamp DATETIME,
+		nodes TEXT,
+		resources TEXT,
+		attributes TEXT,
+		template TEXT,
+		alert_enabled NUMERIC,
+		reminded NUMERIC,
+		keep_when_low_resource_usage NUMERIC,
+		locked_timestamp DATETIME,
+		last_settled_at DATETIME,
+		billed_points_total INTEGER,
+		profile_data TEXT,
+		schedule_data TEXT,
+		events TEXT,
+		terminated_states TEXT
 	)`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -149,9 +327,48 @@ func newGpuAnalysisFakeClient(t *testing.T) client.Client {
 	return fake.NewClientBuilder().WithScheme(scheme).Build()
 }
 
+func newGpuAnalysisFakeClientWithJob(t *testing.T, jobName string) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := batch.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	job := &batch.Job{}
+	job.Name = jobName
+	job.Namespace = config.GetConfig().Namespaces.Job
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(job).Build()
+}
+
+func requestConfirmAndStopJobBody(
+	t *testing.T, mgr *GpuAnalysisMgr, analysisID uint, body io.Reader,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{Username: "gpu-admin", RolePlatform: model.RoleAdmin})
+		c.Next()
+	})
+	mgr.RegisterAdmin(router.Group("/v1/admin/gpu-analysis"))
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/admin/gpu-analysis/"+fmt.Sprint(analysisID)+"/confirm-stop",
+		body,
+	)
+	if body != http.NoBody {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	router.ServeHTTP(recorder, request)
+	return recorder
+}
+
 func requestConfirmAndStopJob(t *testing.T, mgr *GpuAnalysisMgr, analysisID uint) *httptest.ResponseRecorder {
 	t.Helper()
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{Username: "gpu-admin", RolePlatform: model.RoleAdmin})
+		c.Next()
+	})
 	mgr.RegisterAdmin(router.Group("/v1/admin/gpu-analysis"))
 
 	recorder := httptest.NewRecorder()

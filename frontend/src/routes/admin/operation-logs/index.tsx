@@ -118,6 +118,9 @@ const OPERATION_TYPE_BADGE_STYLES: Record<string, string> = {
   UpdateLLMConfig: 'text-highlight-blue bg-highlight-blue/20',
   UpdateAgentExecutionPolicy: 'text-highlight-blue bg-highlight-blue/20',
   ResetLLMConfig: 'text-highlight-orange bg-highlight-orange/20',
+  PublishNotice: 'text-highlight-emerald bg-highlight-emerald/20',
+  UpdateNotice: 'text-highlight-blue bg-highlight-blue/20',
+  WithdrawNotice: 'text-highlight-orange bg-highlight-orange/20',
 }
 
 const DEFAULT_OPERATION_TYPE_BADGE_STYLE = 'text-highlight-slate bg-highlight-slate/20'
@@ -774,6 +777,10 @@ function OperationLogsPage() {
       UpdateLLMConfig: t('operationLog.type.UpdateLLMConfig'),
       UpdateAgentExecutionPolicy: t('operationLog.type.UpdateAgentExecutionPolicy'),
       ResetLLMConfig: t('operationLog.type.ResetLLMConfig'),
+
+      PublishNotice: t('operationLog.type.PublishNotice'),
+      UpdateNotice: t('operationLog.type.UpdateNotice'),
+      WithdrawNotice: t('operationLog.type.WithdrawNotice'),
       SubmitApprovalOrder: t('operationLog.type.SubmitApprovalOrder'),
       EditApprovalOrder: t('operationLog.type.EditApprovalOrder'),
       WithdrawApprovalOrder: t('operationLog.type.WithdrawApprovalOrder'),

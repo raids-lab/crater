@@ -295,3 +295,124 @@ func TestUserLastLoginMigration(t *testing.T) {
 		t.Fatal("rollback lost existing users")
 	}
 }
+
+func TestNoticeMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:notice_migration?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	migration := noticeMigration()
+	for range 2 {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !db.Migrator().HasTable(&model.Notice{}) {
+		t.Fatal("notice table was not created")
+	}
+	for _, field := range []string{"Title", "Content", "Active"} {
+		if !db.Migrator().HasColumn(&model.Notice{}, field) {
+			t.Fatalf("notice table is missing %s", field)
+		}
+	}
+
+	for range 2 {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasTable(&model.Notice{}) {
+		t.Fatal("notice table remains after rollback")
+	}
+}
+
+func TestNoticeCapabilityMigrationFromLegacyTable(t *testing.T) {
+	db := newLegacyNoticeDB(t)
+	migration := noticeCapabilityMigration()
+	for range 2 {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertNoticeCapabilityMigrated(t, db)
+	for range 2 {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertNoticeCapabilityRolledBack(t, db)
+}
+
+func newLegacyNoticeDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:notice_capability_migration?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.Exec(`CREATE TABLE notices (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		created_at DATETIME,
+		updated_at DATETIME,
+		deleted_at DATETIME,
+		title TEXT NOT NULL,
+		content TEXT NOT NULL,
+		active NUMERIC NOT NULL DEFAULT true
+	)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO notices (title, content, active) VALUES (?, ?, ?)`,
+		"legacy notice", "legacy body", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func assertNoticeCapabilityMigrated(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, field := range []string{
+		"Category", "Severity", "Audience", "UserID", "Source", "SourceKey",
+		"TemplateKey", "TemplateParams", "RelatedType", "RelatedID", "CreatedBy",
+	} {
+		if !db.Migrator().HasColumn(&model.Notice{}, field) {
+			t.Fatalf("notice capability migration is missing %s", field)
+		}
+	}
+	if !db.Migrator().HasTable(&model.NoticeRead{}) {
+		t.Fatal("notice_reads table was not created")
+	}
+	var legacy model.Notice
+	if err := db.First(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Title != "legacy notice" || legacy.Severity != model.NoticeSeverityNormal ||
+		legacy.Audience != model.NoticeAudiencePlatform || legacy.Source != model.NoticeSourceAdmin {
+		t.Fatalf("legacy notice defaults were not applied: %+v", legacy)
+	}
+}
+
+func assertNoticeCapabilityRolledBack(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, field := range []string{"Category", "Severity", "Audience", "UserID", "Source", "SourceKey"} {
+		if db.Migrator().HasColumn(&model.Notice{}, field) {
+			t.Fatalf("rollback kept notice column %s", field)
+		}
+	}
+	if db.Migrator().HasTable(&model.NoticeRead{}) {
+		t.Fatal("notice_reads remains after rollback")
+	}
+	var legacy model.Notice
+	if err := db.First(&legacy).Error; err != nil {
+		t.Fatal("rollback lost the legacy notice row")
+	}
+}

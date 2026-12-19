@@ -136,11 +136,30 @@ export const apiAdminTriggerAllJobsAnalysis = () =>
     'admin/gpu-analysis/trigger/all-jobs'
   )
 
+export interface IConfirmStopAnnouncement {
+  title: string
+  content: string
+  category?: string
+  severity: string
+}
+
+export interface IConfirmStopReq {
+  announcement?: IConfirmStopAnnouncement
+}
+
+export interface IConfirmStopResp {
+  jobName: string
+  stopped: boolean
+  alreadyStopped: boolean
+  noticeId?: number
+  warning?: string
+}
+
 /**
  * 确认占卡并停止作业。
  * POST /v1/admin/gpu-analysis/{id}/confirm-stop
  * 将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。
  * @param id 分析记录ID
  */
-export const apiAdminConfirmAndStopJob = (id: number) =>
-  apiV1Post<IResponse<string>>(`admin/gpu-analysis/${id}/confirm-stop`)
+export const apiAdminConfirmAndStopJob = (id: number, data?: IConfirmStopReq) =>
+  apiV1Post<IResponse<IConfirmStopResp>>(`admin/gpu-analysis/${id}/confirm-stop`, data)

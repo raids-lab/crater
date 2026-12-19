@@ -104,6 +104,7 @@ func (ci *ConfigInitializer) SetupManagerDependencies(registerConfig *handler.Re
 	registerConfig.StatisticsService = service.NewStatisticsService(query.Q)
 	registerConfig.QueueQuotaService = service.NewQueueQuotaService(query.Q, registerConfig.ConfigService)
 	registerConfig.UserBanService = service.NewUserBanService(query.Q)
+	registerConfig.NoticeService = service.NewNoticeService(query.GetDB())
 
 	registerConfig.GpuAnalysisService = service.NewGpuAnalysisService(
 		query.Q,

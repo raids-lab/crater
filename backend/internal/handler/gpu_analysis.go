@@ -2,10 +2,13 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +27,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config" // 需要引入 config 获取 namespace
 )
 
@@ -37,6 +41,7 @@ type GpuAnalysisMgr struct {
 	client        client.Client // [新增] 添加 controller-runtime client 以便操作 CRD
 	service       *service.GpuAnalysisService
 	configService *service.ConfigService
+	noticeService *service.NoticeService
 }
 
 func NewGpuAnalysisMgr(conf *RegisterConfig) Manager {
@@ -45,6 +50,7 @@ func NewGpuAnalysisMgr(conf *RegisterConfig) Manager {
 		client:        conf.Client,
 		service:       conf.GpuAnalysisService,
 		configService: conf.ConfigService,
+		noticeService: conf.NoticeService,
 	}
 }
 
@@ -272,93 +278,260 @@ func (mgr *GpuAnalysisMgr) TriggerAllJobsAnalysis(c *gin.Context) {
 
 // ConfirmAndStopJob godoc
 // @Summary		确认占卡并停止作业
-// @Description	将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。
+// @Description	将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。可选的 announcement 字段用于同时发布一条平台公告。
 // @Tags			GpuAnalysis
 // @Accept			json
 // @Produce		json
 // @Security		Bearer
 // @Param			id		path		int						true	"分析记录ID"
-// @Success		200		{object}	resputil.Response[string] "操作成功"
+// @Param			data	body		ConfirmAndStopReq		false	"可选的平台公告"
+// @Success		200		{object}	resputil.Response[ConfirmAndStopResp] "停止结果、可选通知 ID 和告警信息"
 // @Failure		400		{object}	resputil.Response[any] "请求参数错误"
 // @Failure		500		{object}	resputil.Response[any] "操作失败"
 // @Router			/v1/admin/gpu-analysis/{id}/confirm-stop [post]
 func (mgr *GpuAnalysisMgr) ConfirmAndStopJob(c *gin.Context) {
-	// 1. 解析 ID
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
-		resputil.BadRequestError(c, "Invalid ID format")
+	id, req, ok := bindConfirmAndStop(c)
+	if !ok {
 		return
 	}
 
 	ctx := c.Request.Context()
 	ga := query.GpuAnalysis
-
-	// 2. 获取分析记录以拿到 JobName
-	analysis, err := ga.WithContext(ctx).Where(ga.ID.Eq(uint(id))).First()
+	analysis, err := ga.WithContext(ctx).Where(ga.ID.Eq(id)).First()
 	if err != nil {
 		resputil.Error(c, fmt.Sprintf("analysis record not found: %v", err), resputil.NotSpecified)
 		return
 	}
 
-	// 3. Stop the job, treating an already deleted job as a successful no-op.
-	if err := mgr.stopJobByName(ctx, analysis.JobName); err != nil {
+	stopResult, err := mgr.stopJobByName(ctx, analysis.JobName)
+	if err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-
-	// 4. Mark the analysis only after the job is stopped or already absent.
-	if _, err := ga.WithContext(ctx).
-		Where(ga.ID.Eq(uint(id))).
-		Updates(model.GpuAnalysis{ReviewStatus: model.ReviewStatusConfirmed}); err != nil {
+	if err := markAnalysisConfirmed(ctx, id); err != nil {
 		resputil.Error(c, fmt.Sprintf("failed to update review status: %v", err), resputil.NotSpecified)
 		return
 	}
 
-	resputil.Success(c, fmt.Sprintf("Job '%s' stopped and analysis confirmed.", analysis.JobName))
+	resp := buildConfirmAndStopResp(analysis, stopResult)
+	mgr.attachStopNotice(ctx, analysis, stopResult, &resp)
+	mgr.createRequestedAnnouncement(c, req.Announcement, &resp)
+	resputil.Success(c, resp)
+}
+
+func bindConfirmAndStop(c *gin.Context) (uint, ConfirmAndStopReq, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("invalid analysis id"))
+		return 0, ConfirmAndStopReq{}, false
+	}
+	var req ConfirmAndStopReq
+	if bindErr := c.ShouldBindJSON(&req); bindErr != nil && !errors.Is(bindErr, io.EOF) {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(bindErr, "invalid request body"))
+		return 0, ConfirmAndStopReq{}, false
+	}
+	return uint(id), req, true
+}
+
+func markAnalysisConfirmed(ctx context.Context, id uint) error {
+	ga := query.GpuAnalysis
+	_, err := ga.WithContext(ctx).
+		Where(ga.ID.Eq(id)).
+		Updates(model.GpuAnalysis{ReviewStatus: model.ReviewStatusConfirmed})
+	return err
+}
+
+func buildConfirmAndStopResp(analysis *model.GpuAnalysis, result jobStopResult) ConfirmAndStopResp {
+	stopped := result.RecordUpdated || result.KubernetesDeleted
+	resp := ConfirmAndStopResp{
+		JobName:        analysis.JobName,
+		Stopped:        stopped,
+		AlreadyStopped: !stopped,
+	}
+	if !stopped {
+		resp.Warning = "job was already stopped; no new notification was sent"
+	}
+	return resp
+}
+
+func (mgr *GpuAnalysisMgr) attachStopNotice(
+	ctx context.Context,
+	analysis *model.GpuAnalysis,
+	stopResult jobStopResult,
+	resp *ConfirmAndStopResp,
+) {
+	if !resp.Stopped {
+		return
+	}
+	noticeIntent, warning := mgr.createStopNotice(ctx, analysis, stopResult.JobRecord)
+	if noticeIntent != nil {
+		resp.NoticeID = &noticeIntent.ID
+	}
+	if warning != "" {
+		resp.Warning = warning
+	}
+}
+
+func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
+	c *gin.Context,
+	announcement *ConfirmAndStopAnnouncement,
+	resp *ConfirmAndStopResp,
+) {
+	if announcement == nil {
+		return
+	}
+	if mgr.noticeService == nil {
+		appendWarning(resp, "platform announcement service is unavailable")
+		return
+	}
+	_, err := mgr.noticeService.Create(c.Request.Context(), util.GetToken(c), &service.UpsertNoticeInput{
+		Title:    announcement.Title,
+		Content:  announcement.Content,
+		Category: announcement.Category,
+		Severity: announcement.Severity,
+		Audience: string(model.NoticeAudiencePlatform),
+	})
+	if err != nil {
+		appendWarning(resp, "platform announcement was not created: "+err.Error())
+	}
+}
+
+// ConfirmAndStopReq is the optional body for confirm-stop.
+type ConfirmAndStopReq struct {
+	Announcement *ConfirmAndStopAnnouncement `json:"announcement,omitempty"`
+}
+
+type ConfirmAndStopAnnouncement struct {
+	Title    string `json:"title"`
+	Content  string `json:"content"`
+	Category string `json:"category"`
+	Severity string `json:"severity"`
+}
+
+type ConfirmAndStopResp struct {
+	JobName        string `json:"jobName"`
+	Stopped        bool   `json:"stopped"`
+	AlreadyStopped bool   `json:"alreadyStopped"`
+	NoticeID       *uint  `json:"noticeId,omitempty"`
+	Warning        string `json:"warning,omitempty"`
+}
+
+func appendWarning(resp *ConfirmAndStopResp, warning string) {
+	if warning == "" {
+		return
+	}
+	if resp.Warning == "" {
+		resp.Warning = warning
+		return
+	}
+	resp.Warning += "; " + warning
+}
+
+func (mgr *GpuAnalysisMgr) createStopNotice(
+	ctx context.Context,
+	analysis *model.GpuAnalysis,
+	job *model.Job,
+) (notice *model.Notice, warning string) {
+	if mgr.noticeService == nil {
+		return nil, "notification service is unavailable"
+	}
+	userID := analysis.UserID
+	if userID == 0 && job != nil {
+		userID = job.UserID
+	}
+	if userID == 0 {
+		return nil, "job owner is unavailable; notification was not created"
+	}
+
+	gpuCount, nodeNames := jobResourceSummary(job)
+	params, err := json.Marshal(map[string]string{
+		"jobName": analysis.JobName,
+		"gpu":     fmt.Sprint(gpuCount),
+		"nodes":   nodeNames,
+		"reason":  "系统检测到该作业存在占用 GPU 资源但未有效使用的情况。",
+	})
+	if err != nil {
+		return nil, "notification template parameters were not encoded"
+	}
+
+	createdNotice, _, err := mgr.noticeService.CreateSystem(ctx, &service.SystemNoticeInput{
+		Title:          "作业已被停止",
+		Content:        fmt.Sprintf("作业 %s 已被停止。涉及 GPU：%d 张；节点：%s。如需说明情况，请联系平台管理员。", analysis.JobName, gpuCount, nodeNames),
+		Severity:       model.NoticeSeverityImportant,
+		UserID:         userID,
+		SourceKey:      fmt.Sprintf("gpu-analysis:%d:confirm-stop", analysis.ID),
+		TemplateKey:    "notice.system.gpuStopped",
+		TemplateParams: datatypes.JSON(params),
+		RelatedType:    model.NoticeRelatedTypeJob,
+		RelatedID:      analysis.JobName,
+	})
+	if err != nil {
+		return nil, "personal notification was not created: " + err.Error()
+	}
+	return createdNotice, ""
+}
+
+func jobResourceSummary(job *model.Job) (gpuCount int64, nodeNames string) {
+	if job == nil {
+		return 0, ""
+	}
+	for name, quantity := range job.Resources.Data() {
+		if strings.Contains(strings.ToLower(name.String()), "gpu") {
+			gpuCount += quantity.Value()
+		}
+	}
+	nodes := job.Nodes.Data()
+	nodeNames = strings.Join(nodes, ", ")
+	return gpuCount, nodeNames
+}
+
+type jobStopResult struct {
+	JobRecord         *model.Job
+	RecordUpdated     bool
+	KubernetesDeleted bool
 }
 
 // stopJobByName updates the database state and deletes the Kubernetes Job.
-func (mgr *GpuAnalysisMgr) stopJobByName(ctx context.Context, jobName string) error {
+func (mgr *GpuAnalysisMgr) stopJobByName(ctx context.Context, jobName string) (jobStopResult, error) {
+	var result jobStopResult
 	j := query.Job
 
-	// 1. Read the active database record. A missing or soft-deleted record means
-	// the job has already been removed and should not make this operation fail.
-	_, err := j.WithContext(ctx).Where(j.JobName.Eq(jobName)).First()
-	jobRecordExists := err == nil
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return bizerr.Internal.DatabaseError.Wrap(err, "get job record failed")
+	// 1. Read the active database record.
+	jobRecord, err := j.WithContext(ctx).Where(j.JobName.Eq(jobName)).First()
+	if err == nil {
+		result.JobRecord = jobRecord
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return result, bizerr.Internal.DatabaseError.Wrap(err, "get job record failed")
 	}
 
 	// 2. Look up the Kubernetes resource. NotFound means it is already stopped.
 	job := &batch.Job{}
 	namespace := config.GetConfig().Namespaces.Job
 	err = mgr.client.Get(ctx, client.ObjectKey{Name: jobName, Namespace: namespace}, job)
-
 	exists := err == nil
 	if err != nil && !k8serrors.IsNotFound(err) {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "get job from Kubernetes failed")
+		return result, bizerr.Internal.K8sServiceError.Wrap(err, "get job from Kubernetes failed")
 	}
 
-	// 3. Update the database state only when an active record still exists.
-	if jobRecordExists {
+	// 3. Delete Kubernetes first. A deletion failure must not be reported as success.
+	if exists {
+		deleteOptions := &client.DeleteOptions{}
+		if err := mgr.client.Delete(ctx, job, deleteOptions); err != nil && !k8serrors.IsNotFound(err) {
+			return result, bizerr.Internal.K8sServiceError.Wrap(err, "delete job from Kubernetes failed")
+		}
+		result.KubernetesDeleted = true
+	}
+
+	// 4. Update the database only when an active record still exists.
+	if result.JobRecord != nil && result.JobRecord.Status != model.Deleted {
 		if _, err := j.WithContext(ctx).Where(j.JobName.Eq(jobName)).Updates(model.Job{
 			Status:             model.Deleted,
 			CompletedTimestamp: time.Now(),
 		}); err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "update stopped job status failed")
+			return result, bizerr.Internal.DatabaseError.Wrap(err, "update stopped job status failed")
 		}
+		result.RecordUpdated = true
 	}
 
-	// 4. Delete the Kubernetes Job when present. OwnerReferences clean up related resources.
-	if exists {
-		deleteOptions := &client.DeleteOptions{}
-		if err := mgr.client.Delete(ctx, job, deleteOptions); err != nil {
-			// Ignore a concurrent deletion.
-			if !k8serrors.IsNotFound(err) {
-				return bizerr.Internal.K8sServiceError.Wrap(err, "delete job from Kubernetes failed")
-			}
-		}
-	}
-
-	return nil
+	return result, nil
 }
