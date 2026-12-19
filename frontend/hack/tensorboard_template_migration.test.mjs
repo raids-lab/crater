@@ -45,7 +45,12 @@ const metadata = compile(
 )
 const { importFromJsonString } = compile(
   await readFile(new URL('../src/utils/form.ts', import.meta.url), 'utf8'),
-  { '@/components/form/types': metadata }
+  {
+    '@/components/form/types': metadata,
+    './resource-request': compile(
+      await readFile(new URL('../src/utils/resource-request.ts', import.meta.url), 'utf8')
+    ),
+  }
 )
 const importTemplate = (form, version, data) =>
   importFromJsonString(form, JSON.stringify({ type: form.type, version, data }))

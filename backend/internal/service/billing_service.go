@@ -74,13 +74,6 @@ type billingStatusTargets struct {
 	currentBaseLoopCronEnabled      bool
 }
 
-type billingIssueConfig struct {
-	defaultAmount         int64
-	defaultPeriod         int
-	amountOverrideEnabled bool
-	periodOverrideEnabled bool
-}
-
 type BillingService struct {
 	q                   *query.Query
 	cronJobManager      *cronjob.CronJobManager
@@ -199,12 +192,21 @@ func (s *BillingService) applyStatusUpdateTx(
 	if err := applySystemConfigUpdates(ctx, tx, updates); err != nil {
 		return err
 	}
-	if err := s.bootstrapOnFirstFeatureEnable(ctx, tx, req, currentFeatureEnabled); err != nil {
-		return err
-	}
-	if shouldIssueOnActivation {
-		if _, _, err := s.issueNeverIssuedAccountsNowTx(ctx, tx, settleAt); err != nil {
+	shouldBootstrap := req.FeatureEnabled != nil && *req.FeatureEnabled && !currentFeatureEnabled
+	if shouldBootstrap || shouldIssueOnActivation {
+		cfg, err := loadBillingIssueConfigTx(ctx, tx)
+		if err != nil {
 			return err
+		}
+		if shouldBootstrap {
+			if err := bootstrapIssueConfigOnFeatureEnableTx(ctx, tx, cfg); err != nil {
+				return err
+			}
+		}
+		if shouldIssueOnActivation {
+			if _, _, err := issueConfiguredAccountsNowTx(ctx, tx, cfg, settleAt, true); err != nil {
+				return err
+			}
 		}
 	}
 	return ensureBillingBaseLoopCronConfig(ctx, tx, targetFeatureEnabled)
@@ -277,33 +279,7 @@ func (s *BillingService) IsAccountIssuePeriodOverrideEnabled(ctx context.Context
 	return s.readBoolConfig(ctx, model.ConfigKeyBillingAccountIssuePeriodOverrideEnabled)
 }
 
-func (s *BillingService) ResolveEffectiveIssueConfigForAccount(
-	ctx context.Context,
-	account *model.Account,
-) (issueAmount int64, periodMinutes int) {
-	return resolveEffectiveIssueConfig(
-		account,
-		s.IsAccountIssueAmountOverrideEnabled(ctx),
-		s.IsAccountIssuePeriodOverrideEnabled(ctx),
-		s.GetDefaultIssueAmount(ctx),
-		s.GetDefaultIssuePeriodMinutes(ctx),
-	)
-}
-
-func (s *BillingService) ResolveEffectiveIssueConfigForUserAccount(
-	ctx context.Context,
-	userAccount *model.UserAccount,
-	account *model.Account,
-) (issueAmount int64, periodMinutes int) {
-	issueAmount, periodMinutes = s.ResolveEffectiveIssueConfigForAccount(ctx, account)
-	issueAmount = resolveUserIssueAmount(issueAmount, userAccount, s.IsAccountIssueAmountOverrideEnabled(ctx))
-	if periodMinutes <= 0 {
-		periodMinutes = 0
-	}
-	return issueAmount, periodMinutes
-}
-
-func (s *BillingService) ComputeNextIssueAt(lastIssuedAt *time.Time, periodMinutes int, now time.Time) *time.Time {
+func computeNextIssueAt(lastIssuedAt *time.Time, periodMinutes int, now time.Time) *time.Time {
 	if periodMinutes <= 0 {
 		return nil
 	}
@@ -432,27 +408,13 @@ func (s *BillingService) runRunningSettlementTickWithInterval(
 }
 
 func (s *BillingService) RunBaseLoopOnce(ctx context.Context) (any, error) {
-	featureEnabled := s.IsFeatureEnabled(ctx)
-	if !featureEnabled {
-		return map[string]any{
-			"featureEnabled": false,
-			"issuedAccounts": 0,
-			"settledJobs":    0,
-		}, nil
-	}
-
-	active := s.IsActive(ctx)
-	issued := 0
-	var err error
-	if shouldIssueDueAccounts(featureEnabled, active) {
-		issued, err = s.IssueDueAccounts(ctx)
-		if err != nil {
-			return nil, err
-		}
+	issued, issueConfig, err := s.issueDueAccounts(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	settled := 0
-	if active && s.IsRunningSettlementEnabled(ctx) {
+	if issueConfig.featureEnabled && issueConfig.active && s.IsRunningSettlementEnabled(ctx) {
 		settled, err = s.runRunningSettlementTickWithInterval(ctx, time.Now())
 		if err != nil {
 			return nil, err
@@ -460,7 +422,7 @@ func (s *BillingService) RunBaseLoopOnce(ctx context.Context) (any, error) {
 	}
 
 	return map[string]any{
-		"featureEnabled": true,
+		"featureEnabled": issueConfig.featureEnabled,
 		"issuedAccounts": issued,
 		"settledJobs":    settled,
 	}, nil
@@ -471,15 +433,16 @@ func (s *BillingService) ReconcileOnce(ctx context.Context) (any, error) {
 	return s.RunBaseLoopOnce(ctx)
 }
 
-func (s *BillingService) IssueDueAccounts(ctx context.Context) (int, error) {
-	if !shouldIssueDueAccounts(s.IsFeatureEnabled(ctx), s.IsActive(ctx)) {
-		return 0, nil
-	}
-
+func (s *BillingService) issueDueAccounts(ctx context.Context) (int, BillingIssueConfig, error) {
 	now := time.Now()
 	issued := 0
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		issueConfig := loadBillingIssueConfigTx(ctx, tx)
+	var issueConfig BillingIssueConfig
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		issueConfig, err = loadBillingIssueConfigTx(ctx, tx)
+		if err != nil || !shouldIssueDueAccounts(issueConfig.featureEnabled, issueConfig.active) {
+			return err
+		}
 		accountQuery := query.Use(tx).Account
 		accounts, err := accountQuery.WithContext(ctx).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -488,9 +451,8 @@ func (s *BillingService) IssueDueAccounts(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		for i := range accounts {
-			acc := accounts[i]
-			issueAmount, periodMinutes := issueConfig.resolveForAccount(acc)
+		for _, acc := range accounts {
+			_, periodMinutes := issueConfig.ResolveForAccount(acc)
 			if !isPeriodicIssueEnabled(periodMinutes) {
 				continue
 			}
@@ -498,20 +460,26 @@ func (s *BillingService) IssueDueAccounts(ctx context.Context) (int, error) {
 			if acc.BillingLastIssuedAt != nil && now.Sub(*acc.BillingLastIssuedAt) < period {
 				continue
 			}
-			if _, err := s.issueAccountNowTx(ctx, tx, acc.ID, issueAmount, now); err != nil {
+			if _, err := issueAccountNowTx(ctx, tx, acc, issueConfig, now); err != nil {
 				return err
 			}
 			issued++
 		}
 		return nil
 	})
-	return issued, err
+	if err != nil {
+		return 0, BillingIssueConfig{}, err
+	}
+	return issued, issueConfig, nil
 }
 
 func (s *BillingService) IssueAccountNow(ctx context.Context, accountID uint) error {
 	now := time.Now()
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		issueConfig := loadBillingIssueConfigTx(ctx, tx)
+	return s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		issueConfig, err := loadBillingIssueConfigTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		accountQuery := query.Use(tx).Account
 		account, err := accountQuery.WithContext(ctx).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -520,15 +488,14 @@ func (s *BillingService) IssueAccountNow(ctx context.Context, accountID uint) er
 		if err != nil {
 			return err
 		}
-		issueAmount, _ := issueConfig.resolveForAccount(account)
-		_, err = s.issueAccountNowTx(ctx, tx, accountID, issueAmount, now)
+		_, err = issueAccountNowTx(ctx, tx, account, issueConfig, now)
 		return err
 	})
 }
 
 func (s *BillingService) IssueUserAccountNow(ctx context.Context, userID, accountID uint) error {
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return s.issueUserAccountNowTx(ctx, query.Use(tx), userID, accountID)
+	return s.q.TransactionWithContext(ctx, func(tx *query.Query) error {
+		return issueUserAccountNowTx(ctx, tx, userID, accountID)
 	})
 }
 
@@ -538,12 +505,10 @@ func (s *BillingService) IssueUserAccountNowInTransaction(
 	tx *query.Query,
 	userID, accountID uint,
 ) error {
-	return s.issueUserAccountNowTx(ctx, tx, userID, accountID)
+	return issueUserAccountNowTx(ctx, tx, userID, accountID)
 }
 
-func (s *BillingService) bootstrapIssueConfigOnFeatureEnableTx(ctx context.Context, tx *gorm.DB) error {
-	issueConfig := loadBillingIssueConfigTx(ctx, tx)
-	var accounts []model.Account
+func bootstrapIssueConfigOnFeatureEnableTx(ctx context.Context, tx *gorm.DB, issueConfig BillingIssueConfig) error {
 	accountQuery := query.Use(tx).Account
 	foundAccounts, err := accountQuery.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -552,22 +517,13 @@ func (s *BillingService) bootstrapIssueConfigOnFeatureEnableTx(ctx context.Conte
 	if err != nil {
 		return err
 	}
-	accounts = make([]model.Account, 0, len(foundAccounts))
-	for i := range foundAccounts {
-		accounts = append(accounts, *foundAccounts[i])
-	}
-	for i := range accounts {
-		acc := &accounts[i]
+	for _, acc := range foundAccounts {
 		updates := map[string]any{}
 		if acc.BillingIssueAmount == nil {
-			v := issueConfig.defaultAmount
-			updates["billing_issue_amount"] = v
-			acc.BillingIssueAmount = &v
+			updates["billing_issue_amount"] = issueConfig.defaultAmount
 		}
 		if acc.BillingIssuePeriodMinutes == nil {
-			v := issueConfig.defaultPeriod
-			updates["billing_issue_period_minutes"] = v
-			acc.BillingIssuePeriodMinutes = &v
+			updates["billing_issue_period_minutes"] = issueConfig.defaultPeriod
 		}
 		if len(updates) > 0 {
 			if _, err := accountQuery.WithContext(ctx).
@@ -580,22 +536,22 @@ func (s *BillingService) bootstrapIssueConfigOnFeatureEnableTx(ctx context.Conte
 	return nil
 }
 
-func (s *BillingService) issueAccountNowTx(
+func issueAccountNowTx(
 	ctx context.Context,
 	tx *gorm.DB,
-	accountID uint,
-	issueAmount int64,
+	account *model.Account,
+	cfg BillingIssueConfig,
 	now time.Time,
 ) (int, error) {
-	if getSystemBoolWithTx(ctx, tx, model.ConfigKeyEnableBillingActive) {
-		if _, err := settleRunningJobsForAccountAtTx(ctx, tx, accountID, now); err != nil {
+	accountID := account.ID
+	if cfg.active {
+		if err := settleRunningJobsForAccountAtTx(ctx, tx, accountID, now, cfg.jobFreeMinutes); err != nil {
 			return 0, err
 		}
 	}
 
 	txQuery := query.Use(tx)
 	uaQuery := txQuery.UserAccount
-	amountOverrideEnabled := getSystemBoolWithTx(ctx, tx, model.ConfigKeyBillingAccountIssueAmountOverrideEnabled)
 	foundUserAccounts, err := uaQuery.WithContext(tx.Statement.Context).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where(uaQuery.AccountID.Eq(accountID), uaQuery.DeletedAt.IsNull()).
@@ -603,14 +559,9 @@ func (s *BillingService) issueAccountNowTx(
 	if err != nil {
 		return 0, err
 	}
-	userAccounts := make([]model.UserAccount, 0, len(foundUserAccounts))
-	for i := range foundUserAccounts {
-		userAccounts = append(userAccounts, *foundUserAccounts[i])
-	}
-
-	for i := range userAccounts {
-		ua := &userAccounts[i]
-		issueAmountForUser := resolveUserIssueAmount(issueAmount, ua, amountOverrideEnabled)
+	issueAmount, _ := cfg.ResolveForAccount(account)
+	for _, ua := range foundUserAccounts {
+		issueAmountForUser := resolveUserIssueAmount(issueAmount, ua, cfg.amountOverrideEnabled)
 		if _, err := uaQuery.WithContext(tx.Statement.Context).
 			Where(uaQuery.UserID.Eq(ua.UserID), uaQuery.AccountID.Eq(ua.AccountID), uaQuery.DeletedAt.IsNull()).
 			Update(uaQuery.PeriodFreeBalance, issueAmountForUser); err != nil {
@@ -624,10 +575,10 @@ func (s *BillingService) issueAccountNowTx(
 		Update(accountQuery.BillingLastIssuedAt, now); err != nil {
 		return 0, err
 	}
-	return len(userAccounts), nil
+	return len(foundUserAccounts), nil
 }
 
-func (s *BillingService) issueUserAccountNowTx(ctx context.Context, tx *query.Query, userID, accountID uint) error {
+func issueUserAccountNowTx(ctx context.Context, tx *query.Query, userID, accountID uint) error {
 	accountQuery := tx.Account
 	account, err := accountQuery.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -636,8 +587,10 @@ func (s *BillingService) issueUserAccountNowTx(ctx context.Context, tx *query.Qu
 	if err != nil {
 		return err
 	}
-	issueConfig := loadBillingIssueConfigTx(ctx, tx.SystemConfig.WithContext(ctx).UnderlyingDB())
-	issueAmount, _ := issueConfig.resolveForAccount(account)
+	issueConfig, err := loadBillingIssueConfigTx(ctx, tx.DB())
+	if err != nil {
+		return err
+	}
 
 	uaQuery := tx.UserAccount
 	ua, err := uaQuery.WithContext(ctx).
@@ -648,7 +601,7 @@ func (s *BillingService) issueUserAccountNowTx(ctx context.Context, tx *query.Qu
 		return err
 	}
 
-	issueAmount = resolveUserIssueAmount(issueAmount, ua, issueConfig.amountOverrideEnabled)
+	issueAmount, _ := issueConfig.ResolveForUserAccount(ua, account)
 	_, err = uaQuery.WithContext(ctx).
 		Where(uaQuery.UserID.Eq(userID), uaQuery.AccountID.Eq(accountID), uaQuery.DeletedAt.IsNull()).
 		Update(uaQuery.PeriodFreeBalance, issueAmount)
@@ -685,9 +638,10 @@ func (s *BillingService) settleAllRunningJobsAtTx(ctx context.Context, tx *gorm.
 	for i := range foundJobs {
 		runningJobs = append(runningJobs, *foundJobs[i])
 	}
+	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	settledJobs := 0
 	for i := range runningJobs {
-		charged, err := settleOneJobTx(ctx, tx, runningJobs[i].ID, settleAt, priceMap)
+		charged, err := settleOneJobWithFreeMinutesTx(tx, runningJobs[i].ID, settleAt, priceMap, freeMinutes)
 		if err != nil {
 			return 0, err
 		}
@@ -752,6 +706,13 @@ func (s *BillingService) settleOneJobByIdentity(ctx context.Context, jobID uint,
 }
 
 func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.Time, priceMap map[string]int64) (int64, error) {
+	freeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
+	return settleOneJobWithFreeMinutesTx(tx, jobID, settleAt, priceMap, freeMinutes)
+}
+
+func settleOneJobWithFreeMinutesTx(
+	tx *gorm.DB, jobID uint, settleAt time.Time, priceMap map[string]int64, jobFreeMinutes int,
+) (int64, error) {
 	job, err := loadJobForSettlementTx(tx, jobID)
 	if err != nil {
 		return 0, err
@@ -759,7 +720,6 @@ func settleOneJobTx(ctx context.Context, tx *gorm.DB, jobID uint, settleAt time.
 	if job == nil || job.RunningTimestamp.IsZero() {
 		return 0, nil
 	}
-	jobFreeMinutes := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingJobFreeMinutes, defaultBillingJobFreeMinutes)
 	if jobFreeMinutes < 0 {
 		jobFreeMinutes = defaultBillingJobFreeMinutes
 	}
@@ -868,18 +828,6 @@ func applySystemConfigUpdates(ctx context.Context, tx *gorm.DB, updates map[stri
 	return nil
 }
 
-func (s *BillingService) bootstrapOnFirstFeatureEnable(
-	ctx context.Context,
-	tx *gorm.DB,
-	req BillingUpdate,
-	currentFeatureEnabled bool,
-) error {
-	if req.FeatureEnabled != nil && *req.FeatureEnabled && !currentFeatureEnabled {
-		return s.bootstrapIssueConfigOnFeatureEnableTx(ctx, tx)
-	}
-	return nil
-}
-
 func (s *BillingService) shouldPreSettleBeforeStatusUpdate(
 	ctx context.Context,
 	req BillingUpdate,
@@ -900,29 +848,13 @@ func (s *BillingService) shouldPreSettleBeforeStatusUpdate(
 	return false
 }
 
-func (s *BillingService) issueAllConfiguredAccountsNowTx(
+func issueConfiguredAccountsNowTx(
 	ctx context.Context,
 	tx *gorm.DB,
-	now time.Time,
-) (accountsAffected, userAccountsAffected int, err error) {
-	return s.issueConfiguredAccountsNowTx(ctx, tx, now, false)
-}
-
-func (s *BillingService) issueNeverIssuedAccountsNowTx(
-	ctx context.Context,
-	tx *gorm.DB,
-	now time.Time,
-) (accountsAffected, userAccountsAffected int, err error) {
-	return s.issueConfiguredAccountsNowTx(ctx, tx, now, true)
-}
-
-func (s *BillingService) issueConfiguredAccountsNowTx(
-	ctx context.Context,
-	tx *gorm.DB,
+	issueConfig BillingIssueConfig,
 	now time.Time,
 	onlyNeverIssued bool,
 ) (accountsAffected, userAccountsAffected int, err error) {
-	issueConfig := loadBillingIssueConfigTx(ctx, tx)
 	accountQuery := query.Use(tx).Account
 	foundAccounts, err := accountQuery.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -931,18 +863,11 @@ func (s *BillingService) issueConfiguredAccountsNowTx(
 	if err != nil {
 		return 0, 0, err
 	}
-	accounts := make([]model.Account, 0, len(foundAccounts))
-	for i := range foundAccounts {
-		accounts = append(accounts, *foundAccounts[i])
-	}
-
-	for i := range accounts {
-		account := &accounts[i]
+	for _, account := range foundAccounts {
 		if onlyNeverIssued && account.BillingLastIssuedAt != nil && !account.BillingLastIssuedAt.IsZero() {
 			continue
 		}
-		issueAmount, _ := issueConfig.resolveForAccount(account)
-		issuedUserAccounts, err := s.issueAccountNowTx(ctx, tx, account.ID, issueAmount, now)
+		issuedUserAccounts, err := issueAccountNowTx(ctx, tx, account, issueConfig, now)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -955,8 +880,12 @@ func (s *BillingService) issueConfiguredAccountsNowTx(
 func (s *BillingService) ResetAllPeriodFreeBalances(ctx context.Context) (*BillingResetAllResult, error) {
 	now := time.Now()
 	result := &BillingResetAllResult{IssuedAt: now}
-	err := query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		accountsAffected, userAccountsAffected, err := s.issueAllConfiguredAccountsNowTx(ctx, tx, now)
+	err := s.q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		cfg, err := loadBillingIssueConfigTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		accountsAffected, userAccountsAffected, err := issueConfiguredAccountsNowTx(ctx, tx, cfg, now, false)
 		if err != nil {
 			return err
 		}
@@ -1119,11 +1048,13 @@ func computeSettlementDeductions(periodFreeBalance, extraBalance, jobCost int64)
 	return freeDeduct, extraDeduct, freeDebt
 }
 
-func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time) (int, error) {
+func settleRunningJobsForAccountAtTx(
+	ctx context.Context, tx *gorm.DB, accountID uint, settleAt time.Time, freeMinutes int,
+) error {
 	txQuery := query.Use(tx)
 	priceMap, err := loadUnitPriceMapTx(ctx, tx)
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	jobQuery := txQuery.Job
@@ -1135,21 +1066,15 @@ func settleRunningJobsForAccountAtTx(ctx context.Context, tx *gorm.DB, accountID
 		).
 		Find()
 	if err != nil {
-		return 0, err
+		return err
 	}
 
-	settledJobs := 0
-	for i := range foundJobs {
-		charged, settleErr := settleOneJobTx(ctx, tx, foundJobs[i].ID, settleAt, priceMap)
-		if settleErr != nil {
-			return 0, settleErr
-		}
-		if charged > 0 {
-			settledJobs++
+	for _, job := range foundJobs {
+		if _, err := settleOneJobWithFreeMinutesTx(tx, job.ID, settleAt, priceMap, freeMinutes); err != nil {
+			return err
 		}
 	}
-
-	return settledJobs, nil
+	return nil
 }
 
 func persistJobSettlementState(tx *gorm.DB, jobID uint, billedUntil time.Time, newTotalMicro int64) error {
@@ -1202,6 +1127,10 @@ func calcJobCostMicroPoints(
 		if err != nil || amountRat.Sign() <= 0 {
 			continue
 		}
+		if name == v1.ResourceMemory {
+			// Memory quantities are bytes; the unit price is per GiB per hour.
+			amountRat.Quo(amountRat, big.NewRat(bytesPerGiB, 1))
+		}
 		line := new(big.Rat).Mul(amountRat, big.NewRat(price, 1))
 		line.Mul(line, durationRat)
 		total.Add(total, line)
@@ -1246,16 +1175,6 @@ func resolveUserIssueAmount(issueAmount int64, userAccount *model.UserAccount, a
 	return issueAmount
 }
 
-func (cfg billingIssueConfig) resolveForAccount(account *model.Account) (issueAmount int64, periodMinutes int) {
-	return resolveEffectiveIssueConfig(
-		account,
-		cfg.amountOverrideEnabled,
-		cfg.periodOverrideEnabled,
-		cfg.defaultAmount,
-		cfg.defaultPeriod,
-	)
-}
-
 func shouldIssueDueAccounts(featureEnabled, active bool) bool {
 	return featureEnabled && active
 }
@@ -1294,50 +1213,11 @@ func getSystemIntWithTx(ctx context.Context, tx *gorm.DB, key string, def int) i
 	return v
 }
 
-func getDefaultIssueAmountWithTx(ctx context.Context, tx *gorm.DB) int64 {
-	cfgQuery := query.Use(tx).SystemConfig
-	cfg, err := cfgQuery.WithContext(ctx).Where(cfgQuery.Key.Eq(model.ConfigKeyBillingDefaultIssueAmount)).First()
-	if err != nil {
-		return defaultBillingIssueAmount
-	}
-	return ParseBillingAmountConfigValue(cfg.Value, defaultBillingIssueAmount)
-}
-
-func getSystemBoolWithTx(ctx context.Context, tx *gorm.DB, key string) bool {
-	cfgQuery := query.Use(tx).SystemConfig
-	cfg, err := cfgQuery.WithContext(ctx).Where(cfgQuery.Key.Eq(key)).First()
-	if err != nil {
-		return false
-	}
-	v, err := strconv.ParseBool(cfg.Value)
-	if err != nil {
-		return false
-	}
-	return v
-}
-
 func minInt64(a, b int64) int64 {
 	if a < b {
 		return a
 	}
 	return b
-}
-
-func loadBillingIssueConfigTx(ctx context.Context, tx *gorm.DB) billingIssueConfig {
-	defaultAmount := getDefaultIssueAmountWithTx(ctx, tx)
-	if defaultAmount < 0 {
-		defaultAmount = defaultBillingIssueAmount
-	}
-	defaultPeriod := getSystemIntWithTx(ctx, tx, model.ConfigKeyBillingDefaultIssuePeriodMinute, defaultBillingIssuePeriodMinutes)
-	if defaultPeriod <= 0 {
-		defaultPeriod = defaultBillingIssuePeriodMinutes
-	}
-	return billingIssueConfig{
-		defaultAmount:         defaultAmount,
-		defaultPeriod:         defaultPeriod,
-		amountOverrideEnabled: getSystemBoolWithTx(ctx, tx, model.ConfigKeyBillingAccountIssueAmountOverrideEnabled),
-		periodOverrideEnabled: getSystemBoolWithTx(ctx, tx, model.ConfigKeyBillingAccountIssuePeriodOverrideEnabled),
-	}
 }
 
 func (s *BillingService) syncBillingCronState(ctx context.Context, shouldSuspend bool) error {

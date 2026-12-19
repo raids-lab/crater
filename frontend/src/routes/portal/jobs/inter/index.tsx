@@ -46,7 +46,6 @@ import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildFacetQueryKey } from '@/components/query-table/remote-state'
 
-import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
   JobPhase,
@@ -62,6 +61,7 @@ import {
   accountListQueryOptions,
   assertAccountListScope,
 } from '@/services/query/account-list-scope'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useJobTableState from '@/hooks/use-job-table-state'
@@ -99,8 +99,7 @@ function InteractiveJobs({
   const { t: translate } = useTranslation()
   const queryClient = useQueryClient()
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
   })
   const billingVisible = isBillingVisibleForUser(billingStatus)
   const tableState = useJobTableState(`portal_job_interactive-${scope}`, {
@@ -223,7 +222,7 @@ function InteractiveJobs({
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal} />,
             } as ColumnDef<JobTableRow>,
           ]
         : []),
