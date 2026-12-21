@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { compileFunction, runInNewContext } from 'node:vm'
+import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
 import ts from 'typescript'
 
@@ -429,7 +430,7 @@ function deploymentTable(admin, data, pageIndex = 0) {
         return { data }
       },
     },
-    './model': { statusOf },
+    './model': { address, statusOf },
     './actions': { useActions: () => ({}) },
     './queries': {
       useDeployments: () => ({ admin, scope: 'test' }),
@@ -473,6 +474,29 @@ const services = Array.from({ length: 23 }, (_, i) => ({
   accountID: 7156,
   paused: i % 2 === 1,
 }))
+
+test('endpoint messages wrap inside the column while ready endpoints keep their full address on hover', () => {
+  const host = 'inference-service-with-a-long-name.example.org'
+  const port = { name: 'http', port: 8080, exposure: 'Ingress' }
+  const data = [
+    { ...services[0], network: { ports: [port] }, endpoints: [] },
+    { ...services[1], network: { ports: [] } },
+    { ...services[2], endpoints: [{ ...port, host }] },
+  ]
+  for (const admin of [false, true]) {
+    const { table } = deploymentTable(admin, data)
+    const { meta, cell } = table.getColumn('endpoints').columnDef
+    assert.match(meta.className, /\bwhitespace-normal\b/)
+    assert.match(meta.className, /\bwrap-anywhere\b/)
+    const [pending, none, ready] = table
+      .getRowModel()
+      .rows.map((row) => renderToStaticMarkup(cell({ row })))
+    assert.equal(pending, 'deployments.pending')
+    assert.equal(none, 'deployments.none')
+    assert.match(ready, /class="[^"]*\btruncate\b/)
+    assert.ok(ready.includes('https://' + host))
+  }
+})
 
 test('deployment search trims and folds case, restricts ID matches to admins and intersects status facets', () => {
   for (const admin of [false, true]) {

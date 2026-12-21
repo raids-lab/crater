@@ -28,11 +28,7 @@ function Endpoints({ d }: { d: Deployment }) {
   return d.endpoints.map((e) => {
     const label = `${t('deployments.' + e.exposure)} · ${e.name}:${e.port}`
     return (
-      <div
-        key={e.name}
-        className="truncate text-xs"
-        title={[label, address(e)].filter(Boolean).join('\n')}
-      >
+      <div key={e.name} className="truncate" title={[label, address(e)].filter(Boolean).join('\n')}>
         {label}
       </div>
     )
@@ -107,7 +103,9 @@ export function DeploymentList() {
       accessorKey: 'endpoints',
       header,
       enableSorting: false,
-      meta: { className: 'w-[14%] min-w-20 max-w-px' },
+      meta: {
+        className: 'w-[14%] min-w-20 max-w-px text-xs text-balance wrap-anywhere whitespace-normal',
+      },
       cell: ({ row }) => <Endpoints d={row.original} />,
     },
     {
