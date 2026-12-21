@@ -33,7 +33,7 @@ import { DeploymentEvents } from '@/components/inference/deployment-events'
 import { DeploymentInvocation } from '@/components/inference/deployment-invocation'
 import { DeploymentMetrics } from '@/components/inference/deployment-metrics'
 import { DeploymentRuntime } from '@/components/inference/deployment-runtime'
-import UserLabel from '@/components/label/user-label'
+import { DeploymentOwner } from '@/components/inference/deployment-summary'
 import DetailPage from '@/components/layout/detail-page'
 import PageTitle from '@/components/layout/page-title'
 import Loading from '@/components/placeholder/loading-spinner'
@@ -178,9 +178,10 @@ export function DeploymentDetail({
         scrollOnCompact
         currentTab={tab}
         setCurrentTab={setTab}
-        tabsClassName="max-w-full overflow-x-auto [scrollbar-width:none] [&_[role=tab]]:flex-none"
+        tabsClassName="max-w-full overflow-x-auto [scrollbar-width:none] max-md:w-full max-md:justify-between! max-md:gap-1! max-md:[&_p]:block max-md:[&_p]:text-xs max-md:[&_svg]:hidden [&_[role=tab]]:flex-none"
         header={
           <PageTitle
+            className="[&>div]:max-w-full"
             title={service.name}
             description={service.id}
             descriptionCopiable
@@ -216,11 +217,7 @@ export function DeploymentDetail({
           {
             icon: UserRoundIcon,
             title: t('kthena.detail.owner'),
-            value: service.userInfo?.username ? (
-              <UserLabel info={service.userInfo} />
-            ) : (
-              service.owner || '—'
-            ),
+            value: <DeploymentOwner service={service} />,
           },
           {
             icon: ActivityIcon,
@@ -282,7 +279,7 @@ export function DeploymentDetail({
             icon: ServerIcon,
             title: t('kthena.singleNode.readyReplicas'),
             value:
-              stopping || stopped
+              stopping || stopped || !service.desiredReplicas
                 ? (service.readyReplicas ?? '—')
                 : `${service.readyReplicas ?? '—'} / ${service.desiredReplicas}`,
           },

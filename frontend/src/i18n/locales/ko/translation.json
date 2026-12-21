@@ -2594,6 +2594,7 @@
   "systemConfig.kthenaInference.runtimeConfirmManual": "새 배포는 수동으로 중지해야 합니다.",
   "systemConfig.kthenaInference.runtimeConfirmTitle": "최대 실행 시간을 변경할까요?",
   "systemConfig.kthenaInference.runtimeHelp": "새 배포에 적용됩니다. 0으로 설정하면 수동으로 중지합니다. 리소스 할당 시점부터 계산합니다.",
+  "systemConfig.kthenaInference.runtimeInvalid": "0부터 {{max}}까지 정수로 분 단위를 입력하세요.",
   "systemConfig.kthenaInference.runtimeLimit": "최대 실행 시간(분)",
   "systemConfig.kthenaInference.runtimeSaved": "실행 시간 정책을 저장했습니다",
   "systemConfig.kthenaInference.switchDescription": "끄면 새 배포가 일시 중지됩니다. 기존 배포는 계속 조회, 호출 또는 중지할 수 있습니다.",

@@ -77,7 +77,7 @@ func (mgr *Service) ensureKthenaNetworking(
 			if reflect.DeepEqual(base.Object["spec"], current.Object["spec"]) {
 				return nil
 			}
-			return mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+			return mgr.client.Update(ctx, current)
 		})
 		if err != nil {
 			return err

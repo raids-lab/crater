@@ -170,8 +170,16 @@ func TestKthenaInvalidDeploymentKeepsResourceMapInList(t *testing.T) {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if (row.Phase == "Invalid") != (row.Name == invalid.GetName()) || row.TotalResources == nil {
+		if (row.Phase == kthenaPhaseInvalid) != (row.Name == invalid.GetName()) || row.TotalResources == nil {
 			t.Fatalf("unexpected deployment summary: %+v", row)
 		}
+	}
+	detail, err := mgr.Detail(t.Context(), invalid)
+	if err != nil || detail.Phase != kthenaPhaseInvalid || detail.Configuration != nil || len(detail.Diagnostics) == 0 {
+		t.Fatalf("invalid deployment should have diagnostics without a configuration: %+v, err=%v", detail, err)
+	}
+	detail, err = mgr.Detail(t.Context(), healthy)
+	if err != nil || detail.Configuration == nil || len(detail.Configuration.Roles) == 0 {
+		t.Fatalf("healthy deployment should retain its configuration: %+v, err=%v", detail, err)
 	}
 }

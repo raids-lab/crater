@@ -2601,6 +2601,7 @@
   "systemConfig.kthenaInference.runtimeConfirmManual": "New deployments will require a manual stop.",
   "systemConfig.kthenaInference.runtimeConfirmTitle": "Update the maximum runtime?",
   "systemConfig.kthenaInference.runtimeHelp": "Applies to new deployments. Set 0 for manual stop. The clock starts when resources are assigned.",
+  "systemConfig.kthenaInference.runtimeInvalid": "Enter a whole number of minutes from 0 to {{max}}.",
   "systemConfig.kthenaInference.runtimeLimit": "Maximum runtime (minutes)",
   "systemConfig.kthenaInference.runtimeSaved": "Runtime policy saved",
   "systemConfig.kthenaInference.switchDescription": "Turning this off pauses new deployments. Users can still view, invoke, or stop existing deployments.",

@@ -278,9 +278,15 @@ func TestKthenaProxyModelIsBoundToAuthorizedDeployment(t *testing.T) {
 func TestServingGatewayCancellationAndLimits(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stopped:
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			return
+		default:
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: first"+string([]byte{10, 10}))
+		_, _ = io.WriteString(w, "data: first\n\n")
 		w.(http.Flusher).Flush()
 		close(started)
 		<-r.Context().Done()
@@ -330,6 +336,11 @@ func TestServingGatewayCancellationAndLimits(t *testing.T) {
 	if event := <-events; event.Completed || event.RequestID == "" {
 		t.Fatalf("unexpected canceled event: %+v", event)
 	}
+	// The one available slot must be usable immediately after a client disconnects.
+	if err := call(t.Context(), "{}"); err != nil {
+		t.Fatal(err)
+	}
+	checkGatewayTestCompletion(t, g, events, http.StatusOK, true)
 	if err := call(t.Context(), strings.Repeat(" ", maxRequestBytes+1)); err == nil {
 		t.Fatal("oversized body accepted")
 	}

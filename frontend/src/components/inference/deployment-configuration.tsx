@@ -19,7 +19,7 @@ export function DeploymentConfiguration({ service }: { service: KthenaService })
     <time dateTime={date}>{formatDate.format(new Date(date))}</time>
   )
   const configuration = service.configuration
-  if (!configuration) {
+  if (!configuration?.roles?.length) {
     return <NothingCore className="min-h-48" title={t('kthena.detail.configUnavailable')} />
   }
   const fields: React.ComponentProps<typeof PodDetailFields>['fields'] = [

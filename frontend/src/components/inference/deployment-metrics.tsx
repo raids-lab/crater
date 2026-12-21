@@ -91,9 +91,7 @@ export function DeploymentMetrics({ id, admin, pods, runs }: MetricProps) {
   const format = (key: (typeof metrics)[number], value: number) => {
     if (key === 'gpuUtilization') return percent.format(value)
     if (key === 'cpuCores') return number.format(value)
-    return history && value >= 1024
-      ? `${number.format(value / 1024)} GiB`
-      : `${number.format(value)} MiB`
+    return value >= 1024 ? `${number.format(value / 1024)} GiB` : `${number.format(value)} MiB`
   }
   const reading = metrics.map((key, i) => {
     const values = data?.[key] ?? {}
@@ -187,6 +185,7 @@ export function DeploymentMetrics({ id, admin, pods, runs }: MetricProps) {
             </div>
           ) : (
             <StatList
+              className="[&>div]:bg-muted/50 grid-cols-2 gap-3 lg:grid-cols-4 [&_dd]:mt-2 [&_dd]:leading-tight [&>div]:rounded-lg [&>div]:p-3"
               items={observed.map(({ key, label, items: [item] }) => ({
                 key,
                 label,

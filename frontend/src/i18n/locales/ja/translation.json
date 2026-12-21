@@ -2597,6 +2597,7 @@
   "systemConfig.kthenaInference.runtimeConfirmManual": "新規デプロイは手動で停止する必要があります。",
   "systemConfig.kthenaInference.runtimeConfirmTitle": "最大実行時間を更新しますか？",
   "systemConfig.kthenaInference.runtimeHelp": "新規デプロイに適用されます。0 は手動停止です。リソース割り当て時に計測を開始します。",
+  "systemConfig.kthenaInference.runtimeInvalid": "0 から {{max}} までの整数で分数を入力してください。",
   "systemConfig.kthenaInference.runtimeLimit": "最大実行時間（分）",
   "systemConfig.kthenaInference.runtimeSaved": "実行時間ポリシーを保存しました",
   "systemConfig.kthenaInference.switchDescription": "オフにすると新規デプロイを一時停止します。既存のデプロイは引き続き表示、呼び出し、停止できます。",

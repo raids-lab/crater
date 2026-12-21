@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -85,7 +86,7 @@ func blockedContainer(statuses []corev1.ContainerStatus) (reason, message string
 	for i := range statuses {
 		state := &statuses[i].State
 		if terminated := state.Terminated; terminated != nil && terminated.ExitCode != 0 {
-			return nonEmpty(terminated.Reason, "ContainerExited"), terminated.Message
+			return cmp.Or(strings.TrimSpace(terminated.Reason), "ContainerExited"), terminated.Message
 		}
 		if waiting := state.Waiting; waiting != nil {
 			switch waiting.Reason {
@@ -105,8 +106,7 @@ func applyServingObservation(response *KthenaServiceResp) {
 		response.Phase = kthenaPhaseStopping
 	}
 	if response.Phase == kthenaPhaseStopping || response.Phase == kthenaPhaseSuspended {
-		ready := int64(0)
-		response.ReadyReplicas = &ready
+		response.ReadyReplicas = new(int64)
 		return
 	}
 	response.ReadyReplicas = &ready
@@ -127,7 +127,7 @@ func applyServingObservation(response *KthenaServiceResp) {
 
 func observedServingPhase(phase string, replicas, ready, active int64, pods []KthenaRuntimePod) string {
 	switch phase {
-	case kthenaPhaseReady, kthenaPhaseActive:
+	case kthenaPhaseReady:
 		if ready != replicas || active != replicas {
 			return kthenaPhaseDegraded
 		}

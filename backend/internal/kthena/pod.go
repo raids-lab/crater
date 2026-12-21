@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -81,7 +82,7 @@ func buildServingPod(req *CreateSpec, owner *Placement, labels map[string]string
 	if err != nil {
 		return nil, err
 	}
-	return runtime.DefaultUnstructuredConverter.ToUnstructured(&corev1.PodTemplateSpec{
+	template, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
 			Labels: map[string]string{
 				PodDeploymentLabel: labels[PodDeploymentLabel], ManagedByLabel: ManagedByValue,
@@ -93,4 +94,10 @@ func buildServingPod(req *CreateSpec, owner *Placement, labels map[string]string
 		},
 		Spec: spec,
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Kthena narrows template metadata to labels and annotations.
+	unstructured.RemoveNestedField(template, "metadata", "creationTimestamp")
+	return template, nil
 }

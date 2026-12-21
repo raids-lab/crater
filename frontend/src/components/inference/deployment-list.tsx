@@ -1,17 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { AlertCircleIcon, PlusIcon } from 'lucide-react'
+import { ChevronRightIcon, PlusIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMediaQuery } from 'usehooks-ts'
 
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import KthenaStatusBadge from '@/components/badge/kthena-status-badge'
 import { TimeDistance } from '@/components/custom/time-distance'
+import PageTitle from '@/components/layout/page-title'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 
@@ -27,9 +28,45 @@ import { useInferenceKeys, useInferenceStatus } from '@/hooks/inference/use-infe
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import { DeploymentInvocation } from './deployment-invocation'
-import { DeploymentNameLink, DeploymentResourceSummary } from './deployment-summary'
+import {
+  DeploymentCreationNotice,
+  DeploymentNameLink,
+  DeploymentOwner,
+  DeploymentResourceSummary,
+} from './deployment-summary'
 
 type DeploymentListRow = KthenaService | CallableDeployment
+
+function CompactDeployment({ row, admin }: { row: DeploymentListRow; admin: boolean }) {
+  const { t } = useTranslation()
+  const managed = 'owner' in row
+  return (
+    <div className="min-w-0 space-y-2 py-1 pr-2 whitespace-normal">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <DeploymentNameLink id={row.id} name={row.name} admin={admin} linkable={managed} />
+        <KthenaStatusBadge service={row} />
+      </div>
+      <p className="text-muted-foreground text-xs wrap-anywhere">{row.servedModel || '—'}</p>
+      {managed && (
+        <>
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 text-xs">
+            <DeploymentOwner service={row} />
+            <TimeDistance date={row.createdAt} />
+          </div>
+          <details className="group">
+            <summary className="text-primary flex w-fit cursor-pointer items-center gap-1 text-xs font-medium">
+              <ChevronRightIcon className="size-3.5 group-open:rotate-90" />
+              {t('jobs.headers.resources')}
+            </summary>
+            <div className="bg-muted/40 mt-2 rounded-md p-2">
+              <DeploymentResourceSummary requested={row.totalResources} {...row} />
+            </div>
+          </details>
+        </>
+      )}
+    </div>
+  )
+}
 
 export function DeploymentList({ admin = false }: { admin?: boolean }) {
   const { t } = useTranslation()
@@ -37,6 +74,7 @@ export function DeploymentList({ admin = false }: { admin?: boolean }) {
   const feature = useInferenceStatus(!admin)
   const [tab, setTab] = useState('managed')
   const shared = !admin && tab === 'shared'
+  const compact = useMediaQuery('(max-width: 1023px)')
   const [selected, setSelected] = useState<string>()
   const query = useQuery({
     queryKey: keys.list(shared),
@@ -47,99 +85,97 @@ export function DeploymentList({ admin = false }: { admin?: boolean }) {
   const selectedService = query.data?.find(
     (row): row is CallableDeployment => row.id === selected && 'endpoint' in row
   )
-  const columns = useMemo<ColumnDef<DeploymentListRow>[]>(
-    () => [
-      {
-        accessorKey: 'name',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('kthena.table.name')} />
-        ),
-        cell: ({ row: { original: row } }) => (
+  const columns = useMemo<ColumnDef<DeploymentListRow>[]>(() => {
+    const name: ColumnDef<DeploymentListRow> = {
+      accessorKey: 'name',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('kthena.table.name')} />
+      ),
+      meta: { className: 'whitespace-normal wrap-anywhere' },
+      cell: ({ row: { original: row } }) =>
+        compact ? (
+          <CompactDeployment row={row} admin={admin} />
+        ) : (
           <DeploymentNameLink id={row.id} name={row.name} admin={admin} linkable={!shared} />
         ),
-      },
-      {
-        accessorKey: 'servedModel',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('kthena.table.model')} />
+    }
+    const cols: ColumnDef<DeploymentListRow>[] = [name]
+    if (!compact)
+      cols.push(
+        {
+          accessorKey: 'servedModel',
+          meta: { className: 'whitespace-normal wrap-anywhere' },
+          cell: ({ row }) => row.original.servedModel || '—',
+          header: ({ column }) => (
+            <DataTableColumnHeader column={column} title={t('kthena.table.model')} />
+          ),
+        },
+        {
+          accessorKey: 'phase',
+          header: ({ column }) => (
+            <DataTableColumnHeader column={column} title={t('kthena.table.status')} />
+          ),
+          cell: ({ row }) => <KthenaStatusBadge service={row.original} />,
+        }
+      )
+    if (shared)
+      cols.push({
+        id: 'access',
+        header: t('kthena.detail.tabs.invoke'),
+        cell: ({ row: { original: row } }) => (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!('endpoint' in row) || !row.endpoint}
+            onClick={() => setSelected(row.id)}
+          >
+            {t('kthena.detail.tabs.invoke')}
+          </Button>
         ),
-      },
-      {
-        accessorKey: 'phase',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('kthena.table.status')} />
-        ),
-        cell: ({ row }) => <KthenaStatusBadge service={row.original} />,
-      },
-      ...(shared
-        ? [
-            {
-              id: 'access',
-              header: t('kthena.detail.tabs.invoke'),
-              cell: ({ row: { original: row } }) => (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!('endpoint' in row) || !row.endpoint}
-                  onClick={() => setSelected(row.id)}
-                >
-                  {t('kthena.detail.tabs.invoke')}
-                </Button>
-              ),
-            } satisfies ColumnDef<DeploymentListRow>,
-          ]
-        : ([
-            {
-              accessorKey: 'owner',
-              header: t('kthena.detail.owner'),
-            },
-            {
-              id: 'resources',
-              header: t('jobs.headers.resources'),
-              cell: ({ row: { original: row } }) =>
-                'totalResources' in row && (
-                  <DeploymentResourceSummary
-                    requested={row.totalResources}
-                    quotaResources={row.quotaResources}
-                    allocatedResources={row.allocatedResources}
-                  />
-                ),
-            },
-            {
-              accessorKey: 'createdAt',
-              header: ({ column }) => (
-                <DataTableColumnHeader column={column} title={t('kthena.table.createdAt')} />
-              ),
-              cell: ({ row: { original: row } }) =>
-                'createdAt' in row && <TimeDistance date={row.createdAt} />,
-            },
-          ] satisfies ColumnDef<DeploymentListRow>[])),
-    ],
-    [admin, shared, t]
-  )
-  const hint = feature.isError
-    ? 'kthena.form.statusUnavailable'
-    : feature.isSuccess && !feature.data.enabled
-      ? 'kthena.singleNode.creationDisabled'
-      : feature.isSuccess && !feature.data.canCreate
-        ? 'kthena.form.creationNotGranted'
-        : undefined
+      })
+    else if (!compact)
+      cols.push(
+        {
+          accessorKey: 'owner',
+          header: t('kthena.detail.owner'),
+          cell: ({ row: { original: row } }) => 'owner' in row && <DeploymentOwner service={row} />,
+        },
+        {
+          id: 'resources',
+          header: t('jobs.headers.resources'),
+          cell: ({ row: { original: row } }) =>
+            'totalResources' in row && (
+              <DeploymentResourceSummary requested={row.totalResources} {...row} />
+            ),
+        },
+        {
+          accessorKey: 'createdAt',
+          header: ({ column }) => (
+            <DataTableColumnHeader column={column} title={t('kthena.table.createdAt')} />
+          ),
+          cell: ({ row: { original: row } }) =>
+            'createdAt' in row && <TimeDistance date={row.createdAt} />,
+        }
+      )
+    return cols
+  }, [admin, compact, shared, t])
   return (
     <div className="min-w-0 space-y-4">
-      {!admin && !shared && hint && (
-        <Alert variant={feature.isError ? 'destructive' : 'default'}>
-          <AlertCircleIcon />
-          <AlertDescription className="wrap-anywhere">
-            {t(hint)}
-            {feature.isError && (
-              <Button variant="outline" size="sm" onClick={() => void feature.refetch()}>
-                {t('common.refresh')}
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      <PageTitle
+        title={t('navigation.modelDeployments')}
+        className="flex-row flex-wrap items-center justify-between [&>div:last-child]:w-auto"
+      >
+        {!admin && !shared && feature.isSuccess && feature.data.canCreate && (
+          <Button asChild>
+            <Link to="/portal/inference-services/actions/new">
+              <PlusIcon className="size-4" />
+              {t('kthena.form.title')}
+            </Link>
+          </Button>
+        )}
+      </PageTitle>
+      {!admin && !shared && <DeploymentCreationNotice status={feature} />}
       {!admin && (
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
@@ -164,17 +200,7 @@ export function DeploymentList({ admin = false }: { admin?: boolean }) {
         }}
         columns={columns}
         withI18n
-        info={{ title: t('navigation.modelDeployments'), description: '' }}
-      >
-        {!admin && !shared && feature.data?.canCreate && (
-          <Button asChild>
-            <Link to="/portal/inference-services/actions/new">
-              <PlusIcon className="size-4" />
-              {t('kthena.form.title')}
-            </Link>
-          </Button>
-        )}
-      </DataTable>
+      />
       <Dialog
         open={!!selectedService}
         onOpenChange={(open) => {

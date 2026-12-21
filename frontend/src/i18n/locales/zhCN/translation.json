@@ -2601,6 +2601,7 @@
   "systemConfig.kthenaInference.runtimeConfirmManual": "新建部署将由用户或管理员手动停止。",
   "systemConfig.kthenaInference.runtimeConfirmTitle": "确认更新最长运行时长？",
   "systemConfig.kthenaInference.runtimeHelp": "适用于新部署。填 0 时需手动停止。计时从资源分配开始。",
+  "systemConfig.kthenaInference.runtimeInvalid": "请输入 0 到 {{max}} 之间的整数分钟数。",
   "systemConfig.kthenaInference.runtimeLimit": "最长运行时长（分钟）",
   "systemConfig.kthenaInference.runtimeSaved": "运行期限规则已保存",
   "systemConfig.kthenaInference.switchDescription": "关闭后，用户无法新建模型部署，已有部署仍可查看、调用或停止。",

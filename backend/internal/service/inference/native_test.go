@@ -42,6 +42,9 @@ func TestKthenaNativeResourceContract(t *testing.T) {
 	}
 	roles, _, _ := unstructured.NestedSlice(serving.Object, "spec", "template", "roles")
 	role := roles[0].(map[string]any)
+	if _, found, _ := unstructured.NestedFieldNoCopy(role, "entryTemplate", "metadata", "creationTimestamp"); found {
+		t.Fatal("Kthena entryTemplate metadata rejects creationTimestamp")
+	}
 	spec, _, _ := unstructured.NestedMap(role, "entryTemplate", "spec")
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -173,6 +176,10 @@ func TestKthenaCreateAndReconcileReuseConcurrentlyCreatedChildren(t *testing.T) 
 			}
 			raced := 0
 			mgr := &Service{namespace: root.GetNamespace(), apiReader: c, client: interceptor.NewClient(c, interceptor.Funcs{
+				// Existing installations allow update but not patch for Kthena resources.
+				Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+					return apierrors.NewForbidden(schema.GroupResource{Resource: "networking"}, root.GetName(), nil)
+				},
 				Create: func(ctx context.Context, raw client.WithWatch, object client.Object, opts ...client.CreateOption) error {
 					child := object.(*unstructured.Unstructured)
 					if child.GroupVersionKind() == kthena.ServingGVK {
@@ -219,6 +226,66 @@ func TestKthenaCreateAndReconcileReuseConcurrentlyCreatedChildren(t *testing.T) 
 				}
 			}
 		})
+	}
+}
+
+func TestKthenaStopRetriesConcurrentUpdate(t *testing.T) {
+	root := kthenatest.Root(t, kthenatest.Request(t))
+	kube := kthenatest.Client(root)
+	key := client.ObjectKeyFromObject(root)
+	attempts := 0
+	svc := &Service{apiReader: kube, client: interceptor.NewClient(kube, interceptor.Funcs{
+		Update: func(ctx context.Context, raw client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			attempts++
+			if attempts == 1 {
+				other, err := kthena.GetDeployment(ctx, raw, key)
+				if err != nil {
+					return err
+				}
+				annotations := other.GetAnnotations()
+				annotations["controller"] = "concurrent"
+				other.SetAnnotations(annotations)
+				if err := raw.Update(ctx, other); err != nil {
+					return err
+				}
+			}
+			return raw.Update(ctx, obj, opts...)
+		},
+	})}
+	if err := svc.Stop(t.Context(), root, testServingUsername, StopByOwner); err != nil {
+		t.Fatal(err)
+	}
+	current, err := kthena.GetDeployment(t.Context(), kube, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replicas, found, err := unstructured.NestedInt64(current.Object, "spec", "replicas")
+	if err != nil || !found || replicas != 0 || current.GetAnnotations()["controller"] != "concurrent" || attempts != 2 {
+		t.Fatalf("stop lost concurrent change: attempts=%d, replicas=%d, annotations=%v", attempts, replicas, current.GetAnnotations())
+	}
+}
+
+func TestKthenaSubmissionRetryAfterStop(t *testing.T) {
+	req := kthenatest.Request(t)
+	root := kthenatest.Root(t, req)
+	hash, err := kthenaRequestHash(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotations := root.GetAnnotations()
+	annotations[kthenaRequestHashAnnotation] = hash
+	root.SetAnnotations(annotations)
+	mgr := &Service{client: kthenatest.Client(root), namespace: root.GetNamespace()}
+	token := util.JWTMessage{UserID: 1, AccountID: 2}
+	existing, err := mgr.createNativeKthenaServiceLocked(t.Context(), req, token)
+	if err != nil || existing.GetUID() != root.GetUID() {
+		t.Fatalf("retry did not reuse the active deployment: %v", err)
+	}
+	if err := mgr.Stop(t.Context(), root, "1", StopByOwner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.createNativeKthenaServiceLocked(t.Context(), req, token); !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("expected a name conflict after stop, got %v", err)
 	}
 }
 

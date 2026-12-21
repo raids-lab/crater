@@ -1,9 +1,11 @@
 package inference
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -63,7 +65,7 @@ func (s *Service) Events(ctx context.Context, serving *unstructured.Unstructured
 			}
 			result = append(result, KthenaEvent{
 				ID: string(event.UID), Type: event.Type, Reason: event.Reason, Message: event.Message, LastTimestamp: at,
-				ReportingComponent: nonEmpty(event.ReportingController, event.Source.Component),
+				ReportingComponent: cmp.Or(strings.TrimSpace(event.ReportingController), event.Source.Component),
 				InvolvedObject:     corev1.ObjectReference{Kind: event.InvolvedObject.Kind, Name: event.InvolvedObject.Name},
 			})
 		}

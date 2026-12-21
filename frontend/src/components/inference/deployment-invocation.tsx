@@ -2,6 +2,7 @@ import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 
 import { Card, CardContent } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { CopyableCommand } from '@/components/codeblock/copyable-command'
 
@@ -16,22 +17,16 @@ export function DeploymentInvocation({
 }) {
   const { t } = useTranslation()
   const apiBase = useAtomValue(configAPIBaseAtom)
-  const stopped = service.phase === 'Suspended'
-  const stopping = service.phase === 'Stopping'
-  const access = service.access
-  const ready =
-    (service.phase === 'Ready' || service.phase === 'Active') &&
-    Boolean(access?.proxyBaseURL && access.modelName)
-  const base = apiBase?.replace(/\/+$/, '') ?? ''
-  if (!ready || !access) {
-    const failed =
-      service.phase === 'Failed' || service.phase === 'Invalid' || service.phase === 'Degraded'
+  const { access, phase } = service
+  if (phase !== 'Ready' || !access?.proxyBaseURL || !access.modelName) {
+    const unavailable = ['Suspended', 'Stopping', 'Deleting'].includes(phase)
+    const failed = ['Invalid', 'Failed', 'Degraded'].includes(phase)
     return (
       <Card className="max-w-3xl">
         <CardContent>
           <p className="text-muted-foreground text-sm">
             {t(
-              stopping || stopped || service.phase === 'Deleting'
+              unavailable
                 ? 'kthena.stop.invokeUnavailable'
                 : failed
                   ? 'kthena.singleNode.invokeFailed'
@@ -42,6 +37,7 @@ export function DeploymentInvocation({
       </Card>
     )
   }
+  const base = apiBase?.replace(/\/+$/, '') ?? ''
   const baseURL = new URL(base + '/api' + access.proxyBaseURL, window.location.origin).href
   const request = {
     model: access.modelName,
@@ -58,7 +54,10 @@ export function DeploymentInvocation({
     'import os',
     'from openai import OpenAI',
     '',
-    `client = OpenAI(base_url=${JSON.stringify(baseURL)}, api_key=os.environ["CRATER_TOKEN"])`,
+    'client = OpenAI(',
+    `    base_url=${JSON.stringify(baseURL)},`,
+    '    api_key=os.environ["CRATER_TOKEN"],',
+    ')',
     'for chunk in client.chat.completions.create(',
     `    model=${JSON.stringify(request.model)},`,
     `    messages=${JSON.stringify(request.messages)},`,
@@ -67,6 +66,12 @@ export function DeploymentInvocation({
     '    if chunk.choices:',
     '        print(chunk.choices[0].delta.content or "", end="", flush=True)',
   ].join('\n')
+
+  const examples = [
+    { key: 'curl', label: 'curl', command: curl(false) },
+    { key: 'stream', label: t('kthena.singleNode.curlStream'), command: curl(true) },
+    { key: 'python', label: t('kthena.singleNode.pythonStream'), command: python },
+  ]
 
   return (
     <div className="w-full max-w-5xl min-w-0 space-y-4 pb-4">
@@ -78,10 +83,24 @@ export function DeploymentInvocation({
         </CardContent>
       </Card>
       <Card>
-        <CardContent className="space-y-4">
-          <CopyableCommand label="curl" command={curl(false)} />
-          <CopyableCommand label={t('kthena.singleNode.curlStream')} command={curl(true)} />
-          <CopyableCommand label={t('kthena.singleNode.pythonStream')} command={python} />
+        <CardContent>
+          <Tabs defaultValue="curl" className="min-w-0 gap-3">
+            <TabsList
+              className="h-auto max-w-full flex-wrap"
+              aria-label={t('kthena.detail.tabs.invoke')}
+            >
+              {examples.map(({ key, label }) => (
+                <TabsTrigger className="h-auto" key={key} value={key}>
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {examples.map(({ key, command }) => (
+              <TabsContent key={key} value={key}>
+                <CopyableCommand command={command} />
+              </TabsContent>
+            ))}
+          </Tabs>
         </CardContent>
       </Card>
     </div>

@@ -55,12 +55,22 @@ func (mgr *Service) summarizeDeployments(
 	return services, nil
 }
 
-func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) (*KthenaServiceResp, error) {
-	pods, err := kthena.DeploymentPods(ctx, mgr.kubeClient, obj)
+// The detail view and gateway need the same live Pod and route ownership checks.
+// The gateway does not need scheduling diagnostics or the billing ledger.
+func (s *Service) readRuntime(ctx context.Context, obj *unstructured.Unstructured) ([]*corev1.Pod, kthena.Routing, error) {
+	pods, err := kthena.DeploymentPods(ctx, s.kubeClient, obj)
 	if err != nil {
-		return nil, err
+		return nil, kthena.Routing{}, bizerr.Internal.K8sServiceError.Wrap(err, "check deployment Pods failed")
 	}
-	resources, err := kthena.ReadRouting(ctx, mgr.reader(), obj)
+	routes, err := kthena.ReadRouting(ctx, s.reader(), obj)
+	if err != nil {
+		return nil, kthena.Routing{}, bizerr.Internal.K8sServiceError.Wrap(err, "check inference route failed")
+	}
+	return pods, routes, nil
+}
+
+func (mgr *Service) Detail(ctx context.Context, obj *unstructured.Unstructured) (*KthenaServiceResp, error) {
+	pods, resources, err := mgr.readRuntime(ctx, obj)
 	if err != nil {
 		return nil, err
 	}
@@ -76,11 +86,11 @@ func (mgr *Service) observeDeployment(
 ) *KthenaServiceResp {
 	response, err := inferenceServiceSummary(obj)
 	response.observePods(pods, detail)
-	if detail {
-		response.Configuration = &KthenaConfiguration{Engine: response.Engine, Roles: response.Roles}
-	}
 	mgr.observeResourcesAndDiagnostics(response, obj, pods, groups, groupsAvailable)
 	if err == nil {
+		if detail {
+			response.Configuration = &KthenaConfiguration{Engine: response.Engine, Roles: response.Roles}
+		}
 		response.Access = buildKthenaAccess(obj, routes)
 		applyServingObservation(response)
 	}
@@ -118,7 +128,7 @@ func inferenceServiceSummary(obj *unstructured.Unstructured) (*KthenaServiceResp
 	}
 	deployment, err := kthena.ReadDeployment(obj)
 	if err != nil {
-		response.Phase, response.TotalResources = "Invalid", corev1.ResourceList{}
+		response.Phase, response.TotalResources = kthenaPhaseInvalid, corev1.ResourceList{}
 		response.addDiagnostic("error", "InvalidSpecification", "Deployment configuration is invalid; inspect its resources")
 		return response, err
 	}

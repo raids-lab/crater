@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useAtomValue } from 'jotai'
-import { BoxIcon, ClipboardListIcon, Loader2Icon, ServerIcon } from 'lucide-react'
+import { ArrowLeftIcon, BoxIcon, ClipboardListIcon, Loader2Icon, ServerIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -42,17 +42,14 @@ import { ResourceSchema, defaultResource, resourceSchema } from '@/utils/form'
 import { atomUserContext } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
+import { DeploymentCreationNotice, type DeploymentStatusQuery } from './deployment-summary'
+
 function servingResources({ cpu, memory, gpu }: ResourceSchema) {
   return { cpu, memoryGiB: memory, gpuCount: gpu.count, gpuModel: gpu.model ?? '' }
 }
 
-export function DeploymentForm({
-  supportedGPUModels,
-  maxRuntimeMinutes,
-}: {
-  supportedGPUModels: string[]
-  maxRuntimeMinutes: number
-}) {
+export function DeploymentForm({ status }: { status: DeploymentStatusQuery }) {
+  const { supportedGpuModels = [], maxRuntimeMinutes = 0 } = status.data ?? {}
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -69,7 +66,7 @@ export function DeploymentForm({
     queryFn: () => apiResourceList(true),
     select: (response) =>
       response.data
-        .filter((gpu) => supportedGPUModels.includes(gpu.name) && gpu.amountSingleMax > 0)
+        .filter((gpu) => supportedGpuModels.includes(gpu.name) && gpu.amountSingleMax > 0)
         .sort((a, b) => b.amountSingleMax - a.amountSingleMax),
   })
   const models = useQuery({
@@ -126,9 +123,9 @@ export function DeploymentForm({
       resource: { ...defaultResource, cpu: 4, memory: 16, gpu: { count: 1, model: '' } },
     },
   })
-  const [platformModelId, resource] = useWatch({
+  const [name, platformModelId, resource] = useWatch({
     control: form.control,
-    name: ['platformModelId', 'resource'],
+    name: ['name', 'platformModelId', 'resource'],
   })
   const selectedGPU = gpus.data?.find((gpu) => gpu.name === resource.gpu.model)
   const quoteResource =
@@ -140,12 +137,16 @@ export function DeploymentForm({
     label: [model.name, `#${model.id}`, model.source].filter(Boolean).join(' · '),
   }))
   const modelLabel = (id?: number) => modelOptions.find(({ value }) => value === String(id))?.label
-  const summary = (request: Partial<SingleNodeServingRequest>) => {
+  const summary = (request: Partial<SingleNodeServingRequest>, previewName?: string) => {
     const gpu = gpus.data?.find((item) => item.name === request.gpuModel)
     const rows: React.ComponentProps<typeof PodDetailFields>['fields'] = [
-      [t('kthena.form.account'), currentQueue?.nickname || account?.queue],
-      [t('kthena.table.model'), modelLabel(request.platformModelId)],
-      [t('resourceForm.gpuModelLabel'), gpu && `${gpu.label || gpu.name} × ${request.gpuCount}`],
+      previewName !== undefined && [t('kthena.table.name'), previewName.trim() || '—'],
+      [t('kthena.form.account'), currentQueue?.nickname || account?.queue || '—'],
+      [t('kthena.table.model'), modelLabel(request.platformModelId) ?? '—'],
+      [
+        t('resourceForm.gpuModelLabel'),
+        gpu ? `${gpu.label || gpu.name} × ${request.gpuCount}` : '—',
+      ],
       [t('resourceForm.cpuLabel'), request.cpu],
       [t('resourceForm.memoryLabel'), request.memoryGiB],
       [
@@ -174,13 +175,22 @@ export function DeploymentForm({
       <PageTitle
         title={t('kthena.form.title')}
         description={t('kthena.singleNode.formDescription')}
-      />
+        className="flex-row items-center justify-between [&>div:last-child]:w-auto"
+      >
+        <Button asChild variant="outline" size="sm">
+          <Link to="/portal/inference-services">
+            <ArrowLeftIcon />
+            {t('kthena.actions.back')}
+          </Link>
+        </Button>
+      </PageTitle>
       <Form {...form}>
         <form
           className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] lg:items-start"
           noValidate
           onSubmit={form.handleSubmit(({ resource, ...request }) => {
-            if (!create.isPending) setConfirmation({ ...request, ...servingResources(resource) })
+            if (!create.isPending && status.isSuccess)
+              setConfirmation({ ...request, ...servingResources(resource) })
           })}
         >
           <Card className="min-w-0 lg:col-start-1">
@@ -267,8 +277,10 @@ export function DeploymentForm({
                   detail: gpu,
                 }))}
               />
-              <p className="text-muted-foreground text-xs">{t('kthena.form.tensorParallelHint')}</p>
-              <p className="text-muted-foreground text-xs">{t('kthena.form.quotaHint')}</p>
+              <div className="bg-muted/50 text-muted-foreground space-y-1 rounded-lg p-3 text-xs leading-relaxed">
+                <p>{t('kthena.form.tensorParallelHint')}</p>
+                <p>{t('kthena.form.quotaHint')}</p>
+              </div>
               <ListQueryField
                 query={gpus}
                 errorMessage={t('kthena.form.gpusUnavailable')}
@@ -280,19 +292,20 @@ export function DeploymentForm({
               </ListQueryField>
             </CardContent>
           </Card>
-          <aside className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-            <Card>
+          <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <Card className="border-primary/20 bg-primary/[0.025] shadow-none">
               <CardHeader>
                 <CardTitle icon={ClipboardListIcon}>{t('kthena.singleNode.summary')}</CardTitle>
               </CardHeader>
               <CardContent>
-                {summary({ platformModelId, ...servingResources(resource) })}
+                {summary({ platformModelId, ...servingResources(resource) }, name)}
               </CardContent>
             </Card>
             <ResourceFormPricePreview
               entries={[{ resource: quoteResource, replicas: 1 }]}
               serving
             />
+            <DeploymentCreationNotice status={status} />
             {create.isError && (
               <p role="alert" className="text-destructive text-sm wrap-anywhere">
                 {create.error.message}
@@ -303,6 +316,7 @@ export function DeploymentForm({
               className="w-full"
               disabled={
                 create.isPending ||
+                !status.isSuccess ||
                 !models.isSuccess ||
                 !models.data.length ||
                 !gpus.isSuccess ||
@@ -315,7 +329,7 @@ export function DeploymentForm({
         </form>
       </Form>
       <AlertDialog
-        open={Boolean(confirmation)}
+        open={Boolean(confirmation) && status.isSuccess}
         onOpenChange={(open) => {
           if (!open && !create.isPending) setConfirmation(null)
         }}
@@ -334,7 +348,7 @@ export function DeploymentForm({
           pending={create.isPending}
           onConfirm={(event) => {
             event.preventDefault()
-            if (confirmation) create.mutate(confirmation)
+            if (confirmation && status.isSuccess) create.mutate(confirmation)
           }}
         >
           {confirmation && summary(confirmation)}

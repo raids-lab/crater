@@ -18,8 +18,8 @@ const (
 	kthenaProxyPrefix = "openai"
 
 	kthenaPhasePending           = "Pending"
+	kthenaPhaseInvalid           = "Invalid"
 	kthenaPhaseReady             = "Ready"
-	kthenaPhaseActive            = "Active"
 	kthenaPhaseDegraded          = "Degraded"
 	kthenaPhaseProgressing       = "Progressing"
 	kthenaPhaseStopping          = "Stopping"

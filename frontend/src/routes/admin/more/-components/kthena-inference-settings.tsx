@@ -21,6 +21,9 @@ import { showErrorToast } from '@/utils/toast'
 
 const statusKey = ['admin', 'system-config', 'kthena-inference'] as const
 
+// Matches service.MaxServingRuntimeMinutes (the maximum whole minutes in a Go time.Duration).
+const maxRuntimeMinutes = 153_722_867
+
 export function KthenaInferenceSettings() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -32,8 +35,8 @@ export function KthenaInferenceSettings() {
   const [runtimeConfirmation, setRuntimeConfirmation] = useState<number>()
   const runtime = runtimeDraft ?? String(status.data?.maxRuntimeMinutes ?? '')
   const minutes = runtime.trim() === '' ? NaN : Number(runtime)
-  const runtimeChanged =
-    Number.isSafeInteger(minutes) && minutes >= 0 && minutes !== status.data?.maxRuntimeMinutes
+  const runtimeValid = Number.isSafeInteger(minutes) && minutes >= 0 && minutes <= maxRuntimeMinutes
+  const runtimeChanged = runtimeValid && minutes !== status.data?.maxRuntimeMinutes
   const update = useMutation({
     mutationFn: apiAdminSetKthenaInferenceStatus,
     onSuccess: async (_, policy) => {
@@ -110,10 +113,11 @@ export function KthenaInferenceSettings() {
         </div>
         {status.data && (
           <form
-            className="space-y-2"
+            className="space-y-3 rounded-lg border p-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (runtimeChanged && !update.isPending) setRuntimeConfirmation(minutes)
+              if (runtimeChanged && !update.isPending && !status.isError)
+                setRuntimeConfirmation(minutes)
             }}
           >
             <Label htmlFor="deployment-runtime-limit">
@@ -125,7 +129,11 @@ export function KthenaInferenceSettings() {
             <div className="flex flex-wrap gap-2">
               <Input
                 id="deployment-runtime-limit"
-                aria-describedby="runtime-limit-help"
+                aria-describedby={
+                  runtimeValid ? 'runtime-limit-help' : 'runtime-limit-help runtime-limit-error'
+                }
+                aria-invalid={!runtimeValid}
+                max={maxRuntimeMinutes}
                 type="number"
                 min={0}
                 step={1}
@@ -133,21 +141,26 @@ export function KthenaInferenceSettings() {
                 className="w-40"
                 value={runtime}
                 onChange={(event) => setRuntimeDraft(event.target.value)}
-                disabled={update.isPending}
+                disabled={update.isPending || status.isError}
               />
               <Button
                 type="submit"
                 variant="outline"
-                disabled={update.isPending || !runtimeChanged}
+                disabled={update.isPending || status.isError || !runtimeChanged}
               >
                 {t('common.saveChanges')}
               </Button>
             </div>
+            {!runtimeValid && (
+              <p id="runtime-limit-error" className="text-destructive text-sm" role="alert">
+                {t('systemConfig.kthenaInference.runtimeInvalid', { max: maxRuntimeMinutes })}
+              </p>
+            )}
           </form>
         )}
       </CardContent>
       <AlertDialog
-        open={runtimeConfirmation !== undefined}
+        open={runtimeConfirmation !== undefined && !status.isError}
         onOpenChange={(open) => {
           if (!open && !update.isPending) setRuntimeConfirmation(undefined)
         }}
@@ -166,7 +179,7 @@ export function KthenaInferenceSettings() {
           pending={update.isPending}
           onConfirm={(event) => {
             event.preventDefault()
-            if (runtimeConfirmation !== undefined)
+            if (runtimeConfirmation !== undefined && !status.isError)
               update.mutate({ maxRuntimeMinutes: runtimeConfirmation })
           }}
         />

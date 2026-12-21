@@ -172,7 +172,7 @@ func (r *KthenaReconciler) recordRuntimeStart(
 	ctx context.Context, obj *unstructured.Unstructured, started time.Time, limit time.Duration,
 ) (time.Time, error) {
 	var deadline time.Time
-	err := r.mgr.patchDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
+	err := r.mgr.updateDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
 		deadline = time.Time{}
 		annotations := current.GetAnnotations()
 		if annotations[kthena.PausedReplicasAnnotation] != "" {

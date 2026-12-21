@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { LogsIcon } from 'lucide-react'
+import { AlertCircleIcon, LogsIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -88,9 +88,13 @@ export function DeploymentRuntime({
   return (
     <div className="space-y-4 pb-4">
       {service.diagnostics?.map((message) => (
-        <Alert key={message.reason} variant={message.level === 'error' ? 'destructive' : 'default'}>
-          <AlertTitle className="col-start-1">{message.reason}</AlertTitle>
-          <AlertDescription className="col-start-1 wrap-anywhere">
+        <Alert
+          key={JSON.stringify(message)}
+          variant={message.level === 'error' ? 'destructive' : 'default'}
+        >
+          <AlertCircleIcon />
+          <AlertTitle className="line-clamp-none wrap-anywhere">{message.reason}</AlertTitle>
+          <AlertDescription className="wrap-anywhere">
             {message.reason === 'RoutingResourcesMissing'
               ? t('kthena.singleNode.routingPending')
               : message.message}

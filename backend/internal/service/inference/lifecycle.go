@@ -103,7 +103,9 @@ func (mgr *Service) rollbackKthenaCreation(ctx context.Context, serving *unstruc
 func (mgr *Service) existingServingSubmission(
 	ctx context.Context, existing *unstructured.Unstructured, hash string, token util.JWTMessage,
 ) (*unstructured.Unstructured, error) {
-	if existing.GetAnnotations()[kthenaRequestHashAnnotation] != hash ||
+	// A stopped deployment retains its name and history, but cannot satisfy a new create request.
+	annotations := existing.GetAnnotations()
+	if annotations[kthena.PausedReplicasAnnotation] != "" || annotations[kthenaRequestHashAnnotation] != hash ||
 		!klabels.Set(servingOwnerLabels(token)).AsSelector().Matches(klabels.Set(existing.GetLabels())) {
 		return nil, apierrors.NewAlreadyExists(
 			kthena.ServingGVK.GroupVersion().WithResource("modelservings").GroupResource(),
@@ -127,7 +129,7 @@ const (
 // Stop changes the desired replica count and records the first stop request.
 func (mgr *Service) Stop(ctx context.Context, serving *unstructured.Unstructured, actor string, reason StopReason) error {
 	requestedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	return mgr.patchDeployment(ctx, serving, func(current *unstructured.Unstructured) (bool, error) {
+	return mgr.updateDeployment(ctx, serving, func(current *unstructured.Unstructured) (bool, error) {
 		annotations := current.GetAnnotations()
 		if annotations[kthena.PausedReplicasAnnotation] != "" {
 			return false, nil
@@ -147,7 +149,7 @@ func (mgr *Service) Stop(ctx context.Context, serving *unstructured.Unstructured
 	})
 }
 
-func (mgr *Service) patchDeployment(
+func (mgr *Service) updateDeployment(
 	ctx context.Context, serving *unstructured.Unstructured, change func(*unstructured.Unstructured) (bool, error),
 ) error {
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -161,12 +163,11 @@ func (mgr *Service) patchDeployment(
 		if !current.GetDeletionTimestamp().IsZero() {
 			return bizerr.Conflict.ResourceStatusError.New("deployment is being deleted")
 		}
-		base := current.DeepCopy()
 		changed, err := change(current)
 		if err != nil || !changed {
 			return err
 		}
-		return mgr.client.Patch(ctx, current, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+		return mgr.client.Update(ctx, current)
 	})
 	if err == nil {
 		return nil

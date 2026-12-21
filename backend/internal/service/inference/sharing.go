@@ -52,7 +52,7 @@ func (s *Service) ListShared(ctx context.Context, token util.JWTMessage) ([]Call
 
 // SetShared is called by the platform administrator route.
 func (s *Service) SetShared(ctx context.Context, obj *unstructured.Unstructured, shared bool) error {
-	return s.patchDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
+	return s.updateDeployment(ctx, obj, func(current *unstructured.Unstructured) (bool, error) {
 		labels := current.GetLabels()
 		if labels[kthena.AccountIDLabel] != publicAccountLabel {
 			return false, bizerr.BadRequest.ParameterError.New("only public account deployments can be shared")

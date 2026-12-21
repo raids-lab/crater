@@ -15,7 +15,6 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/internal/bizerr"
-	"github.com/raids-lab/crater/internal/kthena"
 	"github.com/raids-lab/crater/internal/util"
 )
 
@@ -56,27 +55,10 @@ func newGateway() *Gateway {
 		readTimeout:  requestReadTimeout,
 		writeTimeout: responseWriteTimeout,
 		finish: func(u *RequestUsage) {
-			klog.InfoS(
-				"Inference request finished",
-				"requestID",
-				u.RequestID,
-				"deploymentID",
-				u.DeploymentID,
-				"routeID",
-				u.RouteID,
-				"modelID",
-				u.ModelID,
-				"userID",
-				u.UserID,
-				"accountID",
-				u.AccountID,
-				"status",
-				u.Status,
-				"completed",
-				u.Completed,
-				"duration",
-				u.Duration,
-			)
+			klog.InfoS("Inference request finished",
+				"requestID", u.RequestID, "deploymentID", u.DeploymentID, "routeID", u.RouteID,
+				"modelID", u.ModelID, "userID", u.UserID, "accountID", u.AccountID,
+				"status", u.Status, "completed", u.Completed, "duration", u.Duration)
 		},
 	}
 }
@@ -102,13 +84,9 @@ func (s *Service) Chat(
 	if response.Phase != kthenaPhaseReady {
 		return bizerr.Conflict.ResourceStatusError.New("deployment is not accepting inference requests")
 	}
-	pods, err := kthena.DeploymentPods(checkCtx, s.kubeClient, obj)
+	pods, routing, err := s.readRuntime(checkCtx, obj)
 	if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "check deployment Pods failed")
-	}
-	routing, err := kthena.ReadRouting(checkCtx, s.reader(), obj)
-	if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "check inference route failed")
+		return err
 	}
 	response.observePods(pods, false)
 	response.Access = buildKthenaAccess(obj, routing)
