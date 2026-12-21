@@ -20878,7 +20878,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                    "description": "Omit to retain the current classification, or pass null to clear it.",
+                    "type": "string",
+                    "enum": [
+                        "gpu",
+                        "rdma",
+                        "vgpu"
+                    ],
+                    "x-nullable": true
                 }
             }
         },
