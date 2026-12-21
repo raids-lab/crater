@@ -69,7 +69,7 @@ import {
 } from '@/services/api/cluster'
 import { queryAdminAccounts, selectNodeOccupationAccounts } from '@/services/query/account'
 import { queryNodes } from '@/services/query/node'
-import { queryResources } from '@/services/query/resource'
+import { queryAcceleratorResources } from '@/services/query/resource'
 
 import { logger } from '@/utils/loglevel'
 
@@ -245,17 +245,7 @@ function NodesForAdmin() {
 
   const { getNicknameByName } = useAccountNameLookup()
 
-  const { data: resources } = useQuery(
-    queryResources(
-      true,
-      (resource) => {
-        return resource.type == 'gpu'
-      },
-      (resource) => {
-        return resource.name
-      }
-    )
-  )
+  const { data: resources } = useQuery(queryAcceleratorResources())
 
   // 生成稳定的列定义
   const nodeColumns = useMemo(() => {
