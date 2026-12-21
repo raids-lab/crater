@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 // Reference: https://github.com/kubesphere/console/blob/master/packages/shared/src/stores/pod.ts#L187
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { BoxIcon } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -72,7 +72,7 @@ export function ContainerSelect({
 }) {
   return (
     <Select
-      defaultValue={currentContainer.name}
+      value={currentContainer.name}
       onValueChange={(name) => {
         const container = containers.find((container) => container.name === name)
         if (container) {
@@ -228,6 +228,23 @@ export const TableCellForm = ({
   )
 }
 
+export function usePodContainerSelection(namespace?: string, podName?: string) {
+  const [selection, setSelection] = useState<{ pod: string; name: string }>()
+  const pod = [namespace, podName].join('/')
+  const { data: containers } = useQuery({
+    queryKey: ['log', 'containers', namespace, podName],
+    queryFn: () => apiGetPodContainers(namespace, podName),
+    select: (res) => res.data.containers.filter((c) => c.name !== ''),
+    enabled: !!namespace && !!podName,
+  })
+  const selectedContainer =
+    (selection?.pod === pod ? containers?.find((c) => c.name === selection.name) : undefined) ??
+    containers?.find((c) => !c.isInitContainer)
+  const setSelectedContainer = (container: ContainerInfo) =>
+    setSelection({ pod, name: container.name })
+  return { containers, selectedContainer, setSelectedContainer }
+}
+
 function Content({
   namespacedName,
   ActionComponent,
@@ -239,28 +256,10 @@ function Content({
   }>
 }) {
   const { namespace, name: podName } = namespacedName ?? {}
-  const queryClient = useQueryClient()
-
-  const [selectedContainer, setSelectedContainer] = useState<ContainerInfo | undefined>()
-
-  const { data: containers } = useQuery({
-    queryKey: ['log', 'containers', namespace, podName],
-    queryFn: () => apiGetPodContainers(namespace, podName),
-    select: (res) => res.data.containers.filter((c) => c.name !== ''),
-    enabled: !!namespace && !!podName,
-  })
-
-  useEffect(() => {
-    for (const container of containers || []) {
-      if (!container.isInitContainer) {
-        setSelectedContainer((prev) => {
-          return prev || container
-        })
-        void queryClient.invalidateQueries({ queryKey: ['logtext'] })
-        break
-      }
-    }
-  }, [containers, queryClient])
+  const { containers, selectedContainer, setSelectedContainer } = usePodContainerSelection(
+    namespace,
+    podName
+  )
 
   return (
     <>

@@ -15,6 +15,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { t } from 'i18next'
+import { HTTPError } from 'ky'
 import {
   CalendarArrowDown,
   CalendarOff,
@@ -24,10 +25,9 @@ import {
   RefreshCcw,
 } from 'lucide-react'
 import { Pause, Play, PlayCircle, Square } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { useResizeObserver } from 'usehooks-ts'
-import { useCopyToClipboard } from 'usehooks-ts'
+import { useCopyToClipboard, useResizeObserver } from 'usehooks-ts'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -37,44 +37,82 @@ import { ContainerInfo, apiGetPodContainerLog } from '@/services/api/tool'
 import { apiClient } from '@/services/client'
 
 import { logger } from '@/utils/loglevel'
+import { showErrorToast } from '@/utils/toast'
 
 import TooltipButton from '../button/tooltip-button'
 import LoadingCircleIcon from '../icon/loading-circle-icon'
 import { ButtonGroup } from '../ui-custom/button-group'
+import {
+  DEFAULT_TAIL_LINES,
+  buildLogStreamUrl,
+  decodeBase64ToUtf8,
+  readLogStream,
+} from './log-stream'
 import {
   PodContainerDialog,
   PodContainerDialogProps,
   PodNamespacedName,
 } from './pod-container-dialog'
 
-const DEFAULT_TAIL_LINES = 500
-
-// 辅助函数：正确解码包含UTF-8字符的base64字符串
-const decodeBase64ToUtf8 = (base64: string): string => {
+const decodeBase64Safe = (base64: string): string => {
   try {
-    // 将base64转换为二进制字符串
-    const binaryString = atob(base64)
-    // 创建一个Uint8Array来存储二进制数据
-    const bytes = new Uint8Array(binaryString.length)
-    // 将二进制字符串的每个字符转换为其对应的字节值
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i)
-    }
-    // 使用TextDecoder将字节数组解码为UTF-8字符串
-    return new TextDecoder('utf-8').decode(bytes)
+    return decodeBase64ToUtf8(base64)
   } catch (error) {
     logger.error('Base64解码失败:', error)
     return t('deployments.decodeError')
   }
 }
 
-export function LogCard({
-  namespacedName,
-  selectedContainer,
-}: {
+const selectLogText = (res: { data: string }) => decodeBase64Safe(res.data)
+
+// Keep the complete text selectable, but let the browser skip layout for
+// offscreen batches. Replacing a single 2 MiB text node forces a full reflow.
+const LogText = memo(function LogText({ text }: { text: string }) {
+  const blocks = []
+  let start = 0
+  let lines = 0
+  for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', end + 1)) {
+    lines++
+    if (lines < 64 && end - start < 16384) continue
+    blocks.push(
+      <span
+        key={blocks.length}
+        style={{
+          display: 'block',
+          contentVisibility: 'auto',
+          containIntrinsicBlockSize: `${lines}lh`,
+        }}
+      >
+        {text.slice(start, end + 1)}
+      </span>
+    )
+    start = end + 1
+    lines = 0
+  }
+  return (
+    <>
+      {blocks}
+      {text.slice(start)}
+    </>
+  )
+})
+
+interface LogCardProps {
   namespacedName: PodNamespacedName
   selectedContainer: ContainerInfo
-}) {
+}
+
+export function LogCard(props: LogCardProps) {
+  const {
+    namespacedName: { namespace, name },
+    selectedContainer,
+  } = props
+  return <ContainerLog key={[namespace, name, selectedContainer.name].join('/')} {...props} />
+}
+
+function ContainerLog({ namespacedName, selectedContainer }: LogCardProps) {
+  const { namespace, name: pod } = namespacedName
+  const container = selectedContainer.name
   const queryClient = useQueryClient()
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
   const [timestamps, setTimestamps] = useState(false)
@@ -85,72 +123,134 @@ export function LogCard({
   const { width = 0, height = 0 } = useResizeObserver({
     ref: refRoot as React.RefObject<HTMLElement>,
   })
-  const logAreaRef = useRef<HTMLDivElement>(null)
+  const scrollViewportRef = useRef<HTMLDivElement>(null)
 
-  const [streaming, setStreaming] = useState(false) // 新增：控制是否处于流式模式
-  const [streamingPaused, setStreamingPaused] = useState(false) // 新增：控制流是否暂停
-  const [streamedLogs, setStreamedLogs] = useState<string[]>([]) // 新增：存储流式日志
-  const streamAbortController = useRef<AbortController | null>(null) // 新增：用于取消 fetch 请求
+  const [streaming, setStreaming] = useState(false)
+  const [streamedText, setStreamedText] = useState<string | null>(null)
+  const [pausedText, setPausedText] = useState<string | null>(null)
 
-  const { data: logText, refetch } = useQuery({
-    queryKey: [
-      'logtext',
-      namespacedName.namespace,
-      namespacedName.name,
-      selectedContainer.name,
-      'log',
-      tailLines,
-      timestamps,
-    ],
+  const { data: logText, isLoading } = useQuery({
+    queryKey: ['logtext', namespace, pod, container, 'log', tailLines, timestamps],
     queryFn: () =>
-      apiGetPodContainerLog(namespacedName.namespace, namespacedName.name, selectedContainer.name, {
-        tailLines: tailLines,
-        timestamps: timestamps,
+      apiGetPodContainerLog(namespace, pod, container, {
+        tailLines,
+        timestamps,
         follow: false,
         previous: false,
       }),
-    select: (res) => {
-      // 使用改进的方法解码base64字符串为UTF-8文本
-      return decodeBase64ToUtf8(res.data)
-    },
+    select: selectLogText,
     enabled:
+      !streaming &&
+      streamedText === null &&
       !selectedContainer.state.waiting &&
-      !!namespacedName.namespace &&
-      !!namespacedName.name &&
-      !!selectedContainer?.name &&
+      !!namespace &&
+      !!pod &&
+      !!container &&
       !!tailLines,
   })
 
   const { mutate: downloadAllLog } = useMutation({
     mutationFn: () =>
-      apiGetPodContainerLog(namespacedName.namespace, namespacedName.name, selectedContainer.name, {
-        timestamps: timestamps,
+      apiGetPodContainerLog(namespace, pod, container, {
+        timestamps,
         follow: false,
         previous: false,
       }),
     onSuccess: (res) => {
-      // 使用改进的方法解码base64字符串为UTF-8文本
-      const logText = decodeBase64ToUtf8(res.data)
-      const blob = new Blob([logText], {
+      const fullLogText = decodeBase64Safe(res.data)
+      const blob = new Blob([fullLogText], {
         type: 'text/plain;charset=utf-8',
       })
-      const filename = selectedContainer?.name ?? 'log'
+      const filename = container || 'log'
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
       a.download = filename
       a.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     },
   })
 
+  const content = pausedText ?? streamedText ?? logText
+  const showingStream = streamedText !== null
+  const paused = pausedText !== null
+
+  // Scroll after React commits the text. A pending frame is cancelled on pause or unmount.
+  useEffect(() => {
+    if (paused || content === undefined || (!showingStream && tailLines !== DEFAULT_TAIL_LINES))
+      return
+    const frame = requestAnimationFrame(() => {
+      const viewport = scrollViewportRef.current
+      if (viewport) viewport.scrollTop = viewport.scrollHeight
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [content, paused, showingStream, tailLines])
+
+  useEffect(() => {
+    if (!streaming) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const follow = async () => {
+      const url = buildLogStreamUrl(namespace, pod, container, { timestamps, tailLines })
+      const response = await apiClient.get(url, {
+        headers: { Accept: 'application/octet-stream' },
+        signal,
+        timeout: false,
+      })
+      if (signal.aborted) {
+        void response.body?.cancel().catch(() => {})
+        return
+      }
+      if (!response.body) throw new Error(t('deployments.streamError'))
+      toast.info(t('deployments.streamReady'))
+      let warned = false
+      await readLogStream(response.body.getReader(), signal, setStreamedText, (error) => {
+        if (warned) return
+        warned = true
+        logger.error('Log frame decoding failed', error)
+        toast.warning(t('deployments.decodeError'))
+      })
+    }
+    void follow()
+      .catch(async (error: unknown) => {
+        if (signal.aborted) return
+        if (error instanceof HTTPError) {
+          const data = await error.response.json().catch(() => undefined)
+          if (!signal.aborted) showErrorToast(Object.assign(error, { data }))
+        } else if (!(error instanceof Error && error.name === 'AbortError')) {
+          toast.error(t('deployments.streamError'))
+        }
+        if (!signal.aborted) setStreamedText(null)
+      })
+      .finally(() => {
+        if (!signal.aborted) {
+          setStreaming(false)
+          setPausedText(null)
+          setStreamedText((text) => text || null)
+        }
+      })
+    return () => controller.abort()
+  }, [streaming, namespace, pod, container, timestamps, tailLines])
+
+  const changeStreaming = (active: boolean) => {
+    setStreaming(active)
+    setPausedText(null)
+    setStreamedText(active ? '' : null)
+    setCopied(false)
+  }
+
   const copyCode = () => {
-    if (!logText) {
+    if (!content) {
       toast.warning(t('deployments.noLog'))
       return
     }
-    copy(logText)
-      .then(() => {
-        setCopied(true)
+    copy(content)
+      .then((success) => {
+        setCopied(success)
+        if (!success) {
+          toast.error(t('deployments.copyFailed'))
+          return
+        }
         toast.success(t('deployments.copied'))
       })
       .catch(() => {
@@ -159,7 +259,7 @@ export function LogCard({
   }
 
   const handleDownload = () => {
-    if (!logText) {
+    if (!content) {
       toast.warning(t('deployments.noLog'))
       return
     }
@@ -167,171 +267,44 @@ export function LogCard({
   }
 
   const handleRefresh = () => {
+    changeStreaming(false)
     setTailLines(DEFAULT_TAIL_LINES)
-    setCopied(false)
     setTimestamps(false)
-    void queryClient.invalidateQueries({ queryKey: ['logtext'] })
+    void queryClient.invalidateQueries({
+      queryKey: ['logtext', namespace, pod, container, 'log', DEFAULT_TAIL_LINES, false],
+    })
   }
 
-  // scroll to bottom when init
-  const [showLog, setShowLog] = useState(false)
-  useEffect(() => {
-    if (tailLines === DEFAULT_TAIL_LINES) {
-      logAreaRef.current?.scrollIntoView(false)
-    }
-    setShowLog(true)
-    return () => {
-      setShowLog(false)
-    }
-  }, [logText, tailLines])
-
-  const showMore = useMemo(() => {
-    if (logText) {
-      const lines = logText.split('\n').length
-      return lines > tailLines
-    }
-    return false
-  }, [logText, tailLines])
+  const visibleLines = useMemo(() => {
+    if (streaming || !content) return 0
+    return content.split('\n').length - Number(content.endsWith('\n'))
+  }, [content, streaming])
 
   const handleShowMore = () => {
-    setTailLines((prev) => prev + DEFAULT_TAIL_LINES)
+    setStreamedText(null)
+    setTailLines(visibleLines + DEFAULT_TAIL_LINES)
   }
 
-  // 添加启动和停止流式日志的函数
-  const startStreaming = async () => {
-    if (streamAbortController.current) {
-      stopStreaming()
-    }
-
-    try {
-      const abortController = new AbortController()
-      streamAbortController.current = abortController
-
-      // 构建流式日志的 URL
-      const baseUrl = `v1/namespaces/${namespacedName.namespace}/pods/${namespacedName.name}/containers/${selectedContainer.name}/log/stream`
-      const params = new URLSearchParams({
-        timestamps: timestamps.toString(),
-      })
-      const url = `${baseUrl}?${params}`
-
-      // Keep streaming responses while sharing normal access-token renewal.
-      const response = await apiClient.get(url, {
-        headers: {
-          Accept: 'application/octet-stream',
-        },
-        signal: abortController.signal,
-        timeout: false,
-      })
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
-      }
-
-      const reader = response.body?.getReader()
-      if (!reader) {
-        throw new Error(t('deployments.streamError'))
-      }
-
-      setStreaming(true)
-      toast.info(t('deployments.streamReady'))
-
-      // 读取流数据
-      const decoder = new TextDecoder()
-      let buffer = '' // 用于处理不完整的行
-
-      while (true) {
-        const { done, value } = await reader.read()
-
-        if (done || abortController.signal.aborted) {
-          break
-        }
-
-        // 解码数据并添加到缓冲区
-        buffer += decoder.decode(value, { stream: true })
-
-        // 按行分割数据
-        const lines = buffer.split('\n')
-        // 保留最后一个可能不完整的行
-        buffer = lines.pop() || ''
-
-        // 处理完整的行
-        for (const line of lines) {
-          if (line.trim()) {
-            try {
-              // 后端发送的是 base64 编码的数据，直接解码
-              const logLine = decodeBase64ToUtf8(line.trim())
-              setStreamedLogs((prev) => [...prev, logLine])
-
-              // 自动滚动到底部（如果没有暂停）
-              if (!streamingPaused) {
-                setTimeout(() => {
-                  logAreaRef.current?.scrollIntoView(false)
-                }, 0)
-              }
-            } catch (error) {
-              logger.error('处理流式日志失败:', error, 'Line:', line)
-            }
-          }
-        }
-      }
-
-      // 处理最后可能剩余的数据
-      if (buffer.trim()) {
-        try {
-          const logLine = decodeBase64ToUtf8(buffer.trim())
-          setStreamedLogs((prev) => [...prev, logLine])
-        } catch (error) {
-          logger.error('处理最后一行日志失败:', error)
-        }
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name !== 'AbortError') {
-        logger.error('流式日志连接失败:', error)
-        toast.error(t('deployments.streamError'))
-        refetch()
-      }
-    } finally {
-      setStreaming(false)
-      streamAbortController.current = null
-    }
+  const handleToggleTimestamps = () => {
+    changeStreaming(streaming)
+    setTimestamps((previous) => !previous)
   }
 
-  const stopStreaming = () => {
-    if (streamAbortController.current) {
-      streamAbortController.current.abort()
-      streamAbortController.current = null
-      toast.info(t('deployments.streamEnd'))
-    }
-    setStreaming(false)
-    setStreamedLogs([]) // 清空之前的日志
-    setStreamingPaused(false)
+  const handleToggleStreaming = () => {
+    if (streaming) toast.info(t('deployments.streamEnd'))
+    changeStreaming(!streaming)
   }
-
-  // 组件卸载时清理资源
-  useEffect(() => {
-    return () => {
-      stopStreaming()
-    }
-  }, [])
-
-  // 确保流模式和普通模式切换时清理/重置
-  useEffect(() => {
-    if (streaming) {
-      // 切换到流模式时清空缓存的流日志
-      setStreamedLogs([])
-    }
-  }, [streaming])
 
   return (
     <Card
       className="dark:bg-muted/30 bg-sidebar relative h-full overflow-hidden rounded-md p-1 md:col-span-2 xl:col-span-3 dark:border"
       ref={refRoot}
     >
-      {showLog ? (
+      {!isLoading || streaming ? (
         <>
-          <ScrollArea style={{ width, height }}>
-            <div ref={logAreaRef}>
-              {showMore && (
+          <ScrollArea style={{ width, height }} viewportRef={scrollViewportRef}>
+            <div>
+              {visibleLines >= tailLines && (
                 <div className="flex justify-center pt-5 select-none">
                   <Button size="sm" onClick={handleShowMore}>
                     {t('deployments.more')}
@@ -339,7 +312,7 @@ export function LogCard({
                 </div>
               )}
               <pre className="px-3 py-3 text-sm break-words whitespace-pre-wrap dark:text-blue-300">
-                {streaming ? streamedLogs.join('') : logText}
+                {showingStream && content ? <LogText text={content} /> : content}
               </pre>
             </div>
             <ScrollBar orientation="horizontal" />
@@ -356,7 +329,7 @@ export function LogCard({
               <RefreshCcw className="size-4" />
             </TooltipButton>
             <TooltipButton
-              onClick={() => setTimestamps((prev) => !prev)}
+              onClick={handleToggleTimestamps}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
@@ -387,29 +360,23 @@ export function LogCard({
               <DownloadIcon className="size-4" />
             </TooltipButton>
             <TooltipButton
-              onClick={() => setStreamingPaused(!streamingPaused)}
+              onClick={() => setPausedText(paused ? null : streamedText)}
               className="hover:text-primary border-0 border-r focus-visible:ring-0"
               variant="ghost"
               size="icon"
-              tooltipContent={
-                streamingPaused ? t('deployments.scroll') : t('deployments.stopScroll')
-              }
+              tooltipContent={paused ? t('deployments.scroll') : t('deployments.stopScroll')}
               hidden={!streaming}
             >
-              {streamingPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
+              {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
             </TooltipButton>
             <TooltipButton
-              onClick={() => (streaming ? stopStreaming() : startStreaming())}
+              onClick={handleToggleStreaming}
               className="hover:text-primary border-0 focus-visible:ring-0"
               variant="ghost"
               size="icon"
               tooltipContent={streaming ? t('deployments.stopLog') : t('deployments.startLog')}
             >
-              {streaming ? (
-                <Square className="size-4" /> // 停止图标
-              ) : (
-                <PlayCircle className="size-4" /> // 播放图标
-              )}
+              {streaming ? <Square className="size-4" /> : <PlayCircle className="size-4" />}
             </TooltipButton>
           </ButtonGroup>
         </>

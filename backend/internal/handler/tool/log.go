@@ -2,18 +2,26 @@ package tool
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
-
-	"github.com/raids-lab/crater/internal/service/podauth"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
 
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service/podauth"
 )
 
-// 实现流式日志函数
+const (
+	maxStreamLinesPerFlush = 64
+	// Bound unterminated lines and stay below the CLI's 16 MiB Base64 scanner limit.
+	maxLogFrameBytes = 6 * 1024 * 1024
+)
+
+// StreamPodContainerLog follows a container after resolving and authorizing its Pod.
 func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 	var req PodContainerLogURIReq
 	if err := c.ShouldBindUri(&req); err != nil {
@@ -31,54 +39,79 @@ func (mgr *APIServerMgr) StreamPodContainerLog(c *gin.Context) {
 	if pod == nil {
 		return
 	}
-	actualPodName := pod.Name
-
-	// 设置流式响应头
-	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Transfer-Encoding", "chunked")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-
-	// 创建日志请求，强制设置Follow为true
-	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(actualPodName, &v1.PodLogOptions{
+	logReq := mgr.kubeClient.CoreV1().Pods(req.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{
 		Container:  req.ContainerName,
-		Follow:     true, // 强制为true
+		Follow:     true,
 		Timestamps: param.Timestamps,
 		TailLines:  param.TailLines,
 	})
 
-	// 使用流式方式获取日志
-	stream, err := logReq.Stream(c)
+	// The HTTP transport cancels both the handshake and pending reads on disconnect.
+	ctx := c.Request.Context()
+	stream, err := logReq.Stream(ctx)
 	if err != nil {
-		podOperationError(c, err, "Could not read container logs")
+		if ctx.Err() == nil {
+			podOperationError(c, err, "Could not read container logs")
+		}
 		return
 	}
 	defer stream.Close()
 
-	// 设置连接关闭检测
-	ctx := c.Request.Context()
-	go func() {
-		<-ctx.Done()
-		stream.Close()
-	}()
+	c.Header("Content-Type", "application/octet-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+	writeLogFrames(c.Writer, stream)
+}
 
-	// 读取并发送日志
+func writeLogFrames(w gin.ResponseWriter, stream io.Reader) {
 	reader := bufio.NewReader(stream)
+	var partial []byte
+	pendingLines := 0
 	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			if err != io.EOF {
-				// 发送错误信息（可选）
-				_, _ = c.Writer.WriteString("ERROR: Log stream interrupted\n")
+		line, err := reader.ReadSlice('\n')
+		full := errors.Is(err, bufio.ErrBufferFull)
+		if len(partial) > 0 || full {
+			partial = append(partial, line...)
+			if full && len(partial)+reader.Size() <= maxLogFrameBytes {
+				continue
 			}
-			break
+			line, partial = partial, nil
+			if full {
+				line, partial = splitLogFrame(line)
+				err = nil
+			}
 		}
-
-		// 将日志行编码为base64并添加换行符，方便前端解析
-		encoded := base64.StdEncoding.EncodeToString(line)
-		_, _ = c.Writer.WriteString(encoded + "\n")
-		c.Writer.Flush()
+		if err != nil && !errors.Is(err, io.EOF) {
+			return
+		}
+		if len(line) > 0 {
+			encoded := base64.StdEncoding.EncodeToString(line)
+			if _, writeErr := w.WriteString(encoded + "\n"); writeErr != nil {
+				return
+			}
+			pendingLines++
+			// Do not wait for a partial next line before delivering a complete one.
+			buffered, _ := reader.Peek(reader.Buffered())
+			if pendingLines >= maxStreamLinesPerFlush || bytes.IndexByte(buffered, '\n') < 0 {
+				w.Flush()
+				pendingLines = 0
+			}
+		}
+		if err != nil {
+			return
+		}
 	}
+}
+
+// Carry a potentially incomplete UTF-8 rune into the next frame without
+// retaining the entire previous buffer.
+func splitLogFrame(line []byte) (frame, remainder []byte) {
+	end := len(line) - 1
+	for end > len(line)-utf8.UTFMax && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[:end], bytes.Clone(line[end:])
 }
 
 // GetPodContainerLog godoc

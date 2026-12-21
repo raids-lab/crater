@@ -184,6 +184,64 @@ for (const method of ['PUT', 'GET']) {
   })
 }
 
+test('cancelling a successful log reader cancels the underlying stream without a queued copy', async () => {
+  let cancelled = false
+  const h = transportHarness(async (request) => {
+    assert.equal(request.headers.get('Authorization'), 'Bearer old-access')
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(64 * 1024))
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+    )
+  })
+  const response = await h.client.apiClient.get('v1/log/stream', {
+    headers: { Accept: 'application/octet-stream' },
+    timeout: false,
+  })
+  const reader = response.body.getReader()
+  for (let i = 0; i < 64; i++) await reader.read()
+  const pending = reader.cancel()
+  await new Promise(setImmediate)
+  assert.equal(cancelled, true)
+  await pending
+})
+
+test('closing a log while credentials renew does not replay the old request', async () => {
+  let resolveRefresh, notifyStarted
+  const started = new Promise((resolve) => {
+    notifyStarted = resolve
+  })
+  const refresh = new Promise((resolve) => {
+    resolveRefresh = resolve
+  })
+  let requests = 0
+  const h = transportHarness(async (request) => {
+    if (request.url.endsWith('/auth/refresh')) {
+      notifyStarted()
+      await refresh
+      return json(200, { data: { accessToken: 'new-access', refreshToken: 'new-refresh' } })
+    }
+    requests++
+    return json(401, { code: codes.ERROR_TOKEN_EXPIRED })
+  })
+  const controller = new AbortController()
+  const response = h.client.apiClient.get('v1/log/stream', {
+    headers: { Accept: 'application/octet-stream' },
+    signal: controller.signal,
+    timeout: false,
+  })
+  await started
+  controller.abort()
+  resolveRefresh()
+  await assert.rejects(response, { name: 'AbortError' })
+  assert.equal(requests, 1)
+})
+
 test('streamed log responses retain streaming and use the normal renewal path', async () => {
   let calls = 0
   const h = transportHarness(async (request) => {
