@@ -10,8 +10,8 @@ export interface AcceleratorVendorStyle {
 
 const vendorStyles: Record<string, AcceleratorVendorStyle> = {
   'nvidia.com': {
-    badgeClassName: 'bg-[#75a031] ring-[#75a031] text-[#75a031]',
-    fillColor: '#75a031',
+    badgeClassName: 'bg-[#4d7c0f] ring-[#4d7c0f] text-[#4d7c0f]',
+    fillColor: '#4d7c0f',
   },
   'huawei.com': {
     badgeClassName: 'bg-[#be2a34] ring-[#be2a34] text-[#be2a34]',
@@ -22,8 +22,16 @@ const vendorStyles: Record<string, AcceleratorVendorStyle> = {
     fillColor: '#0052D9',
   },
   'iluvatar.com': {
-    badgeClassName: 'bg-[#1e40af] ring-[#1e40af] text-[#1e40af]',
-    fillColor: '#1e40af',
+    badgeClassName: 'bg-[#0f766e] ring-[#0f766e] text-[#0f766e]',
+    fillColor: '#0f766e',
+  },
+  'metax-tech.com': {
+    badgeClassName: 'bg-[#6d28d9] ring-[#6d28d9] text-[#6d28d9]',
+    fillColor: '#6d28d9',
+  },
+  'mthreads.com': {
+    badgeClassName: 'bg-[#9a4a08] ring-[#9a4a08] text-[#9a4a08]',
+    fillColor: '#9a4a08',
   },
   'amd.com': {
     badgeClassName: 'bg-red-500 ring-red-500 text-white',

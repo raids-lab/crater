@@ -76,7 +76,7 @@ import {
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
-import { queryResources } from '@/services/query/resource'
+import { queryAcceleratorResources } from '@/services/query/resource'
 
 import { useAccountListScope } from '@/hooks/use-account-list-scope'
 import useJobTableState from '@/hooks/use-job-table-state'
@@ -342,7 +342,7 @@ function Overview() {
   })()
 
   const resourcesQuery = useQuery({
-    ...queryResources(true, (resource) => resource.type === 'gpu'),
+    ...queryAcceleratorResources(),
     enabled: tab === 'overview' || tab === 'nodes',
   })
   const billingSummaryQuery = useQuery({
@@ -553,12 +553,7 @@ function Overview() {
           }}
           storageKey="overview_nodelist"
           query={nodeQuery}
-          columns={getNodeColumns(
-            getNicknameByName,
-            resourcesQuery.data?.map((r) => r.name),
-            false,
-            getDateLocale()
-          )}
+          columns={getNodeColumns(getNicknameByName, resourcesQuery.data, false, getDateLocale())}
           toolbarConfig={nodesToolbarConfig}
         />
       </TabsContent>
