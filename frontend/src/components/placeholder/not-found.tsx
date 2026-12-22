@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Link, useRouter } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 
 import { Button } from '@/components/ui/button'
 
@@ -33,7 +33,9 @@ export default function NotFound() {
             返回上一页
           </Button>
           <Button variant="outline" asChild>
-            <Link to="/">返回首页</Link>
+            <a href="/" target="_top">
+              返回首页
+            </a>
           </Button>
         </div>
       </div>
