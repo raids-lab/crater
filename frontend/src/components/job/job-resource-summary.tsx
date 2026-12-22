@@ -24,6 +24,7 @@ import {
   type JobResourceSummaryUsage,
   apiContextJobResourceSummary,
 } from '@/services/api/context'
+import { queryAcceleratorResources } from '@/services/query/resource'
 
 import { getAcceleratorVendorStyle, parseAcceleratorString } from '@/utils/accelerator'
 import { convertKResourceToResource } from '@/utils/resource'
@@ -341,6 +342,11 @@ export default function JobResourceSummary() {
     refetchInterval: REFETCH_INTERVAL,
   })
 
+  const { data: acceleratorResources } = useQuery({
+    ...queryAcceleratorResources(),
+    enabled: queueName !== '',
+  })
+
   const resourceCards = useMemo<ResourceUsageCardItem[]>(() => {
     if (!data) {
       return []
@@ -418,7 +424,8 @@ export default function JobResourceSummary() {
       showTrack: memoryLimit !== undefined,
     })
 
-    const accelerators = data?.accelerators ?? []
+    const labels = new Map(acceleratorResources?.map(({ name, label }) => [name, label]))
+    const accelerators = data.accelerators.filter(({ resource }) => labels.has(resource))
     const runningJobs = data.runningJobs
     const pendingJobs = data.pendingJobs
     const occupiedJobMeter = getProportionalSegmentPercents(
@@ -486,6 +493,7 @@ export default function JobResourceSummary() {
           <div className="w-full max-w-[10.5rem]">
             <AcceleratorBadge
               acceleratorString={accelerator.resource}
+              modelLabel={labels.get(accelerator.resource)}
               className="w-full max-w-[10.5rem]"
             />
           </div>
@@ -509,7 +517,7 @@ export default function JobResourceSummary() {
     }
 
     return cards
-  }, [data, t])
+  }, [acceleratorResources, data, t])
 
   if (!data) {
     return null

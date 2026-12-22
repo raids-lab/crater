@@ -26,7 +26,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 
-import { atomBreadcrumb } from '@/utils/store'
+import { atomBreadcrumb, atomRouteCrumb } from '@/utils/store'
 
 export interface NavBreadcrumbItem {
   href: string
@@ -44,6 +44,7 @@ export const NavBreadcrumb = ({
   items?: NavBreadcrumbItem[]
 }) => {
   const customItems = useAtomValue(atomBreadcrumb)
+  const routeCrumb = useAtomValue(atomRouteCrumb)
   const matches = useMatches()
   const router = useRouter()
 
@@ -59,11 +60,11 @@ export const NavBreadcrumb = ({
     return matchesWithCrumbs.map(({ pathname, loaderData }) => {
       return {
         href: pathname,
-        label: loaderData?.crumb,
+        label: routeCrumb?.pathname === pathname ? routeCrumb.label : loaderData?.crumb,
         back: matchedWithBacks.some((match) => match.pathname === pathname),
       }
     })
-  }, [matches, customItems, providedItems])
+  }, [matches, customItems, providedItems, routeCrumb])
 
   return (
     <Breadcrumb className={className}>
