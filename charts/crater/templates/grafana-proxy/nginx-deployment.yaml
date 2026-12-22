@@ -1,6 +1,12 @@
 {{- if .Values.grafanaProxy.enable -}}
+{{- $secret := .Values.grafanaProxy.existingSecretName | default "" | trim }}
+{{- if .Release.IsInstall }}
 {{- if and .Values.grafanaProxy.token (ne .Values.grafanaProxy.token "<MASKED>") }}
 {{- fail "Remove grafanaProxy.token from values and configure grafanaProxy.existingSecretName instead" }}
+{{- end }}
+{{- $secret = required "grafanaProxy.existingSecretName is required on install" $secret }}
+{{- else if not $secret }}
+{{- $secret = printf "%s-grafana-auth" .Release.Name }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -33,7 +39,7 @@ spec:
         - name: GRAFANA_TOKEN
           valueFrom:
             secretKeyRef:
-              name: {{ required "grafanaProxy.existingSecretName is required when grafanaProxy.enable=true" (.Values.grafanaProxy.existingSecretName | default "" | trim) | quote }}
+              name: {{ $secret | quote }}
               key: token
         - name: NGINX_ENVSUBST_FILTER
           value: "^GRAFANA_TOKEN$"

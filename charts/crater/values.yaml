@@ -276,7 +276,7 @@ grafanaProxy:
   enable: false
   # -- Grafana service address in cluster
   address: http://prometheus-grafana.monitoring
-  # -- Existing Secret in the release namespace with the full Authorization header value in key token (required when enabled)
+  # -- Existing Secret in the release namespace with the full Authorization header value in key token (required for new installations with the proxy enabled)
   existingSecretName: ""
   # -- Domain name for exposing Grafana via Ingress
   # Also used in frontend config even if grafanaProxy.enable is false

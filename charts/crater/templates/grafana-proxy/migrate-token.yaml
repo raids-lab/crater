@@ -1,0 +1,117 @@
+{{- if and .Values.grafanaProxy.enable .Release.IsUpgrade (not (.Values.grafanaProxy.existingSecretName | default "" | trim)) }}
+{{- $name := printf "%s-grafana-auth" .Release.Name }}
+{{- $ns := .Release.Namespace }}
+{{- $cm := lookup "v1" "ConfigMap" $ns "grafana-proxy-conf" }}
+{{- $uid := dig "metadata" "uid" "" $cm }}
+{{- $owner := dig "metadata" "annotations" (dict) $cm }}
+{{- if or (not $uid) (ne (get $owner "meta.helm.sh/release-name") .Release.Name) (ne (get $owner "meta.helm.sh/release-namespace") $ns) }}
+{{- fail "Missing or unrelated Grafana configuration. For first use set grafanaProxy.existingSecretName" }}
+{{- end }}
+{{- $address := .Values.grafanaProxy.address }}
+{{- $legacy := dig "data" "nginx.conf" "" $cm }}
+{{- $config := default (dig "data" "default.conf.template" "" $cm) $legacy }}
+{{- $passes := regexFindAll `(?m)^[ \t]*proxy_pass[ \t]+.*$` $config -1 }}
+{{- if or (ne (len $passes) 1) (ne (trim (first $passes)) (printf "proxy_pass %s;" $address)) }}
+{{- fail "Grafana upstream changed or ambiguous. Set grafanaProxy.existingSecretName for this destination" }}
+{{- end }}
+{{- $secret := lookup "v1" "Secret" $ns $name }}
+{{- $marker := "crater.raids.io/grafana-migration" }}
+{{- $source := "crater.raids.io/grafana-config-uid" }}
+{{- $target := "crater.raids.io/grafana-address-sha256" }}
+{{- $annotations := dig "metadata" "annotations" (dict) $secret }}
+{{- if and $secret (or (ne (get $annotations $marker) .Release.Name) (ne (get $annotations $source) $uid) (ne (get $annotations $target) (sha256sum $address)) (ne $secret.type "Opaque")) }}
+{{- fail "Grafana migration Secret belongs to a different configuration. Set grafanaProxy.existingSecretName" }}
+{{- end }}
+{{- if not (dig "data" "token" "" $secret) }}
+{{- if not $legacy }}
+{{- fail "No legacy Grafana credential to migrate. Set grafanaProxy.existingSecretName" }}
+{{- end }}
+{{- $job := printf "grafana-migrate-%s" (randAlphaNum 12 | lower) }}
+{{- if not $secret }}
+# Reserve only the destination. The Job cannot create or list Secrets.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  annotations:
+    {{ $marker }}: {{ .Release.Name | quote }}
+    {{ $source }}: {{ $uid | quote }}
+    {{ $target }}: {{ sha256sum $address | quote }}
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: hook-failed
+    helm.sh/resource-policy: keep
+type: Opaque
+---
+{{- end }}
+{{- range $i, $kind := list "ServiceAccount" "Role" "RoleBinding" "Job" }}
+apiVersion: {{ if eq $kind "Job" }}batch/v1{{ else if eq $kind "ServiceAccount" }}v1{{ else }}rbac.authorization.k8s.io/v1{{ end }}
+kind: {{ $kind }}
+metadata:
+  name: {{ $job }}
+  namespace: {{ $ns }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: {{ add -4 $i | quote }}
+    helm.sh/hook-delete-policy: hook-succeeded,hook-failed
+{{- if eq $kind "Role" }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get", "patch"]
+{{- else if eq $kind "RoleBinding" }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $job }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $job }}
+    namespace: {{ $ns }}
+{{- else if eq $kind "Job" }}
+spec:
+  activeDeadlineSeconds: 120
+  backoffLimit: 1
+  template:
+    spec:
+      serviceAccountName: {{ $job }}
+      restartPolicy: Never
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      nodeSelector: {{ $.Values.nodeSelector | toYaml | nindent 8 }}
+      tolerations: {{ $.Values.tolerations | toYaml | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ $.Values.images.cronjob.repository }}:{{ $.Values.images.cronjob.tag }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |{{ $.Files.Get "files/migrate-grafana.sh" | nindent 14 }}
+          env:
+            - name: RELEASE
+              value: {{ $.Release.Name | quote }}
+            - name: CONFIG_UID
+              value: {{ $uid | quote }}
+            - name: UPSTREAM
+              value: {{ $address | quote }}
+            - name: ADDRESS_SHA256
+              value: {{ sha256sum $address | quote }}
+          volumeMounts:
+            - name: legacy
+              mountPath: /legacy
+              readOnly: true
+      volumes:
+        - name: legacy
+          configMap:
+            name: grafana-proxy-conf
+            items:
+              - key: nginx.conf
+                path: nginx.conf
+{{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

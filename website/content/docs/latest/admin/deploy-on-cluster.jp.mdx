@@ -477,6 +477,8 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 統合の設定例：
 
+旧版で有効な場合、`grafanaProxy.existingSecretName` を空にして Helm で更新すると、フックが既存の認証情報を `<release>-grafana-auth` に一度だけ移行します。フックを無効にしないでください。旧 values と履歴には平文が残り、ロールバックで復元される可能性があります。新規の場合は参照先の Secret を事前に作成します。 自動移行にはオンラインでの Helm 更新が必要です。再インストール、プロキシの ConfigMap の再作成、Grafana アドレスの変更時は、接続先に適した Secret を明示してください。
+
 ```yaml
 grafanaProxy:
   enable: true

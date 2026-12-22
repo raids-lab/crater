@@ -18,7 +18,11 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 ## Grafana proxy upgrade
 
-Before enabling the proxy, create a Secret in the release namespace. Its `token` key must contain the full read-only Authorization value (e.g. `Bearer <token>`) without a trailing newline. Remove `grafanaProxy.token` from values and set `grafanaProxy.existingSecretName` to the Secret name. The official Nginx entrypoint renders the configuration on startup. Restart the proxy after rotating the Secret. Rotate any credential previously stored in Helm history or ConfigMaps.
+On a normal Helm upgrade from an enabled v1.4.6 proxy, leave `grafanaProxy.existingSecretName` empty. A pre-upgrade hook copies the current Authorization header from the release's `grafana-proxy-conf` into `<release>-grafana-auth` before replacing the ConfigMap. The hook needs access to the legacy ConfigMap, namespaced RBAC, Jobs and Secrets, and a cronjob image with sh, curl and jq. Do not disable hooks. Automatic migration requires an online Helm upgrade. Offline rendering without a live ConfigMap requires an explicit Secret. The release and namespace must own the ConfigMap. Its UID and the exact Grafana upstream address bind the migrated Secret to this installation. For a new installation under the same name, a recreated ConfigMap, or an upstream change, specify a Secret appropriate for that destination. Existing migrated credentials take precedence over legacy values. If the hook fails, retry after resolving the error. Do not overwrite an unrelated Secret. Check for leftover hook resources after an interrupted upgrade.
+
+For a new proxy, create a Secret in the release namespace with the full read-only Authorization value (e.g. `Bearer <token>`, no trailing newline) in key `token`. Set `grafanaProxy.existingSecretName` to its name to skip migration. The official Nginx entrypoint renders the configuration on startup. Restart the proxy after rotating the Secret.
+
+Existing values files and Helm history may still contain the old token. Remove `grafanaProxy.token` from future inputs and rotate exposed credentials. Rollback to an older chart can restore plaintext. The migrated Secret is retained across rollback and uninstall. Check its ownership and validity before reinstalling.
 
 ## Values
 
@@ -203,7 +207,7 @@ Before enabling the proxy, create a Secret in the release namespace. Its `token`
 | grafanaProxy | object | `{"address":"http://prometheus-grafana.monitoring","enable":false,"existingSecretName":"","host":"gpu-grafana.example.com"}` | Grafana proxy configuration Only Grafana Pro has password-free login feature. We use Nginx proxy to support password-free login for Iframe |
 | grafanaProxy.address | string | `"http://prometheus-grafana.monitoring"` | Grafana service address in cluster |
 | grafanaProxy.enable | bool | `false` | Whether to enable Grafana proxy |
-| grafanaProxy.existingSecretName | string | `""` | Existing Secret in the release namespace with the full Authorization header value in key token (required when enabled) |
+| grafanaProxy.existingSecretName | string | `""` | Existing Secret in the release namespace with the full Authorization header value in key token (required for new installations with the proxy enabled) |
 | grafanaProxy.host | string | `"gpu-grafana.example.com"` | Domain name for exposing Grafana via Ingress Also used in frontend config even if grafanaProxy.enable is false |
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |
 | imagePullPolicy | string | `"Always"` | Image pull policy for chart workloads and dynamically created TensorBoard panels Allowed values: "Always", "IfNotPresent", or "Never" |

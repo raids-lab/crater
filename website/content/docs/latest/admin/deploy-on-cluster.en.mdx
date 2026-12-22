@@ -477,6 +477,8 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana integration example:
 
+When upgrading an enabled legacy proxy with Helm, leave `grafanaProxy.existingSecretName` empty. The pre-upgrade hook migrates the live credential to `<release>-grafana-auth` once. Keep hooks enabled. Old values and Helm history may retain plaintext and rollback may restore it. For new proxies, create the referenced Secret first. Automatic migration requires an online Helm upgrade. After reinstalling, recreating the proxy ConfigMap or changing the Grafana address, explicitly select a Secret for the destination.
+
 ```yaml
 grafanaProxy:
   enable: true

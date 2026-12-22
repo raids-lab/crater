@@ -68,7 +68,9 @@ The Crater Chart itself does not deploy Prometheus or Grafana; install them sepa
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL in frontend |
 | `frontendConfig.grafana.*` | string | Relative paths | Combined with `grafanaProxy.host` to form embedded Grafana dashboard URLs |
 
-Create a Secret in the release namespace with the full read-only Authorization value (e.g. `Bearer <token>`, no trailing newline) in key `token`. Remove `grafanaProxy.token`, set `grafanaProxy.existingSecretName`, rotate old credentials and restart the proxy. Route `grafanaProxy.host` to the Ingress controller.
+When upgrading an enabled legacy proxy with Helm, leave `grafanaProxy.existingSecretName` empty. The pre-upgrade hook migrates the live credential to `<release>-grafana-auth` once. Keep hooks enabled. Old values and Helm history may retain plaintext and rollback may restore it. For new proxies, create the referenced Secret first. Automatic migration requires an online Helm upgrade. After reinstalling, recreating the proxy ConfigMap or changing the Grafana address, explicitly select a Secret for the destination.
+
+**New proxy or external Secret**  Create a Secret in the release namespace with the full read-only Authorization value (e.g. `Bearer <token>`, no trailing newline) in key `token`. Remove `grafanaProxy.token`, set `grafanaProxy.existingSecretName`, rotate old credentials and restart the proxy. Route `grafanaProxy.host` to the Ingress controller.
 
 ## 3. Storage, CephFS Quota, and Data Reclaim
 

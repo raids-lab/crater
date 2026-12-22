@@ -68,7 +68,9 @@ Crater Chart 自体は Prometheus や Grafana をデプロイしません。事�
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | フロントエンド内ドキュメントリンクのベース URL |
 | `frontendConfig.grafana.*` | string | 各ダッシュボードの相対パス | `grafanaProxy.host` と結合してフロントエンド埋め込み URL を生成 |
 
-Crater と同じ名前空間の Secret の `token` キーに読み取り専用の認証値全体（例 `Bearer <token>`、末尾改行なし）を保存します。`grafanaProxy.token` を削除し、`grafanaProxy.existingSecretName` を設定します。旧トークンを更新し、プロキシを再起動します。`grafanaProxy.host` を Ingress に向けてください。
+旧版で有効な場合、`grafanaProxy.existingSecretName` を空にして Helm で更新すると、フックが既存の認証情報を `<release>-grafana-auth` に一度だけ移行します。フックを無効にしないでください。旧 values と履歴には平文が残り、ロールバックで復元される可能性があります。新規の場合は参照先の Secret を事前に作成します。 自動移行にはオンラインでの Helm 更新が必要です。再インストール、プロキシの ConfigMap の再作成、Grafana アドレスの変更時は、接続先に適した Secret を明示してください。
+
+**新規または外部 Secret**  Crater と同じ名前空間の Secret の `token` キーに読み取り専用の認証値全体（例 `Bearer <token>`、末尾改行なし）を保存します。`grafanaProxy.token` を削除し、`grafanaProxy.existingSecretName` を設定します。旧トークンを更新し、プロキシを再起動します。`grafanaProxy.host` を Ingress に向けてください。
 
 ## 3. ストレージ・CephFS クオータ・データ回収
 
