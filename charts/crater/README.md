@@ -16,6 +16,10 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 * <https://github.com/raids-lab/crater/tree/main/charts/crater>
 
+## Grafana proxy upgrade
+
+Before enabling the proxy, create a Secret in the release namespace. Its `token` key must contain the full read-only Authorization value (e.g. `Bearer <token>`) without a trailing newline. Remove `grafanaProxy.token` from values and set `grafanaProxy.existingSecretName` to the Secret name. The official Nginx entrypoint renders the configuration on startup. Restart the proxy after rotating the Secret. Rotate any credential previously stored in Helm history or ConfigMaps.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -196,11 +200,11 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | frontendConfig.url.apiPrefix | string | `"/api/v1"` | Backend API prefix (not modifiable currently) |
 | frontendConfig.url.document | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL |
 | frontendConfig.version | string | `"1.0.0"` | Frontend version |
-| grafanaProxy | object | `{"address":"http://prometheus-grafana.monitoring","enable":false,"host":"gpu-grafana.example.com","token":"<MASKED>"}` | Grafana proxy configuration Only Grafana Pro has password-free login feature. We use Nginx proxy to support password-free login for Iframe |
+| grafanaProxy | object | `{"address":"http://prometheus-grafana.monitoring","enable":false,"existingSecretName":"","host":"gpu-grafana.example.com"}` | Grafana proxy configuration Only Grafana Pro has password-free login feature. We use Nginx proxy to support password-free login for Iframe |
 | grafanaProxy.address | string | `"http://prometheus-grafana.monitoring"` | Grafana service address in cluster |
 | grafanaProxy.enable | bool | `false` | Whether to enable Grafana proxy |
+| grafanaProxy.existingSecretName | string | `""` | Existing Secret in the release namespace with the full Authorization header value in key token (required when enabled) |
 | grafanaProxy.host | string | `"gpu-grafana.example.com"` | Domain name for exposing Grafana via Ingress Also used in frontend config even if grafanaProxy.enable is false |
-| grafanaProxy.token | string | `"<MASKED>"` | Grafana access token (masked, please apply for read-only token in Grafana) |
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |
 | imagePullPolicy | string | `"Always"` | Image pull policy for chart workloads and dynamically created TensorBoard panels Allowed values: "Always", "IfNotPresent", or "Never" |
 | imagePullSecrets | list | `[]` | Image pull secrets for chart workloads and dynamically created TensorBoard panels TensorBoard secrets must also exist in namespaces.job |

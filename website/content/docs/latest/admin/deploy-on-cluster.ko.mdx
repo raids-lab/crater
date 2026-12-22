@@ -482,7 +482,7 @@ Grafana 통합 설정 예시:
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana 서비스 이름
-  token: <MASKED>                                # Grafana 읽기 전용 API 토큰
+  existingSecretName: grafana-proxy-auth         # 동일 네임스페이스의 Secret 이름
   host: gpu-grafana.example.com                  # 외부 접근 도메인
 ```
 

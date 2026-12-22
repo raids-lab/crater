@@ -482,7 +482,7 @@ Grafana 集成配置示例：
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana Service 名称
-  token: <MASKED>                                # Grafana 只读 API Token
+  existingSecretName: grafana-proxy-auth         # 同命名空间的 Secret 名称
   host: gpu-grafana.example.com                  # 外部访问域名
 ```
 

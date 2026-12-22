@@ -481,7 +481,7 @@ Grafana 統合の設定例：
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana Service 名
-  token: <MASKED>                                # Grafana の読み取り専用 API トークン
+  existingSecretName: grafana-proxy-auth         # 同じ名前空間の Secret 名
   host: gpu-grafana.example.com                  # 外部アクセス用ドメイン
 ```
 

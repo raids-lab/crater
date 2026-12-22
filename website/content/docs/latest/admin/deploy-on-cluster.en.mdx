@@ -481,7 +481,7 @@ Grafana integration example:
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana service name
-  token: <MASKED>                                # Read-only Grafana API token
+  existingSecretName: grafana-proxy-auth         # Secret name in the release namespace
   host: gpu-grafana.example.com                  # External access domain name
 ```
 

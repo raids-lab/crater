@@ -1,4 +1,7 @@
 {{- if .Values.grafanaProxy.enable -}}
+{{- if and .Values.grafanaProxy.token (ne .Values.grafanaProxy.token "<MASKED>") }}
+{{- fail "Remove grafanaProxy.token from values and configure grafanaProxy.existingSecretName instead" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,6 +14,8 @@ spec:
       app: nginx
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/grafana-proxy/nginx-configmap.yaml") . | sha256sum }}
       labels:
         app: nginx
     spec:
@@ -24,12 +29,20 @@ spec:
       - name: nginx
         image: {{ .Values.images.grafanaProxy.repository }}:{{ .Values.images.grafanaProxy.tag }}
         imagePullPolicy: {{ .Values.imagePullPolicy }}
+        env:
+        - name: GRAFANA_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ required "grafanaProxy.existingSecretName is required when grafanaProxy.enable=true" (.Values.grafanaProxy.existingSecretName | default "" | trim) | quote }}
+              key: token
+        - name: NGINX_ENVSUBST_FILTER
+          value: "^GRAFANA_TOKEN$"
         ports:
         - containerPort: 80
         volumeMounts:
         - name: config-volume
-          mountPath: /etc/nginx/nginx.conf
-          subPath: nginx.conf
+          mountPath: /etc/nginx/templates
+          readOnly: true
       volumes:
       - name: config-volume
         configMap:

@@ -63,12 +63,12 @@ The Crater Chart itself does not deploy Prometheus or Grafana; install them sepa
 | `grafanaProxy.enable` | bool | `false` | Deploy an Nginx reverse proxy and Ingress in front of an existing Grafana instance |
 | `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | In-cluster URL of the existing Grafana Service; active when `grafanaProxy.enable=true` |
 | `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | Ingress hostname for Grafana proxy; also used to build frontend dashboard URLs even when `enable=false` |
-| `grafanaProxy.token` | string | `"<MASKED>"` | Placeholder for a read-only Grafana API token injected as the Nginx `Authorization` header |
+| `grafanaProxy.existingSecretName` | string | `""` | Secret name in the release namespace |
 | `frontendConfig.version` | string | `"1.0.0"` | Frontend display version |
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL in frontend |
 | `frontendConfig.grafana.*` | string | Relative paths | Combined with `grafanaProxy.host` to form embedded Grafana dashboard URLs |
 
-Before setting `grafanaProxy.enable=true`, create a read-only Service Account token in your existing Grafana instance to replace `grafanaProxy.token`, and route `grafanaProxy.host` to the cluster Ingress controller.
+Create a Secret in the release namespace with the full read-only Authorization value (e.g. `Bearer <token>`, no trailing newline) in key `token`. Remove `grafanaProxy.token`, set `grafanaProxy.existingSecretName`, rotate old credentials and restart the proxy. Route `grafanaProxy.host` to the Ingress controller.
 
 ## 3. Storage, CephFS Quota, and Data Reclaim
 
