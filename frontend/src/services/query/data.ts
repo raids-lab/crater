@@ -1,17 +1,24 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { apiAdminGetDatasetByID, apiGetDatasetByID } from '../api/dataset'
+import { apiGetDatasetByID } from '../api/dataset'
+import { accountListQueryOptions } from './account-list-scope'
+import {
+  datasetDetailKey,
+  readDatasetDetail,
+  shouldRetryDatasetDetail,
+} from './dataset-detail-cache'
 
-export const queryDataByID = (id: number) =>
+export const queryDatasetDetail = (
+  id: number,
+  role: 'admin' | 'user',
+  scope: string,
+  isCurrentScope: () => boolean
+) =>
   queryOptions({
-    queryKey: ['data', 'datasetByID', id],
-    queryFn: () => apiGetDatasetByID(id),
-    select: (res) => res.data,
-  })
-
-export const queryAdminDataByID = (id: number) =>
-  queryOptions({
-    queryKey: ['data', 'adminDatasetByID', id],
-    queryFn: () => apiAdminGetDatasetByID(id),
-    select: (res) => res.data,
+    ...accountListQueryOptions([...datasetDetailKey(id), role, scope], isCurrentScope, (signal) =>
+      readDatasetDetail(() => apiGetDatasetByID(id, signal))
+    ),
+    select: (response) => response.data,
+    refetchOnMount: 'always',
+    retry: shouldRetryDatasetDetail,
   })
