@@ -23,7 +23,15 @@ import { Button } from '@/components/ui/button'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
 
 import { QueueDataset, apiListQueuesNotInDataset } from '@/services/api/dataset'
-import { invalidateDatasetLists } from '@/services/query/pagination-cache'
+import {
+  accountListQueryOptions,
+  assertAccountListScope,
+} from '@/services/query/account-list-scope'
+import {
+  datasetShareKey,
+  invalidateDatasetLists,
+  invalidateDatasetSharing,
+} from '@/services/query/pagination-cache'
 import { IResponse } from '@/services/types'
 
 import SelectBox from '../custom/select-box'
@@ -31,12 +39,16 @@ import SelectBox from '../custom/select-box'
 interface QueueSelectProps {
   datasetId: number
   datasetType: string
+  scope: string
+  isCurrentScope: () => boolean
   apiShareDatasetwithQueue: (qd: QueueDataset) => Promise<IResponse<string>>
 }
 
 export default function ShareWithAccounts({
   datasetId,
   datasetType,
+  scope,
+  isCurrentScope,
   apiShareDatasetwithQueue,
 }: QueueSelectProps) {
   const { t } = useTranslation()
@@ -44,8 +56,11 @@ export default function ShareWithAccounts({
   const [queueIds, setQueueIds] = useState<string[]>([])
 
   const { data: queueList } = useQuery({
-    queryKey: ['dataset', 'queueOutList', { datasetId }],
-    queryFn: () => apiListQueuesNotInDataset(datasetId),
+    ...accountListQueryOptions(
+      [...datasetShareKey(datasetId, 'account'), 'candidates', scope],
+      isCurrentScope,
+      (signal) => apiListQueuesNotInDataset(datasetId, signal)
+    ),
     select: (res) => {
       return res.data.map((queue) => {
         return {
@@ -57,17 +72,18 @@ export default function ShareWithAccounts({
   })
 
   const { mutate: shareWithQueue } = useMutation({
-    mutationFn: (datasetId: number) =>
-      apiShareDatasetwithQueue({
+    mutationFn: (datasetId: number) => {
+      assertAccountListScope(isCurrentScope)
+      return apiShareDatasetwithQueue({
         datasetID: datasetId,
         queueIDs: queueIds.map((queue) => parseInt(queue)),
-      }),
+      })
+    },
     onSuccess: () => {
-      toast.success(t('shareDatasetToQueueDialog.success'))
+      if (isCurrentScope()) toast.success(t('shareDatasetToQueueDialog.success'))
       void Promise.all([
         invalidateDatasetLists(queryClient, datasetType),
-        queryClient.invalidateQueries({ queryKey: ['data', 'queuedataset', datasetId] }),
-        queryClient.invalidateQueries({ queryKey: ['dataset', 'queueOutList', { datasetId }] }),
+        invalidateDatasetSharing(queryClient, datasetId, 'account'),
       ])
       setQueueIds([])
     },

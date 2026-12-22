@@ -195,16 +195,23 @@ for (const [operation, invalidate, keys] of [
     ],
   ],
   [
-    'resource sync or deletion',
+    'resource catalog updates',
     invalidateResourceLists,
     [
       ['resource', 'list'],
+      ['resources', 'list'],
+      ['resources', 'list', true],
+      ['resource', 'networks', 1],
+      ['resource', 'vgpu', 1],
+      ['resources', 'networks', 'list', 1],
+      ['resources', 'vgpu', 'list', 1],
+      ['gpu', 'node-1', 'detail'],
       ['admin', 'resources', 'billing-prices'],
       ['resources', 'billing-price-preview'],
     ],
   ],
 ] as const) {
-  test(`${operation} refreshes configured and effective resource prices`, async (t) => {
+  test(`${operation} invalidates the affected resource queries`, async (t) => {
     const client = new QueryClient()
     t.after(() => client.clear())
     const unrelated = ['job', 'detail', 'unrelated']
