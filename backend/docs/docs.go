@@ -8210,6 +8210,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
+                    "404": {
+                        "description": "Dataset not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
                     "500": {
                         "description": "Other errors",
                         "schema": {
@@ -20744,6 +20750,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "weburl": {
+                    "description": "Set to an empty string to clear the repository URL. Omit or use null to keep it.",
                     "type": "string"
                 }
             }
