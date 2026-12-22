@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -263,6 +264,7 @@ func (mgr *DatasetMgr) GetDatasets(c *gin.Context) {
 //	@Param			req	path		DatasetGetReq			true	"数据集ID"
 //	@Success		200	{object}	resputil.Response[any]	"成功返回值描述"
 //	@Failure		400	{object}	resputil.Response[any]	"Request parameter error"
+//	@Failure		404	{object}	resputil.Response[any]	"Dataset not found"
 //	@Failure		500	{object}	resputil.Response[any]	"Other errors"
 //	@Router			/v1/dataset/detail/{datasetId} [get]
 func (mgr *DatasetMgr) GetDatasetByID(c *gin.Context) {
@@ -272,8 +274,12 @@ func (mgr *DatasetMgr) GetDatasetByID(c *gin.Context) {
 		return
 	}
 	dataset, err := visibleDataset(c, req.DatasetID).Preload(query.Dataset.User).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("Dataset not found"))
+		return
+	}
 	if err != nil {
-		resputil.Error(c, "this dataset not exist", resputil.InvalidRequest)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to get dataset details"))
 		return
 	}
 	res := convertDataset(c, dataset)
@@ -868,7 +874,8 @@ type UpdateDatasetreq struct {
 	Name      string   `json:"name" binding:"required"`
 	Describe  string   `json:"describe" binding:"required"`
 	Tags      []string `json:"tags"`
-	WebURL    string   `json:"weburl"`
+	// Set to an empty string to clear the repository URL. Omit or use null to keep it.
+	WebURL *string `json:"weburl,omitempty"`
 	// Set this field to change the registered path within the caller's logical storage space.
 	SelectedURL *string `json:"selectedUrl,omitempty"`
 	// Deprecated: accepted and ignored. Use selectedUrl to change the storage path.
@@ -960,8 +967,8 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 			tempExtra.Tags = append(tempExtra.Tags, tag)
 		}
 	}
-	if req.WebURL != "" {
-		tempExtra.WebURL = &req.WebURL
+	if req.WebURL != nil {
+		tempExtra.WebURL = req.WebURL
 	}
 	changes := map[string]any{
 		"name":     req.Name,
