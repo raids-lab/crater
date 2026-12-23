@@ -14,6 +14,8 @@ Use this skill to operate Crater jobs, create or clone jobs with template overri
 
 **CRITICAL — Before doing anything else, MUST read `crater-cli-shared` (possible path: [`../crater-cli-shared/SKILL.md`](../crater-cli-shared/SKILL.md)) for global options, non-interactive use, errors, confirmation, and secret handling.**
 
+For complex creation overrides or reuse across users/clusters, use `job create TYPE ... --preview --json` to inspect the final request before submission. Read [template and preview guidance](references/crater-cli-job-templates.md) for source formats, redaction and option constraints. Preview never creates a job; remove both `--preview` and `--show-sensitive` to submit after inspection within the user's authorization.
+
 ## Command Map
 
 - List jobs: `crater job ls [--search TEXT] [--page N] [--page-size N] [--all-pages]`
@@ -43,7 +45,9 @@ Job list pagination is server-side. When `--owner`, `--from`, or `--to` is used,
 
 `job get|pods|logs|events|yaml` locate resources through the job API and preserve the backend's real namespace. Direct `crater pod ...` diagnostics require an explicit namespace; `crater node pods` requires either `--namespace` or `--all-namespaces`. Do not invent a fixed namespace for either path.
 
-For create commands, validate resource values before calling the platform. CPU, memory, and GPU counts must not be negative; task replicas must be positive. Workspace mounts use `subPath:mountPath`; dataset mounts use `datasetID:mountPath`; forwards use `name:port`.
+For create commands, validate resource values before calling the platform. Ordinary flags and templates use non-negative integer CPU cores and integer GiB memory (`--cpu 4 --memory 8`, without a unit suffix); GPU counts must not be negative and task replicas must be positive. Ordinary custom/Jupyter/WebIDE creation automatically saves a reusable template; there is no `--template` flag. Advanced API quantities and arbitrary label selectors require `--file`, which does not generate a missing template. Workspace mounts use `subPath:mountPath`; dataset mounts use `datasetID:mountPath`; forwards use `name:port`.
+
+Jupyter/WebIDE created from flags or templates reject the combination of GPU count > 0, CPU ≤ 2 cores, and memory ≤ 4 GiB. Increase CPU or memory explicitly; see [template guidance](references/crater-cli-job-templates.md) for boundaries and resource error handling.
 
 For Jupyter/WebIDE access commands, the returned token or password is sensitive. Prefer JSON only when the next tool needs structured fields, and avoid echoing secrets into logs or issue bodies.
 
@@ -126,7 +130,7 @@ crater job create jupyter \
   --name experiment-notebook \
   --image harbor.example/project/jupyter:latest \
   --cpu 4 \
-  --memory 16Gi \
+  --memory 16 \
   --gpu 1 \
   --gpu-resource nvidia.com/gpu \
   --json --no-interactive

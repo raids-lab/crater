@@ -180,6 +180,64 @@ crater job create custom --from-job null-alert --json
   "code": "ERR_INVALID_FLAG_VALUE",
   "message": "作业模板无效：模板数据无效：alertEnabled 不能为 null；可省略可选字段或提供有效值"
 }
+-- zh-CN/resource-collision/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.network.model="cpu" --json
+-- zh-CN/resource-collision/exit --
+2
+-- zh-CN/resource-collision/stdout --
+-- zh-CN/resource-collision/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：network.model 的资源名 \"cpu\" 与其它申请资源冲突"
+}
+-- zh-CN/reserved-log-env/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set envs=[{"name":"TENSORBOARD_LOGDIR","value":"/logs"}] --json
+-- zh-CN/reserved-log-env/exit --
+2
+-- zh-CN/reserved-log-env/stdout --
+-- zh-CN/reserved-log-env/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：TENSORBOARD_LOGDIR 由 CLI 自动生成；如需自定义，请使用模板来源并设置 tensorboardLogDir"
+}
+-- zh-CN/image-without-arch/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.image.imageLink="example/new:v2" --json
+-- zh-CN/image-without-arch/exit --
+2
+-- zh-CN/image-without-arch/stdout --
+-- zh-CN/image-without-arch/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "更换镜像时必须显式指定 task.image.archs（单机作业可用 --arch）"
+}
+-- zh-CN/gpu-with-inherited-dependencies/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.gpu.model="vendor.example/new" --json
+-- zh-CN/gpu-with-inherited-dependencies/exit --
+2
+-- zh-CN/gpu-with-inherited-dependencies/stdout --
+-- zh-CN/gpu-with-inherited-dependencies/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "更换 GPU 型号时必须显式指定 task.resource.network.model，或关闭对应的 enabled 字段\n更换 GPU 型号时必须显式指定 task.resource.vgpu.models，或关闭对应的 enabled 字段",
+  "context": {
+    "issues": [
+      {
+        "code": "ERR_INVALID_FLAG_VALUE",
+        "field": "task.resource.network",
+        "message": "更换 GPU 型号时必须显式指定 task.resource.network.model，或关闭对应的 enabled 字段"
+      },
+      {
+        "code": "ERR_INVALID_FLAG_VALUE",
+        "field": "task.resource.vgpu",
+        "message": "更换 GPU 型号时必须显式指定 task.resource.vgpu.models，或关闭对应的 enabled 字段"
+      }
+    ]
+  }
+}
 -- zh-CN/empty-node-mode/argv --
 crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set nodeSelector.mode="" --json
 -- zh-CN/empty-node-mode/exit --
@@ -235,6 +293,39 @@ crater job create custom --from-template ../../../internal/jobtemplate/testdata/
   "code": "ERR_INVALID_FLAG_VALUE",
   "message": "无效的挂载路径 \" /workspace\"：请使用不含 '..' 或 '//' 的非根绝对路径"
 }
+-- zh-CN/file-override/argv --
+crater job create pytorch --file request.json --name ignored --json
+-- zh-CN/file-override/exit --
+2
+-- zh-CN/file-override/stdout --
+-- zh-CN/file-override/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file 不能与 --name 混用；请修改请求文件或使用 --from-template/--from-job"
+}
+-- zh-CN/invalid-role/argv --
+crater job create pytorch --from-job pytorch --set ps.taskName="other" --json
+-- zh-CN/invalid-role/exit --
+2
+-- zh-CN/invalid-role/stdout --
+-- zh-CN/invalid-role/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：ps.taskName 必须为 \"master\""
+}
+-- zh-CN/invalid-rdma-roles/argv --
+crater job create tensorflow --from-job tensorflow --set worker.resource.network.enabled=false --json
+-- zh-CN/invalid-rdma-roles/exit --
+2
+-- zh-CN/invalid-rdma-roles/stdout --
+-- zh-CN/invalid-rdma-roles/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：分布式作业两个角色的 RDMA 开关必须一致，开启时型号也必须一致"
+}
 -- zh-CN/custom-help/argv --
 crater job create custom --help
 -- zh-CN/custom-help/exit --
@@ -249,10 +340,10 @@ Flags:
       --alert                  开启作业告警
       --arch strings           镜像架构，可重复或逗号分隔
       --command string         要运行的命令
-      --cpu float              CPU 请求量 (default 1)
+      --cpu int                CPU 核数，非负整数 (default 1)
       --cpu-pinning            开启 CPU 绑核
       --dataset stringArray    数据集挂载 id:mountPath，可重复
-      --env stringArray        环境变量 KEY=VALUE，可重复
+      --env stringArray        环境变量 KEY=VALUE，值非空，可重复
       --file string            从文件读取完整 JSON 请求体
       --forward stringArray    端口转发 name:port，可重复
       --from-job string        从已有作业保存的模板创建
@@ -260,12 +351,13 @@ Flags:
       --gpu int                GPU 数量
       --gpu-resource string    GPU 资源名称 (default "nvidia.com/gpu")
       --image string           镜像地址
-      --memory string          内存请求量，例如 8Gi
+      --memory int             内存大小，单位 GiB，非负整数（例如 8）
       --name string            作业显示名称
-      --selector stringArray   节点选择器 key=Operator:value1,value2，可重复
+      --preview                预览校验后的创建配置，不创建作业
+      --selector stringArray   一条节点选择器：kubernetes.io/hostname=In:node-a,node-b（或 NotIn）
       --set stringArray        覆盖模板 data 字段 PATH=JSON，可重复；在其它参数之后应用
       --shell string           --command 使用的 shell (default "sh")
-      --template string        模板名称或 JSON
+      --show-sensitive         显示预览中的环境变量值；需要 --preview
       --volume stringArray     工作区挂载 subPath:mountPath，可重复
       --working-dir string     工作目录 (default "/workspace")
 
@@ -287,14 +379,16 @@ Usage:
 Flags:
       --alert                  开启作业告警
       --dataset stringArray    数据集挂载 id:mountPath，可重复
-      --env stringArray        环境变量 KEY=VALUE，可重复
+      --env stringArray        环境变量 KEY=VALUE，值非空，可重复
       --file string            从文件读取完整 JSON 请求体
       --forward stringArray    端口转发 name:port，可重复
       --from-job string        从已有作业保存的模板创建
       --from-template string   从导出的作业模板文件创建
       --name string            作业显示名称
-      --selector stringArray   节点选择器 key=Operator:value1,value2，可重复
+      --preview                预览校验后的创建配置，不创建作业
+      --selector stringArray   一条节点选择器：kubernetes.io/hostname=In:node-a,node-b（或 NotIn）
       --set stringArray        覆盖模板 data 字段 PATH=JSON，可重复；在其它参数之后应用
+      --show-sensitive         显示预览中的环境变量值；需要 --preview
       --volume stringArray     工作区挂载 subPath:mountPath，可重复
 
 Global Flags:

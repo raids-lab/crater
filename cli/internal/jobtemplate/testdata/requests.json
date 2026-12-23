@@ -1,0 +1,1121 @@
+[
+  {
+    "name": "custom-accelerators",
+    "username": "alice",
+    "input": {
+      "type": "custom",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "cpuPinningEnabled": true,
+        "tensorboardLogDir": "",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "task": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "shell": "bash",
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "training",
+          "replicas": 1,
+          "ports": []
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": true,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/amd64"
+        ]
+      },
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "vendor.example/gpu": "2",
+        "rdma/example": "1",
+        "vendor.example/vmemory": "20"
+      },
+      "shell": "bash",
+      "command": "python train.py",
+      "workingDir": "/workspace"
+    }
+  },
+  {
+    "name": "custom-cpu",
+    "username": "alice",
+    "input": {
+      "type": "custom",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "cpuPinningEnabled": true,
+        "tensorboardLogDir": "/shared/logs",
+        "nodeSelector": {
+          "enable": false,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "task": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 0,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": false,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": false,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "shell": "bash",
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "training",
+          "replicas": 1,
+          "ports": []
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/shared/logs"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": true,
+      "selectors": [],
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/amd64"
+        ]
+      },
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi"
+      },
+      "shell": "bash",
+      "command": "python train.py",
+      "workingDir": "/workspace"
+    }
+  },
+  {
+    "name": "jupyter-arm",
+    "username": "alice",
+    "input": {
+      "type": "jupyter",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "cpuPinningEnabled": true,
+        "tensorboardLogDir": "",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "task": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/arm64"
+            ]
+          },
+          "taskName": "training",
+          "replicas": 1,
+          "ports": []
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": true,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/arm64"
+        ]
+      },
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "vendor.example/gpu": "2",
+        "rdma/example": "1",
+        "vendor.example/vmemory": "20"
+      }
+    }
+  },
+  {
+    "name": "webide-default",
+    "username": "alice",
+    "input": {
+      "type": "webide",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "tensorboardLogDir": "",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "task": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "taskName": "webide",
+          "replicas": 1,
+          "ports": []
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/workspace/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": false,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/amd64"
+        ]
+      },
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "vendor.example/gpu": "2",
+        "rdma/example": "1",
+        "vendor.example/vmemory": "20"
+      }
+    }
+  },
+  {
+    "name": "webide-explicit",
+    "username": "alice",
+    "input": {
+      "type": "webide",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "tensorboardLogDir": "/workspace/logs",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "task": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "taskName": "webide",
+          "replicas": 1,
+          "ports": []
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/workspace/logs"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": false,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/amd64"
+        ]
+      },
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "vendor.example/gpu": "2",
+        "rdma/example": "1",
+        "vendor.example/vmemory": "20"
+      }
+    }
+  },
+  {
+    "name": "pytorch-roles",
+    "username": "alice",
+    "input": {
+      "type": "pytorch",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "tensorboardLogDir": "",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "ps": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "master",
+          "replicas": 1,
+          "ports": []
+        },
+        "worker": {
+          "resource": {
+            "cpu": 16,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "worker",
+          "replicas": 3,
+          "ports": [
+            {
+              "name": "train",
+              "port": 23456
+            }
+          ]
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": false,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "replicas": 1,
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "ports": [],
+          "name": "master",
+          "resource": {
+            "cpu": "4",
+            "memory": "8Gi",
+            "vendor.example/gpu": "2",
+            "rdma/example": "1",
+            "vendor.example/vmemory": "20"
+          }
+        },
+        {
+          "replicas": 3,
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "ports": [
+            {
+              "name": "train",
+              "port": 23456
+            }
+          ],
+          "name": "worker",
+          "resource": {
+            "cpu": "16",
+            "memory": "8Gi",
+            "vendor.example/gpu": "2",
+            "rdma/example": "1",
+            "vendor.example/vmemory": "20"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "tensorflow-roles",
+    "username": "alice",
+    "input": {
+      "type": "tensorflow",
+      "version": "20261103",
+      "data": {
+        "jobName": "saved",
+        "sysAdminEnabled": false,
+        "alertEnabled": true,
+        "tensorboardLogDir": "",
+        "nodeSelector": {
+          "enable": true,
+          "mode": "exclude",
+          "nodes": [
+            "node-a",
+            " node-a ",
+            "node-b"
+          ]
+        },
+        "envs": [
+          {
+            "name": "KEEP",
+            "value": "yes"
+          }
+        ],
+        "volumeMounts": [
+          {
+            "type": 1,
+            "subPath": "user",
+            "mountPath": "/workspace"
+          },
+          {
+            "type": 2,
+            "datasetID": 7,
+            "subPath": "7",
+            "mountPath": "/data"
+          }
+        ],
+        "forwards": [
+          {
+            "name": "metrics",
+            "port": 8080
+          }
+        ],
+        "ps": {
+          "resource": {
+            "cpu": 4,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "ps",
+          "replicas": 1,
+          "ports": []
+        },
+        "worker": {
+          "resource": {
+            "cpu": 16,
+            "memory": 8,
+            "gpu": {
+              "count": 2,
+              "model": "vendor.example/gpu"
+            },
+            "network": {
+              "enabled": true,
+              "model": "rdma/example"
+            },
+            "vgpu": {
+              "enabled": true,
+              "models": [
+                {
+                  "label": "vendor.example/vmemory",
+                  "value": 20
+                }
+              ]
+            }
+          },
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "taskName": "worker",
+          "replicas": 3,
+          "ports": [
+            {
+              "name": "train",
+              "port": 23456
+            }
+          ]
+        }
+      }
+    },
+    "request": {
+      "volumeMounts": [
+        {
+          "type": 1,
+          "subPath": "user",
+          "mountPath": "/workspace"
+        },
+        {
+          "type": 2,
+          "datasetID": 7,
+          "subPath": "7",
+          "mountPath": "/data"
+        }
+      ],
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "yes"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "alertEnabled": true,
+      "sysAdminEnabled": false,
+      "name": "saved",
+      "cpuPinningEnabled": false,
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "replicas": 1,
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "ports": [],
+          "name": "ps",
+          "resource": {
+            "cpu": "4",
+            "memory": "8Gi",
+            "vendor.example/gpu": "2",
+            "rdma/example": "1",
+            "vendor.example/vmemory": "20"
+          }
+        },
+        {
+          "replicas": 3,
+          "image": {
+            "imageLink": "example/image:v1",
+            "archs": [
+              "linux/amd64"
+            ]
+          },
+          "command": "python train.py",
+          "workingDir": "/workspace",
+          "ports": [
+            {
+              "name": "train",
+              "port": 23456
+            }
+          ],
+          "name": "worker",
+          "resource": {
+            "cpu": "16",
+            "memory": "8Gi",
+            "vendor.example/gpu": "2",
+            "rdma/example": "1",
+            "vendor.example/vmemory": "20"
+          }
+        }
+      ]
+    }
+  }
+]

@@ -458,65 +458,76 @@ func runConfirmedJobMessage(
 }
 
 func runJobCreateJupyter(cmd *cobra.Command, _ []string) error {
-	if handled, err := tryCreateFromTemplate(cmd); handled {
+	if handled, err := tryCreateFromForm(cmd); handled {
 		return err
 	}
-	req, err := collectInteractiveCreate(cmd)
+	var req api.CreateInteractiveJobRequest
+	err := readJSONFlag(cmd, &req)
+	if err == nil {
+		err = validateInteractiveRequest(req)
+	}
 	if err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, active, err := activeAPIClientWithContext()
 	if err != nil {
 		return err
+	}
+	if jobPreviewEnabled(cmd) {
+		return previewJob(cmd, client, active, req)
 	}
 	data, err := client.CreateJupyterJob(req)
 	return writeCreateResult(data, err)
 }
 
 func runJobCreateWebIDE(cmd *cobra.Command, _ []string) error {
-	if handled, err := tryCreateFromTemplate(cmd); handled {
+	if handled, err := tryCreateFromForm(cmd); handled {
 		return err
 	}
-	req, err := collectInteractiveCreate(cmd)
+	var req api.CreateInteractiveJobRequest
+	err := readJSONFlag(cmd, &req)
+	if err == nil {
+		err = validateInteractiveRequest(req)
+	}
 	if err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, active, err := activeAPIClientWithContext()
 	if err != nil {
 		return err
+	}
+	if jobPreviewEnabled(cmd) {
+		return previewJob(cmd, client, active, req)
 	}
 	data, err := client.CreateWebIDEJob(req)
 	return writeCreateResult(data, err)
 }
 
 func runJobCreateCustom(cmd *cobra.Command, _ []string) error {
-	if handled, err := tryCreateFromTemplate(cmd); handled {
+	if handled, err := tryCreateFromForm(cmd); handled {
 		return err
 	}
-	file, _ := cmd.Flags().GetString("file")
 	var req api.CreateTrainingJobRequest
-	var err error
-	if strings.TrimSpace(file) != "" {
-		err = readJSONFile(file, &req)
-	} else {
-		req, err = collectCustomCreate(cmd)
-	}
+	err := readJSONFlag(cmd, &req)
 	if err != nil {
 		return err
 	}
 	if err := validateTrainingRequest(req); err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, active, err := activeAPIClientWithContext()
 	if err != nil {
 		return err
+	}
+	if jobPreviewEnabled(cmd) {
+		return previewJob(cmd, client, active, req)
 	}
 	data, err := client.CreateTrainingJob(req)
 	return writeCreateResult(data, err)
 }
 
 func runJobCreateTensorflow(cmd *cobra.Command, _ []string) error {
-	if handled, err := tryCreateFromTemplate(cmd); handled {
+	if handled, err := tryCreateFromForm(cmd); handled {
 		return err
 	}
 	var req api.CreateDistributedJobRequest
@@ -526,16 +537,19 @@ func runJobCreateTensorflow(cmd *cobra.Command, _ []string) error {
 	if err := validateDistributedRequest(req); err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, active, err := activeAPIClientWithContext()
 	if err != nil {
 		return err
+	}
+	if jobPreviewEnabled(cmd) {
+		return previewJob(cmd, client, active, req)
 	}
 	data, err := client.CreateTensorflowJob(req)
 	return writeCreateResult(data, err)
 }
 
 func runJobCreatePytorch(cmd *cobra.Command, _ []string) error {
-	if handled, err := tryCreateFromTemplate(cmd); handled {
+	if handled, err := tryCreateFromForm(cmd); handled {
 		return err
 	}
 	var req api.CreateDistributedJobRequest
@@ -545,9 +559,12 @@ func runJobCreatePytorch(cmd *cobra.Command, _ []string) error {
 	if err := validateDistributedRequest(req); err != nil {
 		return err
 	}
-	client, err := activeAPIClient()
+	client, active, err := activeAPIClientWithContext()
 	if err != nil {
 		return err
+	}
+	if jobPreviewEnabled(cmd) {
+		return previewJob(cmd, client, active, req)
 	}
 	data, err := client.CreatePytorchJob(req)
 	return writeCreateResult(data, err)
@@ -677,123 +694,6 @@ func runJobAdminCleanLowGPU(cmd *cobra.Command, _ []string) error {
 		Util:      util,
 	})
 	return writeCleanupResult(res, err)
-}
-
-func collectInteractiveCreate(cmd *cobra.Command) (api.CreateInteractiveJobRequest, error) {
-	file, _ := cmd.Flags().GetString("file")
-	if strings.TrimSpace(file) != "" {
-		var req api.CreateInteractiveJobRequest
-		if err := readJSONFile(file, &req); err != nil {
-			return req, err
-		}
-		return req, validateInteractiveRequest(req)
-	}
-	common, resource, image, err := collectBasicCreate(cmd)
-	if err != nil {
-		return api.CreateInteractiveJobRequest{}, err
-	}
-	req := api.CreateInteractiveJobRequest{JobCommonRequest: common, Resource: resource, Image: image}
-	return req, validateInteractiveRequest(req)
-}
-
-func collectCustomCreate(cmd *cobra.Command) (api.CreateTrainingJobRequest, error) {
-	common, resource, image, err := collectBasicCreate(cmd)
-	if err != nil {
-		return api.CreateTrainingJobRequest{}, err
-	}
-	workingDir, _ := cmd.Flags().GetString("working-dir")
-	command, _ := cmd.Flags().GetString("command")
-	shell, _ := cmd.Flags().GetString("shell")
-	req := api.CreateTrainingJobRequest{
-		CreateInteractiveJobRequest: api.CreateInteractiveJobRequest{JobCommonRequest: common, Resource: resource, Image: image},
-		WorkingDir:                  workingDir,
-	}
-	if strings.TrimSpace(command) != "" {
-		req.Command = &command
-	}
-	if strings.TrimSpace(shell) != "" {
-		req.Shell = &shell
-	}
-	return req, validateTrainingRequest(req)
-}
-
-func collectBasicCreate(cmd *cobra.Command) (api.JobCommonRequest, api.ResourceList, api.ImageBaseInfo, error) {
-	name, _ := cmd.Flags().GetString("name")
-	imageLink, _ := cmd.Flags().GetString("image")
-	archs, _ := cmd.Flags().GetStringSlice("arch")
-	cpu, _ := cmd.Flags().GetFloat64("cpu")
-	memory, _ := cmd.Flags().GetString("memory")
-	gpu, _ := cmd.Flags().GetInt("gpu")
-	gpuResource, _ := cmd.Flags().GetString("gpu-resource")
-	template, _ := cmd.Flags().GetString("template")
-	alert, _ := cmd.Flags().GetBool("alert")
-	cpuPinning, _ := cmd.Flags().GetBool("cpu-pinning")
-
-	issues := []usageIssue{}
-	if strings.TrimSpace(name) == "" {
-		issues = append(issues, missingIssue("name", "job_label_display_name"))
-	}
-	if strings.TrimSpace(imageLink) == "" {
-		issues = append(issues, missingIssue("image", "job_label_image"))
-	}
-	if cpu < 0 {
-		issues = append(issues, invalidIssue("cpu", i18n.T("err_invalid_non_negative_float", "cpu")))
-	}
-	if strings.TrimSpace(memory) == "" {
-		issues = append(issues, missingIssue("memory", "job_label_memory"))
-	} else if strings.HasPrefix(strings.TrimSpace(memory), "-") {
-		issues = append(issues, invalidIssue("memory", i18n.T("err_invalid_non_negative_int", "memory")))
-	}
-	if gpu < 0 {
-		issues = append(issues, invalidIssue("gpu", i18n.T("err_invalid_non_negative_int", "gpu")))
-	}
-	if gpu > 0 && strings.TrimSpace(gpuResource) == "" {
-		issues = append(issues, missingIssue("gpu-resource", "job_label_gpu_resource"))
-	}
-	if len(issues) > 0 {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, errUsageFromIssues(issues)
-	}
-
-	envs, err := parseEnvFlags(cmd)
-	if err != nil {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, err
-	}
-	volumes, err := parseVolumeFlags(cmd)
-	if err != nil {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, err
-	}
-	datasets, err := parseDatasetFlags(cmd)
-	if err != nil {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, err
-	}
-	volumes = append(volumes, datasets...)
-	selectors, err := parseSelectorFlags(cmd)
-	if err != nil {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, err
-	}
-	forwards, err := parseForwardFlags(cmd)
-	if err != nil {
-		return api.JobCommonRequest{}, nil, api.ImageBaseInfo{}, err
-	}
-
-	resources := api.ResourceList{
-		"cpu":    strconv.FormatFloat(cpu, 'f', -1, 64),
-		"memory": memory,
-	}
-	if gpu > 0 {
-		resources[gpuResource] = strconv.Itoa(gpu)
-	}
-	common := api.JobCommonRequest{
-		Name:              name,
-		VolumeMounts:      volumes,
-		Envs:              envs,
-		Selectors:         selectors,
-		Template:          template,
-		AlertEnabled:      alert,
-		CpuPinningEnabled: cpuPinning,
-		Forwards:          forwards,
-	}
-	return common, resources, api.ImageBaseInfo{ImageLink: imageLink, Archs: archs}, nil
 }
 
 func parseEnvFlags(cmd *cobra.Command) ([]api.EnvVar, error) {
@@ -1486,21 +1386,23 @@ func formatResources(resources api.ResourceList) string {
 }
 
 func addCreateCommonFlags(cmd *cobra.Command) {
+	cmd.SetFlagErrorFunc(jobResourceFlagError)
 	cmd.Flags().String("file", "", "Read exact JSON request body from file")
 	cmd.Flags().String("name", "", "Display name")
 	cmd.Flags().String("image", "", "Image link")
 	cmd.Flags().StringSlice("arch", nil, "Image architecture, repeatable or comma-separated")
-	cmd.Flags().Float64("cpu", 1, "CPU request")
-	cmd.Flags().String("memory", "", "Memory request, for example 8Gi")
+	cmd.Flags().Int64("cpu", 1, "CPU cores, non-negative integer")
+	cmd.Flags().Int64("memory", 0, "Memory in GiB, non-negative integer")
 	cmd.Flags().Int("gpu", 0, "GPU count")
 	cmd.Flags().String("gpu-resource", "nvidia.com/gpu", "GPU resource name")
-	cmd.Flags().String("template", "", "Template name or JSON")
 	cmd.Flags().Bool("alert", false, "Enable alert")
-	cmd.Flags().Bool("cpu-pinning", false, "Enable CPU pinning")
-	cmd.Flags().StringArray("env", nil, "Environment variable KEY=VALUE, repeatable")
+	if cmd.Name() != "webide" {
+		cmd.Flags().Bool("cpu-pinning", false, "Enable CPU pinning")
+	}
+	cmd.Flags().StringArray("env", nil, "Environment variable KEY=VALUE, nonempty value, repeatable")
 	cmd.Flags().StringArray("volume", nil, "Workspace mount subPath:mountPath, repeatable")
 	cmd.Flags().StringArray("dataset", nil, "Dataset mount id:mountPath, repeatable")
-	cmd.Flags().StringArray("selector", nil, "Node selector key=Operator:value1,value2, repeatable")
+	cmd.Flags().StringArray("selector", nil, "One hostname selector: kubernetes.io/hostname=In:node-a,node-b (or NotIn)")
 	cmd.Flags().StringArray("forward", nil, "Forward name:port, repeatable")
 }
 

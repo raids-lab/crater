@@ -15,20 +15,44 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"math/big"
 	"os"
+	"reflect"
 	"strings"
 
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/clierror"
 	"github.com/raids-lab/crater/cli/internal/i18n"
 	"github.com/raids-lab/crater/cli/internal/jobtemplate"
+	"github.com/raids-lab/crater/cli/internal/session"
 	"github.com/raids-lab/crater/cli/pkg/errorcodes"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
+// Localize only resource flag errors; other flags retain the shared handler.
+func jobResourceFlagError(cmd *cobra.Command, err error) error {
+	var invalidValue *pflag.InvalidValueError
+	if errors.As(err, &invalidValue) {
+		name := invalidValue.GetFlag().Name
+		if name == "cpu" || name == "memory" {
+			return errUsageFromIssues([]usageIssue{jobResourceValueIssue(name, invalidValue.GetValue())})
+		}
+	}
+	if parent := cmd.Parent(); parent != nil {
+		return parent.FlagErrorFunc()(cmd, err)
+	}
+	return err
+}
+
+func jobResourceValueIssue(name, value string) usageIssue {
+	return invalidIssue(name, i18n.T("err_job_"+name+"_integer", value))
+}
+
 func addTemplateSourceFlags(cmd *cobra.Command) {
+	cmd.Flags().Bool("preview", false, i18n.T("flag_preview"))
+	cmd.Flags().Bool("show-sensitive", false, i18n.T("flag_show-sensitive"))
 	cmd.Flags().String("from-template", "", i18n.T("flag_from-template"))
 	cmd.Flags().String("from-job", "", i18n.T("flag_from-job"))
 	cmd.Flags().StringArray("set", nil, i18n.T("flag_set"))
@@ -50,10 +74,29 @@ func templateUsageError(field string, err error) error {
 }
 
 // Called before the existing create path so --file retains its original exact
-// request semantics. A true result means this invocation used a template source.
-func tryCreateFromTemplate(cmd *cobra.Command) (bool, error) {
+// request semantics. Flags and imported templates share one form/request builder.
+// A true result means the invocation was handled or rejected.
+func tryCreateFromForm(cmd *cobra.Command) (bool, error) {
+	if cmd.Flags().Changed("show-sensitive") && !jobPreviewEnabled(cmd) {
+		return true, errUsageFromIssues([]usageIssue{invalidIssue("show-sensitive", i18n.T("err_job_preview_sensitive"))})
+	}
+	if cmd.Flags().Changed("file") {
+		var issues []usageIssue
+		file, _ := cmd.Flags().GetString("file")
+		if strings.TrimSpace(file) == "" {
+			issues = append(issues, invalidIssue("file", i18n.T("err_value_empty", "file")))
+		}
+		for _, name := range []string{"from-template", "from-job", "set", "name", "image", "arch", "cpu", "memory", "gpu", "gpu-resource", "env", "volume", "dataset", "forward", "selector", "alert", "cpu-pinning", "command", "shell", "working-dir"} {
+			if cmd.Flags().Changed(name) {
+				issues = append(issues, invalidIssue(name, i18n.T("err_job_file_override", name)))
+			}
+		}
+		if len(issues) > 0 {
+			return true, errUsageFromIssues(issues)
+		}
+	}
 	templateMode := cmd.Flags().Changed("from-template") || cmd.Flags().Changed("from-job")
-	if !templateMode && !cmd.Flags().Changed("set") {
+	if !templateMode && !cmd.Flags().Changed("set") && (cmd.Flags().Changed("file") || cmd.Name() == "pytorch" || cmd.Name() == "tensorflow") {
 		return false, nil
 	}
 	sources := []string{}
@@ -73,32 +116,62 @@ func tryCreateFromTemplate(cmd *cobra.Command) (bool, error) {
 	if cmd.Flags().Changed("set") && !templateMode {
 		issues = append(issues, invalidIssue("set", i18n.T("err_job_template_set_source")))
 	}
-	if templateMode && cmd.Flags().Changed("template") {
-		issues = append(issues, invalidIssue("template", i18n.T("err_job_template_snapshot")))
+	if len(issues) > 0 {
+		return true, errUsageFromIssues(issues)
+	}
+	for _, flag := range []string{"cpu", "memory", "gpu"} {
+		if !cmd.Flags().Changed(flag) {
+			continue
+		}
+		value := int64(0)
+		if flag == "gpu" {
+			n, _ := cmd.Flags().GetInt(flag)
+			value = int64(n)
+		} else {
+			value, _ = cmd.Flags().GetInt64(flag)
+		}
+		if value < 0 {
+			if flag == "gpu" {
+				issues = append(issues, invalidIssue(flag, i18n.T("err_invalid_non_negative_int", flag)))
+			} else {
+				issues = append(issues, jobResourceValueIssue(flag, fmt.Sprint(value)))
+			}
+		}
+	}
+	if !templateMode {
+		for _, field := range []struct{ flag, label string }{{"name", "job_label_display_name"}, {"image", "job_label_image"}} {
+			value, _ := cmd.Flags().GetString(field.flag)
+			if strings.TrimSpace(value) == "" {
+				issues = append(issues, missingIssue(field.flag, field.label))
+			}
+		}
+		if !cmd.Flags().Changed("memory") {
+			issues = append(issues, missingIssue("memory", "job_label_memory"))
+		}
 	}
 	if len(issues) > 0 {
 		return true, errUsageFromIssues(issues)
 	}
-	if !templateMode {
-		return false, nil
-	}
-
+	var t *jobtemplate.Template
+	var err error
 	var raw []byte
 	var client *api.Client
-	var username string
+	var active session.ActiveContext
 	fromFile, _ := cmd.Flags().GetString("from-template")
-	if fromFile != "" {
+	if !templateMode {
+		t = newFlagTemplate(cmd)
+	} else if fromFile != "" {
 		var err error
 		raw, err = os.ReadFile(fromFile)
 		if err != nil {
 			return true, &clierror.Error{Category: errorcodes.CategorySystem, Code: errorcodes.ErrCommandExecution, Message: i18n.T("err_read_file", fromFile, err.Error())}
 		}
 	} else {
-		c, active, err := activeAPIClientWithContext()
+		c, context, err := activeAPIClientWithContext()
 		if err != nil {
 			return true, err
 		}
-		client, username = c, active.Username
+		client, active = c, context
 		source, _ := cmd.Flags().GetString("from-job")
 		snapshot, err := client.GetJobTemplate(source)
 		if err != nil {
@@ -106,14 +179,16 @@ func tryCreateFromTemplate(cmd *cobra.Command) (bool, error) {
 		}
 		raw = []byte(snapshot)
 	}
-	t, err := jobtemplate.Parse(raw, cmd.Name())
-	if err != nil {
-		return true, templateUsageError("source", err)
+	if templateMode {
+		t, err = jobtemplate.Parse(raw, cmd.Name())
+		if err != nil {
+			return true, templateUsageError("source", err)
+		}
 	}
 	if err := t.Normalize(); err != nil {
 		return true, templateUsageError("source", err)
 	}
-	if err := applyTemplateOverrides(cmd, t); err != nil {
+	if err := applyFormOverrides(cmd, t, templateMode); err != nil {
 		return true, err
 	}
 	if err := t.Normalize(); err != nil {
@@ -121,19 +196,29 @@ func tryCreateFromTemplate(cmd *cobra.Command) (bool, error) {
 	}
 	// Validate locally before loading credentials; the actual username only affects
 	// the default log path. Build again with the captured active identity below.
-	if _, err := prepareTemplateRequests(t, "template-user"); err != nil {
-		return true, err
-	}
 	if client == nil {
-		c, active, err := activeAPIClientWithContext()
+		if _, err := prepareTemplateRequests(t, "template-user"); err != nil {
+			return true, err
+		}
+		c, context, err := activeAPIClientWithContext()
 		if err != nil {
 			return true, err
 		}
-		client, username = c, active.Username
+		client, active = c, context
 	}
-	requests, err := buildAndValidateTemplate(t, username)
+	requests, err := buildAndValidateTemplate(t, active.Username)
 	if err != nil {
 		return true, err
+	}
+	if jobPreviewEnabled(cmd) {
+		var request any = requests.Interactive
+		if t.Type == "custom" {
+			request = requests.Training
+		}
+		if t.Type == "pytorch" || t.Type == "tensorflow" {
+			request = requests.Distributed
+		}
+		return true, previewJob(cmd, client, active, request)
 	}
 	var result map[string]interface{}
 	switch t.Type {
@@ -149,6 +234,30 @@ func tryCreateFromTemplate(cmd *cobra.Command) (bool, error) {
 		result, err = client.CreateTensorflowJob(requests.Distributed)
 	}
 	return true, writeCreateResult(result, err)
+}
+
+// newFlagTemplate creates a current-version form; it does not import/reset a
+// saved snapshot or inherit image metadata from another job.
+func newFlagTemplate(cmd *cobra.Command) *jobtemplate.Template {
+	task := map[string]any{
+		"taskName": "training", "replicas": 1, "ports": []any{},
+		"image": map[string]any{"imageLink": "", "archs": []any{}},
+		"resource": map[string]any{"cpu": 1, "memory": 0,
+			"gpu": map[string]any{"count": 0, "model": "nvidia.com/gpu"}},
+	}
+	if cmd.Name() == "webide" {
+		task["taskName"] = "webide"
+	}
+	if cmd.Name() == "custom" {
+		for _, field := range []struct{ flag, key string }{{"working-dir", "workingDir"}, {"shell", "shell"}, {"command", "command"}} {
+			value, _ := cmd.Flags().GetString(field.flag)
+			task[field.key] = value
+		}
+	}
+	return &jobtemplate.Template{Type: cmd.Name(), Version: jobtemplate.CurrentVersion, Data: map[string]any{
+		"jobName": "", "task": task, "alertEnabled": false, "sysAdminEnabled": false,
+		"tensorboardLogDir": "", "nodeSelector": map[string]any{"enable": false, "mode": "include", "nodes": []any{}},
+	}}
 }
 
 func buildAndValidateTemplate(t *jobtemplate.Template, username string) (jobtemplate.Requests, error) {
@@ -177,11 +286,33 @@ func prepareTemplateRequests(t *jobtemplate.Template, username string) (jobtempl
 	return buildAndValidateTemplate(&copyTemplate, username)
 }
 
-func applyTemplateOverrides(cmd *cobra.Command, t *jobtemplate.Template) error {
+func applyFormOverrides(cmd *cobra.Command, t *jobtemplate.Template, imported bool) error {
 	issues := []usageIssue{}
+	originalImages, originalGPUs := map[string]any{}, map[string]any{}
+	for _, task := range t.TaskKeys() {
+		originalImages[task] = templateField(t.Data, task+".image.imageLink")
+		originalGPUs[task] = templateField(t.Data, task+".resource.gpu.model")
+	}
+	supplied := map[string]bool{}
+	var record func(string, any)
+	record = func(path string, value any) {
+		for key := range supplied {
+			if key == path || strings.HasPrefix(key, path+".") {
+				delete(supplied, key)
+			}
+		}
+		supplied[path] = true
+		if obj, ok := value.(map[string]any); ok {
+			for key, child := range obj {
+				record(path+"."+key, child)
+			}
+		}
+	}
 	set := func(flag, path string, value any) {
 		if err := t.Set(path, value); err != nil {
 			issues = append(issues, invalidIssue(flag, i18n.T("err_job_template", templateErrorMessage(err))))
+		} else {
+			record(path, templateField(t.Data, path))
 		}
 	}
 	for _, pair := range [][2]string{{"name", "jobName"}, {"image", "task.image.imageLink"}, {"command", "task.command"}, {"shell", "task.shell"}, {"working-dir", "task.workingDir"}, {"gpu-resource", "task.resource.gpu.model"}} {
@@ -201,7 +332,7 @@ func applyTemplateOverrides(cmd *cobra.Command, t *jobtemplate.Template) error {
 		set("arch", "task.image.archs", value)
 	}
 	if cmd.Flags().Changed("cpu") {
-		value, _ := cmd.Flags().GetFloat64("cpu")
+		value, _ := cmd.Flags().GetInt64("cpu")
 		set("cpu", "task.resource.cpu", value)
 	}
 	if cmd.Flags().Changed("gpu") {
@@ -209,13 +340,8 @@ func applyTemplateOverrides(cmd *cobra.Command, t *jobtemplate.Template) error {
 		set("gpu", "task.resource.gpu.count", value)
 	}
 	if cmd.Flags().Changed("memory") {
-		value, _ := cmd.Flags().GetString("memory")
-		memory, err := templateMemoryGiB(value)
-		if err != nil {
-			issues = append(issues, invalidIssue("memory", i18n.T("err_job_template_memory")))
-		} else {
-			set("memory", "task.resource.memory", memory)
-		}
+		value, _ := cmd.Flags().GetInt64("memory")
+		set("memory", "task.resource.memory", value)
 	}
 	for _, flag := range []string{"env", "forward", "volume", "dataset", "selector"} {
 		if !cmd.Flags().Changed(flag) {
@@ -286,36 +412,28 @@ func applyTemplateOverrides(cmd *cobra.Command, t *jobtemplate.Template) error {
 	for _, expression := range expressions {
 		if err := t.SetJSON(expression); err != nil {
 			issues = append(issues, invalidIssue("set", i18n.T("err_job_template", templateErrorMessage(err))))
+		} else {
+			path, _, _ := strings.Cut(expression, "=")
+			record(path, templateField(t.Data, path))
+		}
+	}
+	for _, task := range t.TaskKeys() {
+		if imported && !reflect.DeepEqual(originalImages[task], templateField(t.Data, task+".image.imageLink")) && !supplied[task+".image.archs"] {
+			issues = append(issues, invalidIssue(task+".image", i18n.T("err_job_image_arch", task)))
+		}
+		if imported && !reflect.DeepEqual(originalGPUs[task], templateField(t.Data, task+".resource.gpu.model")) {
+			for _, field := range []struct{ kind, selection string }{{"network", "model"}, {"vgpu", "models"}} {
+				path := task + ".resource." + field.kind
+				if templateField(t.Data, path+".enabled") == true && !supplied[path+"."+field.selection] {
+					issues = append(issues, invalidIssue(path, i18n.T("err_job_gpu_dependencies", path, field.selection)))
+				}
+			}
 		}
 	}
 	if len(issues) > 0 {
 		return errUsageFromIssues(issues)
 	}
 	return nil
-}
-
-func templateMemoryGiB(raw string) (int64, error) {
-	value := strings.TrimSpace(raw)
-	factor := big.NewRat(1, 1<<30)
-	for _, unit := range []struct {
-		name  string
-		bytes int64
-	}{{"Ti", 1 << 40}, {"Gi", 1 << 30}, {"Mi", 1 << 20}, {"Ki", 1 << 10}, {"T", 1000000000000}, {"G", 1000000000}, {"M", 1000000}, {"K", 1000}} {
-		if strings.HasSuffix(value, unit.name) {
-			value = strings.TrimSuffix(value, unit.name)
-			factor = big.NewRat(unit.bytes, 1<<30)
-			break
-		}
-	}
-	number, ok := new(big.Rat).SetString(value)
-	if !ok {
-		return 0, fmt.Errorf("invalid memory")
-	}
-	number.Mul(number, factor)
-	if number.Sign() < 0 || !number.IsInt() || !number.Num().IsInt64() {
-		return 0, fmt.Errorf("memory must be whole GiB")
-	}
-	return number.Num().Int64(), nil
 }
 
 func templateErrorMessage(err error) string {
@@ -331,4 +449,17 @@ func templateErrorMessage(err error) string {
 		return i18n.T("job_template_"+detail.Code, args...)
 	}
 	return err.Error()
+}
+
+// Read normalized template fields without adding request defaults to the snapshot.
+func templateField(data map[string]any, path string) any {
+	var current any = data
+	for _, key := range strings.Split(path, ".") {
+		obj, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		current = obj[key]
+	}
+	return current
 }

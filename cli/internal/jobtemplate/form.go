@@ -92,6 +92,16 @@ func (r Resource) resources() (api.ResourceList, error) {
 		}
 	}
 	result := api.ResourceList{"cpu": strconv.FormatInt(*r.CPU, 10), "memory": strconv.FormatInt(*r.Memory, 10) + "Gi"}
+	add := func(name, value, field string) error {
+		if strings.TrimSpace(name) == "" || strings.TrimSpace(name) != name {
+			return invalid("resource_name", field)
+		}
+		if _, exists := result[name]; exists {
+			return invalid("resource_collision", field, name)
+		}
+		result[name] = value
+		return nil
+	}
 	if r.GPU.Count > 0 {
 		if strings.TrimSpace(r.GPU.Model) == "" {
 			return nil, invalid("gpu_model")
@@ -100,14 +110,20 @@ func (r Resource) resources() (api.ResourceList, error) {
 			return nil, invalid("gpu_resource")
 		}
 		if r.Network.Enabled {
-			result[r.Network.Model] = "1"
+			if err := add(r.Network.Model, "1", "network.model"); err != nil {
+				return nil, err
+			}
 		}
 		if r.VGPU.Enabled {
 			for _, model := range r.VGPU.Models {
-				result[model.Label] = strconv.FormatInt(*model.Value, 10)
+				if err := add(model.Label, strconv.FormatInt(*model.Value, 10), "vgpu.models.label"); err != nil {
+					return nil, err
+				}
 			}
 		}
-		result[r.GPU.Model] = strconv.FormatInt(r.GPU.Count, 10)
+		if err := add(r.GPU.Model, strconv.FormatInt(r.GPU.Count, 10), "gpu.model"); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }
@@ -231,6 +247,20 @@ func (t *Template) Build(username string) (Requests, error) {
 		}
 	}
 	if t.Type == "pytorch" || t.Type == "tensorflow" {
+		expected := "master"
+		if t.Type == "tensorflow" {
+			expected = "ps"
+		}
+		if form.PS.TaskName != expected {
+			return out, invalid("role", "ps.taskName", expected)
+		}
+		if form.Worker.TaskName != "worker" {
+			return out, invalid("role", "worker.taskName", "worker")
+		}
+		a, b := form.PS.Resource.Network, form.Worker.Resource.Network
+		if a.Enabled != b.Enabled || (a.Enabled && a.Model != b.Model) {
+			return out, invalid("rdma_roles")
+		}
 		tasks := []api.TaskRequest{}
 		for i, task := range []*Task{form.PS, form.Worker} {
 			if task == nil {
@@ -251,6 +281,11 @@ func (t *Template) Build(username string) (Requests, error) {
 		resource, err := form.Task.Resource.resources()
 		if err != nil {
 			return out, err
+		}
+		// Match the interactive pages' pre-submit GPU resource guard.
+		r := form.Task.Resource
+		if (t.Type == "jupyter" || t.Type == "webide") && r.GPU.Count > 0 && *r.CPU <= 2 && *r.Memory <= 4 {
+			return out, invalid("interactive_gpu_resources", t.Type)
 		}
 		out.Interactive = api.CreateInteractiveJobRequest{JobCommonRequest: common, Resource: resource, Image: form.Task.Image}
 		workingDir := ""

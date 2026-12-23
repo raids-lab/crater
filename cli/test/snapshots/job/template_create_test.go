@@ -57,6 +57,9 @@ func TestTemplateCreateSnapshots(t *testing.T) {
 					data := source["data"].(map[string]any)
 					task := data["task"].(map[string]any)
 					task["taskName"] = "master"
+					if name == "tensorflow" {
+						task["taskName"] = "ps"
+					}
 					task["replicas"] = 1
 					task["ports"] = []any{}
 					data["ps"] = task
@@ -155,6 +158,10 @@ func TestTemplateCreateSnapshots(t *testing.T) {
 		snaptest.Case{ID: "null-alert", Args: []string{"job", "create", "custom", "--from-job", "null-alert", "--json"}},
 	)
 	for _, invalid := range []struct{ id, expression string }{
+		{"resource-collision", `task.resource.network.model="cpu"`},
+		{"reserved-log-env", `envs=[{"name":"TENSORBOARD_LOGDIR","value":"/logs"}]`},
+		{"image-without-arch", `task.image.imageLink="example/new:v2"`},
+		{"gpu-with-inherited-dependencies", `task.resource.gpu.model="vendor.example/new"`},
 		{"empty-node-mode", `nodeSelector.mode=""`},
 		{"missing-vgpu-value", `task.resource.vgpu.models=[{"label":"vendor.example/vmemory"}]`},
 		{"invalid-logdir", `tensorboardLogDir=" /shared/logs"`},
@@ -164,6 +171,9 @@ func TestTemplateCreateSnapshots(t *testing.T) {
 		cases = append(cases, snaptest.Case{ID: invalid.id, Args: []string{"job", "create", "custom", "--from-template", path, "--set", invalid.expression, "--json"}})
 	}
 	cases = append(cases,
+		snaptest.Case{ID: "file-override", Args: []string{"job", "create", "pytorch", "--file", "request.json", "--name", "ignored", "--json"}},
+		snaptest.Case{ID: "invalid-role", Args: []string{"job", "create", "pytorch", "--from-job", "pytorch", "--set", `ps.taskName="other"`, "--json"}},
+		snaptest.Case{ID: "invalid-rdma-roles", Args: []string{"job", "create", "tensorflow", "--from-job", "tensorflow", "--set", `worker.resource.network.enabled=false`, "--json"}},
 		snaptest.Case{ID: "custom-help", Args: []string{"job", "create", "custom", "--help"}},
 		snaptest.Case{ID: "pytorch-help", Args: []string{"job", "create", "pytorch", "--help"}},
 	)

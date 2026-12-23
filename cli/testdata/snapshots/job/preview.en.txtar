@@ -1,0 +1,464 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- en/custom-text/argv --
+crater job create custom --from-job custom --preview --no-interactive
+-- en/custom-text/exit --
+0
+-- en/custom-text/stdout --
+Job creation preview · Not submitted
+  Platform: https://example.invalid
+  User: alice
+  Login method: normal
+  Scheduling queue: research
+  Job type: custom
+  Configuration source: Saved source-job template
+  Source: custom
+  Job name: saved
+
+Run configuration
+  Image: example/image:v1
+  Architecture: linux/amd64
+  Shell: bash
+  Command: python train.py
+  Working directory: /workspace
+
+Requested resources (per replica)
+  CPU (cores): 4
+  Memory: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+
+Node restrictions
+  kubernetes.io/hostname (Blacklist): node-a, node-b
+
+Mounts
+  Workspace: user → /workspace
+  Dataset ID 7: 7 → /data
+
+Environment variables
+  KEEP: [value hidden]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+Other options
+  Port forwards: name=metrics port=8080
+  Job notifications: Enabled
+  CPU pinning: Enabled
+
+Saved template
+  Job type: custom
+  Version: 20261103
+  Original TensorBoard directory: Empty
+
+Environment values or an opaque template were hidden. Use --show-sensitive to reveal them.
+
+Client validation passed; no job was created. Backend authorization, quota and scheduling are not checked.
+-- en/custom-text/stderr --
+-- en/distributed-text/argv --
+crater job create pytorch --from-job pytorch --preview --no-interactive
+-- en/distributed-text/exit --
+0
+-- en/distributed-text/stdout --
+Job creation preview · Not submitted
+  Platform: https://example.invalid
+  User: alice
+  Login method: normal
+  Scheduling queue: research
+  Job type: pytorch
+  Configuration source: Saved source-job template
+  Source: pytorch
+  Job name: saved
+
+Run configuration
+  Role: master
+  Replicas: 1
+  Image: example/image:v1
+  Architecture: linux/amd64
+  Shell: Not specified
+  Command: python train.py
+  Working directory: /workspace
+
+Requested resources (per replica)
+  CPU (cores): 4
+  Memory: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+  Container ports: None
+
+Run configuration
+  Role: worker
+  Replicas: 3
+  Image: example/image:v1
+  Architecture: linux/amd64
+  Shell: Not specified
+  Command: python train.py
+  Working directory: /workspace
+
+Requested resources (per replica)
+  CPU (cores): 16
+  Memory: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+  Container ports: name=train port=23456
+
+Node restrictions
+  kubernetes.io/hostname (Blacklist): node-a, node-b
+
+Mounts
+  Workspace: user → /workspace
+  Dataset ID 7: 7 → /data
+
+Environment variables
+  KEEP: [value hidden]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+Other options
+  Port forwards: name=metrics port=8080
+  Job notifications: Enabled
+  CPU pinning: Disabled
+
+Saved template
+  Job type: pytorch
+  Version: 20261103
+  Original TensorBoard directory: Empty
+
+Environment values or an opaque template were hidden. Use --show-sensitive to reveal them.
+
+Client validation passed; no job was created. Backend authorization, quota and scheduling are not checked.
+-- en/distributed-text/stderr --
+-- en/custom-json/argv --
+crater job create custom --from-job custom --preview --json
+-- en/custom-json/exit --
+0
+-- en/custom-json/stdout --
+{
+  "data": {
+    "context": {
+      "platform_url": "https://example.invalid",
+      "username": "alice",
+      "method": "normal",
+      "queue": "research"
+    },
+    "job_type": "custom",
+    "preview": true,
+    "redacted_fields": [
+      "/request/envs/0/value",
+      "/request/template"
+    ],
+    "request": {
+      "alertEnabled": true,
+      "command": "python train.py",
+      "cpuPinningEnabled": true,
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "[REDACTED]"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "image": {
+        "archs": [
+          "linux/amd64"
+        ],
+        "imageLink": "example/image:v1"
+      },
+      "name": "saved",
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "rdma/example": "1",
+        "vendor.example/gpu": "2",
+        "vendor.example/vmemory": "20"
+      },
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "shell": "bash",
+      "template": "{\"data\":{\"alertEnabled\":true,\"cpuPinningEnabled\":true,\"envs\":[{\"name\":\"KEEP\",\"value\":\"[REDACTED]\"}],\"forwards\":[{\"name\":\"metrics\",\"port\":8080}],\"jobName\":\"saved\",\"nodeSelector\":{\"enable\":true,\"mode\":\"exclude\",\"nodes\":[\"node-a\",\" node-a \",\"node-b\"]},\"sysAdminEnabled\":false,\"task\":{\"command\":\"python train.py\",\"image\":{\"archs\":[\"linux/amd64\"],\"imageLink\":\"example/image:v1\"},\"ports\":[],\"replicas\":1,\"resource\":{\"cpu\":4,\"gpu\":{\"count\":2,\"model\":\"vendor.example/gpu\"},\"memory\":8,\"network\":{\"enabled\":true,\"model\":\"rdma/example\"},\"vgpu\":{\"enabled\":true,\"models\":[{\"label\":\"vendor.example/vmemory\",\"value\":20}]}},\"shell\":\"bash\",\"taskName\":\"training\",\"workingDir\":\"/workspace\"},\"tensorboardLogDir\":\"\",\"volumeMounts\":[{\"mountPath\":\"/workspace\",\"subPath\":\"user\",\"type\":1},{\"datasetID\":7,\"mountPath\":\"/data\",\"subPath\":\"7\",\"type\":2}]},\"type\":\"custom\",\"version\":\"20261103\"}",
+      "volumeMounts": [
+        {
+          "mountPath": "/workspace",
+          "subPath": "user",
+          "type": 1
+        },
+        {
+          "datasetID": 7,
+          "mountPath": "/data",
+          "subPath": "7",
+          "type": 2
+        }
+      ],
+      "workingDir": "/workspace"
+    },
+    "source": {
+      "kind": "job",
+      "value": "custom"
+    }
+  },
+  "status": "OK"
+}
+-- en/custom-json/stderr --
+-- en/sys-admin-requested/argv --
+crater job create custom --from-job custom --set sysAdminEnabled=true --preview --no-interactive
+-- en/sys-admin-requested/exit --
+0
+-- en/sys-admin-requested/stdout --
+Job creation preview · Not submitted
+  Platform: https://example.invalid
+  User: alice
+  Login method: normal
+  Scheduling queue: research
+  Job type: custom
+  Configuration source: Saved source-job template
+  Source: custom
+  Job name: saved
+
+Run configuration
+  Image: example/image:v1
+  Architecture: linux/amd64
+  Shell: bash
+  Command: python train.py
+  Working directory: /workspace
+
+Requested resources (per replica)
+  CPU (cores): 4
+  Memory: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+
+Node restrictions
+  kubernetes.io/hostname (Blacklist): node-a, node-b
+
+Mounts
+  Workspace: user → /workspace
+  Dataset ID 7: 7 → /data
+
+Environment variables
+  KEEP: [value hidden]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+Other options
+  Port forwards: name=metrics port=8080
+  Job notifications: Enabled
+  CPU pinning: Enabled
+  SYS_ADMIN: Requested (authorization not checked)
+
+Saved template
+  Job type: custom
+  Version: 20261103
+  Original TensorBoard directory: Empty
+
+Environment values or an opaque template were hidden. Use --show-sensitive to reveal them.
+
+Client validation passed; no job was created. Backend authorization, quota and scheduling are not checked.
+-- en/sys-admin-requested/stderr --
+-- en/ordinary-flags-text/argv --
+crater job create custom --name new-job --image example/image:v1 --cpu 4 --memory 8 --preview --no-interactive
+-- en/ordinary-flags-text/exit --
+0
+-- en/ordinary-flags-text/stdout --
+Job creation preview · Not submitted
+  Platform: https://example.invalid
+  User: alice
+  Login method: normal
+  Scheduling queue: research
+  Job type: custom
+  Configuration source: Command options
+  Job name: new-job
+
+Run configuration
+  Image: example/image:v1
+  Architecture: Not specified (backend defaults to amd64)
+  Shell: sh
+  Command: Empty
+  Working directory: /workspace
+
+Requested resources (per replica)
+  CPU (cores): 4
+  Memory: 8Gi
+  GPU/RDMA/vGPU resources: None
+
+Node restrictions
+  Restriction: Unrestricted
+
+Mounts
+  Mounts: None
+
+Environment variables
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+Other options
+  Port forwards: None
+  Job notifications: Disabled
+  CPU pinning: Disabled
+
+Saved template
+  Job type: custom
+  Version: 20261103
+  Original TensorBoard directory: Empty
+
+Client validation passed; no job was created. Backend authorization, quota and scheduling are not checked.
+-- en/ordinary-flags-text/stderr --
+-- en/sensitive-without-preview/argv --
+crater job create custom --show-sensitive --json
+-- en/sensitive-without-preview/exit --
+2
+-- en/sensitive-without-preview/stdout --
+-- en/sensitive-without-preview/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive requires --preview=true"
+}
+-- en/sensitive-false-without-preview/argv --
+crater job create custom --show-sensitive=false --json
+-- en/sensitive-false-without-preview/exit --
+2
+-- en/sensitive-false-without-preview/stdout --
+-- en/sensitive-false-without-preview/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive requires --preview=true"
+}
+-- en/sensitive-preview-false/argv --
+crater job create custom --show-sensitive --preview=false --json
+-- en/sensitive-preview-false/exit --
+2
+-- en/sensitive-preview-false/stdout --
+-- en/sensitive-preview-false/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive requires --preview=true"
+}
+-- en/file-override/argv --
+crater job create pytorch --file request.json --name ignored --preview --json
+-- en/file-override/exit --
+2
+-- en/file-override/stdout --
+-- en/file-override/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file cannot be combined with --name; edit the request file or use --from-template/--from-job"
+}
+-- en/removed-template-flag/argv --
+crater job create custom --template old --preview --json
+-- en/removed-template-flag/exit --
+2
+-- en/removed-template-flag/stdout --
+-- en/removed-template-flag/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "unknown flag: --template"
+}
+-- en/memory-with-suffix/argv --
+crater job create custom --memory 8Gi --preview --json
+-- en/memory-with-suffix/exit --
+2
+-- en/memory-with-suffix/stdout --
+-- en/memory-with-suffix/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: \"8Gi\")"
+}
+-- en/fractional-cpu/argv --
+crater job create custom --cpu 0.5 --preview --json
+-- en/fractional-cpu/exit --
+2
+-- en/fractional-cpu/stdout --
+-- en/fractional-cpu/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--cpu must be a non-negative integer number of cores; use --cpu 4 (current value: \"0.5\")"
+}
+-- en/fractional-template-memory/argv --
+crater job create custom --from-job custom --set task.resource.memory=1.5 --preview --json
+-- en/fractional-template-memory/exit --
+2
+-- en/fractional-template-memory/stdout --
+-- en/fractional-template-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: invalid override task.resource.memory: task.resource.memory must be a non-negative integer in GiB without a unit suffix (current value: 1.5; for example: 8)"
+}
+-- en/fractional-worker-memory/argv --
+crater job create pytorch --from-job pytorch --set worker.resource.memory=1.5 --preview --json
+-- en/fractional-worker-memory/exit --
+2
+-- en/fractional-worker-memory/stdout --
+-- en/fractional-worker-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: invalid override worker.resource.memory: worker.resource.memory must be a non-negative integer in GiB without a unit suffix (current value: 1.5; for example: 8)"
+}
+-- en/memory-with-suffix-text/argv --
+crater job create jupyter --memory 8Gi --no-interactive
+-- en/memory-with-suffix-text/exit --
+2
+-- en/memory-with-suffix-text/stdout --
+-- en/memory-with-suffix-text/stderr --
+Error:
+  --memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: "8Gi")
+-- en/fractional-cpu-text/argv --
+crater job create webide --cpu 0.5 --no-interactive
+-- en/fractional-cpu-text/exit --
+2
+-- en/fractional-cpu-text/stdout --
+-- en/fractional-cpu-text/stderr --
+Error:
+  --cpu must be a non-negative integer number of cores; use --cpu 4 (current value: "0.5")
+-- en/negative-memory/argv --
+crater job create custom --from-job custom --memory -1 --json
+-- en/negative-memory/exit --
+2
+-- en/negative-memory/stdout --
+-- en/negative-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: \"-1\")"
+}
+-- en/jupyter-low-gpu-resources/argv --
+crater job create jupyter --name boundary --image example/image:v1 --cpu 2 --memory 4 --gpu 1 --preview --json
+-- en/jupyter-low-gpu-resources/exit --
+2
+-- en/jupyter-low-gpu-resources/stdout --
+-- en/jupyter-low-gpu-resources/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: jupyter with GPUs requires more than 2 CPU cores or more than 4 GiB of memory; increase either resource"
+}
+-- en/webide-low-gpu-resources-text/argv --
+crater job create webide --name boundary --image example/image:v1 --cpu 2 --memory 4 --gpu 1 --preview --no-interactive
+-- en/webide-low-gpu-resources-text/exit --
+2
+-- en/webide-low-gpu-resources-text/stdout --
+-- en/webide-low-gpu-resources-text/stderr --
+Error:
+  Invalid job template: webide with GPUs requires more than 2 CPU cores or more than 4 GiB of memory; increase either resource

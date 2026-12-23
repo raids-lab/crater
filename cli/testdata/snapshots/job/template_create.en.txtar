@@ -180,6 +180,64 @@ crater job create custom --from-job null-alert --json
   "code": "ERR_INVALID_FLAG_VALUE",
   "message": "Invalid job template: invalid template data: alertEnabled cannot be null; omit optional fields or provide a valid value"
 }
+-- en/resource-collision/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.network.model="cpu" --json
+-- en/resource-collision/exit --
+2
+-- en/resource-collision/stdout --
+-- en/resource-collision/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: network.model resource \"cpu\" conflicts with another requested resource"
+}
+-- en/reserved-log-env/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set envs=[{"name":"TENSORBOARD_LOGDIR","value":"/logs"}] --json
+-- en/reserved-log-env/exit --
+2
+-- en/reserved-log-env/stdout --
+-- en/reserved-log-env/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: TENSORBOARD_LOGDIR is generated automatically; to customize it, use a template source and set tensorboardLogDir"
+}
+-- en/image-without-arch/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.image.imageLink="example/new:v2" --json
+-- en/image-without-arch/exit --
+2
+-- en/image-without-arch/stdout --
+-- en/image-without-arch/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Changing the image requires explicit task.image.archs (use --arch for single-task jobs)"
+}
+-- en/gpu-with-inherited-dependencies/argv --
+crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set task.resource.gpu.model="vendor.example/new" --json
+-- en/gpu-with-inherited-dependencies/exit --
+2
+-- en/gpu-with-inherited-dependencies/stdout --
+-- en/gpu-with-inherited-dependencies/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Changing the GPU model requires explicit task.resource.network.model, or disable the corresponding enabled field\nChanging the GPU model requires explicit task.resource.vgpu.models, or disable the corresponding enabled field",
+  "context": {
+    "issues": [
+      {
+        "code": "ERR_INVALID_FLAG_VALUE",
+        "field": "task.resource.network",
+        "message": "Changing the GPU model requires explicit task.resource.network.model, or disable the corresponding enabled field"
+      },
+      {
+        "code": "ERR_INVALID_FLAG_VALUE",
+        "field": "task.resource.vgpu",
+        "message": "Changing the GPU model requires explicit task.resource.vgpu.models, or disable the corresponding enabled field"
+      }
+    ]
+  }
+}
 -- en/empty-node-mode/argv --
 crater job create custom --from-template ../../../internal/jobtemplate/testdata/custom.json --set nodeSelector.mode="" --json
 -- en/empty-node-mode/exit --
@@ -235,6 +293,39 @@ crater job create custom --from-template ../../../internal/jobtemplate/testdata/
   "code": "ERR_INVALID_FLAG_VALUE",
   "message": "invalid mount path \" /workspace\": use an absolute non-root path without '..' or '//'"
 }
+-- en/file-override/argv --
+crater job create pytorch --file request.json --name ignored --json
+-- en/file-override/exit --
+2
+-- en/file-override/stdout --
+-- en/file-override/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file cannot be combined with --name; edit the request file or use --from-template/--from-job"
+}
+-- en/invalid-role/argv --
+crater job create pytorch --from-job pytorch --set ps.taskName="other" --json
+-- en/invalid-role/exit --
+2
+-- en/invalid-role/stdout --
+-- en/invalid-role/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: ps.taskName must be \"master\""
+}
+-- en/invalid-rdma-roles/argv --
+crater job create tensorflow --from-job tensorflow --set worker.resource.network.enabled=false --json
+-- en/invalid-rdma-roles/exit --
+2
+-- en/invalid-rdma-roles/stdout --
+-- en/invalid-rdma-roles/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "Invalid job template: Both distributed roles must use the same RDMA enabled state and, when enabled, the same model"
+}
 -- en/custom-help/argv --
 crater job create custom --help
 -- en/custom-help/exit --
@@ -249,10 +340,10 @@ Flags:
       --alert                  Enable job alert
       --arch strings           Image architecture, repeatable or comma-separated
       --command string         Command to run
-      --cpu float              CPU request (default 1)
+      --cpu int                CPU cores, non-negative integer (default 1)
       --cpu-pinning            Enable CPU pinning
       --dataset stringArray    Dataset mount id:mountPath, repeatable
-      --env stringArray        Environment variable KEY=VALUE, repeatable
+      --env stringArray        Environment variable KEY=VALUE, nonempty value, repeatable
       --file string            Read exact JSON request body from file
       --forward stringArray    Forward name:port, repeatable
       --from-job string        Create from the saved template of an existing job
@@ -260,12 +351,13 @@ Flags:
       --gpu int                GPU count
       --gpu-resource string    GPU resource name (default "nvidia.com/gpu")
       --image string           Image link
-      --memory string          Memory request, for example 8Gi
+      --memory int             Memory in GiB, non-negative integer (for example 8)
       --name string            Job display name
-      --selector stringArray   Node selector key=Operator:value1,value2, repeatable
+      --preview                Preview the validated creation request without creating a job
+      --selector stringArray   One hostname selector: kubernetes.io/hostname=In:node-a,node-b (or NotIn)
       --set stringArray        Override template data PATH=JSON, repeatable; applied after other flags
       --shell string           Shell for --command (default "sh")
-      --template string        Template name or JSON
+      --show-sensitive         Reveal environment values in preview output; requires --preview
       --volume stringArray     Workspace mount subPath:mountPath, repeatable
       --working-dir string     Working directory (default "/workspace")
 
@@ -287,14 +379,16 @@ Usage:
 Flags:
       --alert                  Enable job alert
       --dataset stringArray    Dataset mount id:mountPath, repeatable
-      --env stringArray        Environment variable KEY=VALUE, repeatable
+      --env stringArray        Environment variable KEY=VALUE, nonempty value, repeatable
       --file string            Read exact JSON request body from file
       --forward stringArray    Forward name:port, repeatable
       --from-job string        Create from the saved template of an existing job
       --from-template string   Create from an exported job template file
       --name string            Job display name
-      --selector stringArray   Node selector key=Operator:value1,value2, repeatable
+      --preview                Preview the validated creation request without creating a job
+      --selector stringArray   One hostname selector: kubernetes.io/hostname=In:node-a,node-b (or NotIn)
       --set stringArray        Override template data PATH=JSON, repeatable; applied after other flags
+      --show-sensitive         Reveal environment values in preview output; requires --preview
       --volume stringArray     Workspace mount subPath:mountPath, repeatable
 
 Global Flags:
