@@ -155,7 +155,8 @@ make build-storage
 ## 提交 Backend 改动前
 
 - 提交前运行 `make test` 执行统一离线测试，或运行 `make pre-commit-check` 执行完整的 lint、docs 与测试检查；涉及 PostgreSQL 16 逻辑时可配置 `CRATER_TEST_POSTGRES_DSN` 并运行 `make test-postgres`。
-- `make test` 统一覆盖全部离线 Go 测试包（含 SQLite 数据集分页、作业阶段查询、SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 竞态测试）与 TensorBoard launcher Python 测试，无需数据库或集群（可选 Agent 测试仍保留在 `make test-agent-tools` 等独立目标中）。
+- `make test` 统一覆盖全部离线 Go 测试包（含 SQLite 数据集分页、作业阶段查询、SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 竞态测试）与 TensorBoard launcher Python 测试，无需数据库或集群。
+- 后端 Agent / LLM 相关测试文件须在首行声明 `//go:build agent`，以在编译期与默认的 `make test`、`make pre-commit-check` 和后端 PR CI 彻底隔离（不依赖测试函数命名前缀）；如需运行，请显式传入 `-tags=agent`（如 `make test-agent-tools`、`make test-agent-job-submission`、`make test-llm-config-audit`、`make test-agent-audit-postgres`）。
 - 如果 API 行为变化，确认 `swag` 注释、前端调用、CLI 行为和错误展示已对齐。
 - 如果 CLI 所用 API 变化，记录 `APIVersion` 与 `MinSupportedCLIAPIVersion` 是否调整及原因。
 - 如果作业模板 payload 变化，确认版本和兼容性决策。

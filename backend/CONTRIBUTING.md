@@ -176,7 +176,8 @@ The performance target creates 10,000, 100,000 and 1,000,000 synthetic jobs in t
 ## Before Submitting Backend Changes
 
 - Run `make test` for unified offline tests, or `make pre-commit-check` for final lint, docs, and test checks; set `CRATER_TEST_POSTGRES_DSN` and run `make test-postgres` when testing PostgreSQL 16 changes.
-- `make test` covers the offline Go packages (including SQLite dataset pagination, job phases, SSH/exec access, container selection, user environment, streaming, and browser query-token/native Header parsing with `-race`) plus the TensorBoard launcher Python suite, without requiring a database or cluster (optional Agent tests remain separate targets such as `make test-agent-tools`).
+- `make test` covers the offline Go packages (including SQLite dataset pagination, job phases, SSH/exec access, container selection, user environment, streaming, and browser query-token/native Header parsing with `-race`) plus the TensorBoard launcher Python suite, without requiring a database or cluster.
+- Backend Agent/LLM test files must declare `//go:build agent` on line 1 so they stay excluded from default `make test`, `make pre-commit-check`, and backend PR CI regardless of test function naming; run them explicitly with `-tags=agent` (such as `make test-agent-tools`, `make test-agent-job-submission`, `make test-llm-config-audit`, or `make test-agent-audit-postgres`).
 - If API behavior changed, confirm `swag` annotations, frontend usage, CLI behavior, and error presentation are aligned.
 - If an API used by the CLI changed, record whether `APIVersion` and `MinSupportedCLIAPIVersion` changed and why.
 - If job template payloads changed, confirm the versioning / compatibility decision.
