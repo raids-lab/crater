@@ -18,7 +18,8 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { apiClient, apiRequest, apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { OK } from '@/services/error_code'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
@@ -141,12 +142,12 @@ export const apiGetDatasetPaged = (params: DatasetListParams, signal?: AbortSign
 }
 
 //因为table表单的query必须要返回数组，实际上数组里只有一个数据集的数据
-export const apiGetDatasetByID = (datasetID: number) =>
-  apiV1Get<IResponse<IDataset[]>>(`dataset/detail/${datasetID}`)
-
-// TODO: 后端需要修改接口，返回单个数据集而不是数组，管理员有单独的查询接口
-export const apiAdminGetDatasetByID = (datasetID: number) =>
-  apiV1Get<IResponse<IDataset[]>>(`dataset/detail/${datasetID}`)
+export const apiGetDatasetByID = (datasetID: number, signal: AbortSignal) =>
+  apiRequest(
+    () => apiClient.get(`v1/dataset/detail/${datasetID}`, { signal }).json<IResponse<IDataset[]>>(),
+    undefined,
+    'caller'
+  )
 
 export const apiAdminGetDatasetPaged = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IDataset>>>('admin/dataset/alldataset', {
@@ -175,16 +176,16 @@ export const apiAdminShareDatasetwithUser = (ud: UserDataset) =>
 export const apiAdminShareDatasetwithQueue = (qd: QueueDataset) =>
   apiV1Post<IResponse<string>>('admin/dataset/share/queue', qd)
 
-export const apiListUsersNotInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<IUserAttributes[]>>(`dataset/${datasetID}/usersNotIn`)
+export const apiListUsersNotInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<IUserAttributes[]>>(`dataset/${datasetID}/usersNotIn`, { signal })
 
-export const apiListQueuesNotInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesNotIn`)
-export const apiListUsersInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<UserDatasetResp[]>>(`dataset/${datasetID}/usersIn`)
+export const apiListQueuesNotInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesNotIn`, { signal })
+export const apiListUsersInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<UserDatasetResp[]>>(`dataset/${datasetID}/usersIn`, { signal })
 
-export const apiListQueuesInDataset = (datasetID: number) =>
-  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesIn`)
+export const apiListQueuesInDataset = (datasetID: number, signal?: AbortSignal) =>
+  apiV1Get<IResponse<QueueDatasetGetResp[]>>(`dataset/${datasetID}/queuesIn`, { signal })
 
 export const apiCancelShareWithUser = (CSU: cancelSharedUserResp) =>
   apiV1Post<IResponse<string>>('dataset/cancelshare/user', CSU)
@@ -198,9 +199,24 @@ export const apiAdminCancelShareWithUser = (CSU: cancelSharedUserResp) =>
 export const apiAdminCancelShareWithQueue = (CSQ: cancelSharedQueueResp) =>
   apiV1Post<IResponse<string>>('admin/dataset/cancelshare/queue', CSQ)
 
-export const apiDatasetUpdate = (
-  dataset: Omit<DatasetReq, 'url'> & { datasetId: number; selectedUrl?: string }
-) => apiV1Post<IResponse<string>>('dataset/update', dataset)
+interface DatasetUpdateReq {
+  datasetID: number
+  describe: string
+  name: string
+  selectedUrl?: string
+  tags: string[]
+  weburl: string
+}
+
+export const apiDatasetUpdate = async (dataset: DatasetUpdateReq) => {
+  const response = await apiRequest(
+    () => apiClient.post('v1/dataset/update', { json: dataset }).json<IResponse<string>>(),
+    undefined,
+    'caller'
+  )
+  if (response.code !== OK) throw new Error(response.msg)
+  return response
+}
 
 export interface ResourcePathPolicy {
   blockedPaths: string[]

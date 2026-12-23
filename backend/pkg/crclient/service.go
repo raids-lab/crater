@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 
 	"github.com/raids-lab/crater/pkg/config"
 )
@@ -271,6 +272,26 @@ func (s *serviceManagerImpl) CreateNodePort(
 	}
 
 	return "", nodePort, fmt.Errorf("no suitable host IP found for node %s", nodeName)
+}
+
+// NodePortOwner prefers the PodGroup: volcano deletes it when the job ends, while the job object outlives its TTL.
+func NodePortOwner(
+	ctx context.Context, reader client.Reader, pod *v1.Pod, fallback *metav1.OwnerReference,
+) (metav1.OwnerReference, error) {
+	name := pod.Annotations[scheduling.KubeGroupNameAnnotationKey]
+	if name == "" {
+		return *fallback, nil
+	}
+	var group scheduling.PodGroup
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: pod.Namespace, Name: name}, &group); err != nil {
+		return metav1.OwnerReference{}, err
+	}
+	return metav1.OwnerReference{
+		APIVersion: scheduling.SchemeGroupVersion.String(),
+		Kind:       "PodGroup",
+		Name:       group.Name,
+		UID:        group.UID,
+	}, nil
 }
 
 // CreateIngressWithPrefix 实现
