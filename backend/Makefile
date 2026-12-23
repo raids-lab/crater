@@ -162,15 +162,14 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 	@$(load-dev-version) && GIN_MODE="$(GIN_MODE)" KUBECONFIG="$(KUBECONFIG_PATH)" go run -ldflags="$$CRATER_BUILD_LDFLAGS" cmd/crater/main.go
 
 BACKEND_TEST_ENV := GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml"
-BACKEND_AGENT_TEST_SKIP := ^Test((Admin)?Agent|LLMConfigAudit)
 
 .PHONY: test
-test: test-go test-tensorboard-launcher ## Run all offline backend unit and regression tests (excludes optional Agent tests).
+test: test-go test-tensorboard-launcher ## Run all offline backend unit and regression tests (excludes optional Agent tests tagged with //go:build agent).
 
 .PHONY: test-go
-test-go: ## Run offline Go unit tests across backend packages (excludes optional Agent tests).
+test-go: ## Run offline Go unit tests across backend packages (excludes optional Agent tests tagged with //go:build agent).
 	$(BACKEND_TEST_ENV) CRATER_PHASE_TEST_DATABASE=sqlite \
-		go test -gcflags="all=-N -l" -count=1 -skip '$(BACKEND_AGENT_TEST_SKIP)' ./...
+		go test -gcflags="all=-N -l" -count=1 ./...
 	$(BACKEND_TEST_ENV) go test -race -count=1 ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob ./internal/middleware
 
 .PHONY: test-postgres
@@ -192,7 +191,7 @@ test-cron-cleanup: ## Test cleanup policies, including concurrency and execution
 
 .PHONY: test-llm-config-audit
 test-llm-config-audit: ## Test secret-free LLM audit metadata without database initialization.
-	go test -race internal/handler/llm_config_audit.go internal/handler/llm_config_audit_test.go
+	go test -tags=agent -race internal/handler/llm_config_audit.go internal/handler/llm_config_audit_test.go
 
 AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/agent_context.go \
 		internal/service/agent_page_context.go internal/service/agent_form_capabilities.go internal/service/agent_page_context_test.go \
@@ -208,21 +207,21 @@ AGENT_SERVICE_TEST_FILES := internal/service/agent_identity.go internal/service/
 
 .PHONY: test-agent-tools
 test-agent-tools: ## Test Agent services without loading cluster configuration.
-	go test $(AGENT_SERVICE_TEST_FILES)
-	go test ./internal/service -run '^TestAgent(ResourceMetrics|JobTrend)'
+	go test -tags=agent $(AGENT_SERVICE_TEST_FILES)
+	go test -tags=agent ./internal/service -run '^TestAgent(ResourceMetrics|JobTrend)'
 	go test ./pkg/jobevents
 	go test ./pkg/monitor -run '^Test(JobMetricTrends|NodeNetworkTrend)'
-	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
+	go test -tags=agent cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_agent_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-agent-job-submission
 test-agent-job-submission: ## Exercise Agent confirmation through the regular create handlers.
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
-		go test -gcflags="all=-N -l" ./internal/handler/vcjob -run '^TestAgentConfirmationThroughCreateHandler$$' -count=1
+		go test -tags=agent -gcflags="all=-N -l" ./internal/handler/vcjob -run '^TestAgentConfirmationThroughCreateHandler$$' -count=1
 
 .PHONY: test-agent-audit-postgres
 test-agent-audit-postgres: ## Test Agent audit snapshots and form retries against an isolated PostgreSQL database.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL test database" >&2; exit 1)
-	go test -count=1 -v -run '^Test(AdminAgentAuditPostgres|AgentClonePostgres)' \
+	go test -tags=agent -count=1 -v -run '^Test(AdminAgentAuditPostgres|AgentClonePostgres)' \
 		$(AGENT_SERVICE_TEST_FILES) internal/service/agent_audit_postgres_test.go
 
 .PHONY: test-tensorboard-launcher
