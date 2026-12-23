@@ -92,6 +92,27 @@ Common targets:
 - **Preserve complete-list callers without duplicating APIs**: database list routes converted to optional pagination return the legacy complete array or wrapper when neither `page` nor `page_size` is supplied. Explicit pagination uses the same permission-scoped query and returns page metadata. Resource-definition lists and Kubernetes node and Pod lists retain their existing complete-list paths and metadata handling; do not add cursor pagination to these lists as part of the database pagination change. Existing paginated endpoints retain their historical parameter aliases and response shapes. Keep compatibility tests for both database response modes; never route responses by the diagnostic version header.
 - **Keep handlers thin**: handlers dispatch requests and responses. Move complex business logic to the Service layer.
 
+## Image Build Submissions
+
+Dockerfile, Pip/Apt, Envd, and administrator builds share a database reservation keyed by the complete target image link. Imported image records are scoped to their owner; built images and active builds reserve the target across users.
+
+Submission recovery runs every 15 seconds and reuses the stored Job name and configuration after a timeout or restart. A reservation is released after a durable build record is found or submission is definitely rejected. Do not expire reservations based only on their age or a missing Job.
+
+Run `make test-image-build` for offline lifecycle, tenant isolation, and migration rollback tests. Set `CRATER_TEST_POSTGRES_DSN` to an isolated PostgreSQL 16 database and run `make test-image-build-postgres` for cross-connection concurrency checks. Both targets are exercised by backend CI.
+
+The new submission table requires `make migrate` before running the updated backend. During deployment, pause build submissions until all backend replicas use the reservation mechanism.
+
+
+### Import Consistency And Historical Data
+
+Imports and build admission (including snapshots) use the same short PostgreSQL target transaction. Import conflicts are scoped to the current owner; pending submissions and active builds block that owner's import. Harbor and Kubernetes calls run outside this transaction. A partial unique index on `(user_id, image_link) WHERE deleted_at IS NULL` also protects all image publication paths.
+
+Before upgrading, run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH=/path/to/config.yaml make check-image-targets` and review the JSON report. The command is read-only and exits nonzero for duplicate active records or build/import overlaps. It reports task types, architectures, descriptions, public flags (including default-account visibility), active user/account grants, and build identities. A suggested survivor ID is emitted only for identical pure imports; no records or grants are merged automatically. Resolve other cases through an explicitly reviewed data-maintenance plan, preserving metadata, build relationships, and sharing semantics. Do not union sharing lists: sharing an imported link must not implicitly grant access to build configuration.
+
+Migration `202612231800` refuses unresolved historical conflicts without modifying rows or grants. After backup and successful preflight, pause image mutations and controller publication, run `make migrate`, update every backend replica, then resume writes. Do not leave old and new writers running together. Existing build Jobs may continue running while database writers are paused. Fresh installations create the same index. Keep index creation explicit in migration and fresh-schema setup, rather than a model AutoMigrate tag, so historical preflight always runs first.
+
+Soft-deleted images and revoked grants stay deleted. Reimport creates a new private record and does not inherit old grants. Build publication retries recognize previously deleted records and do not recreate them. Migration rollback removes only the index; it never restores archived rows or reverses separately reviewed data maintenance. No additional runtime configuration is required.
+
 ## Dataset Pagination Tests
 
 Run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml" go test ./internal/service/dataset -count=1` for SQLite coverage. To execute the same list regressions against PostgreSQL 16, set `CRATER_TEST_POSTGRES_DSN` to a dedicated test database and run `make test-dataset-postgres`. The test role needs permission to create schemas. Each test creates and removes its own schema. CI runs both database modes in separate steps.

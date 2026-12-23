@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"gorm.io/gorm"
 	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +54,11 @@ func imageBuildPodOwner(pod *v1.Pod) *metav1.OwnerReference {
 
 // BeginImageBuildJob registers final shared mounts before Kubernetes can start a Dockerfile build.
 func BeginImageBuildJob(ctx context.Context, job *batchv1.Job) (Reservation, error) {
+	return BeginImageBuildJobWithDB(ctx, nil, job)
+}
+
+// BeginImageBuildJobWithDB keeps submission recovery on its pinned database connection.
+func BeginImageBuildJobWithDB(ctx context.Context, db *gorm.DB, job *batchv1.Job) (Reservation, error) {
 	if !Protecting() || !isDockerfileBuild(job) {
 		return Reservation{}, nil
 	}
@@ -66,7 +72,7 @@ func BeginImageBuildJob(ctx context.Context, job *batchv1.Job) (Reservation, err
 		subPath, logical := strings.CutPrefix(clean, "public/")
 		return !logical || !inManagedTree(PublicPath(subPath))
 	})
-	return BeginUse(ctx, Reference{Kind: imageBuildJobKind, Namespace: job.Namespace, Name: job.Name}, paths...)
+	return BeginUseWithDB(ctx, db, Reference{Kind: imageBuildJobKind, Namespace: job.Namespace, Name: job.Name}, paths...)
 }
 
 func (result *snapshot) scanImageBuilds(

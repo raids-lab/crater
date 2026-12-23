@@ -7,7 +7,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/dao/model"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/imageregistry"
 )
 
 type ImageRegistrySecret struct {
@@ -19,6 +21,7 @@ type ImageRegistrySecret struct {
 
 type BuildKitReq struct {
 	UserID       uint
+	UserName     string
 	Namespace    string
 	JobName      string
 	Dockerfile   *string
@@ -35,6 +38,7 @@ type BuildKitReq struct {
 }
 
 type SnapshotReq struct {
+	UserName      string
 	UserID        uint
 	IsAdmin       bool
 	Namespace     string
@@ -51,6 +55,7 @@ type SnapshotReq struct {
 
 type EnvdReq struct {
 	UserID       uint
+	UserName     string
 	Namespace    string
 	JobName      string
 	Envd         *string
@@ -72,7 +77,8 @@ type ImagePackerInterface interface {
 }
 
 type imagePacker struct {
-	client client.Client
+	client      client.Client
+	submissions *imageservice.BuildSubmissionService
 }
 
 var (
@@ -96,8 +102,8 @@ const (
 	// cpuRequest    = "1"
 	// memoryRequest = "2Gi"
 
-	AnnotationKeyUserID      = "build-data/UserID"      // 用户名ID
-	AnnotationKeyImageLink   = "build-data/ImageLink"   // 镜像链接
+	AnnotationKeyUserID      = imageservice.BuildUserAnnotation
+	AnnotationKeyImageLink   = imageservice.BuildLinkAnnotation
 	AnnotationKeyScript      = "build-data/Script"      // 镜像构建脚本（Dockerfile or Envd 类型）
 	AnnotationKeyDescription = "build-data/Description" // 镜像描述
 	AnnotationKeyTags        = "build-data/Tags"        // 镜像标签
@@ -106,9 +112,16 @@ const (
 	AnnotationKeyArchs       = "build-data/Archs"       // 镜像架构
 )
 
-func GetImagePackerMgr(cli client.Client) ImagePackerInterface {
+func GetImagePackerMgr(cli client.Client, services ...*imageservice.BuildSubmissionService) ImagePackerInterface {
+	var submissions *imageservice.BuildSubmissionService
+	if len(services) > 0 {
+		submissions = services[0]
+	} else {
+		submissions = imageservice.NewBuildSubmissionService(nil, cli, cli, imageregistry.NewImageRegistry())
+	}
 	b := &imagePacker{
-		client: cli,
+		client:      cli,
+		submissions: submissions,
 	}
 	return b
 }

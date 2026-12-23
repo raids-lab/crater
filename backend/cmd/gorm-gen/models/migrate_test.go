@@ -23,6 +23,58 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 )
 
+//nolint:gocyclo // One integration test verifies idempotent upgrade, uniqueness, rollback, and preserved history.
+func TestImageBuildSubmissionMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Kaniko{}); err != nil {
+		t.Fatal(err)
+	}
+	legacy := []model.Kaniko{
+		{ImagePackName: "old-first", ImageLink: "registry.example/alice/image:v1", Status: model.BuildJobFailed},
+		{ImagePackName: "old-second", ImageLink: "registry.example/alice/image:v1", Status: model.BuildJobFinished},
+	}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(&legacy[1]).Error; err != nil {
+		t.Fatal(err)
+	}
+	migration := imageBuildSubmissionMigration()
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"first", "duplicate"} {
+		row := model.ImageBuildSubmission{ID: id, ImageLink: legacy[0].ImageLink, UserID: 1,
+			Namespace: "builds", JobName: id, State: model.ImageBuildPrepared, Payload: []byte(`{}`)}
+		err := db.Create(&row).Error
+		if (id == "first" && err != nil) || (id == "duplicate" && err == nil) {
+			t.Fatalf("reservation %s: %v", id, err)
+		}
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasTable(&model.ImageBuildSubmission{}) {
+		t.Fatal("rollback retained image build submissions")
+	}
+	var count int64
+	if err := db.Unscoped().Model(&model.Kaniko{}).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("migration changed historical builds: count=%d, error=%v", count, err)
+	}
+}
+
 func TestAgentRunActionMigrationAndRollback(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
 		t.Run(map[bool]string{false: "upgrade", true: "fresh"}[fresh], func(t *testing.T) {
@@ -293,5 +345,29 @@ func TestUserLastLoginMigration(t *testing.T) {
 	var count int64
 	if err := db.Table("users").Count(&count).Error; err != nil || count != 1 {
 		t.Fatal("rollback lost existing users")
+	}
+}
+
+func TestImageTargetMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Image{}); err != nil {
+		t.Fatal(err)
+	}
+	migration := imageTargetMigration()
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasIndex(&model.Image{}, "idx_images_owner_link_active") {
+		t.Fatal("rollback retained the index")
 	}
 }

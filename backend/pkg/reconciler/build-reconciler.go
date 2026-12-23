@@ -38,6 +38,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
@@ -232,6 +233,7 @@ func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batc
 	}
 	if err := k.WithContext(ctx).Create(&kanikoRecord); err != nil {
 		klog.Errorf("create imagepack record failed, params: %+v, %+v", kanikoRecord, err)
+		return ctrl.Result{Requeue: true}, err
 	} else {
 		logger.Info("successfully created kaniko record")
 	}
@@ -255,45 +257,7 @@ func (r *BuildKitReconciler) updateKanikoSize(ctx context.Context, kaniko *model
 }
 
 func (r *BuildKitReconciler) createImageRecord(ctx context.Context, kaniko *model.Kaniko) error {
-	logger := log.FromContext(ctx)
-	im := query.Image
-
-	// Check if the image record already exists
-	_, err := im.WithContext(ctx).Where(im.ImagePackName.Eq(kaniko.ImagePackName)).First()
-	if err == nil {
-		logger.Error(err, "Image record already existed")
-		// skip if image record already exists
-		return nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		logger.Error(err, "encounter other error when querying image record")
-		return err
-	}
-
-	// Create a new image record
-	taskType := model.JobTypeCustom
-	if kaniko.BuildSource == model.Snapshot {
-		taskType = model.JobTypeJupyter
-	}
-	image := &model.Image{
-		UserID:        kaniko.UserID,
-		ImageLink:     kaniko.ImageLink,
-		Description:   kaniko.Description,
-		ImagePackName: &kaniko.ImagePackName,
-		IsPublic:      false,
-		TaskType:      taskType,
-		ImageSource:   model.ImageCreateType,
-		Size:          kaniko.Size,
-		Tags:          kaniko.Tags,
-		Archs:         kaniko.Archs,
-	}
-	err = im.WithContext(ctx).Create(image)
-	if err != nil {
-		logger.Error(err, "Image record creation failed")
-		return err
-	}
-
-	logger.Info("Image record created successfully: " + kaniko.ImagePackName)
-	return nil
+	return imageservice.PublishBuild(ctx, query.Q.DB(), kaniko)
 }
 
 func (r *BuildKitReconciler) getJobBuildStatus(ctx context.Context, job *batchv1.Job) model.BuildStatus {
