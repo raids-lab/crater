@@ -83,6 +83,9 @@ prepare: ## Prepare development environment with updated configs
 	@if [ ! -f .debug.env ]; then \
 		echo "$(YELLOW)Creating .debug.env file...$(RESET)"; \
 		echo 'CRATER_BE_PORT=:8088' > .debug.env; \
+		echo '# Optional debug overrides (only honored when GIN_MODE=debug):' >> .debug.env; \
+		echo '# CRATER_DEV_CORS_ORIGINS=http://192.168.1.10:5180' >> .debug.env; \
+		echo '# CRATER_DEV_TENSORBOARD_INGRESS_AUTH=false' >> .debug.env; \
 		echo '# Storage server (optional for local debug)' >> .debug.env; \
 		echo '# CRATER_STORAGE_PORT=7320' >> .debug.env; \
 		echo '# CRATER_STORAGE_ROOT=./storage-data' >> .debug.env; \
