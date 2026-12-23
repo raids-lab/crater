@@ -181,6 +181,7 @@ func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *ha
 	submissions := imageservice.NewBuildSubmissionService(nil, mgr.GetClient(), mgr.GetAPIReader(), imageRegistry)
 	registerConfig.ImagePacker = packer.GetImagePackerMgr(mgr.GetClient(), submissions)
 	registerConfig.ImageRegistry = imageRegistry
+	registerConfig.ImageReader = mgr.GetAPIReader()
 	if ms.backendConfig.DisableBackgroundWorkers {
 		return nil
 	}

@@ -1362,7 +1362,7 @@
   "imageSettingsForm.tagLabel": "标签",
   "imageSettingsForm.tagPlaceholder": "默认镜像标签",
   "imageSettingsForm.tipBadgeTitle": "镜像链接",
-  "imageUpload.errors.imageLinkConflictField": "该镜像链接已存在，请在镜像列表中编辑已有记录",
+  "imageUpload.errors.imageLinkConflictField": "该镜像链接已被占用，请检查已有镜像或构建任务",
   "imageUpload.errors.imageLinkConflictTitle": "镜像链接冲突",
   "jobAdmission.errors.description": "资源需求超过所有可用节点的资源上限，请检查节点资源情况。",
   "jobAdmission.errors.title": "作业无法提交",

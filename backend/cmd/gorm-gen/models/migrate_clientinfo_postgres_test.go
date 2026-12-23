@@ -252,3 +252,70 @@ func assertClientInfoColumn(t *testing.T, db *gorm.DB, schema string, want int64
 		t.Fatalf("jobs.client_info count = %d, want %d", count, want)
 	}
 }
+
+func legacyImageTargetMigrationDB(t *testing.T) (*gorm.DB, *model.Image) {
+	t.Helper()
+	db, _ := openClientInfoMigrationDB(t)
+	if err := db.AutoMigrate(&model.Image{}); err != nil {
+		t.Fatal(err)
+	}
+	user := model.User{Model: gorm.Model{ID: 1}, Name: "alice", Nickname: "Alice", Role: model.RoleUser, Status: model.StatusActive, Space: "/tmp/alice"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := model.Image{UserID: 1, ImageLink: "registry.example/alice/history:v1", ImageSource: model.ImageUploadType, TaskType: model.JobTypeJupyter}
+	second := model.Image{UserID: 1, ImageLink: first.ImageLink, ImageSource: model.ImageUploadType, TaskType: model.JobTypeCustom}
+	if err := db.Create(&first).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	return db, &second
+}
+
+func TestImageTargetMigrationPostgres(t *testing.T) {
+	db, second := legacyImageTargetMigrationDB(t)
+	migration := imageTargetMigration()
+	if err := migration.Migrate(db); err == nil {
+		t.Fatal("migration accepted historical duplicates")
+	}
+	if db.Migrator().HasIndex(&model.Image{}, "idx_images_owner_link_active") {
+		t.Fatal("failed migration retained the index")
+	}
+	var history []model.Image
+	if err := db.Find(&history).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 2 || history[0].TaskType == history[1].TaskType {
+		t.Fatal("failed migration changed historical metadata")
+	}
+	// Simulate separately reviewed archival, not automatic migration cleanup.
+	if err := db.Delete(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	duplicate := model.Image{UserID: 1, ImageLink: second.ImageLink, ImageSource: model.ImageUploadType, TaskType: model.JobTypeCustom}
+	if err := db.Create(&duplicate).Error; err == nil {
+		t.Fatal("index allowed a duplicate active image")
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasIndex(&model.Image{}, "idx_images_owner_link_active") {
+		t.Fatal("rollback retained the index")
+	}
+	var deleted model.Image
+	if err := db.Unscoped().First(&deleted, second.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !deleted.DeletedAt.Valid {
+		t.Fatal("rollback restored an archived image")
+	}
+}

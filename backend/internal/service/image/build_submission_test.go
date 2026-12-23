@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/pkg/imageregistry"
@@ -80,6 +81,7 @@ func buildTestDB(t *testing.T) *gorm.DB {
 func prepareBuildTestDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	requireBuildNoError(t, db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageBuildSubmission{}))
+	requireBuildNoError(t, imagetarget.EnsureActiveIndex(db))
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)

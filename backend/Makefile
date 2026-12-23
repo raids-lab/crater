@@ -167,16 +167,16 @@ pre-commit-check: lint docs test-tensorboard-launcher test-job-sessions test-job
 .PHONY: test-image-build
 test-image-build: ## Test image target isolation, submission recovery, and migration rollback offline.
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
-		go test -race -count=1 ./internal/service/image ./internal/handler/image ./pkg/packer
+		go test -race -count=1 ./dao/imagetarget ./internal/service/image ./internal/handler/image ./pkg/packer
 	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go \
-		-run '^TestImageBuildSubmissionMigrationAndRollback$$' -count=1
+		-run '^TestImage(BuildSubmission|Target)MigrationAndRollback$$' -count=1
 
 .PHONY: test-image-build-postgres
 test-image-build-postgres: ## Verify cross-instance image submission reservations on PostgreSQL 16.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL database" >&2; exit 1)
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
-		go test -race -tags=postgres ./internal/service/image -run '^TestImageBuildPostgres' -count=1
-	go test ./cmd/gorm-gen/models -run '^TestImageBuildSubmissionMigrationPostgres$$' -count=1
+		go test -race -tags=postgres ./internal/service/image -run '^TestImage(Build|Target)Postgres' -count=1
+	go test ./cmd/gorm-gen/models -run '^TestImage(BuildSubmission|Target)MigrationPostgres$$' -count=1
 
 .PHONY: test-cron-cleanup
 test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.
@@ -321,3 +321,7 @@ test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQ
 test-job-phases-postgres-performance: ## Record real query plans on 10k, 100k and 1m synthetic jobs.
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL 16 test database" >&2; exit 1)
 	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=postgres go test list.go phase.go phase_test.go phase_postgres_performance_test.go -run '^TestJobPhasePostgresPerformance$$' -count=1 -v
+
+.PHONY: check-image-targets
+check-image-targets: ## Inspect historical image duplicates and build/import overlaps without writing data.
+	@go run ./cmd/image-target-check

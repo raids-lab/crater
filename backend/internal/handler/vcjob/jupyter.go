@@ -358,12 +358,6 @@ func (mgr *VolcanojobMgr) CreateSnapshot(c *gin.Context) {
 
 	containerName := pod.Spec.Containers[0].Name
 
-	// check whether user project exists
-	if err = mgr.imageRegistry.CheckOrCreateProjectForUser(c, token.Username); err != nil {
-		resputil.Error(c, "create harbor project failed", resputil.NotSpecified)
-		return
-	}
-
 	// generate image link
 	currentImageName := pod.Spec.Containers[0].Image
 	imageLink, err := utils.GenerateNewImageLinkForDockerfileBuild(currentImageName, token.Username, "", "")
@@ -387,6 +381,7 @@ func (mgr *VolcanojobMgr) CreateSnapshot(c *gin.Context) {
 
 	err = mgr.imagePacker.CreateFromSnapshot(c, &packer.SnapshotReq{
 		UserID:        token.UserID,
+		UserName:      token.Username,
 		IsAdmin:       token.RolePlatform == model.RoleAdmin,
 		Namespace:     vcjob.Namespace,
 		PodName:       pod.Name,
@@ -398,7 +393,7 @@ func (mgr *VolcanojobMgr) CreateSnapshot(c *gin.Context) {
 		Tolerations:   tolerations,
 	})
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		resputil.HandleError(c, err)
 		return
 	}
 

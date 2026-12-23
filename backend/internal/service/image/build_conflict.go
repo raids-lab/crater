@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
@@ -91,6 +92,15 @@ func CheckBuildRecords(ctx context.Context, db *gorm.DB, userID uint, imageLink 
 
 // CheckBuildJobs also covers Jobs created before reservation tracking was deployed.
 func CheckBuildJobs(ctx context.Context, reader client.Reader, namespace, imageLink, ownJob string) error {
+	return checkTargetJobs(ctx, reader, namespace, imageLink, ownJob, nil)
+}
+
+// CheckImportJobs scopes legacy live Jobs to the importing owner.
+func CheckImportJobs(ctx context.Context, reader client.Reader, namespace string, userID uint, link string) error {
+	return checkTargetJobs(ctx, reader, namespace, link, "", &userID)
+}
+
+func checkTargetJobs(ctx context.Context, reader client.Reader, namespace, imageLink, ownJob string, owner *uint) error {
 	if reader == nil {
 		return nil
 	}
@@ -108,6 +118,9 @@ func CheckBuildJobs(ctx context.Context, reader client.Reader, namespace, imageL
 	for i := range jobList.Items {
 		job := &jobList.Items[i]
 		if job.Name == ownJob || !isActiveBuildJob(job) {
+			continue
+		}
+		if owner != nil && job.Annotations[BuildUserAnnotation] != strconv.FormatUint(uint64(*owner), 10) {
 			continue
 		}
 		if job.Annotations[BuildLinkAnnotation] == imageLink {
