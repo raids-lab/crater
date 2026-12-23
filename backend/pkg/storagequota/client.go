@@ -244,3 +244,9 @@ func (c *Client) do(
 	}
 	return nil
 }
+
+func (c *Client) ReclaimDirectories(ctx context.Context, paths []string) (map[string]string, error) {
+	var result map[string]string
+	err := c.do(ctx, http.MethodPost, "/internal/storage/reclaim/directories", nil, paths, &result)
+	return result, err
+}

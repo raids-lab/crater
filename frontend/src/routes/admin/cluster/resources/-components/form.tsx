@@ -68,6 +68,7 @@ import {
   apiAdminResourceVGPUUpdate,
   apiResourceList,
 } from '@/services/api/resource'
+import { invalidateResourceLists } from '@/services/query/pagination-cache'
 
 interface UpdateTaskFormProps extends React.HTMLAttributes<HTMLDivElement> {
   current: Resource
@@ -102,9 +103,7 @@ export function UpdateResourceForm({ open, onOpenChange, current }: UpdateTaskFo
   const { mutate: updateLabelPack } = useMutation({
     mutationFn: (values: FormSchema) => apiAdminResourceUpdate(values.id, values.label),
     onSuccess: async (_, { label }) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['resource', 'list'],
-      })
+      await invalidateResourceLists(queryClient)
       toast.success(`Label ${label} ${t('updateResourceForm.successMessage')}`)
       onOpenChange(false)
     },
@@ -183,13 +182,10 @@ export const UpdateResourceTypeForm: FC<UpdateResourceTypeFormProps> = ({
     mutationFn: (values: z.infer<typeof resourceTypeFormSchema>) => {
       // When type is 'default', pass null to clear the type in the backend
       const type = values.type === 'default' ? null : values.type
-      return apiAdminResourceUpdate(current.ID, current.label, type)
+      return apiAdminResourceUpdate(current.ID, undefined, type)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['resource', 'list'] })
-      await queryClient.invalidateQueries({
-        queryKey: ['resource', 'networks', current.ID],
-      })
+      await invalidateResourceLists(queryClient)
       toast.success(t('updateResourceTypeForm.successMessage'))
       onOpenChange(false)
     },
@@ -287,7 +283,7 @@ export const NetworkAssociationForm: FC<NetworkAssociationFormProps> = ({
     },
   })
 
-  const { mutate: removeNetworkAssociation } = useMutation({
+  const { mutate: removeNetworkAssociation, isPending: isRemovingNetwork } = useMutation({
     mutationFn: (rdmaId: number) => apiAdminResourceNetworkDelete(gpuResource.ID, rdmaId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -297,7 +293,10 @@ export const NetworkAssociationForm: FC<NetworkAssociationFormProps> = ({
     },
   })
 
-  const currentNetworkIds = currentNetworksQuery.data?.map((n) => n.ID) || []
+  const currentNetworks = currentNetworksQuery.data ?? []
+  const currentNetworkIds = new Set(currentNetworks.map((network) => network.ID))
+  const availableNetworks =
+    rdmaResourcesQuery.data?.filter((network) => !currentNetworkIds.has(network.ID)) ?? []
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -323,16 +322,30 @@ export const NetworkAssociationForm: FC<NetworkAssociationFormProps> = ({
               <div className="text-muted-foreground text-sm">
                 {t('networkAssociationForm.loadingMessage')}
               </div>
-            ) : currentNetworkIds.length === 0 ? (
+            ) : currentNetworks.length === 0 ? (
               <div className="text-muted-foreground text-sm">
                 {t('networkAssociationForm.noNetworksMessage')}
               </div>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {currentNetworksQuery.data?.map((network) => (
-                  <Badge key={network.ID} variant="outline" className="font-mono">
-                    {network.name}
-                  </Badge>
+              <div className="space-y-2">
+                {currentNetworks.map((network) => (
+                  <div
+                    key={network.ID}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <Badge variant="outline" className="font-mono">
+                      {network.name}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={isRemovingNetwork}
+                      onClick={() => removeNetworkAssociation(network.ID)}
+                    >
+                      <XIcon className="size-4" />
+                      {t('networkAssociationForm.disconnectButton')}
+                    </Button>
+                  </div>
                 ))}
               </div>
             )}
@@ -346,54 +359,38 @@ export const NetworkAssociationForm: FC<NetworkAssociationFormProps> = ({
               <div className="text-muted-foreground text-sm">
                 {t('networkAssociationForm.loadingMessage')}
               </div>
-            ) : rdmaResourcesQuery.data?.length === 0 ? (
+            ) : availableNetworks.length === 0 ? (
               <div className="text-muted-foreground text-sm">
                 {t('networkAssociationForm.noResourcesMessage')}
               </div>
             ) : (
               <ScrollArea className="h-56 rounded-md border">
                 <div className="space-y-2 p-4">
-                  {rdmaResourcesQuery.data?.map((rdma) => {
-                    const isAssociated = currentNetworkIds.includes(rdma.ID)
-
-                    return (
-                      <div
-                        key={rdma.ID}
-                        className="hover:bg-muted flex items-center justify-between rounded p-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="font-mono">
-                            {rdma.name}
-                          </Badge>
-                          {rdma.label && (
-                            <span className="text-muted-foreground text-xs">{rdma.label}</span>
-                          )}
-                        </div>
-
-                        {isAssociated ? (
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={isPending}
-                            onClick={() => removeNetworkAssociation(rdma.ID)}
-                          >
-                            <XIcon className="size-4" />
-                            {t('networkAssociationForm.disconnectButton')}
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={isPending}
-                            onClick={() => addNetworkAssociation(rdma.ID)}
-                          >
-                            <PlusCircleIcon className="size-4" />
-                            {t('networkAssociationForm.connectButton')}
-                          </Button>
+                  {availableNetworks.map((rdma) => (
+                    <div
+                      key={rdma.ID}
+                      className="hover:bg-muted flex items-center justify-between rounded p-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="font-mono">
+                          {rdma.name}
+                        </Badge>
+                        {rdma.label && (
+                          <span className="text-muted-foreground text-xs">{rdma.label}</span>
                         )}
                       </div>
-                    )
-                  })}
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isPending}
+                        onClick={() => addNetworkAssociation(rdma.ID)}
+                      >
+                        <PlusCircleIcon className="size-4" />
+                        {t('networkAssociationForm.connectButton')}
+                      </Button>
+                    </div>
+                  ))}
                 </div>
               </ScrollArea>
             )}
