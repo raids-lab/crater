@@ -16,13 +16,7 @@ func failedVersion(d *model.ModelDownload) string {
 
 // A first failed download has no registered Dataset. Offer only the latest
 // terminal attempt at a managed repository path, never a shared Ready directory.
-func (data *catalog) addFailedDownloads(tx *gorm.DB, rows []model.Dataset) error {
-	var registered pathIndex
-	for i := range rows {
-		if p, err := datasetStoragePath(rows[i].URL); err == nil {
-			registered.add(p)
-		}
-	}
+func (data *catalog) addFailedDownloads(tx *gorm.DB) error {
 	var downloads []model.ModelDownload
 	if err := tx.Select("id", "path", "name", "status", "category", "message", "creator_id", "size_bytes", "created_at", "updated_at").
 		Preload("Creator", func(q *gorm.DB) *gorm.DB { return q.Unscoped().Select("id", "name", "nickname") }).
@@ -39,7 +33,7 @@ func (data *catalog) addFailedDownloads(tx *gorm.DB, rows []model.Dataset) error
 			data.blocked.add(p)
 			continue
 		}
-		if registered.overlaps(p) {
+		if data.registered.overlaps(p) || !d.UpdatedAt.After(data.reclaimed[p]) {
 			continue
 		}
 		if d.Status == model.ModelDownloadStatusReady {
@@ -82,13 +76,18 @@ func includeFailedDownloads(tx *gorm.DB, selections []Selection, confirmed map[u
 		if !ok || !matchesFailedDownload(d, s, p) {
 			continue
 		}
-		var count int64
-		if err := matchingPaths(tx.Unscoped().Model(&model.Dataset{}), "url", []string{p}).Count(&count).Error; err != nil {
+		var related []model.Dataset
+		if err := matchingPaths(tx.Unscoped().Model(&model.Dataset{}), "url", []string{p}).Find(&related).Error; err != nil {
 			return err
 		}
-		if count != 0 {
+		data, err := catalogForRows(tx, related)
+		if err != nil {
+			return err
+		}
+		if data.registered.overlaps(p) || !d.UpdatedAt.After(data.reclaimed[p]) {
 			continue
 		}
+		var count int64
 		if err := matchingDownloads(tx, []string{p}).
 			Where("id <> ? AND (status <> ? OR updated_at > ? OR (updated_at = ? AND id > ?))",
 				d.ID, model.ModelDownloadStatusFailed, d.UpdatedAt, d.UpdatedAt, d.ID).

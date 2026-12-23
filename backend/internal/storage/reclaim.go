@@ -83,7 +83,9 @@ func executeReclaim(ctx context.Context, root *os.Root, id uint, batchID string)
 		return http.StatusServiceUnavailable, "could not load reclaim item"
 	}
 	if err := removeReclaimDirectory(ctx, root, &item); err != nil {
-		_ = reclaim.FailDeletion(ctx, &item, err.Error(), errors.Is(err, errRemoveTargetChanged))
+		if saveErr := reclaim.FailDeletion(ctx, &item, err.Error(), errors.Is(err, errRemoveTargetChanged)); saveErr != nil {
+			return http.StatusServiceUnavailable, "could not record directory cleanup result"
+		}
 		return http.StatusConflict, "directory cleanup could not be completed"
 	}
 	if err := reclaim.FinishDeletion(ctx, &item); err != nil {

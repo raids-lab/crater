@@ -30,7 +30,7 @@ func tryCleanupExecutionLock(tx *gorm.DB, id uint) (bool, error) {
 // WithCleanupExecution keeps cancellation out until the storage call has
 // stopped touching the directory and finished writing its result.
 func WithCleanupExecution(ctx context.Context, id uint, run func()) error {
-	db := query.GetDB()
+	db := query.Q.DB()
 	if db.Name() != postgresDialect {
 		run()
 		return nil

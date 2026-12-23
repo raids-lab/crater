@@ -49,6 +49,8 @@ type catalog struct {
 	candidates map[string]*Candidate
 	tasks      []Candidate
 	blocked    pathIndex
+	registered pathIndex
+	reclaimed  map[string]time.Time
 }
 
 func managedDownloadPath(download *model.ModelDownload) (string, bool) {
@@ -94,7 +96,7 @@ func loadCatalog(tx *gorm.DB) (*catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := data.addFailedDownloads(tx, rows); err != nil {
+	if err := data.addFailedDownloads(tx); err != nil {
 		return nil, err
 	}
 	for i := range rows {
@@ -116,11 +118,27 @@ func loadCatalog(tx *gorm.DB) (*catalog, error) {
 }
 
 func catalogForRows(tx *gorm.DB, rows []model.Dataset) (*catalog, error) {
-	output := &catalog{candidates: make(map[string]*Candidate)}
+	output := &catalog{candidates: make(map[string]*Candidate), reclaimed: make(map[string]time.Time)}
 	groups, paths := groupDatasetPaths(rows, &output.blocked)
 	downloads, err := lookupCatalogDownloads(tx, paths)
 	if err != nil {
 		return nil, err
+	}
+	// Resolve downloads and cleanup history before deciding which paths still
+	// need protection. A failed download can be represented by a soft-deleted row.
+	for relative, group := range groups {
+		candidate := candidateForPath(relative, group, downloads[relative], &output.blocked)
+		if candidate.DatasetID != 0 {
+			output.candidates[relative] = candidate
+		} else if !slices.ContainsFunc(group, protectsDatasetPath) {
+			reclaimedAt := lastReclaimedAt(relative, group)
+			if !hasStoredDownload(downloads[relative], reclaimedAt) {
+				output.reclaimed[relative] = reclaimedAt
+				delete(groups, relative)
+				continue
+			}
+		}
+		output.registered.add(relative)
 	}
 	// Registered parent/child paths must never be removed through one another.
 	for relative := range groups {
@@ -131,13 +149,29 @@ func catalogForRows(tx *gorm.DB, rows []model.Dataset) (*catalog, error) {
 			}
 		}
 	}
-	for relative, group := range groups {
-		candidate := candidateForPath(relative, group, downloads[relative], &output.blocked)
-		if candidate.DatasetID != 0 {
-			output.candidates[relative] = candidate
+	return output, nil
+}
+
+func protectsDatasetPath(row *model.Dataset) bool {
+	info := row.ReclaimInfo.Data()
+	op := info.Operation
+	return !row.DeletedAt.Valid || len(info.Uses) != 0 ||
+		(op != nil && (op.State == model.DataReclaimQueued || slices.Contains(protectedStates, op.State)))
+}
+
+// A download can still own the directory even if the old registration no
+// longer matches its name or category.
+func hasStoredDownload(downloads []*model.ModelDownload, reclaimedAt time.Time) bool {
+	for _, d := range downloads {
+		if d.DeletedAt.Valid || !d.UpdatedAt.After(reclaimedAt) {
+			continue
+		}
+		if d.Status == model.ModelDownloadStatusReady ||
+			(d.Status == model.ModelDownloadStatusFailed && d.Message != reclaimedDownloadMessage) {
+			return true
 		}
 	}
-	return output, nil
+	return false
 }
 
 // Overlapping active downloads can exist before they have a Dataset row.
@@ -170,7 +204,7 @@ func groupDatasetPaths(rows []model.Dataset, blocked *pathIndex) (groups map[str
 			continue
 		}
 		groups[relative] = append(groups[relative], row)
-		if _, ok := datasetRepositoryPath(row); ok {
+		if _, ok := datasetRepositoryPath(row); ok || row.DeletedAt.Valid {
 			exact[relative] = struct{}{}
 			if sub, ok := strings.CutPrefix(relative, PublicPath("")+"/"); ok {
 				exact["public/"+sub] = struct{}{}

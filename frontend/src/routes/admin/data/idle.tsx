@@ -73,7 +73,7 @@ export const Route = createFileRoute('/admin/data/idle')({
   loader: () => ({ crumb: i18n.t('idleData.title') }),
 })
 
-const defaultFilter: ReclaimFilter = { days: 0, category: '' }
+const defaultFilter: ReclaimFilter = { days: 30, category: '' }
 const initialPagination = { pageIndex: 0, pageSize: 10 }
 const emptyCandidates: ReclaimCandidate[] = []
 const candidateKey = ['admin', 'data-reclaim', 'candidates']

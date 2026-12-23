@@ -914,6 +914,22 @@ func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
 	return paths
 }
 
+func setDatasetUpdatePath(changes map[string]any, dataset *model.Dataset, selectedURL string) {
+	if selectedURL == "" {
+		return
+	}
+	changes["url"] = selectedURL
+	if dataset.Type == model.DataTypeShareFile {
+		return
+	}
+	// The idle interval belongs to the directory. Update it atomically with a move.
+	current, currentErr := reclaim.StoragePath(dataset.URL)
+	selected, selectedErr := reclaim.StoragePath(selectedURL)
+	if currentErr != nil || selectedErr != nil || current != selected {
+		changes["reclaim_idle_since"] = time.Now().UTC()
+	}
+}
+
 // swagger
 // UpdateDataset godoc
 //
@@ -974,9 +990,7 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		"describe": req.Describe,
 		"extra":    datatypes.NewJSONType(tempExtra),
 	}
-	if url != "" {
-		changes["url"] = url
-	}
+	setDatasetUpdatePath(changes, dataset, url)
 	update := d.WithContext(c).Where(d.ID.Eq(req.DatasetID))
 	if reclaim.Protecting() {
 		update = update.Where(d.URL.Eq(dataset.URL))

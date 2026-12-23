@@ -340,13 +340,13 @@ func ItemForDeletion(ctx context.Context, id uint, batchID string) (model.Datase
 	if storageKey() == "" {
 		return model.Dataset{}, fmt.Errorf("idle data reclaim storage is not configured")
 	}
-	return findOperation(query.GetDB().WithContext(ctx), storageKey(), batchID, id, model.DataReclaimDeleting)
+	return findOperation(query.Q.DB().WithContext(ctx), storageKey(), batchID, id, model.DataReclaimDeleting)
 }
 
 func withItem(ctx context.Context, id uint, batchID string, states []model.DataReclaimState,
 	apply func(*gorm.DB, *model.Dataset, []model.Dataset) error,
 ) error {
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return query.Q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := findOperation(tx, storageKey(), batchID, id, states...)
 		if err != nil {
 			return err
@@ -392,13 +392,19 @@ func SaveDirectoryIdentity(ctx context.Context, item *model.Dataset, identity st
 	)
 }
 
-func FailDeletion(ctx context.Context, item *model.Dataset, reason string, permanent bool) error {
+func FailDeletion(ctx context.Context, item *model.Dataset, reason string, targetChanged bool) error {
 	op := item.ReclaimInfo.Data().Operation
 	return withItem(ctx, item.ID, op.BatchID, protectedStates,
 		func(tx *gorm.DB, current *model.Dataset, _ []model.Dataset) error {
 			info := current.ReclaimInfo.Data().Operation
+			// Storage already holds the execution lock. Only the locked row knows
+			// whether SaveDirectoryIdentity committed before this failure.
+			if targetChanged && info.DirectoryIdentity == "" {
+				markCancelled(info, reason)
+				return saveOperation(tx, current)
+			}
 			info.Reason = reason
-			if permanent || info.Attempts >= maxCleanupAttempts {
+			if targetChanged || info.Attempts >= maxCleanupAttempts {
 				info.State = model.DataReclaimFailed
 			}
 			return saveOperation(tx, current)
