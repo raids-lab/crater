@@ -49,7 +49,7 @@ func (mgr *VolcanojobMgr) resolveJobImages(
 	ctx context.Context, token util.JWTMessage, selectors []v1.NodeSelectorRequirement, images []*ImageBaseInfo,
 ) error {
 	cache := make(map[string]imageregistry.ResolvedImage)
-	checkedPrivate := make(map[string]bool)
+	privateHints := make(map[string][]string)
 	for _, image := range images {
 		ref := image.ImageLink
 		key := ref
@@ -78,20 +78,20 @@ func (mgr *VolcanojobMgr) resolveJobImages(
 
 		platforms := result.Archs
 		if result.ImageLink == "" {
-			// Catalog registrations are keyed by the original link, even for aliases of the same tag.
-			if !checkedPrivate[ref] {
-				if err := allowPrivateImageFallback(ctx, token, ref); err != nil {
-					return err
-				}
-				checkedPrivate[ref] = true
-				klog.FromContext(ctx).Info("Private registry denied manifest access; job image architecture is unverified", "image", ref)
-			}
-			// A kubelet may have credentials unavailable to Crater. Keep its original pull reference
-			// and the legacy amd64 scheduling default when the client supplied no architecture.
+			// Kubelet may have pull credentials unavailable to Crater. Never pin
+			// a digest we could not read or treat a catalog hint as verified.
 			platforms = image.Archs
 			if len(platforms) == 0 {
-				platforms = []string{"linux/amd64"}
+				var err error
+				if platforms, ok = privateHints[ref]; !ok {
+					platforms, err = privateImagePlatforms(ctx, token, ref)
+					if err != nil {
+						return err
+					}
+					privateHints[ref] = platforms
+				}
 			}
+			klog.FromContext(ctx).Info("Using unverified private image platforms", "image", ref, "platforms", platforms)
 		} else {
 			image.ImageLink = result.ImageLink
 		}
@@ -104,19 +104,38 @@ func (mgr *VolcanojobMgr) resolveJobImages(
 	return nil
 }
 
-func allowPrivateImageFallback(ctx context.Context, token util.JWTMessage, ref string) error {
+// For clients without a hint, prefer the user's own registrations over shared
+// ones. An empty row carries no evidence. Never guess between conflicting rows.
+func privateImagePlatforms(ctx context.Context, token util.JWTMessage, ref string) ([]string, error) {
 	db, _ := imageservice.VisibleQuery(ctx, query.Q, token.UserID, token.AccountID, false, "")
 	var rows []model.Image
-	if err := db.Select("images.archs").Where("images.image_link = ?", ref).Find(&rows).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "check visible image registrations")
+	if err := db.Select("images.user_id", "images.archs").Where("images.image_link = ?", ref).Find(&rows).Error; err != nil {
+		return nil, bizerr.Internal.DatabaseError.Wrap(err, "check visible image registrations")
 	}
-	for i := range rows {
-		if len(rows[i].Archs.Data()) > 0 {
-			return bizerr.BadRequest.ParameterError.New(fmt.Sprintf(
-				"cannot verify the current platform of registered image %q: registry access denied", ref))
+	for _, own := range []bool{true, false} {
+		var hint []string
+		for i := range rows {
+			row := &rows[i]
+			if (row.UserID == token.UserID) != own || len(row.Archs.Data()) == 0 {
+				continue
+			}
+			archs, err := intersectImagePlatforms(ref, row.Archs.Data(), nil)
+			if err != nil {
+				return nil, err
+			}
+			slices.Sort(archs)
+			if hint != nil && !slices.Equal(hint, archs) {
+				return nil, bizerr.BadRequest.ParameterError.New(fmt.Sprintf(
+					"conflicting registrations for private image %q: specify the image architecture", ref))
+			}
+			hint = archs
+		}
+		if hint != nil {
+			return hint, nil
 		}
 	}
-	return nil
+	// Preserve the legacy default for unregistered links and old snapshots.
+	return []string{"linux/amd64"}, nil
 }
 
 func intersectImagePlatforms(ref string, platforms []string, selectors []v1.NodeSelectorRequirement) ([]string, error) {

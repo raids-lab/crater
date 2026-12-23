@@ -57,6 +57,12 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	}
 
 	imageLink := strings.TrimSpace(req.ImageLink)
+	// Registry references are ASCII. Reject oversized input before probing the registry.
+	if len(imageLink) > model.MaxImageLinkLength {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New(
+			fmt.Sprintf("Image references may contain at most %d characters.", model.MaxImageLinkLength)))
+		return
+	}
 	resolved, err := mgr.resolvePlatforms(ctx, imageLink)
 	archs := resolved.Archs
 	switch {

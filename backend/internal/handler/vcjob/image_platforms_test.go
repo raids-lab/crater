@@ -149,23 +149,8 @@ func TestPlatformIntersection(t *testing.T) {
 	}
 }
 
-func TestPrivateImageFallbackRequiresMissingVisiblePlatformEvidence(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.Image{}, &model.ImageUser{}, &model.ImageAccount{}); err != nil {
-		t.Fatal(err)
-	}
-	original := query.Q
-	query.Q = query.Use(db)
-	t.Cleanup(func() { query.Q = original })
+func TestPrivateImageFallbackUsesVisibleHints(t *testing.T) {
+	db := privateImageTestDB(t)
 	const ref = "private.example/work:latest"
 	token := util.JWTMessage{UserID: 7, AccountID: 11}
 	denied := imageregistry.ErrRegistryUnauthorized
@@ -212,9 +197,66 @@ func TestPrivateImageFallbackRequiresMissingVisiblePlatformEvidence(t *testing.T
 	// A denied lookup is shared, but each submitted spelling has its own catalog evidence.
 	alias := ImageBaseInfo{ImageLink: "private.example/work"}
 	lookups = 0
-	if err := mgr.resolveJobImages(t.Context(), token, nil, []*ImageBaseInfo{&alias, &image}); err == nil || lookups != 1 {
-		t.Fatalf("expected one denied lookup and rejection of the registered alias: lookups=%d err=%v", lookups, err)
+	if err := mgr.resolveJobImages(t.Context(), token, nil, []*ImageBaseInfo{&alias, &image}); err != nil || lookups != 1 ||
+		!slices.Equal(alias.schedulingArchs, []string{"amd64"}) || !slices.Equal(image.schedulingArchs, []string{"arm64"}) {
+		t.Fatalf("alias=%+v image=%+v lookups=%d err=%v", alias, image, lookups, err)
 	}
+	checkPrivateImageConflicts(t, db, &mgr, token, ref)
+}
+
+func privateImageTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Image{}, &model.ImageUser{}, &model.ImageAccount{}); err != nil {
+		t.Fatal(err)
+	}
+	original := query.Q
+	query.Q = query.Use(db)
+	t.Cleanup(func() { query.Q = original })
+	return db
+}
+
+func checkPrivateImageConflicts(t *testing.T, db *gorm.DB, mgr *VolcanojobMgr, token util.JWTMessage, ref string) {
+	t.Helper()
+	check := func(name string, hint, want []string, selectors ...v1.NodeSelectorRequirement) {
+		t.Helper()
+		input := ImageBaseInfo{ImageLink: ref, Archs: hint}
+		err := mgr.resolveJobImages(t.Context(), token, selectors, []*ImageBaseInfo{&input})
+		if (err != nil) != (want == nil) || input.ImageLink != ref || !slices.Equal(input.schedulingArchs, want) {
+			t.Fatalf("%s: image=%+v want=%v err=%v", name, input, want, err)
+		}
+	}
+	amd := []string{"amd64"}
+	arm := []string{"arm64"}
+	check("client overrides shared", amd, amd)
+	check("shared hint conflicts with node", nil, nil, v1.NodeSelectorRequirement{
+		Key: v1.LabelArchStable, Operator: v1.NodeSelectorOpIn, Values: amd,
+	})
+	register := func(archs ...string) {
+		t.Helper()
+		if err := db.Create(&model.Image{UserID: token.UserID, ImageLink: ref, Archs: datatypes.NewJSONType(archs)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	register("linux/amd64")
+	register("amd64", "linux/amd64")
+	check("manual registration overrides shared", nil, amd)
+	register("linux/arm64")
+	check("conflicting private hints need a choice", nil, nil)
+	check("explicit hint resolves conflicts", arm, arm)
+	check("invalid hint still rejected", []string{"linux/386"}, nil)
+	check("explicit hint conflicts with node", arm, nil, v1.NodeSelectorRequirement{
+		Key: v1.LabelArchStable, Operator: v1.NodeSelectorOpIn, Values: amd,
+	})
 }
 
 func TestPlatformAffinityPreservesRequiredTermsAndPreferences(t *testing.T) {

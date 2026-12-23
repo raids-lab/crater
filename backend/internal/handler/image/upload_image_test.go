@@ -18,17 +18,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/imageregistry"
@@ -233,4 +238,54 @@ func listUploadTestAvailableImages(t *testing.T, router http.Handler) []*ImageIn
 		t.Fatalf("available images returned %d %s (%v)", response.Code, response.Body, err)
 	}
 	return parsed.Data.Images
+}
+
+func TestImageUploadLongDigestPostgres(t *testing.T) {
+	dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("CRATER_TEST_POSTGRES_DSN is not set")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	tx := db.Begin()
+	defer tx.Rollback()
+	schema := fmt.Sprintf("image_import_%d", time.Now().UnixNano())
+	if err := tx.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.AutoMigrate(&model.User{}, &model.Image{}, &model.ImageAccount{}, &model.ImageUser{}); err != nil {
+		t.Fatal(err)
+	}
+	q := query.Use(tx)
+	oldUser, oldImage := query.User, query.Image
+	query.User, query.Image = &q.User, &q.Image
+	defer func() { query.User, query.Image = oldUser, oldImage }()
+	createKanikoListTestUsers(t, tx, "alice")
+	link := "registry.example/team/" + strings.Repeat("notebook-", 9) + "v1@sha256:" + strings.Repeat("a", 64)
+	router := imageUploadRouter(&ImagePackMgr{resolvePlatforms: func(_ context.Context, ref string) (imageregistry.ResolvedImage, error) {
+		if ref != link {
+			t.Fatalf("unexpected registry lookup %q", ref)
+		}
+		return imageregistry.ResolvedImage{ImageLink: ref, Archs: []string{"linux/arm64"}}, nil
+	}})
+	if resp := postImageUpload(t, router, map[string]any{"imageLink": link}); resp.Code != http.StatusOK {
+		t.Fatalf("import failed: %d %s", resp.Code, resp.Body)
+	}
+	if resp := postImageUpload(t, router, map[string]any{"imageLink": strings.Repeat("x", 513)}); resp.Code != http.StatusBadRequest {
+		t.Fatalf("oversize reference: %d %s", resp.Code, resp.Body)
+	}
+	var images []model.Image
+	if err := tx.Find(&images).Error; err != nil || len(images) != 1 || images[0].ImageLink != link {
+		t.Fatalf("stored images=%v err=%v", images, err)
+	}
 }

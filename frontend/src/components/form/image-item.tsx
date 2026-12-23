@@ -62,9 +62,7 @@ export default function ImageItem({ item }: { item: ComboboxItem<ImageInfoRespon
           {shortenImageName(item.detail?.imageLink ?? item.value)}
         </code>
         {!item.detail?.archs?.length && (
-          <span className="text-muted-foreground text-xs">
-            {t('imageImport.unknownArchitecture')}
-          </span>
+          <span className="text-muted-foreground text-xs">{t('imageImport.checkOnSubmit')}</span>
         )}
         {item.detail?.archs && item.detail?.archs.length > 0 && (
           <div className="flex shrink-0 gap-1">

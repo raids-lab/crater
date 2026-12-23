@@ -59,6 +59,7 @@ export const queryBaseImages = (type: JobType = JobType.Jupyter) => {
     select: (res) => {
       // /available is newest first. Keep that display row, but do not let its
       // architecture hint override another registration for the same reference.
+      // Empty hints are selectable: the job handler resolves the current tag.
       const images = new Map<string, ImageInfoResponse>()
       for (const image of res.data.images) {
         if (!image?.imageLink || !image.userInfo) continue
@@ -83,7 +84,6 @@ export const queryBaseImages = (type: JobType = JobType.Jupyter) => {
           selectedLabel: description,
           detail: image,
           tags: image.tags,
-          selectable: image.archs.length > 0,
         }
       })
     },

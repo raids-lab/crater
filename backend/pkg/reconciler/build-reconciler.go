@@ -46,19 +46,21 @@ import (
 // VcJobReconciler reconciles a AIJob object
 type BuildKitReconciler struct {
 	client.Client
-	Scheme        *runtime.Scheme
-	log           logr.Logger
-	imageRegistry imageregistry.ImageRegistryInterface
+	Scheme           *runtime.Scheme
+	log              logr.Logger
+	imageRegistry    imageregistry.ImageRegistryInterface
+	resolvePlatforms func(context.Context, string) (imageregistry.ResolvedImage, error)
 }
 
 // NewVcJobReconciler returns a new reconcile.Reconciler
 func NewBuildKitReconciler(crClient client.Client, scheme *runtime.Scheme,
 	imageRegistry imageregistry.ImageRegistryInterface) *BuildKitReconciler {
 	return &BuildKitReconciler{
-		Client:        crClient,
-		Scheme:        scheme,
-		log:           ctrl.Log.WithName("BuildKit-reconciler"),
-		imageRegistry: imageRegistry,
+		Client:           crClient,
+		Scheme:           scheme,
+		log:              ctrl.Log.WithName("BuildKit-reconciler"),
+		imageRegistry:    imageRegistry,
+		resolvePlatforms: imageregistry.ResolvePlatforms,
 	}
 }
 
@@ -143,9 +145,9 @@ func (r *BuildKitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			logger.Error(err, "get image size failed")
 			return ctrl.Result{Requeue: true}, err
 		}
-		// 8. update kaniko record size
-		if err = r.updateKanikoSize(ctx, kaniko, size); err != nil {
-			logger.Error(err, "kaniko record size updated failed")
+		// 8. Save the same metadata to the build record and the image catalog.
+		if err = r.updateBuildMetadata(ctx, kaniko, size); err != nil {
+			logger.Error(err, "update build metadata failed")
 			return ctrl.Result{Requeue: true}, err
 		}
 		// 9. create image record
@@ -246,11 +248,22 @@ func (r *BuildKitReconciler) updateKanikoStatus(ctx context.Context, kaniko *mod
 	return err
 }
 
-func (r *BuildKitReconciler) updateKanikoSize(ctx context.Context, kaniko *model.Kaniko, size int64) error {
+func (r *BuildKitReconciler) updateBuildMetadata(ctx context.Context, kaniko *model.Kaniko, size int64) error {
 	k := query.Kaniko
-	_, err := k.WithContext(ctx).
-		Where(k.ImagePackName.Eq(kaniko.ImagePackName)).
-		Update(k.Size, size)
+	kaniko.Size = size
+	updates := map[string]any{"size": size}
+	if kaniko.BuildSource == model.Snapshot {
+		// A failed anonymous probe must not turn a successful snapshot into
+		// a failed build. Retain the node hint (if any) and recheck at submit.
+		result, err := r.resolvePlatforms(ctx, kaniko.ImageLink)
+		if err != nil {
+			log.FromContext(ctx).Info("Snapshot platforms could not be verified", "build", kaniko.ImagePackName, "error", err)
+		} else if len(result.Archs) > 0 {
+			kaniko.Archs = datatypes.NewJSONType(result.Archs)
+			updates["archs"] = kaniko.Archs
+		}
+	}
+	_, err := k.WithContext(ctx).Where(k.ImagePackName.Eq(kaniko.ImagePackName)).Updates(updates)
 	return err
 }
 

@@ -108,17 +108,59 @@ test('a job image option uses the newest display row and only unanimous architec
     option('b', ['linux/amd64']),
     option('b', ['linux/arm64']),
     option('c', ['linux/amd64']),
+    option('old-snapshot', null),
   ]
   const options = queryBaseImages('custom').select({ data: { images } })
   assert.deepEqual(
-    options.map((o) => [o.selectedLabel, o.selectable, o.detail.archs]),
+    options.map((o) => [o.selectedLabel, o.detail.archs]),
     [
-      ['a', true, ['linux/amd64', 'linux/arm64']],
-      ['new', false, []],
-      ['c', false, []],
+      ['a', ['linux/amd64', 'linux/arm64']],
+      ['new', []],
+      ['c', []],
+      ['old-snapshot', []],
     ]
   )
   assert.deepEqual(images[1].archs, ['linux/arm64'])
+})
+
+test('job picker accepts historical snapshots and conflicts, resetting private hints on selection', () => {
+  const images = [
+    { value: 'snapshot', detail: { archs: [] } },
+    { value: 'conflict', detail: { archs: [] } },
+    { value: 'verified', detail: { archs: ['linux/amd64'] } },
+  ]
+  const { ImageFormField } = loadModule('components/form/image-form-field.tsx', {
+    'react/jsx-runtime': jsx,
+    react: { useMemo: (fn) => fn() },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    '@tanstack/react-query': { useQuery: () => ({ data: images }) },
+    '@/services/query/image': { queryBaseImages: () => ({}) },
+    '@/components/ui/form': {
+      FormField: 'field',
+      FormItem: 'div',
+      FormLabel: 'label',
+      FormControl: 'div',
+      FormMessage: 'div',
+    },
+    '@/components/form/form-label-must': { default: 'span' },
+    '@/components/form/combobox': { default: 'mock-combobox' },
+  })
+  const field = { onChange: (value) => (field.value = value) }
+  const render = () =>
+    ImageFormField({ form: {}, name: 'image', jobType: 'jupyter' }).props.render({ field }).props
+      .children
+  const picker = render()[1].props.children.props
+  assert.equal(picker.disabledValues, undefined)
+  picker.handleSelect('snapshot')
+  assert.deepEqual(field.value, { imageLink: 'snapshot', archs: [] })
+  const fallback = render()[2].props.children[1]
+  fallback.props.onChange({ target: { value: 'linux/arm64' } })
+  assert.deepEqual(field.value, { imageLink: 'snapshot', archs: ['linux/arm64'] })
+  picker.handleSelect('conflict')
+  assert.deepEqual(field.value, { imageLink: 'conflict', archs: [] })
+  picker.handleSelect('verified')
+  assert.deepEqual(field.value, { imageLink: 'verified', archs: ['linux/amd64'] })
+  assert.equal(render()[2], false)
 })
 
 test('legacy job image migration keeps the original tag and only explicit architecture hints', () => {

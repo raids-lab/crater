@@ -614,7 +614,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
   - `--file` (string): 从文件读取完整 JSON 请求体；提供后忽略其它创建 flags。文件必须只包含一个 JSON 对象，未知字段会在发起请求前被拒绝。
   - `--name` (string, required without `--file`): 显示名称。
   - `--image` (string, required without `--file`): 镜像地址。
-  - `--arch` (stringSlice): 镜像架构提示。服务端能读取镜像时，按当前 digest 核验平台，并与 `--selector` 的节点约束取交集。私仓拒绝读取且没有可见的已知架构登记时，沿用原链接和此提示；省略提示时按未验证的 AMD64 调度。
+  - `--arch` (stringSlice): 镜像架构提示。服务端能读取镜像时，按当前 digest 核验平台，并与 `--selector` 的节点约束取交集。私仓根引用拒绝匿名读取（401/403）时，沿用原链接并优先采用此提示。省略时依次参考本人登记、可见的共享登记。同一优先级的架构不一致时请指定 `--arch`，没有任何架构信息时默认使用未经核验的 AMD64。
   - `--cpu` (float, default `1`): CPU 请求量，必须大于等于 0。
   - `--memory` (string, required without `--file`): 内存请求量，不能为负数。
   - `--gpu` (int, default `0`): GPU 数量，必须大于等于 0。
@@ -758,7 +758,7 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 ### Image Record Commands
 - `crater image upload --image IMAGE [--type jupyter|webide|custom|pytorch|tensorflow]`
   - 导入时自动识别支持的 Linux 平台，目录保留原引用。使用 Harbor 代理地址时，Crater 只读取清单和镜像配置。即使目录已显示架构，代理仍可能要在节点首次拉取时从上游下载镜像层。
-  - 用 tag 创建作业时，服务端从提交的仓库地址重新核验镜像。核验成功后，本次运行固定使用该 digest。私仓拒绝读取时可登记为架构未知，裸链接作业的兼容行为见 `job create` 的 `--arch` 说明。
+  - 用 tag 创建作业时，服务端从提交的仓库地址重新核验镜像。核验成功后，本次运行固定使用该 digest。私仓拒绝读取时可登记为架构未知，私仓作业的兼容行为见 `job create` 的 `--arch` 说明。
 - `crater image delete <id>`
 - `crater image delete-many --ids 1,2`
 - `crater image description <id> --description TEXT`
