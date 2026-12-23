@@ -93,6 +93,7 @@ interface AcceleratorTotals {
 
 interface AcceleratorAllocation extends AcceleratorTotals {
   name: string
+  label: string
 }
 
 interface PanelData {
@@ -264,7 +265,7 @@ export function UserSubmissionsPanel({
 }
 
 export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Resource[]) {
-  return resources.flatMap(({ name }): AcceleratorAllocation[] => {
+  return resources.flatMap(({ name, label }): AcceleratorAllocation[] => {
     let total = 0
     let schedulable = 0
     let used = 0
@@ -278,7 +279,7 @@ export function getAcceleratorAllocations(nodes: INodeBriefInfo[], resources: Re
       schedulable += allocatable
       used += Math.min(allocatable, requested)
     }
-    return total > 0 ? [{ name, total, schedulable, used }] : []
+    return total > 0 ? [{ name, label, total, schedulable, used }] : []
   })
 }
 
@@ -343,10 +344,10 @@ export function AcceleratorPanel({
             ]}
           />
           <ul className="space-y-3 border-t pt-4">
-            {rows.map(({ name, total, schedulable, used }) => (
+            {rows.map(({ name, label: modelLabel, total, schedulable, used }) => (
               <li key={name} className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
-                  <AcceleratorBadge acceleratorString={name} />
+                  <AcceleratorBadge acceleratorString={name} modelLabel={modelLabel} />
                   <div className="flex items-baseline gap-2 tabular-nums">
                     <Tooltip>
                       <TooltipTrigger asChild>
