@@ -52,11 +52,14 @@ type Kaniko struct {
 	Archs         datatypes.JSONType[[]string] `gorm:"null;comment:镜像架构"`
 }
 
+// MaxImageLinkLength matches the image_link columns in images and kanikos.
+const MaxImageLinkLength = 512
+
 type Image struct {
 	gorm.Model
 	UserID        uint
 	User          User
-	ImageLink     string                       `gorm:"type:varchar(128);not null;comment:镜像链接"`
+	ImageLink     string                       `gorm:"type:varchar(512);not null;comment:镜像链接"`
 	ImagePackName *string                      `gorm:"uniqueIndex;type:varchar(128);null;comment:ImagePack CRD 名称"`
 	Description   *string                      `gorm:"type:varchar(512);comment:描述"`
 	IsPublic      bool                         `gorm:"type:boolean;default:false;comment:是否公共"`

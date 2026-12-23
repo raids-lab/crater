@@ -82,6 +82,16 @@ jobs:
       - name: Test job phases
         run: make test-job-phases
 
+      - name: Test registry platforms and image scheduling
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./pkg/imageregistry ./pkg/utils
+          go test -count=1 -gcflags="all=-N -l" ./pkg/reconciler -run '^TestSnapshotBuildPlatforms$'
+          go test -count=1 -tags=integration -gcflags="all=-N -l" ./internal/handler/vcjob \
+            -run '^Test(ImportAndCloneMovingTag|WorkloadPlatforms|MutableImage|PlatformIntersection|PrivateImageFallback|PlatformAffinity)'
+
   job-phases-postgres:
     runs-on: ubuntu-latest
     services:
@@ -126,6 +136,15 @@ jobs:
         run: |
           go test -count=1 ./cmd/gorm-gen/models \
             -run 'TestJobClientInfo(Migration|Persistence)Postgres'
+
+      - name: Test image link upgrades and digest imports on PostgreSQL 16
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+          CRATER_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=postgres dbname=crater_phase_test sslmode=disable
+        run: |
+          go test -count=1 ./cmd/gorm-gen/models ./internal/handler/image \
+            -run '^Test(ImageLinkMigration|ImageUploadLongDigest)Postgres$'
 
   backend-build-check:
     runs-on: ubuntu-latest

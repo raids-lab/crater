@@ -159,6 +159,7 @@ export const ImageListTable: FC<ImageListTableProps> = ({
   isAdminMode,
 }) => {
   const queryClient = useQueryClient()
+  const { t } = useTranslation()
   const [openUploadSheet, setOpenUploadSheet] = useState(false)
   const isAdminView = useIsAdmin()
   const tableState = useRemoteTableState(`imagelink_${isAdminMode ? 'admin' : 'user'}`, {
@@ -277,15 +278,26 @@ export const ImageListTable: FC<ImageListTableProps> = ({
       accessorKey: 'archs',
       enableSorting: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title={getHeader('archs')} />,
-      cell: ({ row }) => (
-        <div className="flex flex-wrap gap-1">
-          {(row.original.archs || []).map((arch, index) => (
-            <Badge key={index} variant="outline" className="text-xs">
-              {arch}
-            </Badge>
-          ))}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const architectures = row.original.archs ?? []
+        if (architectures.length === 0) {
+          return (
+            <span className="text-muted-foreground text-xs">
+              {t('imageImport.unknownArchitecture')}
+            </span>
+          )
+        }
+
+        return (
+          <div className="flex flex-wrap gap-1">
+            {architectures.map((arch, index) => (
+              <Badge key={index} variant="outline" className="text-xs">
+                {arch}
+              </Badge>
+            ))}
+          </div>
+        )
+      },
     },
     {
       id: 'userInfo',

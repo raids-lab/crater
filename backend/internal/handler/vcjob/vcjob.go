@@ -52,6 +52,7 @@ type VolcanojobMgr struct {
 	kubeClient     kubernetes.Interface
 	imagePacker    packer.ImagePackerInterface
 	imageRegistry  imageregistry.ImageRegistryInterface
+	resolveImage   func(context.Context, string) (imageregistry.ResolvedImage, error)
 	serviceManager crclient.ServiceManagerInterface
 	configService  *service.ConfigService
 	queueQuotaSvc  *service.QueueQuotaService
@@ -68,6 +69,7 @@ func NewVolcanojobMgr(conf *handler.RegisterConfig) handler.Manager {
 		kubeClient:     conf.KubeClient,
 		imagePacker:    conf.ImagePacker,
 		imageRegistry:  conf.ImageRegistry,
+		resolveImage:   imageregistry.ResolvePlatforms,
 		serviceManager: conf.ServiceManager,
 		configService:  conf.ConfigService,
 		queueQuotaSvc:  conf.QueueQuotaService,
@@ -200,6 +202,8 @@ func (mgr *VolcanojobMgr) preCheckCreateJob(
 	c *gin.Context,
 	token util.JWTMessage,
 	requireInteractiveLimit bool,
+	selectors []v1.NodeSelectorRequirement,
+	images ...*ImageBaseInfo,
 ) bool {
 	if !handler.RequireUserBanCapability(c, mgr.userBanService, service.UserBanCapabilityJobSubmission) {
 		return false
@@ -223,6 +227,10 @@ func (mgr *VolcanojobMgr) preCheckCreateJob(
 	if len(exceededResources) > 0 {
 		recordAgentJobError(c, "quota_exceeded")
 		resputil.Error(c, fmt.Sprintf("%v", exceededResources), resputil.NotSpecified)
+		return false
+	}
+	if err := mgr.resolveJobImages(c.Request.Context(), token, selectors, images); err != nil {
+		resputil.HandleError(c, err)
 		return false
 	}
 	return true
