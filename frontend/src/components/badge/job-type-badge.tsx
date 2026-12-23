@@ -13,11 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { t } from 'i18next'
+
 import { JobType } from '@/services/api/vcjob'
 
 import { PhaseBadge } from './phase-badge'
 
 export const jobTypes = [
+  { value: 'inference', label: 'Inference' },
   {
     value: 'custom',
     label: 'Custom',
@@ -60,6 +63,12 @@ const getJobTypeLabel = (
   description: string
 } => {
   switch (phase) {
+    case JobType.Inference:
+      return {
+        label: t('navigation.modelDeployments'),
+        color: 'text-highlight-violet bg-highlight-violet/10',
+        description: t('navigation.modelDeployments'),
+      }
     case JobType.Custom:
       return {
         label: 'Custom',

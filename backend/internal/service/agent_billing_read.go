@@ -7,8 +7,6 @@ import (
 	"time"
 
 	v1 "k8s.io/api/core/v1"
-
-	"github.com/raids-lab/crater/dao/model"
 )
 
 type JobCostEstimate struct {
@@ -27,10 +25,10 @@ func (s *BillingService) EstimateJobCost(ctx context.Context, resources v1.Resou
 		return out, nil
 	}
 	out.Active, out.FreeMinutes = s.IsActive(ctx), s.GetJobFreeMinutes(ctx)
-	now := time.Now()
-	billable, _, _ := computeSettlementWindow(&model.Job{RunningTimestamp: now}, now.Add(duration), out.FreeMinutes)
+	now := time.Now().Truncate(time.Microsecond)
+	billable, _, _ := computeSettlementWindow(now, nil, now.Add(duration), out.FreeMinutes)
 	out.BillableSeconds = int64(billable / time.Second)
-	prices, err := loadUnitPriceMapTx(ctx, s.q.Resource.WithContext(ctx).UnderlyingDB())
+	prices, err := loadUnitPrices(ctx, s.q)
 	if err != nil {
 		return out, err
 	}
@@ -44,7 +42,11 @@ func (s *BillingService) EstimateJobCost(ctx context.Context, resources v1.Resou
 		out.Status = "pricing_incomplete"
 		return out, nil
 	}
-	points := ToDisplayPoints(calcJobCostMicroPoints(resources, prices, billable))
+	cost, _, err := roundSettlement(calcJobCostMicroPoints(resources, prices, billable), 0, "")
+	if err != nil {
+		return out, err
+	}
+	points := ToDisplayPoints(cost)
 	out.EstimatedPoints, out.Status = &points, "estimated"
 	return out, nil
 }

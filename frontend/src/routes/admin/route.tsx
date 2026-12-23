@@ -115,6 +115,11 @@ const useAdminSidebarGroups = (): NavGroupProps[] => {
           icon: FlaskConicalIcon,
         },
         {
+          title: t('navigation.modelDeployments'),
+          url: '/admin/inference-services',
+          icon: BoxIcon,
+        },
+        {
           title: t('navigation.cronPolicy'),
           url: '/admin/cronjobs',
           icon: AlarmClockIcon,

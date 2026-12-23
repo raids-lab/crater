@@ -73,65 +73,18 @@ func queueJobUID() field.Field {
 }
 
 func addQueueReasons(warnings *extender.QueueWarnings, jobs []QueueJob, observedAt time.Time) bool {
-	// The extender refreshes an active hold every five minutes. Ignore old
-	// warnings after two refresh periods instead of attributing a past hold.
-	cutoff := observedAt.Add(-10 * time.Minute)
 	for i := range jobs {
 		row := &jobs[i]
 		if row.Phase == string(scheduling.PodGroupInqueue) || row.JobUID == "" {
 			continue
 		}
-		if warnings == nil {
-			return false
-		}
-		events, err := warnings.ByJobUID(row.JobUID)
+		warning, err := warnings.Latest(row.JobUID, row.JobName, observedAt)
 		if err != nil {
 			return false
 		}
-		row.Reason = latestQueueReason(events, row.JobName, cutoff)
+		if warning != nil {
+			row.Reason = warning.Reason
+		}
 	}
 	return true
-}
-
-func latestQueueReason(events []*v1.Event, jobName string, cutoff time.Time) string {
-	var latest *v1.Event
-	var latestTime time.Time
-	for _, event := range events {
-		if event.InvolvedObject.Name != jobName {
-			continue
-		}
-		at := queueWarningTime(event)
-		if at.Before(cutoff) || at.Before(latestTime) {
-			continue
-		}
-		// Core Event timestamps can tie, so keep the API list's name order.
-		if latest != nil && at.Equal(latestTime) && event.Name >= latest.Name {
-			continue
-		}
-		latest = event
-		latestTime = at
-	}
-	if latest == nil {
-		return ""
-	}
-	switch latest.Reason {
-	case extender.ReasonQueueQuotaExceeded, extender.ReasonBlockedByTimedOutJob, extender.ReasonExceedsQueueCapability:
-		return latest.Reason
-	default:
-		return ""
-	}
-}
-
-func queueWarningTime(event *v1.Event) time.Time {
-	at := event.LastTimestamp.Time
-	if event.EventTime.After(at) {
-		at = event.EventTime.Time
-	}
-	if event.Series != nil && event.Series.LastObservedTime.After(at) {
-		at = event.Series.LastObservedTime.Time
-	}
-	if at.IsZero() {
-		return event.CreationTimestamp.Time
-	}
-	return at
 }

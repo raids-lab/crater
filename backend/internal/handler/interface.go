@@ -8,6 +8,7 @@ import (
 
 	"github.com/raids-lab/crater/internal/reclaim"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/service/inference"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/cronjob"
@@ -29,7 +30,8 @@ type Manager interface {
 type RegisterConfig struct {
 	DataReclaim *reclaim.Service
 	// Client is the controller-runtime client.
-	Client client.Client
+	Client    client.Client
+	APIReader client.Reader
 
 	// KubeConfig is the kubernetes client config.
 	KubeConfig *rest.Config
@@ -55,6 +57,7 @@ type RegisterConfig struct {
 	CronJobManager *cronjob.CronJobManager
 
 	// services
+	Deployments              *inference.Service
 	ConfigService            *service.ConfigService
 	AgentConfigService       *service.AgentConfigService
 	AgentConversationService *service.AgentConversationService

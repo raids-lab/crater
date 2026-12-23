@@ -1,0 +1,47 @@
+{{- if .Values.backendConfig.kthena.networkIsolation }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crater-inference-router
+  namespace: kthena-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: kthena-router
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
+          podSelector:
+            matchLabels:
+              app: crater-backend
+      ports:
+        - { protocol: TCP, port: http }
+    # Kubernetes admission and monitoring use separate listeners.
+    - ports:
+        - { protocol: TCP, port: webhook }
+        - { protocol: TCP, port: metrics }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crater-inference-engine
+  namespace: {{ .Values.namespaces.job }}
+spec:
+  podSelector:
+    matchLabels:
+      crater.raids.io/managed-by: inference-service
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kthena-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: kthena-router
+      ports:
+        - { protocol: TCP, port: http }
+{{- end }}

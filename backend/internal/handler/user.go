@@ -81,12 +81,14 @@ type AdminUpdateUserAttributesReq struct {
 	Group                    *string `json:"group,omitempty"`
 	Phone                    *string `json:"phone,omitempty"`
 	ContainerSysAdminEnabled *bool   `json:"containerSysAdminEnabled,omitempty"`
+	ModelDeploymentEnabled   *bool   `json:"modelDeploymentEnabled,omitempty"`
 }
 
 type UserResp struct {
 	CreatedAt                time.Time                               `json:"createdAt"`
 	LastLoginAt              *time.Time                              `json:"lastLoginAt"`
 	ContainerSysAdminEnabled bool                                    `json:"containerSysAdminEnabled"`
+	ModelDeploymentEnabled   bool                                    `json:"modelDeploymentEnabled"`
 	ID                       uint                                    `json:"id"`                        // 用户ID
 	Name                     string                                  `json:"name"`                      // 用户名称
 	Role                     model.Role                              `json:"role"`                      // 用户角色
@@ -306,7 +308,7 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	u := query.User
 	db := u.WithContext(c.Request.Context()).Select(
 		u.ID, u.Name, u.Nickname, u.Role, u.Status, u.ExtraBalance, u.Attributes, u.CreatedAt, u.LastLoginAt,
-		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
+		u.ContainerSysAdminEnabled, u.ModelDeploymentEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
 		db = db.Where(adminUserSearch(&u.Name, &u.Nickname, request.Search, db.UnderlyingDB().Name() == "sqlite"))
@@ -400,6 +402,7 @@ func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
 	}
 	return UserResp{
 		ContainerSysAdminEnabled: user.ContainerSysAdminEnabled,
+		ModelDeploymentEnabled:   user.ModelDeploymentEnabled,
 		ID:                       user.ID,
 		Name:                     user.Name,
 		Role:                     user.Role,
@@ -683,13 +686,13 @@ func (mgr *UserMgr) CheckIfEmailVerified(c *gin.Context) {
 // AdminUpdateUserAttributes godoc
 //
 // @Summary Admin update user attributes
-// @Description Update user attributes and optionally grant or revoke SYS_ADMIN for subsequently created job containers.
+// @Description Update user attributes and optional grants for job containers and model deployment creation.
 // @Tags User
 // @Accept json
 // @Produce json
 // @Security Bearer
 // @Param name path string true "username"
-// @Param attributes body AdminUpdateUserAttributesReq true "User attributes and optional container permission"
+// @Param attributes body AdminUpdateUserAttributesReq true "User attributes and optional permissions"
 // @Success 200 {object} resputil.Response[string] "User attributes updated"
 // @Failure 400 {object} resputil.Response[any] "Invalid request"
 // @Failure 403 {object} resputil.Response[any] "Administrator permission required"
@@ -712,15 +715,10 @@ func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid user attributes"))
 		return
 	}
-	columns := map[string]any{}
-	if value, ok := req["containerSysAdminEnabled"]; ok {
-		enabled, valid := value.(bool)
-		if !valid {
-			resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Invalid container permission"))
-			return
-		}
-		columns["container_sys_admin_enabled"] = enabled
-		delete(req, "containerSysAdminEnabled")
+	columns, err := deploymentAndContainerGrants(req)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
 	}
 	fields := config.GetConfig().UserFieldPresentation()
 	for key, value := range req {
@@ -747,6 +745,24 @@ func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {
 		return
 	}
 	resputil.Success(c, "User attributes updated successfully")
+}
+
+func deploymentAndContainerGrants(req map[string]any) (map[string]any, error) {
+	columns := map[string]any{}
+	for key, column := range map[string]string{
+		"containerSysAdminEnabled": "container_sys_admin_enabled",
+		"modelDeploymentEnabled":   "model_deployment_enabled",
+	} {
+		if value, ok := req[key]; ok {
+			enabled, valid := value.(bool)
+			if !valid {
+				return nil, bizerr.BadRequest.InvalidRequest.New("Expected boolean: " + key)
+			}
+			columns[column] = enabled
+			delete(req, key)
+		}
+	}
+	return columns, nil
 }
 
 // AdjustUserExtraBalance godoc

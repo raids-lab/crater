@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"k8s.io/utils/ptr"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
@@ -119,5 +120,32 @@ func TestParseSchedulerExtenderConfig_InvalidQueueQuotaFlag(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), model.ConfigKeyQueueQuotaEnabled) {
 		t.Fatalf("expected key name in error, got %v", err)
+	}
+}
+
+func TestKthenaInferenceEnabledDefaultsOffAndUpdates(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:kthena_inference_config?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.SystemConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewConfigService(query.Use(db))
+
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {
+		t.Fatal("Kthena inference feature should default to disabled")
+	}
+	if err := service.SetKthenaInferencePolicy(t.Context(), ptr.To(true), nil); err != nil {
+		t.Fatal(err)
+	}
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || !policy.Enabled {
+		t.Fatal("Kthena inference feature should be enabled after update")
+	}
+	if err := service.SetKthenaInferencePolicy(t.Context(), ptr.To(false), nil); err != nil {
+		t.Fatal(err)
+	}
+	if policy, err := service.GetKthenaInferencePolicy(t.Context()); err != nil || policy.Enabled {
+		t.Fatal("Kthena inference feature should be disabled after update")
 	}
 }

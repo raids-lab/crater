@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/raids-lab/crater/internal/kthena"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -75,6 +77,7 @@ func (service *Service) watchLifecycle(ctx context.Context) {
 	if err != nil {
 		klog.Warningf("Idle data reclaim Volcano Job watch: %v", err)
 	}
+	go service.watchModelServings(ctx, queue)
 	factory.Start(ctx.Done())
 	go service.watchImageBuilds(ctx, queue)
 	go service.recheckWorkloadsAtMidnight(ctx, queue)
@@ -163,6 +166,13 @@ func (service *Service) reconcileWorkload(ctx context.Context, ref Reference) er
 }
 
 func (service *Service) getWorkload(ctx context.Context, ref Reference) (obj metav1.Object, finished bool, err error) {
+	if ref.Kind == kthena.ServingKind {
+		obj, err := service.dynamic.Resource(modelServingResource).Namespace(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if err != nil || !kthena.IsNative(obj) {
+			return nil, false, err
+		}
+		return obj, servingStorageReleased(obj), nil
+	}
 	if ref.Kind == imageBuildJobKind {
 		job, err := service.kube.BatchV1().Jobs(ref.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
 		if err != nil || !isDockerfileBuild(job) {
@@ -179,6 +189,9 @@ func (service *Service) getWorkload(ctx context.Context, ref Reference) (obj met
 
 func (service *Service) verifyWorkloadPodsStopped(ctx context.Context, ref Reference) error {
 	label := volcanoJobNameLabel
+	if ref.Kind == kthena.ServingKind {
+		label = kthena.ServingNameLabel
+	}
 	if ref.Kind == imageBuildJobKind {
 		label = nativeJobNameLabel
 	}
@@ -197,6 +210,9 @@ func (service *Service) verifyWorkloadPodsStopped(ctx context.Context, ref Refer
 }
 
 func podBelongsToWorkload(pod *v1.Pod, ref Reference) bool {
+	if ref.Kind == kthena.ServingKind {
+		return pod.Labels[kthena.ManagedByLabel] == kthena.ManagedByValue && pod.Labels[kthena.ServingNameLabel] == ref.Name
+	}
 	if ref.Kind == imageBuildJobKind {
 		owner := imageBuildPodOwner(pod)
 		return owner != nil && owner.Name == ref.Name

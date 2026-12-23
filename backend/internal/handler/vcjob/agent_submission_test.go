@@ -77,7 +77,7 @@ func TestAgentConfirmationThroughCreateHandler(t *testing.T) {
 		{"created", "training", `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"},"resource":{"cpu":"1","memory":"1Gi"}}`, "submitted", "", 200},
 		{"input rejected", "training", `{"resource":[]}`, "failed", "invalid_request", 400},
 		{"source inaccessible", "training", `{}`, "failed", "permission_denied", 403},
-		{"billing rejected", "training", `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"}}`, "failed", "billing_blocked", 500},
+		{"billing rejected", "training", `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"}}`, "failed", "billing_blocked", http.StatusConflict},
 		{"quota rejected", "training", `{"name":"clone","workingDir":"/tmp"}`, "failed", "quota_exceeded", 500},
 		{"admission rejected", "training", `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"},"resource":{"cpu":"64","memory":"1Gi"}}`, "failed", "admission_failed", 409},
 		{"ingress rolled back", jupyterCreateRoute, `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"},"resource":{"cpu":"1","memory":"1Gi"}}`, "failed", "request_failed", 500},
@@ -138,9 +138,12 @@ func newConfirmedCreateFixture(t *testing.T, scenario string) (*gorm.DB, uint, h
 		t.Fatal(err)
 	}
 	q := query.Use(db)
-	oldUser := query.User
-	query.User = &q.User
-	t.Cleanup(func() { query.User = oldUser })
+	if err := db.Exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, user_id INTEGER, account_id INTEGER, status TEXT, deleted_at DATETIME)").Error; err != nil {
+		t.Fatal(err)
+	}
+	oldQuery, oldUser := query.Q, query.User
+	query.Q, query.User = q, &q.User
+	t.Cleanup(func() { query.Q, query.User = oldQuery, oldUser })
 	t.Cleanup(mockey.UnPatchAll)
 	mockey.Mock(query.GetDB).Return(db).Build()
 	mockey.Mock(getJob).To(func(_ context.Context, name string, token *util.JWTMessage) (*model.Job, error) {

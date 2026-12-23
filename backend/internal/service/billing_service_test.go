@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"gorm.io/datatypes"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	v1 "k8s.io/api/core/v1"
@@ -328,33 +327,63 @@ func TestShouldBlockJobCreateForBalance(t *testing.T) {
 	}
 }
 
-func TestCalcSettlementChargeAccumulatesOnTotal(t *testing.T) {
+func TestCalcJobCostMicroPointsUsesPlatformUnits(t *testing.T) {
 	t.Parallel()
+	const gpu v1.ResourceName = "nvidia.com/gpu"
+	for _, memory := range []string{"512Mi", "0.5Gi", "524288Ki", "536870912", "536870912e0"} {
+		t.Run(memory, func(t *testing.T) {
+			resources := v1.ResourceList{
+				v1.ResourceCPU:    apiresource.MustParse("2"),
+				v1.ResourceMemory: apiresource.MustParse(memory),
+				gpu:               apiresource.MustParse("2"),
+			}
+			prices := map[string]int64{"cpu": 3 * BillingPointScale, "memory": BillingPointScale / 5, string(gpu): 5 * BillingPointScale}
+			if got := calcJobCostMicroPoints(resources, prices, 30*time.Minute); got.RatString() != "8050000" {
+				t.Fatalf("charge with %s memory = %s micro points, want 8050000", memory, got.RatString())
+			}
+		})
+	}
+}
 
+func TestCalcJobCostMicroPointsUsesNativeExtendedUnits(t *testing.T) {
+	t.Parallel()
+	const nic v1.ResourceName = "rdma/example"
+	const vgpu v1.ResourceName = "gpu.example/memory"
 	resources := v1.ResourceList{
-		v1.ResourceCPU: apiresource.MustParse("2"),
+		v1.ResourceCPU:    apiresource.MustParse("750m"),
+		v1.ResourceMemory: apiresource.MustParse("0.5Gi"),
+		nic:               apiresource.MustParse("1"),
+		vgpu:              apiresource.MustParse("2"),
 	}
-	priceMap := map[string]int64{
-		string(v1.ResourceCPU): 3 * BillingPointScale,
+	prices := map[string]int64{"cpu": 1, "memory": 1, string(nic): 3, string(vgpu): 2}
+	if got := calcJobCostMicroPoints(resources, prices, 30*time.Minute); got.RatString() != "33/8" {
+		t.Fatalf("charge = %s micro points, want 33/8", got.RatString())
 	}
+}
 
-	job := &model.Job{
-		Resources:         datatypes.NewJSONType(resources),
-		BilledPointsTotal: BillingPointScale,
+func TestRoundSettlementCarriesRemainder(t *testing.T) {
+	t.Parallel()
+	resources := v1.ResourceList{v1.ResourceCPU: apiresource.MustParse("1m")}
+	prices := map[string]int64{"cpu": BillingPointScale / 100}
+	var billed int64
+	var fraction string
+	for range 12 {
+		amount := calcJobCostMicroPoints(resources, prices, 5*time.Minute)
+		charge, next, err := roundSettlement(amount, billed, fraction)
+		if err != nil {
+			t.Fatal(err)
+		}
+		billed, fraction = billed+charge, next
 	}
-	newTotalMicro, jobCost := calcSettlementCharge(job, priceMap, 30*time.Minute)
-	if jobCost != 3*BillingPointScale {
-		t.Fatalf("jobCost = %d, want %d", jobCost, 3*BillingPointScale)
-	}
-	if newTotalMicro != 4*BillingPointScale {
-		t.Fatalf("newTotalMicro = %d, want %d", newTotalMicro, 4*BillingPointScale)
+	if billed != 10 || fraction != "" {
+		t.Fatalf("settled %d micro-points plus %q, want exactly 10 micro-points", billed, fraction)
 	}
 }
 
 func TestDeductSettlementCostSkipsNonPositiveCost(t *testing.T) {
 	t.Parallel()
 
-	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(nil, nil, 0)
+	freeDeduct, extraDeduct, freeDebt, err := deductSettlementCost(nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("deductSettlementCost() err = %v, want nil", err)
 	}

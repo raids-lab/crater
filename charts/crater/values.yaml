@@ -351,6 +351,12 @@ backendConfig:
   # Keep the backend at one replica: quota reservations live in process memory and are not shared.
   schedulerExtenderPort: :8089
 
+  kthena:
+    # -- Install ingress policies for the optional Kthena Router and Crater model Pods. Install Kthena first.
+    networkIsolation: false
+    # -- Optional vLLM runtime image for single-node model deployments. Use a fixed tag or digest.
+    runtimeImage: ""
+
   # -- Model download functionality configurations
   modelDownload:
     # -- Container image used for model download jobs

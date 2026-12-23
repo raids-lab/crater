@@ -133,6 +133,7 @@ type Job struct {
 	// Billing settlement state.
 	LastSettledAt     *time.Time `gorm:"comment:作业上次结算时间"`
 	BilledPointsTotal int64      `gorm:"not null;default:0;comment:作业累计已结算点数(内部微点)"`
+	BillingFraction   string     `gorm:"type:text;not null;default:''"`
 
 	// 诊断数据收集
 	ProfileData      *datatypes.JSONType[*monitor.ProfileData]          `gorm:"comment:作业的性能数据"`

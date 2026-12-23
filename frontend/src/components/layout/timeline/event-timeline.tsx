@@ -32,13 +32,16 @@ import { cn } from '@/lib/utils'
 import { TimeDistance } from '../../custom/time-distance'
 
 interface TimelineLayoutProps {
-  items: KubernetesEvent[] // Replace any[] with the actual type of items.
+  items: Pick<
+    KubernetesEvent,
+    'lastTimestamp' | 'reason' | 'type' | 'reportingComponent' | 'message' | 'involvedObject'
+  >[]
 }
 
 export const EventTimeline = ({ items }: TimelineLayoutProps) => {
   return (
     <Timeline>
-      {items
+      {[...items]
         .sort((a, b) => {
           if (!a.lastTimestamp) {
             return -1

@@ -1,0 +1,68 @@
+import { useTranslation } from 'react-i18next'
+
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+
+import { PodDetailFields } from '@/components/codeblock/pod-container-dialog'
+
+import type { KthenaService } from '@/services/api/inference'
+
+import { dateLocale, formatElapsedSeconds } from '@/utils/formatter'
+
+import { DeploymentMetrics } from './deployment-metrics'
+
+export function DeploymentHistory({
+  service,
+  admin = false,
+}: {
+  service: KthenaService
+  admin?: boolean
+}) {
+  const { t, i18n } = useTranslation()
+  const language = i18n.resolvedLanguage || 'zh'
+  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' })
+  const absoluteTime = (value?: string) => (value ? date.format(new Date(value)) : '—')
+  const history = service.billing
+
+  return (
+    <div className="space-y-6">
+      <Card className="max-w-5xl">
+        <CardHeader>
+          <CardTitle>{t('kthena.history.summary')}</CardTitle>
+          {service.phase === 'Suspended' && (
+            <CardDescription>{t('kthena.stop.resourcesReleased')}</CardDescription>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {history?.meteredPods ? (
+            <PodDetailFields
+              columns="grid-cols-2 gap-4 tabular-nums md:grid-cols-4"
+              fields={[
+                [t('kthena.history.meteredPods'), history.meteredPods],
+                [
+                  t('kthena.history.podTime'),
+                  formatElapsedSeconds(
+                    history.podSeconds,
+                    dateLocale(language),
+                    history.podSeconds === 0
+                  ),
+                ],
+                [t('kthena.history.firstStart'), absoluteTime(history.firstPodStartedAt)],
+                [t('kthena.history.lastEnd'), absoluteTime(history.lastPodEndedAt)],
+              ]}
+            />
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {t(history ? 'kthena.history.empty' : 'kthena.history.unavailable')}
+            </p>
+          )}
+          {history?.settlementBlocked && (
+            <p role="status" className="text-highlight-orange text-sm">
+              {t('kthena.history.settlementBlocked')}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      <DeploymentMetrics id={service.id} runs={history?.podRuns ?? []} admin={admin} />
+    </div>
+  )
+}

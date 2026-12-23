@@ -61,6 +61,7 @@ func (r UserBanRestrictions) Any() bool {
 type User struct {
 	gorm.Model
 	ContainerSysAdminEnabled bool `gorm:"not null;default:false;comment:Container SYS_ADMIN grant"`
+	ModelDeploymentEnabled   bool `gorm:"not null;default:false;comment:Model deployment creation grant"`
 
 	Name                string                                  `gorm:"uniqueIndex;type:varchar(64);not null;comment:用户名"`
 	Nickname            string                                  `gorm:"type:varchar(64);comment:昵称"`

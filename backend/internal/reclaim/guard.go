@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/raids-lab/crater/internal/kthena"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -173,7 +175,9 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 func checkOperationBeforeUse(tx *gorm.DB, op *model.DataReclaimOperation, use *model.DataReclaimReference, paths []string) error {
 	switch op.State {
 	case model.DataReclaimDeleting, model.DataReclaimFailed:
-		return bizerr.Conflict.ResourceStatusError.New("Resource cleanup is in progress or awaiting retry. Try again after cleanup completes.")
+		return bizerr.Conflict.ResourceStatusError.New(
+			"Resource cleanup is in progress or awaiting retry. Try again after cleanup completes.",
+		)
 	case model.DataReclaimQueued:
 		if !use.ReadOnly {
 			op.State = model.DataReclaimSkipped
@@ -318,7 +322,7 @@ func updateUses(tx *gorm.DB, rows []model.Dataset, key string, decide func(model
 }
 
 func trackedWorkloadKind(kind string) bool {
-	return kind == volcanoJobKind || kind == imageBuildJobKind
+	return kind == volcanoJobKind || kind == imageBuildJobKind || kind == kthena.ServingKind
 }
 
 // 作业和镜像构建的挂载参与空闲计时，文件请求等临时保护只阻止并发回收。

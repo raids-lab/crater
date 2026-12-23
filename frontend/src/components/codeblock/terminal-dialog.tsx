@@ -176,7 +176,7 @@ function TerminalCard({
   }, [namespacedName, selectedContainer, apiBase, debouncedSendResize])
 
   return (
-    <Card className="overflow-hidden rounded-md bg-black p-1 md:col-span-2 xl:col-span-3 dark:border">
+    <Card className="h-full overflow-hidden rounded-md bg-black p-1 dark:border">
       <div ref={xtermRef} className="h-full w-full" />
     </Card>
   )
@@ -185,11 +185,13 @@ function TerminalCard({
 export default function TerminalDialog({
   namespacedName,
   setNamespacedName,
+  allowResourceEdit,
 }: PodContainerDialogProps) {
   return (
     <PodContainerDialog
       namespacedName={namespacedName}
       setNamespacedName={setNamespacedName}
+      allowResourceEdit={allowResourceEdit}
       ActionComponent={TerminalCard}
       type="shell"
     />

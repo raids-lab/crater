@@ -165,6 +165,45 @@ function AlertDialogCancel({
   )
 }
 
+// Shared content for confirmations. Async callers keep the dialog open until their action succeeds.
+export function ConfirmationContent({
+  title,
+  description,
+  cancel,
+  confirm,
+  onConfirm,
+  pending = false,
+  destructive = false,
+  children,
+  className,
+}: {
+  title: React.ReactNode
+  description: React.ReactNode
+  cancel: React.ReactNode
+  confirm: React.ReactNode
+  onConfirm: React.MouseEventHandler<HTMLButtonElement>
+  pending?: boolean
+  destructive?: boolean
+  children?: React.ReactNode
+  className?: string
+}) {
+  return (
+    <AlertDialogContent className={className}>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
+      </AlertDialogHeader>
+      {children}
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pending}>{cancel}</AlertDialogCancel>
+        <AlertDialogAction disabled={pending} variant={destructive ? 'destructive' : 'default'} onClick={onConfirm}>
+          {confirm}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  )
+}
+
 export {
   AlertDialog,
   AlertDialogPortal,

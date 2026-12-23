@@ -64,6 +64,9 @@ type PrometheusInterface interface {
 	// QueryProfileDataContext returns nil, nil when no samples are available.
 	QueryProfileDataContext(ctx context.Context, namespace string, podNames []string, from, to time.Time) (*ProfileData, error)
 
+	// QueryPodProfileByUID resolves a historical Pod using its UID and recorded lifetime.
+	QueryPodProfileByUID(ctx context.Context, namespace, podUID string, from, to time.Time) (string, *ProfileData, error)
+
 	QueryJobMetricTrends(ctx context.Context, namespace string, podNames, metrics []string, from, to time.Time) (*MetricTrend, error)
 
 	GetPodOwner(podName string) string

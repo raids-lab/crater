@@ -15,6 +15,10 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import JobPhaseLabel, { getJobPhaseLabel } from '@/components/badge/job-phase-badge'
 import JobTypeLabel, { jobTypes } from '@/components/badge/job-type-badge'
 import ResourceBadges from '@/components/badge/resource-badges'
+import {
+  DeploymentNameLink,
+  DeploymentResourceSummary,
+} from '@/components/inference/deployment-summary'
 import { JobNameCell } from '@/components/label/job-name-label'
 import UserLabel from '@/components/label/user-label'
 import { DataTable } from '@/components/query-table'
@@ -45,11 +49,20 @@ function JobIdentity({
     <div className="min-w-0 space-y-1.5">
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 font-medium">
-          <JobNameCell
-            jobInfo={{ name: job.name || job.jobName, jobName: job.jobName }}
-            linkable={admin || mine}
-            nameClassName="max-w-full"
-          />
+          {job.deployment ? (
+            <DeploymentNameLink
+              id={job.deployment.id}
+              name={job.name}
+              admin={admin}
+              linkable={job.deployment.canManage}
+            />
+          ) : (
+            <JobNameCell
+              jobInfo={{ name: job.name || job.jobName, jobName: job.jobName }}
+              linkable={admin || mine}
+              nameClassName="max-w-full"
+            />
+          )}
         </div>
         {job.jobType &&
           (knownType ? (
@@ -58,7 +71,11 @@ function JobIdentity({
             <Badge variant="secondary">{job.jobType}</Badge>
           ))}
       </div>
-      <ResourceBadges resources={job.resources} className="flex-row" />
+      {job.deployment ? (
+        <DeploymentResourceSummary requested={job.resources} {...job.deployment} />
+      ) : (
+        <ResourceBadges resources={job.resources} className="flex-row" />
+      )}
     </div>
   )
 }
@@ -190,7 +207,8 @@ export function StageLane({
                     {job.reason && <CircleAlert className="size-3.5" />}
                     {t(
                       'queueBoard.' +
-                        (job.reason || (job.phase === 'Init' ? 'created' : 'checking'))
+                        (job.reason || (job.phase === 'Init' ? 'created' : 'checking')),
+                      { defaultValue: job.reason }
                     )}
                   </div>
                 )}
@@ -266,7 +284,7 @@ export function JobTable({
           />
           {job.reason && (
             <div className="text-highlight-orange mt-1 text-xs whitespace-normal">
-              {t('queueBoard.' + job.reason)}
+              {t('queueBoard.' + job.reason, { defaultValue: job.reason })}
             </div>
           )}
         </>

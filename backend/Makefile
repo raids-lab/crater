@@ -147,7 +147,7 @@ curd: ## Generate Gorm CURD code.
 .PHONY: migrate
 migrate: ## Migrate database.
 	@echo "$(MAGENTA)Migrating database...$(RESET)"
-	go run cmd/gorm-gen/models/migrate.go
+	go run ./cmd/gorm-gen/models
 	@echo "$(GREEN)✅ Database migration completed$(RESET)"
 
 .PHONY: docs
@@ -192,7 +192,7 @@ test-agent-tools: ## Test Agent services without loading cluster configuration.
 	go test ./internal/service -run '^TestAgent(ResourceMetrics|JobTrend)'
 	go test ./pkg/jobevents
 	go test ./pkg/monitor -run '^Test(JobMetricTrends|NodeNetworkTrend)'
-	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go -run '^TestAgentRunActionMigrationAndRollback$$'
+	go test ./cmd/gorm-gen/models -run '^TestAgentRunActionMigrationAndRollback$$'
 
 .PHONY: test-agent-job-submission
 test-agent-job-submission: ## Exercise Agent confirmation through the regular create handlers.
@@ -233,7 +233,7 @@ build: fmt lint docs ## Build manager binary.
 .PHONY: build-migrate
 build-migrate: fmt lint ## Build migration binary.
 	@echo "$(YELLOW)🔨 Building migration binary...$(RESET)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/migrate cmd/gorm-gen/models/migrate.go
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/migrate ./cmd/gorm-gen/models
 	@echo "$(GREEN)✅ Migration binary built successfully: bin/migrate$(RESET)"
 
 .PHONY: build-model-metadata-refresh
@@ -294,9 +294,11 @@ test-dataset-postgres: ## Execute dataset list and reclaim-protected update regr
 	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(PWD)/etc/example-config.yaml" go test ./internal/handler -run '^TestUpdateDatasetWithReclaim$$' -count=1 -v
 
 .PHONY: test-job-phases
-test-job-phases: ## Verify UI-phase filters, queue scopes, and cached queue warnings without external services.
+test-job-phases: ## Verify phase filters, queue scopes and training submission without external services.
 	cd internal/handler/vcjob && CRATER_PHASE_TEST_DATABASE=sqlite go test list.go phase.go phase_test.go -count=1
-	CRATER_PHASE_TEST_DATABASE=sqlite go test -gcflags='all=-N -l' ./internal/handler/vcjob ./internal/service/jobqueue ./pkg/extender -run '^TestQueue' -count=1
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" CRATER_PHASE_TEST_DATABASE=sqlite \
+		go test -gcflags='all=-N -l' ./internal/handler/vcjob ./internal/service/jobqueue ./pkg/extender \
+		-run '^Test(Queue|VolcanoSubmissionAppliesCurrentUserGrant)' -count=1
 
 .PHONY: test-job-phases-postgres
 test-job-phases-postgres: ## Execute the shared phase assertions and Overview SQL on isolated PostgreSQL 16.

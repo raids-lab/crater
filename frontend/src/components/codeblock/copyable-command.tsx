@@ -46,7 +46,7 @@ export function CopyableCommand({
               />
             </div>
           ) : (
-            <code className="text-sm break-all">{command}</code>
+            <code className="text-sm break-all whitespace-pre-wrap">{command}</code>
           )}
         </div>
         {!isSensitive && <CopyButton content={command} />}

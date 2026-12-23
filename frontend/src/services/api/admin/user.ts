@@ -49,12 +49,14 @@ export interface IUserAttributes {
 
 export interface IAdminUpdateUserAttributesReq extends Partial<IUserAttributes> {
   containerSysAdminEnabled?: boolean
+  modelDeploymentEnabled?: boolean
 }
 
 export interface IUser {
   createdAt: string
   lastLoginAt?: string | null
   containerSysAdminEnabled: boolean
+  modelDeploymentEnabled: boolean
   id: number
   name: string
   role: Role
