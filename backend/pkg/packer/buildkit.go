@@ -27,28 +27,7 @@ func (b *imagePacker) CreateFromDockerfile(c context.Context, data *BuildKitReq)
 
 	buildkitContainer := b.generateBuildKitContainer(data, volumeMounts, buildContext)
 	job := dockerfileJob(data, buildkitContainer, volumes)
-	reservation, err := reclaim.BeginImageBuildJob(c, job)
-	if err != nil {
-		return err
-	}
-	configMap, err := b.createDockerfileConfigMap(c, data)
-	if err != nil {
-		reservation.Release()
-		return err
-	}
-	reservation.BindSubmission(job)
-	err = b.client.Create(c, job)
-	reservation.CompleteSubmission(err)
-	fmt.Printf("job: %+v\n", job)
-	if err != nil {
-		return err
-	}
-
-	if err := b.updateOwnerReference(c, configMap, job); err != nil {
-		return err
-	}
-
-	return nil
+	return b.submissions.Submit(c, data.UserID, data.UserName, data.ImageLink, job, dockerfileConfigMap(data))
 }
 
 // generateVolumesAndMounts generates both volumes and volumeMounts based on the request
@@ -205,7 +184,7 @@ func (b *imagePacker) DeleteJob(c context.Context, jobName, ns string) error {
 	return err
 }
 
-func (b *imagePacker) createDockerfileConfigMap(c context.Context, data *BuildKitReq) (*corev1.ConfigMap, error) {
+func dockerfileConfigMap(data *BuildKitReq) *corev1.ConfigMap {
 	var requirements string
 	if data.Requirements == nil {
 		requirements = ""
@@ -222,24 +201,7 @@ func (b *imagePacker) createDockerfileConfigMap(c context.Context, data *BuildKi
 			"requirements.txt": requirements,
 		},
 	}
-	err := b.client.Create(c, configMap)
-	return configMap, err
-}
-
-func (b *imagePacker) updateOwnerReference(c context.Context, configMap *corev1.ConfigMap, job *batchv1.Job) error {
-	ownerReference := metav1.OwnerReference{
-		APIVersion:         "batch/v1",
-		Kind:               "Job",
-		Name:               job.Name,
-		UID:                job.UID,
-		Controller:         ptr.To(true),
-		BlockOwnerDeletion: ptr.To(true),
-	}
-	fmt.Printf("ownerReference: %+v\n", ownerReference)
-	configMap.OwnerReferences = append(configMap.OwnerReferences, ownerReference)
-	err := b.client.Update(c, configMap)
-	fmt.Printf("configMap: %+v\n", configMap)
-	return err
+	return configMap
 }
 
 func dockerfileJob(data *BuildKitReq, buildkitContainer []corev1.Container, volumes []corev1.Volume) *batchv1.Job {

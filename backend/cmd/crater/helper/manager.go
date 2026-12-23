@@ -18,6 +18,7 @@ import (
 
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/reclaim"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
 	aisystemv1alpha1 "github.com/raids-lab/crater/pkg/apis/aijob/v1alpha1"
 	recommenddljob "github.com/raids-lab/crater/pkg/apis/recommenddljob/v1"
@@ -177,10 +178,14 @@ func (ms *ManagerSetup) setupSEACSJob(mgr manager.Manager) error {
 // setupImagePacker 设置ImagePacker相关组件
 func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *handler.RegisterConfig) error {
 	imageRegistry := imageregistry.NewImageRegistry()
-	registerConfig.ImagePacker = packer.GetImagePackerMgr(mgr.GetClient())
+	submissions := imageservice.NewBuildSubmissionService(nil, mgr.GetClient(), mgr.GetAPIReader(), imageRegistry)
+	registerConfig.ImagePacker = packer.GetImagePackerMgr(mgr.GetClient(), submissions)
 	registerConfig.ImageRegistry = imageRegistry
 	if ms.backendConfig.DisableBackgroundWorkers {
 		return nil
+	}
+	if err := mgr.Add(submissions); err != nil {
+		return fmt.Errorf("unable to register image build submission recovery: %w", err)
 	}
 	buildkitReconciler := reconciler.NewBuildKitReconciler(
 		mgr.GetClient(),

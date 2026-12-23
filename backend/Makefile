@@ -181,7 +181,21 @@ test-postgres: ## Run PostgreSQL 16 integration tests (requires CRATER_TEST_POST
 	go test -count=1 ./cmd/gorm-gen/models -run 'TestJobClientInfo(Migration|Persistence)Postgres'
 
 .PHONY: pre-commit-check
-pre-commit-check: lint docs test ## Run lint, docs, and unified offline backend tests.
+pre-commit-check: lint docs test test-image-build ## Run lint, docs, and unified offline backend tests.
+
+.PHONY: test-image-build
+test-image-build: ## Test image target isolation, submission recovery, and migration rollback offline.
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -race -count=1 ./internal/service/image ./internal/handler/image ./pkg/packer
+	go test cmd/gorm-gen/models/migrate.go cmd/gorm-gen/models/migrate_test.go \
+		-run '^TestImageBuildSubmissionMigrationAndRollback$$' -count=1
+
+.PHONY: test-image-build-postgres
+test-image-build-postgres: ## Verify cross-instance image submission reservations on PostgreSQL 16.
+	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL database" >&2; exit 1)
+	GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml" \
+		go test -race -tags=postgres ./internal/service/image -run '^TestImageBuildPostgres' -count=1
+	go test ./cmd/gorm-gen/models -run '^TestImageBuildSubmissionMigrationPostgres$$' -count=1
 
 .PHONY: test-cron-cleanup
 test-cron-cleanup: ## Test cleanup policies, including concurrency and execution history when CRATER_TEST_POSTGRES_DSN is set.

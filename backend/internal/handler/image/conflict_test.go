@@ -158,7 +158,7 @@ func TestCheckImageLinkConflictStates(t *testing.T) {
 				t.Fatalf("create kaniko: %v", err)
 			}
 
-			err := mgr.checkImageLinkConflict(ctx, targetLink)
+			err := mgr.checkImageLinkConflict(ctx, 1, targetLink)
 			if tc.wantBlock {
 				bizErr, ok := bizerr.FromError(err)
 				if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
@@ -211,7 +211,7 @@ func TestCheckImageLinkConflictSoftDeletedAndActiveK8sJob(t *testing.T) {
 			Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(completedJob).Build(),
 		},
 	}
-	if err := mgr.checkImageLinkConflict(ctx, targetLink); err != nil {
+	if err := mgr.checkImageLinkConflict(ctx, 1, targetLink); err != nil {
 		t.Fatalf("expected no conflict for soft-deleted build and completed job, got %v", err)
 	}
 
@@ -232,10 +232,135 @@ func TestCheckImageLinkConflictSoftDeletedAndActiveK8sJob(t *testing.T) {
 	mgr.imagepackClient = &crclient.ImagePackController{
 		Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(activeJob).Build(),
 	}
-	err := mgr.checkImageLinkConflict(ctx, targetLink)
+	err := mgr.checkImageLinkConflict(ctx, 1, targetLink)
 	bizErr, ok := bizerr.FromError(err)
 	if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
 		t.Fatalf("expected conflict error 40901 for active K8s job, got %v", err)
+	}
+}
+
+func TestCheckImageLinkConflictImageTenantScope(t *testing.T) {
+	const targetLink = "registry.example/user-alice/pytorch:v1"
+	buildName := "legacy-build"
+	emptyBuildName := ""
+	cases := []struct {
+		name          string
+		userID        uint
+		source        model.ImageSourceType
+		imagePackName *string
+		deleted       bool
+		wantBlock     bool
+	}{
+		{name: "own upload blocks", userID: 1, source: model.ImageUploadType, wantBlock: true},
+		{name: "other user upload allows rebuild", userID: 2, source: model.ImageUploadType},
+		{name: "other user upload with empty build name allows rebuild", userID: 2,
+			source: model.ImageUploadType, imagePackName: &emptyBuildName},
+		{name: "own built image blocks", userID: 1, source: model.ImageCreateType, wantBlock: true},
+		{name: "other user built image blocks", userID: 2, source: model.ImageCreateType, wantBlock: true},
+		{name: "other user legacy build blocks", userID: 2, source: model.ImageUploadType,
+			imagePackName: &buildName, wantBlock: true},
+		{name: "soft-deleted own upload allows rebuild", userID: 1, source: model.ImageUploadType, deleted: true},
+		{name: "soft-deleted built image allows rebuild", userID: 2, source: model.ImageCreateType, deleted: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupImageConflictTestDB(t)
+			image := model.Image{
+				UserID:        tc.userID,
+				ImageLink:     targetLink,
+				ImageSource:   tc.source,
+				ImagePackName: tc.imagePackName,
+				TaskType:      model.JobTypeCustom,
+			}
+			if err := db.Create(&image).Error; err != nil {
+				t.Fatalf("create image: %v", err)
+			}
+			if tc.deleted {
+				if err := db.Delete(&image).Error; err != nil {
+					t.Fatalf("soft-delete image: %v", err)
+				}
+			}
+
+			mgr := &ImagePackMgr{}
+			err := mgr.checkImageLinkConflict(context.Background(), 1, targetLink)
+			if tc.wantBlock {
+				bizErr, ok := bizerr.FromError(err)
+				if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
+					t.Fatalf("expected conflict error 40901, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("expected rebuild to be allowed, got %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
+	for _, buildType := range []string{"dockerfile", "envd"} {
+		t.Run(buildType, func(t *testing.T) {
+			db := setupImageConflictTestDB(t)
+			gin.SetMode(gin.TestMode)
+			seedUploadTestUsers(t, db)
+			targetLink := fmt.Sprintf("%s/user-alice/myimg:v1", config.GetConfig().Registry.Harbor.Server)
+			build := model.Kaniko{
+				UserID:        1,
+				ImagePackName: "alice-original-build",
+				ImageLink:     targetLink,
+				NameSpace:     UserNameSpace,
+				Status:        model.BuildJobFinished,
+				BuildSource:   model.Dockerfile,
+			}
+			if err := db.Create(&build).Error; err != nil {
+				t.Fatalf("create original build: %v", err)
+			}
+			if err := db.Create(&model.Image{
+				UserID: 1, ImageLink: targetLink, ImagePackName: &build.ImagePackName,
+				ImageSource: model.ImageCreateType, TaskType: model.JobTypeCustom,
+			}).Error; err != nil {
+				t.Fatalf("create original built image: %v", err)
+			}
+
+			reg := &stubImageRegistry{}
+			pkr := &stubImagePacker{}
+			mgr := &ImagePackMgr{imageRegistry: reg, imagePacker: pkr}
+			imported := postUploadImageForTest(t, mgr, 2, "bob", &UploadImageRequest{ImageLink: targetLink})
+			if imported.Code != http.StatusOK {
+				t.Fatalf("import another user's image: status=%d, body=%s", imported.Code, imported.Body.String())
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			if ok, msg := mgr.deleteKaniko(ctx, &build); !ok || msg != "" {
+				t.Fatalf("delete original build: success=%t, message=%s", ok, msg)
+			}
+			var importedCount int64
+			if err := db.Model(&model.Image{}).Where("user_id = ? AND image_link = ?", 2, targetLink).
+				Count(&importedCount).Error; err != nil || importedCount != 1 {
+				t.Fatalf("other user's import should remain: count=%d, error=%v", importedCount, err)
+			}
+
+			rec := httptest.NewRecorder()
+			ctx, _ = gin.CreateTestContext(rec)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/"+buildType, http.NoBody)
+			util.SetJWTContext(ctx, util.JWTMessage{UserID: 1, Username: "alice"})
+			if buildType == "dockerfile" {
+				mgr.buildFromDockerfile(ctx, &DockerfileBuildData{
+					BaseImage: "registry.example/base/ubuntu:22.04", Dockerfile: "FROM registry.example/base/ubuntu:22.04",
+					ImageName: "myimg", ImageTag: "v1", UserName: "alice", UserID: 1,
+					BuildSource: model.Dockerfile, Archs: []string{"linux/amd64"},
+				})
+			} else {
+				mgr.buildFromEnvd(ctx, &EnvdBuildData{
+					Envd: "def build(): pass", ImageName: "myimg", ImageTag: "v1", UserName: "alice", UserID: 1,
+					BuildSource: model.EnvdRaw, Archs: []string{"linux/amd64"},
+				})
+			}
+			if rec.Code != http.StatusOK {
+				t.Fatalf("rebuild status=%d, want 200, body=%s", rec.Code, rec.Body.String())
+			}
+			if reg.checkOrCreateCalled != 0 || pkr.dockerfileCalls+pkr.envdCalls != 1 {
+				t.Fatalf("expected one build submission, got registry=%d dockerfile=%d envd=%d",
+					reg.checkOrCreateCalled, pkr.dockerfileCalls, pkr.envdCalls)
+			}
+		})
 	}
 }
 

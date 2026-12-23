@@ -1830,6 +1830,7 @@ func main() {
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
 		buildDownloadClientInfoMigration(),
+		imageBuildSubmissionMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2259,3 +2260,17 @@ func userLastLoginMigration() *gormigrate.Migration {
 		},
 	}
 }
+
+func imageBuildSubmissionMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612231200",
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, &model.ImageBuildSubmission{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropTableIfPresent(tx, &model.ImageBuildSubmission{})
+		},
+	}
+}
+
+// A dedicated nullable column keeps historical users unknown until their next login.

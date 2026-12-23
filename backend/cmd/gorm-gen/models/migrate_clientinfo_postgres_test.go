@@ -33,6 +33,33 @@ import (
 	"github.com/raids-lab/crater/internal/util"
 )
 
+// TestImageBuildSubmissionMigrationPostgres verifies the new table's unique key and rollback.
+func TestImageBuildSubmissionMigrationPostgres(t *testing.T) {
+	db, _ := openClientInfoMigrationDB(t)
+	migration := imageBuildSubmissionMigration()
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"first", "duplicate"} {
+		row := model.ImageBuildSubmission{ID: id, ImageLink: "registry.example/alice/image:v1", UserID: 1,
+			Namespace: "builds", JobName: id, State: model.ImageBuildPrepared, Payload: []byte(`{}`)}
+		err := db.Create(&row).Error
+		if (id == "first" && err != nil) || (id == "duplicate" && err == nil) {
+			t.Fatalf("reservation %s: %v", id, err)
+		}
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasTable(&model.ImageBuildSubmission{}) {
+		t.Fatal("rollback retained image build submissions")
+	}
+}
+
 // TestJobClientInfoMigrationPostgres exercises the upgrade path against a real
 // PostgreSQL database. Set CRATER_TEST_POSTGRES_DSN to enable it.
 func TestJobClientInfoMigrationPostgres(t *testing.T) {

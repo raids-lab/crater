@@ -263,12 +263,8 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
-	if err := mgr.checkImageLinkConflict(c, imageLink); err != nil {
+	if err := mgr.checkImageLinkConflict(c, data.UserID, imageLink); err != nil {
 		resputil.HandleError(c, err)
-		return
-	}
-	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
-		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."))
 		return
 	}
 
@@ -279,6 +275,7 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 		Dockerfile:   &data.Dockerfile,
 		ImageLink:    imageLink,
 		UserID:       data.UserID,
+		UserName:     data.UserName,
 		Description:  &data.Description,
 		Requirements: data.Requirements,
 		Tags:         data.Tags,
@@ -310,12 +307,8 @@ func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
 		resputil.Error(c, "generate new image link failed", resputil.NotSpecified)
 		return
 	}
-	if err := mgr.checkImageLinkConflict(c, imageLink); err != nil {
+	if err := mgr.checkImageLinkConflict(c, data.UserID, imageLink); err != nil {
 		resputil.HandleError(c, err)
-		return
-	}
-	if err := mgr.imageRegistry.CheckOrCreateProjectForUser(c, data.UserName); err != nil {
-		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."))
 		return
 	}
 
@@ -326,6 +319,7 @@ func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
 		Envd:        &data.Envd,
 		ImageLink:   imageLink,
 		UserID:      data.UserID,
+		UserName:    data.UserName,
 		Description: &data.Description,
 		Tags:        data.Tags,
 		Template:    data.Template,

@@ -31,6 +31,7 @@ var (
 	GpuAnalysis             *gpuAnalysis
 	Image                   *image
 	ImageAccount            *imageAccount
+	ImageBuildSubmission    *imageBuildSubmission
 	ImageUser               *imageUser
 	Job                     *job
 	Jobtemplate             *jobtemplate
@@ -68,6 +69,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	GpuAnalysis = &Q.GpuAnalysis
 	Image = &Q.Image
 	ImageAccount = &Q.ImageAccount
+	ImageBuildSubmission = &Q.ImageBuildSubmission
 	ImageUser = &Q.ImageUser
 	Job = &Q.Job
 	Jobtemplate = &Q.Jobtemplate
@@ -106,6 +108,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		GpuAnalysis:             newGpuAnalysis(db, opts...),
 		Image:                   newImage(db, opts...),
 		ImageAccount:            newImageAccount(db, opts...),
+		ImageBuildSubmission:    newImageBuildSubmission(db, opts...),
 		ImageUser:               newImageUser(db, opts...),
 		Job:                     newJob(db, opts...),
 		Jobtemplate:             newJobtemplate(db, opts...),
@@ -145,6 +148,7 @@ type Query struct {
 	GpuAnalysis             gpuAnalysis
 	Image                   image
 	ImageAccount            imageAccount
+	ImageBuildSubmission    imageBuildSubmission
 	ImageUser               imageUser
 	Job                     job
 	Jobtemplate             jobtemplate
@@ -185,6 +189,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		GpuAnalysis:             q.GpuAnalysis.clone(db),
 		Image:                   q.Image.clone(db),
 		ImageAccount:            q.ImageAccount.clone(db),
+		ImageBuildSubmission:    q.ImageBuildSubmission.clone(db),
 		ImageUser:               q.ImageUser.clone(db),
 		Job:                     q.Job.clone(db),
 		Jobtemplate:             q.Jobtemplate.clone(db),
@@ -232,6 +237,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		GpuAnalysis:             q.GpuAnalysis.replaceDB(db),
 		Image:                   q.Image.replaceDB(db),
 		ImageAccount:            q.ImageAccount.replaceDB(db),
+		ImageBuildSubmission:    q.ImageBuildSubmission.replaceDB(db),
 		ImageUser:               q.ImageUser.replaceDB(db),
 		Job:                     q.Job.replaceDB(db),
 		Jobtemplate:             q.Jobtemplate.replaceDB(db),
@@ -269,6 +275,7 @@ type queryCtx struct {
 	GpuAnalysis             IGpuAnalysisDo
 	Image                   IImageDo
 	ImageAccount            IImageAccountDo
+	ImageBuildSubmission    IImageBuildSubmissionDo
 	ImageUser               IImageUserDo
 	Job                     IJobDo
 	Jobtemplate             IJobtemplateDo
@@ -306,6 +313,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		GpuAnalysis:             q.GpuAnalysis.WithContext(ctx),
 		Image:                   q.Image.WithContext(ctx),
 		ImageAccount:            q.ImageAccount.WithContext(ctx),
+		ImageBuildSubmission:    q.ImageBuildSubmission.WithContext(ctx),
 		ImageUser:               q.ImageUser.WithContext(ctx),
 		Job:                     q.Job.WithContext(ctx),
 		Jobtemplate:             q.Jobtemplate.WithContext(ctx),
