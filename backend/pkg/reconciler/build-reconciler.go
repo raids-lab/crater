@@ -232,6 +232,7 @@ func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batc
 	}
 	if err := k.WithContext(ctx).Create(&kanikoRecord); err != nil {
 		klog.Errorf("create imagepack record failed, params: %+v, %+v", kanikoRecord, err)
+		return ctrl.Result{Requeue: true}, err
 	} else {
 		logger.Info("successfully created kaniko record")
 	}

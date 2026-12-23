@@ -1829,6 +1829,7 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
+		imageBuildSubmissionMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1844,6 +1845,7 @@ func main() {
 			&model.Job{},
 			&model.AITask{},
 			&model.Kaniko{},
+			&model.ImageBuildSubmission{},
 			&model.Image{},
 			&model.Jobtemplate{},
 			&model.Alert{},
@@ -2213,6 +2215,18 @@ func jobClientInfoMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "jobs", &Job{}, "ClientInfo")
+		},
+	}
+}
+
+func imageBuildSubmissionMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612231200",
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, &model.ImageBuildSubmission{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropTableIfPresent(tx, &model.ImageBuildSubmission{})
 		},
 	}
 }

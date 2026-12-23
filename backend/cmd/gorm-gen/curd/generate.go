@@ -35,6 +35,7 @@ func main() {
 		model.Job{},
 		model.Image{},
 		model.Kaniko{},
+		model.ImageBuildSubmission{},
 		model.Jobtemplate{},
 		model.Alert{},
 		model.AITask{},

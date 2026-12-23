@@ -90,6 +90,16 @@ make run
 - **判断 CLI 兼容版本**：每个 CLI 会调用的 API 都须遵守根贡献文档的 [CLI / 后端 API 兼容版本](../docs/zh-CN/CONTRIBUTING.md#cli--后端-api-兼容版本) 规则。共享契约计数器变化时同步更新 `internal/version/api.go` 和 CLI 常量；只有后端在没有回退路径时无法再服务旧 CLI，才提升 `MinSupportedCLIAPIVersion`。不得依据诊断版本 Header 拦截请求。
 - **保持 Handler 瘦身**：Handler 只负责请求分发与响应，复杂业务逻辑放到 Service 层。
 
+## 镜像构建提交
+
+Dockerfile、Pip/Apt、Envd 与管理员构建共用以完整目标镜像链接为唯一键的数据库占位。导入记录按所属用户检查冲突；构建生成的镜像和活跃构建按目标地址检查跨用户占用。
+
+提交恢复每 15 秒执行一次，在超时或进程重启后沿用已保存的 Job 名称和配置。持久化构建记录已存在，或提交被明确拒绝时，才释放占位。不要仅根据占位时长或一次未找到 Job 就释放。
+
+运行 `make test-image-build` 验证离线提交生命周期、用户隔离及迁移回滚。将 `CRATER_TEST_POSTGRES_DSN` 指向隔离的 PostgreSQL 16 测试数据库后，运行 `make test-image-build-postgres` 验证跨连接并发。后端 CI 已接入这两个入口。
+
+新提交表需要在运行更新后的后端前执行 `make migrate`。部署期间暂停构建提交，直到所有后端副本都使用占位机制。
+
 ## 作业模板兼容性
 
 克隆作业依赖创建作业时保存的作业模板。当前模板 payload 是前端基于 `frontend/src/components/form/types.ts` metadata 生成的导入 / 导出 JSON（`version`、`type`、`data`），后端将它作为不透明 template 字符串保存。

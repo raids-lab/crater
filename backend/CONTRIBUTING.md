@@ -92,6 +92,16 @@ Common targets:
 - **Preserve complete-list callers without duplicating APIs**: database list routes converted to optional pagination return the legacy complete array or wrapper when neither `page` nor `page_size` is supplied. Explicit pagination uses the same permission-scoped query and returns page metadata. Resource-definition lists and Kubernetes node and Pod lists retain their existing complete-list paths and metadata handling; do not add cursor pagination to these lists as part of the database pagination change. Existing paginated endpoints retain their historical parameter aliases and response shapes. Keep compatibility tests for both database response modes; never route responses by the diagnostic version header.
 - **Keep handlers thin**: handlers dispatch requests and responses. Move complex business logic to the Service layer.
 
+## Image Build Submissions
+
+Dockerfile, Pip/Apt, Envd, and administrator builds share a database reservation keyed by the complete target image link. Imported image records are scoped to their owner; built images and active builds reserve the target across users.
+
+Submission recovery runs every 15 seconds and reuses the stored Job name and configuration after a timeout or restart. A reservation is released after a durable build record is found or submission is definitely rejected. Do not expire reservations based only on their age or a missing Job.
+
+Run `make test-image-build` for offline lifecycle, tenant isolation, and migration rollback tests. Set `CRATER_TEST_POSTGRES_DSN` to an isolated PostgreSQL 16 database and run `make test-image-build-postgres` for cross-connection concurrency checks. Both targets are exercised by backend CI.
+
+The new submission table requires `make migrate` before running the updated backend. During deployment, pause build submissions until all backend replicas use the reservation mechanism.
+
 ## Dataset Pagination Tests
 
 Run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml" go test ./internal/service/dataset -count=1` for SQLite coverage. To execute the same list regressions against PostgreSQL 16, set `CRATER_TEST_POSTGRES_DSN` to a dedicated test database and run `make test-dataset-postgres`. The test role needs permission to create schemas. Each test creates and removes its own schema. CI runs both database modes in separate steps.
