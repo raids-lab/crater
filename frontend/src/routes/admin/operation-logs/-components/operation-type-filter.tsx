@@ -42,6 +42,10 @@ const operationTypeGroups = [
     labelKey: 'operationLog.typeGroups.approvalOrders',
     types: ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
   },
+  {
+    labelKey: 'idleData.title',
+    types: ['DataReclaim'],
+  },
 ] as const
 
 interface OperationTypeFilterProps {
