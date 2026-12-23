@@ -3157,6 +3157,194 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/namespaces/{namespace}/pods/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Parent checks are not atomic. Kubernetes enforces applicable budgets; availability is not guaranteed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pod"
+                ],
+                "summary": "Request eviction of a managed service Pod as administrator",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job namespace",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod UID",
+                        "name": "podUID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Deployment UID",
+                        "name": "deploymentUID",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Eviction accepted or already terminating",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "429": {
+                        "description": "PDB_BLOCKED or API_THROTTLED",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_string"
+                        }
+                    },
+                    "500": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/namespaces/{namespace}/pods/{name}/describe": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Return a live, allowlisted diagnostic and bounded event summaries for the exact Pod and Deployment.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pod"
+                ],
+                "summary": "Describe a managed service Pod as administrator",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job namespace",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod UID",
+                        "name": "podUID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Deployment UID",
+                        "name": "deploymentUID",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Diagnostic",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/nodes/{name}/drain": {
             "post": {
                 "security": [
@@ -11228,6 +11416,103 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/namespaces/{namespace}/pods/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Parent checks are not atomic. Kubernetes enforces applicable budgets; availability is not guaranteed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pod"
+                ],
+                "summary": "Request eviction of an owned service Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job namespace",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod UID",
+                        "name": "podUID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Deployment UID",
+                        "name": "deploymentUID",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Eviction accepted or already terminating",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "429": {
+                        "description": "PDB_BLOCKED or API_THROTTLED",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_string"
+                        }
+                    },
+                    "500": {
+                        "description": "Invalid request, access, state or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/namespaces/{namespace}/pods/{name}/containers": {
             "get": {
                 "security": [
@@ -11389,6 +11674,97 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/namespaces/{namespace}/pods/{name}/describe": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Return a live, allowlisted diagnostic and bounded event summaries for the exact Pod and Deployment.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pod"
+                ],
+                "summary": "Describe an owned service Pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job namespace",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod UID",
+                        "name": "podUID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Deployment UID",
+                        "name": "deploymentUID",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Diagnostic",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Invalid request, access, identity or API error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Invalid request, access, identity or API error",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -18623,6 +18999,36 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler_tool.PodDeleteResponse"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler_tool.PodDescribeResponse"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodIngress": {
             "type": "object",
             "properties": {
@@ -19507,6 +19913,12 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "nodePortMax": {
+                    "type": "integer"
+                },
+                "nodePortMin": {
+                    "type": "integer"
+                },
                 "reason": {
                     "type": "string"
                 }
@@ -19516,12 +19928,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "exposure": {
-                    "type": "string",
-                    "enum": [
-                        "Ingress",
-                        "NodePort",
-                        "ClusterIP"
-                    ]
+                    "type": "string"
                 },
                 "host": {
                     "type": "string"
@@ -19588,6 +19995,32 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service_deployment.PodInfo": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "deletable": {
+                    "type": "boolean"
+                },
+                "deleting": {
+                    "type": "boolean"
+                },
+                "describable": {
+                    "type": "boolean"
+                },
+                "isCurrent": {
+                    "type": "boolean"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service_deployment.Port": {
             "type": "object",
             "properties": {
@@ -19599,8 +20032,14 @@ const docTemplate = `{
                         "ClusterIP"
                     ]
                 },
+                "host": {
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
+                },
+                "nodePort": {
+                    "type": "integer"
                 },
                 "port": {
                     "type": "integer"
@@ -19751,6 +20190,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "shmSize": {
+                    "type": "string"
+                },
                 "startupProbe": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_deployment.Probe"
                 },
@@ -19772,6 +20214,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "accountID": {
+                    "type": "integer"
+                },
+                "actualReplicas": {
                     "type": "integer"
                 },
                 "currentRevision": {
@@ -19809,6 +20254,12 @@ const docTemplate = `{
                 },
                 "paused": {
                     "type": "boolean"
+                },
+                "podInfo": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_service_deployment.PodInfo"
+                    }
                 },
                 "podPhases": {
                     "type": "object",
@@ -23647,6 +24098,37 @@ const docTemplate = `{
                     }
                 },
                 "workingDir": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler_tool.PodDeleteResponse": {
+            "type": "object",
+            "properties": {
+                "alreadyTerminating": {
+                    "type": "boolean"
+                },
+                "operationStatus": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler_tool.PodDescribeResponse": {
+            "type": "object",
+            "properties": {
+                "eventsIncomplete": {
+                    "type": "boolean"
+                },
+                "eventsTruncated": {
+                    "type": "boolean"
+                },
+                "eventsUnavailable": {
+                    "type": "boolean"
+                },
+                "fetchedAt": {
+                    "type": "string"
+                },
+                "text": {
                     "type": "string"
                 }
             }

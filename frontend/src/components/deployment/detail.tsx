@@ -45,6 +45,8 @@ import { ActionBar, type Actions, useActions } from './actions'
 import { Empty, Health, Hint, Notice, Progress, Refresh, Section, Status } from './common'
 import { hasGpu, isAdopting, probeDefaults, probes, timings } from './model'
 import { EndpointAddress, NetworkDialog } from './network-dialog'
+import type { PodTarget } from './pod-describe-state'
+import { DeletePodDialog, DescribePodDialog } from './pod-dialogs'
 import { Events, Pods } from './pods'
 import { useDeployments } from './queries'
 import { rolloutNotice } from './rollout'
@@ -251,6 +253,8 @@ function ServiceDetail({
   const grafanaJob = useAtomValue(configGrafanaJobAtom)
   const [currentTab, setCurrentTab] = useState('pods')
   const [managing, setManaging] = useState(false)
+  const [describeTarget, setDescribeTarget] = useState<PodTarget>()
+  const [deleteTarget, setDeleteTarget] = useState<PodTarget>()
   const adopting = isAdopting(d)
   const notice = d.paused ? !admin && t('deployments.pausedHint') : rolloutNotice(d, t)
   const editable = !admin && !adopting
@@ -406,7 +410,12 @@ function ServiceDetail({
                   )}
                 </Section>
                 <Section title={t('deployments.pods')}>
-                  <Pods d={d} />
+                  <Pods
+                    d={d}
+                    describe={setDescribeTarget}
+                    remove={setDeleteTarget}
+                    deleting={!!deleteTarget}
+                  />
                 </Section>
               </div>
             ),
@@ -455,6 +464,22 @@ function ServiceDetail({
         ]}
       />
       {actions.dialog}
+      {describeTarget && (
+        <DescribePodDialog
+          key={describeTarget.podUID}
+          namespace={d.namespace}
+          target={describeTarget}
+          close={() => setDescribeTarget(undefined)}
+        />
+      )}
+      {deleteTarget && (
+        <DeletePodDialog
+          key={deleteTarget.podUID}
+          service={d}
+          target={deleteTarget}
+          close={() => setDeleteTarget(undefined)}
+        />
+      )}
       {editable && managing && <NetworkDialog d={d} close={() => setManaging(false)} />}
     </>
   )

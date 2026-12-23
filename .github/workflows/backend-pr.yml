@@ -59,6 +59,14 @@ jobs:
       - name: Run make lint
         run: make lint
 
+      - name: Test deployment Pod diagnostics and eviction
+        env:
+          GIN_MODE: debug
+          CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
+        run: |
+          go test -count=1 ./internal/service/deployment ./internal/service/podauth \
+            ./internal/service/poddescribe ./internal/handler/tool
+
       - name: Test pagination handlers and contracts
         run: |
           export GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml"

@@ -47,6 +47,366 @@ import {
 import { getClampedPageIndex } from '../src/components/query-table/remote-state.ts'
 
 const schema = deploymentSchema((key) => key)
+
+function loadPodModule(file, dependencies) {
+  const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    fileName: file,
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  })
+  const exports = {}
+  compileFunction(outputText, ['exports', 'require'])(exports, (name) => dependencies[name] ?? {})
+  return exports
+}
+
+class PodHTTPError extends Error {
+  constructor(status) {
+    super()
+    this.response = { status }
+  }
+}
+const podState = loadPodModule('components/deployment/pod-describe-state.ts', {
+  ky: { HTTPError: PodHTTPError },
+  '@/services/client': { getApiErrorData: (error) => error?.data },
+})
+
+test('Pod requests bind both UIDs, caller ownership, role path and signal without retries', async () => {
+  const request = (method) => (path, options) => ({ json: () => ({ method, path, options }) })
+  const api = loadPodModule('services/api/tool.ts', {
+    '@/services/client': {
+      apiClient: { get: request('GET'), delete: request('DELETE') },
+      apiRequest: (send, message, mode) => {
+        assert.equal(mode, 'caller')
+        assert.equal(message, undefined)
+        return send()
+      },
+    },
+  })
+  const { signal } = new AbortController()
+  const identity = { podUID: 'a+b', deploymentUID: 'd/1' }
+  for (const [fn, method, prefix] of [
+    ['apiGetPodDescribe', 'GET', ''],
+    ['apiAdminGetPodDescribe', 'GET', 'admin/'],
+    ['apiDeletePod', 'DELETE', ''],
+    ['apiAdminDeletePod', 'DELETE', 'admin/'],
+  ]) {
+    const result = await api[fn]('ns/a', 'web ?', { ...identity, name: 'ignored' }, signal)
+    assert.equal(result.method, method)
+    assert.equal(
+      result.path,
+      'v1/' + prefix + 'namespaces/ns%2Fa/pods/web%20%3F' + (method === 'GET' ? '/describe' : '')
+    )
+    assert.equal(
+      new URLSearchParams(result.options.searchParams).toString(),
+      'podUID=a%2Bb&deploymentUID=d%2F1'
+    )
+    assert.equal(result.options.retry, 0)
+    assert.equal(result.options.signal, signal)
+    if (method === 'GET') assert.equal(result.options.cache, 'no-store')
+  }
+})
+
+test('Pod failures distinguish route errors, stale identities, non-JSON denial and structured throttling', () => {
+  const { podFailure, nextDescribe, initialDescribe } = podState
+  const snapshot = { text: 'safe' }
+  const fresh = nextDescribe(initialDescribe, snapshot)
+  for (const [status, code, expected] of [
+    [404, 40403, 'notFound'],
+    [404, undefined, 'unavailable'],
+    [400, 40004, 'invalid'],
+    [409, 40902, 'identityMismatch'],
+    [409, 40910, 'adopting'],
+    [503, 50006, 'unconfirmed'],
+  ]) {
+    const reason = podFailure({ httpStatus: status, data: { code } })
+    assert.equal(reason, expected)
+    const state = nextDescribe(fresh, reason)
+    assert.equal(state.stopped, !['adopting', 'unconfirmed'].includes(expected))
+    assert.equal(state.snapshot, expected === 'identityMismatch' ? undefined : snapshot)
+  }
+  for (const status of [401, 403]) {
+    const state = nextDescribe(fresh, podFailure(new PodHTTPError(status)))
+    assert.equal(state.snapshot, undefined)
+    assert.equal(state.stopped, true)
+  }
+  for (const [data, expected] of [
+    [{ reason: 'PDB_BLOCKED' }, 'pdbBlocked'],
+    [{ reason: 'API_THROTTLED' }, 'throttled'],
+    [null, 'failed'],
+    ['PDB_BLOCKED', 'failed'],
+    [{ reason: 42 }, 'failed'],
+    [[], 'failed'],
+  ]) {
+    assert.equal(
+      podFailure({
+        httpStatus: 429,
+        data: { code: 42901, msg: 'PDB_BLOCKED', reason: 'PDB_BLOCKED', data },
+      }),
+      expected
+    )
+  }
+  assert.equal(podFailure(new TypeError()), 'unconfirmed')
+  assert.equal(nextDescribe(fresh, podFailure(new DOMException('cancelled', 'AbortError'))), fresh)
+  let state = fresh
+  for (const base of [3000, 6000, 12000, 30000, 30000]) {
+    state = nextDescribe(state, 'unconfirmed')
+    assert.ok(state.delay >= base * 0.85 && state.delay <= base * 1.15)
+  }
+  assert.deepEqual(nextDescribe(state, snapshot), fresh)
+})
+
+const podMocks = {
+  'react/jsx-runtime': jsxRuntime,
+  'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+  './model': { isAdopting },
+  './queries': { useDeployments: () => ({ admin: false, key: ['deployments', false, 'a'] }) },
+  '@/components/ui/button': { Button: 'button' },
+}
+
+test('Pending rows expose Pod actions without containers or Grafana and hide unsupported actions', () => {
+  const { Pods } = loadPodModule('components/deployment/pods.tsx', {
+    ...podMocks,
+    'lucide-react': { GaugeIcon: () => null, Trash2: () => null },
+    react: { useMemo: (fn) => fn(), useState: () => [undefined] },
+    jotai: { useAtomValue: () => ({}) },
+    '@tanstack/react-query': { useQuery: () => ({}) },
+    '@/components/ui/table': {
+      Table: 'table',
+      TableBody: 'tbody',
+      TableCell: 'td',
+      TableHead: 'th',
+      TableRow: 'tr',
+      TableHeader: 'thead',
+    },
+    '@/components/ui/badge': { Badge: 'span' },
+    './common': { Empty: () => null },
+    './rollout': { podRows },
+  })
+  const render = (info) =>
+    renderToStaticMarkup(
+      jsxRuntime.jsx(Pods, {
+        d: {
+          namespace: 'jobs',
+          uid: 'dep',
+          pods: ['web'],
+          podPhases: { web: 'Pending' },
+          podInfo: { web: info },
+        },
+      })
+    )
+  const info = { uid: 'p', describable: true, deletable: true }
+  assert.match(render(info), /<button[^>]*>web<\/button>/)
+  assert.match(render(info), />deployments.delete<\/button>/)
+  assert.match(render({ ...info, deleting: true }), /disabled=""[^>]*>deployments.delete/)
+  for (const unsupported of [undefined, {}, { ...info, uid: '' }, { ...info, describable: false }])
+    assert.doesNotMatch(render(unsupported), /<button/)
+  const detail = readFileSync(
+    new URL('../src/components/deployment/detail.tsx', import.meta.url),
+    'utf8'
+  )
+  assert.match(
+    detail,
+    /function ServiceDetail[\s\S]*<Pods[\s\S]*\{actions.dialog\}[\s\S]*<DescribePodDialog[\s\S]*<DeletePodDialog/
+  )
+  assert.match(detail, /JSON.stringify\(\[scope, admin, name, d.uid\]\)/)
+})
+function dialogHarness() {
+  const target = { name: 'web', podUID: 'pod-1', deploymentUID: 'dep-1' }
+  const key = ['deployments', false, 'account']
+  const calls = []
+  const client = Object.fromEntries(
+    ['cancelQueries', 'removeQueries', 'invalidateQueries', 'refetchQueries'].map((method) => [
+      method,
+      (options) => calls.push([method, options]),
+    ])
+  )
+  const harness = { target, key, calls, current: true, requests: [], states: [] }
+  let cursor = 0
+  const ref = { current: 0 }
+  const request = (...args) =>
+    new Promise((resolve, reject) => harness.requests.push({ args, resolve, reject }))
+  const dialogs = loadPodModule('components/deployment/pod-dialogs.tsx', {
+    ...podMocks,
+    './pod-describe-state': podState,
+    './queries': {
+      useDeployments: () => ({
+        admin: false,
+        scope: key[2],
+        key,
+        isCurrentScope: () => harness.current,
+      }),
+    },
+    '@/services/query/account-list-scope': loadPodModule(
+      'services/query/account-list-scope.ts',
+      {}
+    ),
+    '@/services/api/tool': { apiGetPodDescribe: request, apiDeletePod: request },
+    react: {
+      useMemo: (fn) => fn(),
+      useRef: () => ref,
+      useLayoutEffect: (fn) => {
+        harness.cleanup = fn()
+      },
+      useState: (initial) => {
+        const index = cursor++
+        harness.states[index] ??= initial
+        return [
+          harness.states[index],
+          (update) => {
+            harness.states[index] =
+              typeof update === 'function' ? update(harness.states[index]) : update
+          },
+        ]
+      },
+    },
+    '@tanstack/react-query': {
+      useQueryClient: () => client,
+      useQuery: (options) => {
+        harness.query = options
+        return { isFetching: false, refetch: () => harness.read() }
+      },
+      useMutation: (options) => {
+        harness.mutation = options
+        return { isPending: false }
+      },
+    },
+    sonner: {
+      toast: {
+        success: (text) => calls.push(['success', text]),
+        error: (text) => calls.push(['error', text]),
+      },
+    },
+  })
+  harness.read = () => harness.query.queryFn({ signal: new AbortController().signal })
+  harness.describe = () => {
+    cursor = 0
+    const tree = dialogs.DescribePodDialog({ namespace: 'jobs', target, close: () => {} })
+    return tree.props.children.props.children[1].props.children.map((button) => button.props)
+  }
+  harness.remove = () => {
+    dialogs.DeletePodDialog({
+      service: {
+        name: 'app',
+        namespace: 'jobs',
+        podInfo: { web: { uid: target.podUID, deletable: true } },
+      },
+      target,
+      close: () => calls.push(['close']),
+    })
+    return harness.mutation
+  }
+  return harness
+}
+
+test('Describe discards in-flight responses on pause, Pod switch and account changes', async () => {
+  const h = dialogHarness()
+  const [pause] = h.describe()
+  const queryKey = [...h.key, 'dep-1', 'pod-describe', 'jobs', 'web', 'pod-1']
+  assert.deepEqual(h.query.queryKey, queryKey)
+  assert.equal(h.query.gcTime, 0)
+  assert.equal(h.query.retry, false)
+  assert.equal(h.query.refetchInterval, 3000)
+  const first = h.read()
+  pause.onClick()
+  h.requests[0].resolve({ data: { text: 'late' } })
+  await first
+  assert.equal(h.states[0].snapshot, undefined)
+  const [resume, refresh] = h.describe()
+  for (const flag of ['enabled', 'refetchInterval', 'refetchOnWindowFocus', 'refetchOnReconnect'])
+    assert.equal(h.query[flag], false)
+  refresh.onClick()
+  h.requests[1].resolve({ data: { text: 'manual' } })
+  await Promise.resolve()
+  assert.equal(h.states[0].snapshot.text, 'manual')
+  resume.onClick()
+  h.describe()
+  const pending = h.read()
+  h.cleanup()
+  h.requests[2].resolve({ data: { text: 'old Pod' } })
+  await pending
+  assert.equal(h.states[0].snapshot.text, 'manual')
+  assert.deepEqual(h.calls.slice(-2), [
+    ['cancelQueries', { queryKey, exact: true }],
+    ['removeQueries', { queryKey, exact: true }],
+  ])
+  const switched = dialogHarness()
+  switched.describe()
+  const oldAccount = switched.read()
+  switched.current = false
+  switched.requests[0].resolve({ data: { text: 'old account' } })
+  await assert.rejects(oldAccount, { name: 'AbortError' })
+  assert.equal(switched.states[0].snapshot, undefined)
+})
+
+test('Describe clears the snapshot and disables copying when access is lost', async () => {
+  const h = dialogHarness()
+  h.describe()
+  const first = h.read()
+  h.requests[0].resolve({ data: { text: 'snapshot', eventsIncomplete: true } })
+  await first
+  assert.equal(h.describe()[2].disabled, false)
+  const denied = h.read()
+  h.requests[1].reject(new PodHTTPError(403))
+  await denied
+  assert.equal(h.describe()[2].disabled, true)
+  assert.equal(h.query.enabled, false)
+  assert.equal(h.calls.at(-1)[0], 'removeQueries')
+})
+
+test('Pod deletion checks scope before and after a single submission and refreshes exact keys', async () => {
+  const h = dialogHarness()
+  const mutation = h.remove()
+  assert.equal(mutation.retry, false)
+  assert.equal(mutation.networkMode, 'always')
+  h.current = false
+  await assert.rejects(mutation.mutationFn(), { name: 'AbortError' })
+  assert.equal(h.requests.length, 0)
+  h.current = true
+  const pending = mutation.mutationFn()
+  h.requests[0].resolve({ data: { alreadyTerminating: true } })
+  const response = await pending
+  h.current = false
+  mutation.onSuccess(response)
+  mutation.onError(new TypeError())
+  assert.deepEqual(h.calls, [])
+  h.current = true
+  mutation.onSuccess(response)
+  assert.deepEqual(h.calls.slice(0, 3), [
+    ['success', 'deployments.diagnostic.terminating'],
+    ['invalidateQueries', { queryKey: [...h.key, 'detail', 'app'], exact: true }],
+    ['invalidateQueries', { queryKey: [...h.key, 'list'], exact: true }],
+  ])
+  const [refetchMethod, refetchOptions] = h.calls[3]
+  assert.equal(refetchMethod, 'refetchQueries')
+  assert.deepEqual(refetchOptions.queryKey, [
+    ...h.key,
+    'dep-1',
+    'pod-describe',
+    'jobs',
+    'web',
+    'pod-1',
+  ])
+  assert.equal(refetchOptions.type, 'active')
+  assert.equal(refetchOptions.exact, true)
+  assert.equal(refetchOptions.predicate({ isDisabled: () => false }), true)
+  assert.equal(refetchOptions.predicate({ isDisabled: () => true }), false)
+  assert.deepEqual(h.calls[4], ['close'])
+  for (const error of [new TypeError(), new PodHTTPError(503)]) {
+    h.calls.length = 0
+    mutation.onError(error)
+    assert.deepEqual(h.calls[0], ['error', 'deployments.diagnostic.unconfirmed'])
+    assert.equal(h.calls.filter(([method]) => method === 'invalidateQueries').length, 2)
+    assert.equal(h.requests.length, 1)
+  }
+  h.calls.length = 0
+  mutation.onError(new DOMException('cancelled', 'AbortError'))
+  assert.deepEqual(h.calls, [])
+})
+
 const values = () => ({
   ...initialValues(),
   name: 'demo-web',
@@ -951,7 +1311,14 @@ test('network and monitor labels exist in every locale and JSX cannot hide untra
     ])
       assert.ok(dict['deployments.' + key]?.trim(), locale + ' ' + key)
   }
-  for (const file of ['network-dialog.tsx', 'pods.tsx', 'fields.tsx', 'editor.tsx', 'detail.tsx']) {
+  for (const file of [
+    'network-dialog.tsx',
+    'pod-dialogs.tsx',
+    'pods.tsx',
+    'fields.tsx',
+    'editor.tsx',
+    'detail.tsx',
+  ]) {
     const source = readFileSync(
       new URL('../src/components/deployment/' + file, import.meta.url),
       'utf8'

@@ -91,6 +91,9 @@ export interface Deployment extends Version {
   image: string
 }
 export interface PodInfo {
+  uid?: string
+  describable?: boolean
+  deletable?: boolean
   createdAt: string
   ready: boolean
   deleting: boolean

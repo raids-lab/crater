@@ -98,6 +98,10 @@ func checkJob(ctx context.Context, r client.Reader, t util.JWTMessage, ns string
 	if !linked(ctx, r, ns, owner, &j) {
 		return denied()
 	}
+	return checkJobOwner(ctx, t, &j, admin)
+}
+
+func checkJobOwner(ctx context.Context, t util.JWTMessage, j *vc.Job, admin bool) error {
 	uid := workload.ID(j.Annotations[workload.User])
 	account := j.Labels[crclient.LalbeKeyTaskAccount]
 	if uid != 0 && account != "" {
@@ -213,7 +217,7 @@ func resolve(ctx context.Context, r client.Reader, ns, name string, alias bool) 
 		if apierrors.IsNotFound(err) {
 			return nil, bizerr.NotFound.K8sResourceNotFound.New("Pod not found")
 		}
-		return nil, bizerr.Internal.K8sServiceError.Wrap(err, "Could not load the Pod")
+		return nil, APIError(err)
 	}
 	return p, nil
 }

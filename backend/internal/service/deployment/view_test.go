@@ -10,6 +10,7 @@ import (
 	apps "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 )
 
@@ -51,7 +52,7 @@ func TestRolloutView(t *testing.T) {
 	created := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	pod := func(name string, rs *apps.ReplicaSet) *v1.Pod {
 		return &v1.Pod{ObjectMeta: metav1.ObjectMeta{
-			Name: name, Namespace: testNS, CreationTimestamp: metav1.NewTime(created),
+			Name: name, UID: types.UID(name), Namespace: testNS, CreationTimestamp: metav1.NewTime(created),
 			Labels:          rs.Spec.Template.Labels,
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(rs, apps.SchemeGroupVersion.WithKind("ReplicaSet"))},
 		}, Status: v1.PodStatus{Phase: v1.PodRunning}}
@@ -103,10 +104,37 @@ func TestRolloutView(t *testing.T) {
 			"c":      map[string]any{"createdAt": stamp, "ready": false, "deleting": false},
 			"orphan": map[string]any{"createdAt": stamp, "ready": false, "deleting": false},
 		}
+		for name, value := range want {
+			entry := value.(map[string]any)
+			entry["uid"], entry["describable"], entry["deletable"] = name, entry["isCurrent"] != nil, name == "a"
+		}
 		if !reflect.DeepEqual(fields["podInfo"], want) {
 			t.Errorf("podInfo = %v, want %v", fields["podInfo"], want)
 		}
 	}
+	checkOldReplica(t, d, previous, b)
+}
+
+func checkOldReplica(t *testing.T, d *apps.Deployment, previous *apps.ReplicaSet, pod *v1.Pod) {
+	t.Helper()
+	check := func(describable, deletable bool) {
+		t.Helper()
+		info := podInfo(d, &state{Sets: []*apps.ReplicaSet{previous}, Pods: []*v1.Pod{pod}})[pod.Name]
+		if info.Describable != describable || info.Deletable != deletable {
+			t.Fatalf("unexpected old replica eligibility: %+v", info)
+		}
+	}
+	pod.DeletionTimestamp = nil
+	check(true, true)
+	d.Annotations[bindingsKey] = `{"adopting":true}`
+	check(true, false)
+	delete(d.Annotations, bindingsKey)
+	previous.DeletionTimestamp = ptr.To(metav1.Now())
+	check(true, false)
+	previous.DeletionTimestamp, d.DeletionTimestamp = nil, ptr.To(metav1.Now())
+	check(true, false)
+	pod.UID = ""
+	check(false, false)
 }
 
 func TestStoppedView(t *testing.T) {

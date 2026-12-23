@@ -113,6 +113,8 @@ func (mgr *APIServerMgr) GetName() string { return mgr.name }
 func (mgr *APIServerMgr) RegisterPublic(_ *gin.RouterGroup) {}
 
 func (mgr *APIServerMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.GET(podDescribePath, mgr.UserGetPodDescribe)
+	g.DELETE(podDeletePath, mgr.UserDeletePod)
 	g.GET(":namespace/pods/:name/events", mgr.GetPodEvents)
 
 	g.GET(":namespace/pods/:name/containers", mgr.GetPodContainers)
@@ -682,6 +684,8 @@ func (mgr *APIServerMgr) DeletePodNodeport(c *gin.Context) {
 }
 
 func (mgr *APIServerMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET(podDescribePath, mgr.AdminGetPodDescribe)
+	g.DELETE(podDeletePath, mgr.AdminDeletePod)
 	g.PUT(":namespace/pods/:name/resources", mgr.UpdatePodResources)
 	g.PUT(":namespace/pods/:name/containers/:container/resources", mgr.UpdatePodResources)
 }

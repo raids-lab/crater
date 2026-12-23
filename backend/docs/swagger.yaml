@@ -2173,6 +2173,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_tool.PodDeleteResponse'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_tool.PodDescribeResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodIngress:
     properties:
       code:
@@ -2768,16 +2788,16 @@ definitions:
         type: boolean
       enabled:
         type: boolean
+      nodePortMax:
+        type: integer
+      nodePortMin:
+        type: integer
       reason:
         type: string
     type: object
   github_com_raids-lab_crater_internal_service_deployment.Endpoint:
     properties:
       exposure:
-        enum:
-        - Ingress
-        - NodePort
-        - ClusterIP
         type: string
       host:
         type: string
@@ -2821,6 +2841,23 @@ definitions:
           $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Port'
         type: array
     type: object
+  github_com_raids-lab_crater_internal_service_deployment.PodInfo:
+    properties:
+      createdAt:
+        type: string
+      deletable:
+        type: boolean
+      deleting:
+        type: boolean
+      describable:
+        type: boolean
+      isCurrent:
+        type: boolean
+      ready:
+        type: boolean
+      uid:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_service_deployment.Port:
     properties:
       exposure:
@@ -2829,8 +2866,12 @@ definitions:
         - NodePort
         - ClusterIP
         type: string
+      host:
+        type: string
       name:
         type: string
+      nodePort:
+        type: integer
       port:
         type: integer
     type: object
@@ -2930,6 +2971,8 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      shmSize:
+        type: string
       startupProbe:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Probe'
       terminationGracePeriodSeconds:
@@ -2944,6 +2987,8 @@ definitions:
   github_com_raids-lab_crater_internal_service_deployment.View:
     properties:
       accountID:
+        type: integer
+      actualReplicas:
         type: integer
       currentRevision:
         type: integer
@@ -2969,6 +3014,10 @@ definitions:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.Network'
       paused:
         type: boolean
+      podInfo:
+        additionalProperties:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service_deployment.PodInfo'
+        type: object
       podPhases:
         additionalProperties:
           type: string
@@ -5526,6 +5575,26 @@ definitions:
     - image
     - name
     - workingDir
+    type: object
+  internal_handler_tool.PodDeleteResponse:
+    properties:
+      alreadyTerminating:
+        type: boolean
+      operationStatus:
+        type: string
+    type: object
+  internal_handler_tool.PodDescribeResponse:
+    properties:
+      eventsIncomplete:
+        type: boolean
+      eventsTruncated:
+        type: boolean
+      eventsUnavailable:
+        type: boolean
+      fetchedAt:
+        type: string
+      text:
+        type: string
     type: object
   internal_handler_tool.PodIngress:
     properties:
@@ -8753,6 +8822,132 @@ paths:
       summary: 管理员删除模型下载任务
       tags:
       - ModelDownload
+  /v1/admin/namespaces/{namespace}/pods/{name}:
+    delete:
+      description: Parent checks are not atomic. Kubernetes enforces applicable budgets;
+        availability is not guaranteed.
+      parameters:
+      - description: Job namespace
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Pod UID
+        in: query
+        name: podUID
+        required: true
+        type: string
+      - description: Deployment UID
+        in: query
+        name: deploymentUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Eviction accepted or already terminating
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse'
+        "400":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "429":
+          description: PDB_BLOCKED or API_THROTTLED
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_string'
+        "500":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Request eviction of a managed service Pod as administrator
+      tags:
+      - Pod
+  /v1/admin/namespaces/{namespace}/pods/{name}/describe:
+    get:
+      description: Return a live, allowlisted diagnostic and bounded event summaries
+        for the exact Pod and Deployment.
+      parameters:
+      - description: Job namespace
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Pod UID
+        in: query
+        name: podUID
+        required: true
+        type: string
+      - description: Deployment UID
+        in: query
+        name: deploymentUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Diagnostic
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse'
+        "400":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Describe a managed service Pod as administrator
+      tags:
+      - Pod
   /v1/admin/nodes/{name}/drain:
     post:
       consumes:
@@ -13901,6 +14096,71 @@ paths:
       summary: 重试失败的下载任务
       tags:
       - ModelDownload
+  /v1/namespaces/{namespace}/pods/{name}:
+    delete:
+      description: Parent checks are not atomic. Kubernetes enforces applicable budgets;
+        availability is not guaranteed.
+      parameters:
+      - description: Job namespace
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Pod UID
+        in: query
+        name: podUID
+        required: true
+        type: string
+      - description: Deployment UID
+        in: query
+        name: deploymentUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Eviction accepted or already terminating
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDeleteResponse'
+        "400":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "429":
+          description: PDB_BLOCKED or API_THROTTLED
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_string'
+        "500":
+          description: Invalid request, access, state or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Request eviction of an owned service Pod
+      tags:
+      - Pod
   /v1/namespaces/{namespace}/pods/{name}/containers:
     get:
       consumes:
@@ -14011,6 +14271,67 @@ paths:
       summary: edit pod's resources(cpu, mem)
       tags:
       - Operations
+  /v1/namespaces/{namespace}/pods/{name}/describe:
+    get:
+      description: Return a live, allowlisted diagnostic and bounded event summaries
+        for the exact Pod and Deployment.
+      parameters:
+      - description: Job namespace
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Pod UID
+        in: query
+        name: podUID
+        required: true
+        type: string
+      - description: Deployment UID
+        in: query
+        name: deploymentUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Diagnostic
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_tool_PodDescribeResponse'
+        "400":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "401":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Invalid request, access, identity or API error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Describe an owned service Pod
+      tags:
+      - Pod
   /v1/namespaces/{namespace}/pods/{name}/events:
     get:
       consumes:

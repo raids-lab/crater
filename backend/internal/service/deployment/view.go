@@ -51,23 +51,31 @@ type View struct {
 }
 
 type PodInfo struct {
-	CreatedAt time.Time `json:"createdAt"`
-	Ready     bool      `json:"ready"`
-	Deleting  bool      `json:"deleting"`
-	IsCurrent *bool     `json:"isCurrent,omitempty"`
+	UID         string    `json:"uid"`
+	Describable bool      `json:"describable"`
+	Deletable   bool      `json:"deletable"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Ready       bool      `json:"ready"`
+	Deleting    bool      `json:"deleting"`
+	IsCurrent   *bool     `json:"isCurrent,omitempty"`
 }
 
 func podInfo(d *apps.Deployment, st *state) map[string]PodInfo {
 	target := cleanTemplate(&d.Spec.Template)
 	current := make(map[types.UID]*bool, len(st.Sets))
+	owned := make(map[types.UID]*apps.ReplicaSet, len(st.Sets))
+	writable := d.DeletionTimestamp == nil && GuardNetwork(d) == nil
 	for _, rs := range st.Sets {
 		if rs.UID != "" {
 			current[rs.UID] = ptr.To(equality.Semantic.DeepEqual(cleanTemplate(&rs.Spec.Template), target))
+			if exactController(rs, d, "Deployment") {
+				owned[rs.UID] = rs
+			}
 		}
 	}
 	result := make(map[string]PodInfo, len(st.Pods))
 	for _, p := range st.Pods {
-		info := PodInfo{CreatedAt: p.CreationTimestamp.UTC(), Deleting: p.DeletionTimestamp != nil}
+		info := PodInfo{UID: string(p.UID), CreatedAt: p.CreationTimestamp.UTC(), Deleting: p.DeletionTimestamp != nil}
 		for _, condition := range p.Status.Conditions {
 			if condition.Type == v1.PodReady {
 				info.Ready = condition.Status == v1.ConditionTrue
@@ -76,10 +84,20 @@ func podInfo(d *apps.Deployment, st *state) map[string]PodInfo {
 		}
 		if owner := metav1.GetControllerOf(p); owner != nil {
 			info.IsCurrent = current[owner.UID]
+			if set := owned[owner.UID]; set != nil && exactController(p, set, "ReplicaSet") {
+				info.Describable = p.UID != ""
+				info.Deletable = info.Describable && writable && !info.Deleting && set.DeletionTimestamp == nil
+			}
 		}
 		result[p.Name] = info
 	}
 	return result
+}
+
+func exactController(child, parent metav1.Object, kind string) bool {
+	owner := metav1.GetControllerOf(child)
+	return owner != nil && owner.UID != "" && owner.UID == parent.GetUID() && owner.Name == parent.GetName() &&
+		owner.Kind == kind && owner.APIVersion == apps.SchemeGroupVersion.String() && child.GetNamespace() == parent.GetNamespace()
 }
 
 // Only expose event metadata. Controller messages can contain internal errors.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { GaugeIcon } from 'lucide-react'
+import { GaugeIcon, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -36,6 +36,8 @@ import { type ContainerInfo, apiGetPodContainers, apiGetPodEvents } from '@/serv
 import { configGrafanaJobAtom } from '@/utils/store/config'
 
 import { Empty, Hint, Notice, Section } from './common'
+import { isAdopting } from './model'
+import type { PodTarget } from './pod-describe-state'
 import { useDeployments } from './queries'
 import { podRows } from './rollout'
 
@@ -83,11 +85,20 @@ const podColors = {
   Unknown: 'bg-muted text-muted-foreground',
 }
 
+interface PodActions {
+  describe: (target: PodTarget) => void
+  remove: (target: PodTarget) => void
+  deleting: boolean
+}
+
 function Pod({
   d,
   row: { name, info, status },
   mixed,
-}: {
+  describe,
+  remove,
+  deleting,
+}: PodActions & {
   d: DeploymentDetail
   row: ReturnType<typeof podRows>['rows'][number]
   mixed: boolean
@@ -96,7 +107,7 @@ function Pod({
   const { t } = useTranslation()
   const { namespace, uid } = d
   const containers = useQuery({
-    queryKey: [...key, 'containers', uid, namespace, name],
+    queryKey: [...key, 'containers', uid, namespace, name, info?.uid],
     queryFn: async () =>
       (await apiGetPodContainers(namespace, name)).data.containers.filter((c) => !!c.name),
     retry: false,
@@ -104,11 +115,23 @@ function Pod({
   })
   const [view, setView] = useState<{ container: ContainerInfo; terminal: boolean }>()
   const target = useMemo(() => ({ namespace, name }), [namespace, name])
+  const identity =
+    info?.uid && uid && namespace ? { name, podUID: info.uid, deploymentUID: uid } : undefined
   return (
     <TableRow>
       <TableCell className="max-w-72 whitespace-normal">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs break-all">{name}</span>
+          {info?.describable && identity ? (
+            <button
+              type="button"
+              className="text-primary cursor-pointer text-left font-mono text-xs break-all underline-offset-4 hover:underline"
+              onClick={() => describe(identity)}
+            >
+              {name}
+            </button>
+          ) : (
+            <span className="font-mono text-xs break-all">{name}</span>
+          )}
           {mixed && info?.isCurrent !== undefined && (
             <Badge
               variant={info.isCurrent ? 'secondary' : 'outline'}
@@ -163,7 +186,23 @@ function Pod({
         ) : (
           <Empty loading={containers.isPending} failed={containers.isError} />
         )}
-        <PodMonitor d={d} node={containers.data?.find((c) => c.node)?.node} name={name} />
+      </TableCell>
+      <TableCell>
+        <div className="flex flex-wrap items-center gap-2">
+          <PodMonitor d={d} node={containers.data?.find((c) => c.node)?.node} name={name} />
+          {identity && info?.describable && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-destructive"
+              disabled={!info.deletable || status === 'Terminating' || isAdopting(d) || deleting}
+              onClick={() => remove(identity)}
+            >
+              <Trash2 />
+              {t('deployments.delete')}
+            </Button>
+          )}
+        </div>
         {view && (
           <Dialog
             open
@@ -202,7 +241,7 @@ function Pod({
     </TableRow>
   )
 }
-export function Pods({ d }: { d: DeploymentDetail }) {
+export function Pods({ d, ...actions }: { d: DeploymentDetail } & PodActions) {
   const { t } = useTranslation()
   const { rows, mixed } = podRows(d)
   if (!rows.length) return <Empty />
@@ -210,14 +249,14 @@ export function Pods({ d }: { d: DeploymentDetail }) {
     <Table>
       <TableHeader>
         <TableRow>
-          {['pod', 'status', 'createdAt', 'node', 'containers'].map((k) => (
+          {['pod', 'status', 'createdAt', 'node', 'containers', 'actions'].map((k) => (
             <TableHead key={k}>{t('deployments.' + k)}</TableHead>
           ))}
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((row) => (
-          <Pod d={d} row={row} mixed={mixed} key={row.name} />
+          <Pod d={d} row={row} mixed={mixed} key={row.info?.uid || row.name} {...actions} />
         ))}
       </TableBody>
     </Table>

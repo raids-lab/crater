@@ -80,6 +80,10 @@ func Adopting(d *apps.Deployment) (bool, error) {
 	return b.Adopting, err
 }
 
+func GuardNetwork(d *apps.Deployment) error {
+	return guardNetwork(d)
+}
+
 func guardNetwork(d *apps.Deployment) error {
 	active, err := Adopting(d)
 	if err != nil || active {
