@@ -50,6 +50,7 @@ import ImagePhaseBadge from '@/components/badge/image-phase-badge'
 import DocsButton from '@/components/button/docs-button'
 import ListedButton from '@/components/button/listed-button'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { JobClientCell } from '@/components/job/job-client-column'
 import ImageLabel from '@/components/label/image-label'
 import TooltipLink from '@/components/label/tooltip-link'
 import UserLabel from '@/components/label/user-label'
@@ -268,6 +269,14 @@ export const KanikoListTable: FC<KanikoListTableProps> = ({
         <DataTableColumnHeader column={column} title={getHeader('userInfo')} />
       ),
       cell: ({ row }) => <UserLabel info={row.original.userInfo} />,
+    },
+    {
+      id: 'clientInfo',
+      enableSorting: false,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('jobs.clientType')} />
+      ),
+      cell: ({ row }) => <JobClientCell clientInfo={row.original.clientInfo} />,
     },
     {
       accessorKey: 'createdAt',
