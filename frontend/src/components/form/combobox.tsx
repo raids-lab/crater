@@ -74,6 +74,7 @@ type ComboboxProps<T> = React.HTMLAttributes<HTMLDivElement> & {
   handleSelect: (value: string) => void
   renderLabel?: (item: ComboboxItem<T>) => React.ReactNode
   className?: string
+  popoverClassName?: string
   useDialog?: boolean
   disabledValues?: string[]
   handleMultiSelect?: (values: string[], parentPath: string) => void
@@ -232,6 +233,7 @@ function Combobox<T>({
   handleSelect,
   renderLabel,
   className,
+  popoverClassName,
   useDialog = false,
   filters = EMPTY_FILTERS,
   disabledValues = [],
@@ -297,6 +299,8 @@ function Combobox<T>({
     !parentPath.includes('\\') &&
     !parentPath.split('/').includes('..')
 
+  const selectedText = current ? getSelectedLabel(items, current) : undefined
+
   const triggerButton = (
     <FormControl>
       <Button
@@ -306,7 +310,7 @@ function Combobox<T>({
         aria-expanded={open}
         aria-describedby=""
         className={cn(
-          'w-full justify-between px-3 font-normal text-ellipsis whitespace-nowrap',
+          'w-full min-w-0 shrink justify-between overflow-hidden px-3 font-normal text-ellipsis whitespace-nowrap',
           'data-[state=open]:border-ring data-[state=open]:ring-ring/50 data-[state=open]:ring-[3px]',
           !current && 'text-muted-foreground',
           className
@@ -314,8 +318,8 @@ function Combobox<T>({
         disabled={disabled}
         onClick={() => !useDialog || setOpen(true)}
       >
-        <p className="truncate">
-          {current ? getSelectedLabel(items, current) : t('combobox.select', { formTitle })}
+        <p className="min-w-0 truncate" title={selectedText}>
+          {current ? selectedText : t('combobox.select', { formTitle })}
         </p>
         <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
       </Button>
@@ -429,12 +433,12 @@ function Combobox<T>({
                     'bg-primary/10 ring-primary/20 data-[selected=true]:bg-primary/15 ring-1 ring-inset'
                 )}
               >
-                <div className="flex w-full flex-col">
-                  <div>{renderLabel ? renderLabel(item) : item.label}</div>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="min-w-0">{renderLabel ? renderLabel(item) : item.label}</div>
                 </div>
                 <Check
                   className={cn(
-                    'ml-auto size-4',
+                    'ml-auto size-4 shrink-0',
                     (multi ? selected.has(item.value) : item.value === current)
                       ? 'opacity-100'
                       : 'opacity-0'
@@ -566,9 +570,11 @@ function Combobox<T>({
     <Popover modal open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
       <PopoverContent
-        className="z-50 p-0"
+        align="start"
+        className={cn('z-50 p-0', popoverClassName)}
         style={{
-          width: 'var(--radix-popover-trigger-width)',
+          width: popoverClassName ? undefined : 'var(--radix-popover-trigger-width)',
+          minWidth: 'var(--radix-popover-trigger-width)',
           maxHeight: 'var(--radix-popover-content-available-height)',
         }}
       >

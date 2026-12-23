@@ -101,6 +101,12 @@ type conflictGroup struct {
 	NoEligibleReclaimResources BizCode `code:"40906"`
 	// UploadStagingFull: 个人或共享暂存空间不足。
 	UploadStagingFull BizCode `code:"40907"`
+	// IngressHostConflict: 请求的 Ingress 域名已被其他入口占用或预留。
+	IngressHostConflict BizCode `code:"40908"`
+	// NodePortConflict: 指定的 NodePort 已被占用。
+	NodePortConflict BizCode `code:"40909"`
+	// NetworkAdopting: 网络资源正在接管中或绑定异常，暂时无法变更。
+	NetworkAdopting BizCode `code:"40910"`
 }
 
 // payloadTooLargeGroup 413xx - 数据过大

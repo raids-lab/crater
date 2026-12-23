@@ -16,11 +16,70 @@
 import { Event as KubernetesEvent } from 'kubernetes-types/core/v1'
 import { ContainerState, ContainerStateTerminated } from 'kubernetes-types/core/v1'
 
-import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
+import { apiClient, apiRequest, apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 
 import { IResponse } from '../types'
 
 export type TerminatedState = ContainerStateTerminated
+
+export interface PodIdentity {
+  podUID: string
+  deploymentUID: string
+}
+
+export interface PodDiagnostic {
+  text: string
+  fetchedAt: string
+  eventsUnavailable: boolean
+  eventsIncomplete: boolean
+  eventsTruncated: boolean
+}
+
+interface PodDeletion {
+  operationStatus: 'EvictionAccepted' | 'AlreadyTerminating'
+  alreadyTerminating: boolean
+}
+
+const podPath = (admin: boolean, namespace: string, podName: string) =>
+  `v1/${admin ? 'admin/' : ''}namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(podName)}`
+
+const describePod =
+  (admin: boolean) =>
+  (namespace: string, podName: string, identity: PodIdentity, signal?: AbortSignal) =>
+    apiRequest(
+      () =>
+        apiClient
+          .get(`${podPath(admin, namespace, podName)}/describe`, {
+            searchParams: { podUID: identity.podUID, deploymentUID: identity.deploymentUID },
+            signal,
+            retry: 0,
+            cache: 'no-store',
+          })
+          .json<IResponse<PodDiagnostic>>(),
+      undefined,
+      'caller'
+    )
+
+const deletePod =
+  (admin: boolean) =>
+  (namespace: string, podName: string, identity: PodIdentity, signal?: AbortSignal) =>
+    apiRequest(
+      () =>
+        apiClient
+          .delete(podPath(admin, namespace, podName), {
+            searchParams: { podUID: identity.podUID, deploymentUID: identity.deploymentUID },
+            signal,
+            retry: 0,
+          })
+          .json<IResponse<PodDeletion>>(),
+      undefined,
+      'caller'
+    )
+
+export const apiGetPodDescribe = describePod(false)
+export const apiAdminGetPodDescribe = describePod(true)
+export const apiDeletePod = deletePod(false)
+export const apiAdminDeletePod = deletePod(true)
 
 export interface ContainerInfo {
   name: string

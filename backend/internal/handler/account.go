@@ -24,6 +24,7 @@ import (
 	"github.com/raids-lab/crater/internal/payload"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/service"
+	"github.com/raids-lab/crater/internal/service/workload"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/vcqueue"
@@ -40,6 +41,7 @@ func init() {
 }
 
 type AccountMgr struct {
+	reader         client.Reader
 	name           string
 	client         client.Client
 	billingService *service.BillingService
@@ -47,6 +49,7 @@ type AccountMgr struct {
 
 func NewAccountMgr(conf *RegisterConfig) Manager {
 	return &AccountMgr{
+		reader:         conf.APIReader,
 		name:           "accounts",
 		client:         conf.Client,
 		billingService: conf.BillingService,
@@ -1100,66 +1103,44 @@ func (mgr *AccountMgr) DeleteAccount(c *gin.Context) {
 	db := query.Use(query.GetDB())
 
 	queueID := req.ID
-
-	uq := query.UserAccount
-
-	// get user-queues relationship without quota limit
-
-	if userQueues, err := uq.WithContext(c).Where(uq.AccountID.Eq(queueID)).Find(); err != nil {
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "failed to get user-account relationships"))
-		return
-	} else if len(userQueues) > 0 {
-		msg := fmt.Sprintf(
-			"cannot delete account %d: account still has %d member(s)",
-			queueID,
-			len(userQueues),
-		)
-		resputil.HandleError(c, bizerr.Conflict.DependencyConflict.New(msg))
-		return
-	}
-
 	var accountName string
 
-	err := db.Transaction(func(tx *query.Query) error {
-		q := tx.Account
-		uq := tx.UserAccount
+	err := workload.GuardDelete(c.Request.Context(), mgr.reader, queueID, 0, func() error {
+		return db.Transaction(func(tx *query.Query) error {
+			q := tx.Account
+			uq := tx.UserAccount
 
-		// get queue in db
-		queue, err := q.WithContext(c).Where(q.ID.Eq(queueID)).First()
-		if err != nil {
-			return raiseAccountNotFoundByID(err, queueID)
-		}
-		accountName = queue.Name
-		toDeleteQueues := make([]string, 0)
-
-		// get user-queues relationship without quota limit
-		userQueues, err := uq.WithContext(c).Where(uq.AccountID.Eq(queue.ID)).Find()
-		if err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "failed to get user-account relationships")
-		}
-
-		if len(userQueues) > 0 {
-			for _, uq := range userQueues {
-				queueName := vcqueue.GetUserQueueName(queue.ID, uq.UserID)
-				toDeleteQueues = append(toDeleteQueues, queueName)
+			// get queue in db
+			queue, err := q.WithContext(c).Where(q.ID.Eq(queueID)).First()
+			if err != nil {
+				return raiseAccountNotFoundByID(err, queueID)
 			}
-			if _, err := uq.WithContext(c).Delete(userQueues...); err != nil {
-				return bizerr.Internal.DatabaseError.Wrap(err, "failed to delete user-account relationships")
+			accountName = queue.Name
+			toDeleteQueues := make([]string, 0)
+
+			// get user-queues relationship without quota limit
+			userQueues, err := uq.WithContext(c).Where(uq.AccountID.Eq(queue.ID)).Find()
+			if err != nil {
+				return bizerr.Internal.DatabaseError.Wrap(err, "failed to get user-account relationships")
 			}
-		}
 
-		if _, err := q.WithContext(c).Delete(queue); err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "failed to delete account")
-		}
-		toDeleteQueues = append(toDeleteQueues, vcqueue.GetAccountQueueName(queue.Name), vcqueue.GetAccountLogicQueueName(queue.ID))
-
-		for _, queueName := range toDeleteQueues {
-			if err := vcqueue.DeleteQueue(c, mgr.client, queueName); err != nil {
-				klog.Errorf("failed to delete Volcano queue %s for account %d: %v", queueName, queue.ID, err)
+			if len(userQueues) > 0 {
+				return bizerr.Conflict.DependencyConflict.New("Remove all members before deleting the account")
 			}
-		}
 
-		return nil
+			if _, err := q.WithContext(c).Delete(queue); err != nil {
+				return bizerr.Internal.DatabaseError.Wrap(err, "failed to delete account")
+			}
+			toDeleteQueues = append(toDeleteQueues, vcqueue.GetAccountQueueName(queue.Name), vcqueue.GetAccountLogicQueueName(queue.ID))
+
+			for _, queueName := range toDeleteQueues {
+				if err := vcqueue.DeleteQueue(c, mgr.client, queueName); err != nil {
+					klog.Errorf("failed to delete Volcano queue %s for account %d: %v", queueName, queue.ID, err)
+				}
+			}
+
+			return nil
+		})
 	})
 
 	if err != nil {
@@ -1924,22 +1905,25 @@ func (mgr *AccountMgr) deleteUserAccount(c *gin.Context, accountID, userID uint)
 		return err
 	}
 
-	err = query.Q.Transaction(func(tx *query.Query) error {
-		userQueue, err := tx.UserAccount.WithContext(c).Where(tx.UserAccount.AccountID.Eq(accountID), tx.UserAccount.UserID.Eq(userID)).First()
-		if err != nil {
-			return bizerr.NotFound.DataBaseNotFound.New(fmt.Sprintf("user %d is not in account %d", userID, accountID))
-		}
+	err = workload.GuardDelete(c.Request.Context(), mgr.reader, accountID, userID, func() error {
+		return query.Q.Transaction(func(tx *query.Query) error {
+			userQueue, err := tx.UserAccount.WithContext(c).Where(tx.UserAccount.AccountID.Eq(accountID),
+				tx.UserAccount.UserID.Eq(userID)).First()
+			if err != nil {
+				return bizerr.NotFound.DataBaseNotFound.New(fmt.Sprintf("user %d is not in account %d", userID, accountID))
+			}
 
-		if _, err := tx.UserAccount.WithContext(c).Delete(userQueue); err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "failed to delete user-account relationship")
-		}
+			if _, err := tx.UserAccount.WithContext(c).Delete(userQueue); err != nil {
+				return bizerr.Internal.DatabaseError.Wrap(err, "failed to delete user-account relationship")
+			}
 
-		userQueueName := vcqueue.GetUserQueueName(account.ID, user.ID)
-		if err := vcqueue.DeleteQueue(c, mgr.client, userQueueName); err != nil {
-			return wrapUserVolcanoQueueError(err, "delete", userID, accountID)
-		}
+			userQueueName := vcqueue.GetUserQueueName(account.ID, user.ID)
+			if err := vcqueue.DeleteQueue(c, mgr.client, userQueueName); err != nil {
+				return wrapUserVolcanoQueueError(err, "delete", userID, accountID)
+			}
 
-		return nil
+			return nil
+		})
 	})
 
 	if err != nil {

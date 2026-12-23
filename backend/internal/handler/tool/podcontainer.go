@@ -3,13 +3,13 @@ package tool
 import (
 	"encoding/json"
 	"fmt"
-	"log"
-	"strings"
+
+	"github.com/raids-lab/crater/internal/service/podauth"
+	"github.com/raids-lab/crater/internal/service/workload"
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -19,8 +19,6 @@ import (
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/raids-lab/crater/dao/model"
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
@@ -36,6 +34,7 @@ func init() {
 }
 
 type APIServerMgr struct {
+	reader         client.Reader
 	name           string
 	config         *rest.Config
 	client         client.Client
@@ -100,6 +99,7 @@ const (
 
 func NewAPIServerMgr(conf *handler.RegisterConfig) handler.Manager {
 	return &APIServerMgr{
+		reader:         conf.APIReader,
 		name:           "namespaces",
 		config:         conf.KubeConfig,
 		client:         conf.Client,
@@ -113,6 +113,8 @@ func (mgr *APIServerMgr) GetName() string { return mgr.name }
 func (mgr *APIServerMgr) RegisterPublic(_ *gin.RouterGroup) {}
 
 func (mgr *APIServerMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.GET(podDescribePath, mgr.UserGetPodDescribe)
+	g.DELETE(podDeletePath, mgr.UserDeletePod)
 	g.GET(":namespace/pods/:name/events", mgr.GetPodEvents)
 
 	g.GET(":namespace/pods/:name/containers", mgr.GetPodContainers)
@@ -130,22 +132,21 @@ func (mgr *APIServerMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.DELETE(":namespace/pods/:name/nodeports", mgr.DeletePodNodeport)
 }
 
-// GetJobNameFromPod retrieves the job name from a pod's owner references
-func (mgr *APIServerMgr) GetJobNameFromPod(c *gin.Context, namespace, podName string) (string, error) {
-	// Fetch the pod details
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: namespace, Name: podName}, &pod); err != nil {
-		return "", fmt.Errorf("failed to get pod: %w", err)
-	}
+func invalidPodRequest(c *gin.Context, err error) {
+	resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Check the Pod name, namespace and request parameters"))
+}
 
-	// Loop through the owner references to find the Job
-	for _, owner := range pod.OwnerReferences {
-		if owner.Kind == "Job" {
-			return owner.Name, nil
-		}
-	}
+func podOperationError(c *gin.Context, err error, msg string) {
+	resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, msg))
+}
 
-	return "", fmt.Errorf("pod does not belong to a Job")
+func (mgr *APIServerMgr) authorized(c *gin.Context, ns, name string, a podauth.Action, alias bool) *v1.Pod {
+	p, err := podauth.Authorize(c.Request.Context(), mgr.reader, util.GetToken(c), ns, name, a, alias)
+	if err != nil {
+		resputil.HandleError(c, err)
+		return nil
+	}
+	return p
 }
 
 // GetPodIngresses retrieves the ingress rules for a pod
@@ -167,50 +168,56 @@ func (mgr *APIServerMgr) GetJobNameFromPod(c *gin.Context, namespace, podName st
 func (mgr *APIServerMgr) GetPodIngresses(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Fetch the pod
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		if apierrors.IsNotFound(err) {
-			resputil.Success(c, PodIngressResp{Ingresses: []PodIngress{}})
-			return
-		} else {
-			resputil.Error(c, err.Error(), resputil.NotSpecified)
-			return
-		}
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, false)
+	if authorized == nil {
+		return
 	}
+	pod := *authorized
 
 	// Extract relevant labels for filtering
 	selector := mgr.serviceManager.GenerateLabels(pod.Labels)
+	if id := pod.Labels[workload.Instance]; id != "" {
+		selector = map[string]string{workload.Instance: id}
+	}
 
 	// Fetch services matching the filtered labels
 	services := &v1.ServiceList{}
 	listOptions := client.MatchingLabels(selector)
-	if err := mgr.client.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	if err := mgr.reader.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
+		podOperationError(c, err, "Could not list services")
 		return
 	}
 
 	// Filter ClusterIP services
 	clusterIPServices := make([]*v1.Service, 0, len(services.Items))
 	for i := range services.Items {
-		if services.Items[i].Spec.Type == v1.ServiceTypeClusterIP {
+		if services.Items[i].Spec.Type == v1.ServiceTypeClusterIP &&
+			podauth.VisibleForward(c.Request.Context(), mgr.reader, &pod, &services.Items[i]) {
 			clusterIPServices = append(clusterIPServices, &services.Items[i])
 		}
 	}
 
 	// Fetch ingresses in the namespace
 	ingresses := &networkingv1.IngressList{}
-	if err := mgr.client.List(c, ingresses, client.InNamespace(req.Namespace)); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	if err := mgr.reader.List(c, ingresses, client.InNamespace(req.Namespace)); err != nil {
+		podOperationError(c, err, "Could not list ingress rules")
 		return
 	}
 
 	// Match ingresses with services
-	ingressRules := mgr.matchIngressesWithServices(clusterIPServices, ingresses)
+	visible := &networkingv1.IngressList{}
+	for i := range ingresses.Items {
+		ing := &ingresses.Items[i]
+		if podauth.VisibleForward(c.Request.Context(), mgr.reader, &pod, ing) {
+			visible.Items = append(visible.Items, *ing)
+		}
+	}
+	ingressRules := mgr.matchIngressesWithServices(clusterIPServices, visible)
 
 	resputil.Success(c, PodIngressResp{Ingresses: ingressRules})
 }
@@ -228,8 +235,11 @@ func (mgr *APIServerMgr) matchIngressesWithServices(
 			if isIngressServiceMatch(ingress, svc) {
 				for _, rule := range ingress.Spec.Rules {
 					host := rule.Host // Extract the host from the ingress rule
+					if rule.HTTP == nil {
+						continue
+					}
 					for _, httpPath := range rule.HTTP.Paths {
-						if httpPath.Backend.Service.Name != svc.Name {
+						if httpPath.Backend.Service == nil || httpPath.Backend.Service.Name != svc.Name {
 							continue
 						}
 						var containerPort int32
@@ -265,8 +275,11 @@ func (mgr *APIServerMgr) matchIngressesWithServices(
 // 检查 Ingress 是否与指定的 Service 匹配
 func isIngressServiceMatch(ingress *networkingv1.Ingress, svc *v1.Service) bool {
 	for _, rule := range ingress.Spec.Rules {
+		if rule.HTTP == nil {
+			continue
+		}
 		for _, httpPath := range rule.HTTP.Paths {
-			if httpPath.Backend.Service.Name == svc.Name {
+			if httpPath.Backend.Service != nil && httpPath.Backend.Service.Name == svc.Name {
 				return true
 			}
 		}
@@ -294,22 +307,22 @@ func isIngressServiceMatch(ingress *networkingv1.Ingress, svc *v1.Service) bool 
 func (mgr *APIServerMgr) CreatePodIngress(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	var ingressMgr PodIngressMgr
 	if err := c.ShouldBindJSON(&ingressMgr); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Fetch the pod
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Forward, false)
+	if authorized == nil {
 		return
 	}
+	pod := *authorized
 
 	// Use CreateIngress to create ingress and service
 	podSelector := pod.Labels
@@ -333,7 +346,7 @@ func (mgr *APIServerMgr) CreatePodIngress(c *gin.Context) {
 		username,
 	)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to create ingress: %v", err), resputil.NotSpecified)
+		podOperationError(c, err, "Could not create the ingress rule")
 		return
 	}
 
@@ -360,49 +373,42 @@ func (mgr *APIServerMgr) CreatePodIngress(c *gin.Context) {
 func (mgr *APIServerMgr) DeletePodIngress(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	var ingressMgr PodIngressMgr
 	if err := c.ShouldBindJSON(&ingressMgr); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Fetch the pod
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to fetch pod: %v", err), resputil.NotSpecified)
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Forward, false)
+	if authorized == nil {
 		return
 	}
+	pod := *authorized
 
 	// Retrieve the service to delete
 	serviceToDelete, err := mgr.getServiceForPort(c, req.Namespace, pod.Labels, ingressMgr.Port)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		podOperationError(c, err, "Could not find the service for this port")
 		return
 	}
 
 	// Retrieve the ingress associated with the service
 	ingressToDelete, err := mgr.getIngressForService(c, req.Namespace, serviceToDelete.Name)
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		podOperationError(c, err, "Could not find the ingress rule")
 		return
 	}
 
 	// Delete the Service
-	if err := mgr.deleteService(c, req.Namespace, serviceToDelete.Name); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to delete service: %v", err), resputil.NotSpecified)
+	if err := podauth.DeleteForwards(c.Request.Context(), mgr.reader, mgr.client, &pod, serviceToDelete, ingressToDelete); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-
-	// Delete the Ingress
-	if err := mgr.deleteIngress(c, req.Namespace, ingressToDelete.Name); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to delete ingress: %v", err), resputil.NotSpecified)
-		return
-	}
-
 	resputil.Success(c, "Ingress rule and associated resources deleted successfully")
 }
 
@@ -412,7 +418,7 @@ func (mgr *APIServerMgr) getServiceForPort(c *gin.Context, namespace string, lab
 	// Fetch services matching the filtered labels
 	services := &v1.ServiceList{}
 	listOptions := client.MatchingLabels(selector)
-	if err := mgr.client.List(c, services, listOptions, client.InNamespace(namespace)); err != nil {
+	if err := mgr.reader.List(c, services, listOptions, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("failed to list services: %w", err)
 	}
 
@@ -434,7 +440,7 @@ func (mgr *APIServerMgr) getServiceForPort(c *gin.Context, namespace string, lab
 func (mgr *APIServerMgr) getIngressForService(c *gin.Context, namespace, serviceName string) (*networkingv1.Ingress, error) {
 	// Fetch ingresses in the namespace
 	ingresses := &networkingv1.IngressList{}
-	if err := mgr.client.List(c, ingresses, client.InNamespace(namespace)); err != nil {
+	if err := mgr.reader.List(c, ingresses, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("failed to list ingresses: %w", err)
 	}
 
@@ -442,6 +448,9 @@ func (mgr *APIServerMgr) getIngressForService(c *gin.Context, namespace, service
 	for i := range ingresses.Items {
 		ing := &ingresses.Items[i]
 		for _, rule := range ing.Spec.Rules {
+			if rule.HTTP == nil {
+				continue
+			}
 			for _, path := range rule.HTTP.Paths {
 				if path.Backend.Service != nil && path.Backend.Service.Name == serviceName {
 					return ing, nil
@@ -472,31 +481,34 @@ func (mgr *APIServerMgr) getIngressForService(c *gin.Context, namespace, service
 func (mgr *APIServerMgr) GetPodNodeports(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, false)
+	if authorized == nil {
 		return
 	}
+	pod := *authorized
 
 	// Determine selector based on job type
-	selector := mgr.serviceManager.GenerateLabels(pod.Labels) // Use serviceManager from APIServerMgr
+	selector := mgr.serviceManager.GenerateLabels(pod.Labels)
+	if id := pod.Labels[workload.Instance]; id != "" {
+		selector = map[string]string{workload.Instance: id}
+	} // Use serviceManager from APIServerMgr
 
 	// Fetch services matching the filtered labels
 	services := &v1.ServiceList{}
 	listOptions := client.MatchingLabels(selector)
-	if err := mgr.client.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	if err := mgr.reader.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
+		podOperationError(c, err, "Could not list services")
 		return
 	}
 
 	var nodeportRules []PodNodeport
 	for i := range services.Items {
 		svc := &services.Items[i]
-		if svc.Spec.Type == v1.ServiceTypeNodePort {
+		if svc.Spec.Type == v1.ServiceTypeNodePort && podauth.VisibleForward(c.Request.Context(), mgr.reader, &pod, svc) {
 			for _, port := range svc.Spec.Ports {
 				if port.NodePort != 0 {
 					// Retrieve port.Name from the service annotation
@@ -539,22 +551,22 @@ func (mgr *APIServerMgr) GetPodNodeports(c *gin.Context) {
 func (mgr *APIServerMgr) CreatePodNodeport(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	var nodeportMgr PodNodeportMgr
 	if err := c.ShouldBindJSON(&nodeportMgr); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Fetch the pod
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Forward, false)
+	if authorized == nil {
 		return
 	}
+	pod := *authorized
 
 	// Use CreateNodePort to create a NodePort service
 	podSelector := pod.Labels
@@ -565,7 +577,7 @@ func (mgr *APIServerMgr) CreatePodNodeport(c *gin.Context) {
 		Protocol:   v1.ProtocolTCP,
 	}
 
-	owner, err := crclient.NodePortOwner(c, mgr.client, &pod,
+	owner, err := crclient.NodePortOwner(c, mgr.reader, &pod,
 		metav1.NewControllerRef(&pod, v1.SchemeGroupVersion.WithKind("Pod")))
 	if err != nil {
 		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "could not look up the pod group"))
@@ -580,7 +592,7 @@ func (mgr *APIServerMgr) CreatePodNodeport(c *gin.Context) {
 		pod.Labels[crclient.LabelKeyTaskUser],
 	)
 	if err != nil {
-		resputil.Error(c, fmt.Sprintf("failed to create nodeport service: %v", err), resputil.NotSpecified)
+		podOperationError(c, err, "Could not create the NodePort service")
 		return
 	}
 
@@ -610,31 +622,34 @@ func (mgr *APIServerMgr) CreatePodNodeport(c *gin.Context) {
 func (mgr *APIServerMgr) DeletePodNodeport(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	var nodeportMgr PodNodeportMgr
 	if err := c.ShouldBindJSON(&nodeportMgr); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Fetch the pod
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to fetch pod: %v", err), resputil.NotSpecified)
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Forward, false)
+	if authorized == nil {
 		return
 	}
+	pod := *authorized
 
 	// Determine selector based on job type
 	selector := mgr.serviceManager.GenerateLabels(pod.Labels)
+	if id := pod.Labels[workload.Instance]; id != "" {
+		selector = map[string]string{workload.Instance: id}
+	}
 
 	// Fetch services matching the filtered labels
 	services := &v1.ServiceList{}
 	listOptions := client.MatchingLabels(selector)
-	if err := mgr.client.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to list services: %v", err), resputil.NotSpecified)
+	if err := mgr.reader.List(c, services, listOptions, client.InNamespace(req.Namespace)); err != nil {
+		podOperationError(c, err, "Could not list services")
 		return
 	}
 
@@ -642,7 +657,7 @@ func (mgr *APIServerMgr) DeletePodNodeport(c *gin.Context) {
 	var serviceToDelete *v1.Service
 	for i := range services.Items {
 		svc := &services.Items[i]
-		if svc.Spec.Type == v1.ServiceTypeNodePort {
+		if svc.Spec.Type == v1.ServiceTypeNodePort && podauth.VisibleForward(c.Request.Context(), mgr.reader, &pod, svc) {
 			for _, port := range svc.Spec.Ports {
 				if port.TargetPort.IntVal == nodeportMgr.ContainerPort {
 					serviceToDelete = svc
@@ -656,45 +671,21 @@ func (mgr *APIServerMgr) DeletePodNodeport(c *gin.Context) {
 	}
 
 	if serviceToDelete == nil {
-		resputil.Error(c, fmt.Sprintf("No matching service found for container port: %d", nodeportMgr.ContainerPort), resputil.NotSpecified)
+		resputil.HandleError(c, bizerr.NotFound.K8sResourceNotFound.New("No matching service for this container port"))
 		return
 	}
 
 	// Delete the Service
-	if err := mgr.deleteService(c, req.Namespace, serviceToDelete.Name); err != nil {
-		resputil.Error(c, fmt.Sprintf("Failed to delete service: %v", err), resputil.NotSpecified)
+	if err := podauth.DeleteForwards(c.Request.Context(), mgr.reader, mgr.client, &pod, serviceToDelete); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-
 	resputil.Success(c, "NodePort rule and associated service deleted successfully")
 }
 
-func (mgr *APIServerMgr) deleteResource(c *gin.Context, namespace, name, resourceType string, obj client.Object) error {
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: namespace, Name: name}, obj); err != nil {
-		if apierrors.IsNotFound(err) {
-			log.Printf("%s %s in namespace %s not found, nothing to delete", resourceType, name, namespace)
-			return nil
-		}
-		return fmt.Errorf("failed to fetch %s: %w", resourceType, err)
-	}
-
-	if err := mgr.client.Delete(c, obj); err != nil {
-		return fmt.Errorf("failed to delete %s: %w", resourceType, err)
-	}
-
-	log.Printf("%s %s in namespace %s successfully deleted", resourceType, name, namespace)
-	return nil
-}
-
-func (mgr *APIServerMgr) deleteService(c *gin.Context, namespace, serviceName string) error {
-	return mgr.deleteResource(c, namespace, serviceName, "Service", &v1.Service{})
-}
-
-func (mgr *APIServerMgr) deleteIngress(c *gin.Context, namespace, ingressName string) error {
-	return mgr.deleteResource(c, namespace, ingressName, "Ingress", &networkingv1.Ingress{})
-}
-
 func (mgr *APIServerMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET(podDescribePath, mgr.AdminGetPodDescribe)
+	g.DELETE(podDeletePath, mgr.AdminDeletePod)
 	g.PUT(":namespace/pods/:name/resources", mgr.UpdatePodResources)
 	g.PUT(":namespace/pods/:name/containers/:container/resources", mgr.UpdatePodResources)
 }
@@ -737,34 +728,15 @@ type (
 func (mgr *APIServerMgr) GetPodContainers(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
-	var pod v1.Pod
-	// 首先尝试作为Pod名称直接查询
-	if err := mgr.client.Get(c, client.ObjectKey{Namespace: req.Namespace, Name: req.PodName}, &pod); err != nil {
-		// 如果失败,尝试作为Job名称查询
-		pods, listErr := mgr.kubeClient.CoreV1().Pods(req.Namespace).List(c, metav1.ListOptions{
-			LabelSelector: fmt.Sprintf("job-name=%s", req.PodName),
-		})
-		if listErr == nil && len(pods.Items) > 0 {
-			pod = pods.Items[0]
-		} else if strings.Contains(err.Error(), "unknown namespace") {
-			// try to get the pod from the kube client
-			if podPtr, err := mgr.kubeClient.CoreV1().Pods(req.Namespace).Get(c, req.PodName, metav1.GetOptions{}); err != nil {
-				resputil.Error(c, err.Error(), resputil.NotSpecified)
-				return
-			} else {
-				pod = *podPtr
-			}
-		} else {
-			resputil.Error(c, err.Error(), resputil.NotSpecified)
-			return
-		}
+	authorized := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, true)
+	if authorized == nil {
+		return
 	}
-
-	// TODO(liyilong): Check if the user has permission to view the pod.
+	pod := *authorized
 
 	var resourceRequestMap = make(map[string]v1.ResourceList)
 	for i := range pod.Spec.InitContainers {
@@ -839,21 +811,31 @@ type (
 func (mgr *APIServerMgr) GetPodEvents(c *gin.Context) {
 	var req PodContainerReq
 	if err := c.ShouldBindUri(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// get events
+	pod := mgr.authorized(c, req.Namespace, req.PodName, podauth.Read, true)
+	if pod == nil {
+		return
+	}
 	events, err := mgr.kubeClient.CoreV1().Events(req.Namespace).List(c, metav1.ListOptions{
-		FieldSelector: fmt.Sprintf("involvedObject.name=%s", req.PodName),
+		FieldSelector: fmt.Sprintf("involvedObject.uid=%s", pod.UID),
 		TypeMeta:      metav1.TypeMeta{Kind: "Pod"},
 	})
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+		podOperationError(c, err, "Could not load Pod events")
 		return
 	}
 
-	resputil.Success(c, events.Items)
+	items := events.Items[:0]
+	for i := range events.Items {
+		if events.Items[i].InvolvedObject.UID == pod.UID {
+			items = append(items, events.Items[i])
+		}
+	}
+	resputil.Success(c, items)
 }
 
 type (
@@ -883,37 +865,22 @@ func (mgr *APIServerMgr) UpdatePodResources(c *gin.Context) {
 	// URI 绑定
 	var uri EditPodResourceURIReq
 	if err := c.ShouldBindUri(&uri); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
 	// Body 绑定
 	var req EditPodResourceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		resputil.BadRequestError(c, err.Error())
+		invalidPodRequest(c, err)
 		return
 	}
 
-	var pod v1.Pod
-	if err := mgr.client.Get(c, client.ObjectKey{
-		Namespace: uri.Namespace,
-		Name:      uri.PodName,
-	}, &pod); err != nil {
-		resputil.Error(c, fmt.Sprintf("fetch pod: %v", err), resputil.NotSpecified)
+	authorized := mgr.authorized(c, uri.Namespace, uri.PodName, podauth.Resize, false)
+	if authorized == nil {
 		return
 	}
-
-	if !isJobPod(&pod) {
-		resputil.Error(c, fmt.Sprintf("%s is not job pod", pod.Name), resputil.NotSpecified)
-		return
-	}
-
-	jobName := pod.OwnerReferences[0].Name
-	if !checkUserPermissionForJob(c, jobName) {
-		resputil.Error(c, fmt.Sprintf("no permission for pod: %s", pod.Name), resputil.NotSpecified)
-		return
-	}
-
+	pod := *authorized
 	var containerName *string
 	if uri.Container != "" {
 		containerName = &uri.Container
@@ -936,7 +903,7 @@ func (mgr *APIServerMgr) UpdatePodResources(c *gin.Context) {
 	}
 
 	if err := mgr.EditPodResource(c, &pod, containerName, req.Resources); err != nil {
-		resputil.Error(c, fmt.Sprintf("Edit resources: %v", err), resputil.NotSpecified)
+		podOperationError(c, err, "Could not update Pod resources")
 		handler.RecordOperationLog(c, constants.OpTypeUpdateVPA, pod.Name, constants.OpStatusFailed, err.Error(), map[string]any{
 			"container": uri.Container,
 			"target":    req.Resources,
@@ -976,38 +943,6 @@ func (mgr *APIServerMgr) UpdatePodResources(c *gin.Context) {
 	handler.RecordOperationLog(c, constants.OpTypeUpdateVPA, pod.Name, constants.OpStatusSuccess, "", logDetails)
 
 	resputil.Success(c, "Successfully updated pod resource")
-}
-
-func isJobPod(pod *v1.Pod) bool {
-	if len(pod.OwnerReferences) == 0 {
-		return false
-	}
-
-	owner := pod.OwnerReferences[0]
-	return owner.Kind == "Job" && owner.APIVersion == "batch.volcano.sh/v1alpha1"
-}
-
-func checkUserPermissionForJob(c *gin.Context, jobName string) bool {
-	token := util.GetToken(c)
-	if token.RolePlatform == model.RoleAdmin {
-		return true
-	}
-
-	jobDB := query.Job
-
-	job, err := jobDB.WithContext(c).Where(jobDB.Name.Eq(jobName)).First()
-	if err != nil {
-		return false
-	}
-
-	if job.AccountID != token.AccountID {
-		return false
-	}
-	if job.UserID != token.UserID {
-		return false
-	}
-
-	return true
 }
 
 // findContainerIndex finds the container index by name, returns 0 if containerName is nil
@@ -1108,6 +1043,7 @@ func (mgr *APIServerMgr) EditPodResource(
 
 	// 使用 Patch 的 resize subresource 方式调整资源
 	patchData := map[string]any{
+		"metadata": map[string]any{"uid": pod.UID, "resourceVersion": pod.ResourceVersion},
 		"spec": map[string]any{
 			"containers": []map[string]any{
 				{

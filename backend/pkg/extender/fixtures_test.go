@@ -15,7 +15,10 @@
 package extender
 
 import (
+	"context"
 	"time"
+
+	apps "k8s.io/api/apps/v1"
 
 	. "github.com/bytedance/mockey"
 	"github.com/go-logr/logr"
@@ -138,10 +141,11 @@ func addQueue(snap *snapshot, name, parent string, capability v1.ResourceList) {
 // seededServer freezes one scheduling round so decide never reaches the config service or the cache.
 func seededServer(snap *snapshot) *Server {
 	return &Server{
-		recorder:    record.NewFakeRecorder(16),
-		lastWarned:  lru.New(heldWarningCacheSize),
-		accumulator: newSessionAccumulator(),
-		logger:      logr.Discard(),
+		finalAdmission: func(context.Context, *jobView) error { return nil },
+		recorder:       record.NewFakeRecorder(16),
+		lastWarned:     lru.New(heldWarningCacheSize),
+		accumulator:    newSessionAccumulator(),
+		logger:         logr.Discard(),
 		session: &sessionState{
 			settings: &settings{config: &model.SchedulerExtenderConfig{
 				SchedulerExtenderEnabled:   true,
@@ -232,6 +236,8 @@ func newPodGroup(job *batch.Job, phase scheduling.PodGroupPhase) *scheduling.Pod
 
 func volcanoScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
+	utilruntime.Must(apps.AddToScheme(scheme))
+	utilruntime.Must(v1.AddToScheme(scheme))
 	utilruntime.Must(batch.AddToScheme(scheme))
 	utilruntime.Must(scheduling.AddToScheme(scheme))
 	return scheme

@@ -154,11 +154,15 @@ export function createSessionClient(settings: SessionOptions) {
       afterResponse: [
         async (request, options, response) => {
           const owner = requestSessions.get(options)
+          // Ky passes a clone to afterResponse. Drop this branch immediately and
+          // let Ky return the original, or an unbounded stream queues a second copy.
+          if (response.ok) {
+            void response.body?.cancel().catch(() => {})
+            if (owner?.generation) isCurrent(owner)
+            return
+          }
           if (owner?.generation) isCurrent(owner)
-          if (
-            response.ok ||
-            /\/auth\/(login|signup|mode|refresh)$/.test(new URL(request.url).pathname)
-          )
+          if (/\/auth\/(login|signup|mode|refresh)$/.test(new URL(request.url).pathname))
             return response
           const data = await response
             .clone()

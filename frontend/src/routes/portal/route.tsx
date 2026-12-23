@@ -22,6 +22,7 @@ import {
   FlaskConicalIcon,
   FolderIcon,
   LayoutDashboard,
+  NetworkIcon,
   SettingsIcon,
   ShoppingBagIcon,
   SquareChartGanttIcon,
@@ -119,6 +120,11 @@ const useUserSidebarGroups = (): NavGroupProps[] => {
               url: '/portal/jobs/inter',
             },
           ],
+        },
+        {
+          title: t('navigation.onlineServices'),
+          url: '/portal/deployments',
+          icon: NetworkIcon,
         },
         {
           title: t('navigation.jobTemplates'),

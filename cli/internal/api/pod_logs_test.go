@@ -107,3 +107,33 @@ func TestStreamPodLogsDecodesLines(t *testing.T) {
 		t.Fatalf("logs = %q", got.String())
 	}
 }
+
+func TestStreamPodLogsWithoutTail(t *testing.T) {
+	client := jobTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("tailLines") {
+			t.Errorf("unexpected history limit: %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write([]byte("b25lCg==\ndGFpbA==\n"))
+	})
+	var got bytes.Buffer
+	err := client.StreamPodLogs(t.Context(), &got, "ns", "pod", "trainer", PodLogOptions{})
+	if err != nil || got.String() != "one\ntail" {
+		t.Fatalf("logs = %q, error = %v", got.String(), err)
+	}
+}
+
+func TestStreamPodLogsPermissionError(t *testing.T) {
+	client := jobTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":40301,"msg":"Pod access denied"}`))
+	})
+	var got bytes.Buffer
+	err := client.StreamPodLogs(t.Context(), &got, "ns", "pod", "trainer", PodLogOptions{})
+	var denied *RequestError
+	if !errors.As(err, &denied) || denied.HTTPStatus != http.StatusForbidden ||
+		denied.CraterCode != CodePermissionDenied || denied.Msg != "Pod access denied" || got.Len() != 0 {
+		t.Fatalf("logs = %q, error = %v", got.String(), err)
+	}
+}

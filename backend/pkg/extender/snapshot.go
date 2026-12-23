@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/raids-lab/crater/internal/service/workload"
+	"github.com/raids-lab/crater/pkg/crclient"
+
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -23,6 +26,7 @@ import (
 // jobView joins the two caches the decision needs: the vcjob supplies demand and constraints, the
 // pod group supplies the admission phase. The pair is strictly 1:1.
 type jobView struct {
+	account        string
 	name           string
 	namespace      string
 	uid            types.UID
@@ -46,6 +50,7 @@ type ownerKey struct {
 }
 
 type snapshot struct {
+	usage        workload.Usage
 	views        []*jobView
 	byName       map[string]*jobView
 	queues       map[string]*scheduling.Queue
@@ -70,6 +75,10 @@ func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapsho
 		return nil, listErr
 	}
 
+	usage, entries, err := s.serviceUsage(ctx, current, namespace)
+	if err != nil {
+		return nil, err
+	}
 	groupsByJob := podGroupsByOwnerJob(&groups)
 	snap := &snapshot{
 		views:        make([]*jobView, 0, len(jobs.Items)),
@@ -84,15 +93,21 @@ func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapsho
 	}
 	for i := range jobs.Items {
 		job := &jobs.Items[i]
-		view := newJobView(job, groupsByJob[job.Name])
+		view := newJobView(job, groupsByJob[job.UID])
 		snap.views = append(snap.views, view)
 		snap.byName[view.name] = view
 		// Only admitted, unfinished jobs consume a user's limit, so a job held back by its own quota
 		// never counts against itself.
 		if utils.IsPodGroupAdmitted(view.podGroupPhase) && !utils.IsJobPhaseTerminal(view.jobPhase) {
-			key := ownerKey{userID: view.userID, queue: view.queue}
-			snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], view.resources)
+			usage[workload.JobKey(view.namespace, view.name, view.uid)] = workload.Demand{
+				UserID: view.userID, Queue: view.queue, Resources: view.resources}
 		}
+	}
+	usage.Merge(entries, snap.now)
+	snap.usage = usage
+	for _, d := range usage {
+		key := ownerKey{userID: d.UserID, queue: d.Queue}
+		snap.usageByOwner[key] = utils.SumResources(snap.usageByOwner[key], d.Resources)
 	}
 	// Oldest first, so blockerFor names the longest-waiting blocker.
 	sort.Slice(snap.views, func(i, j int) bool {
@@ -105,12 +120,28 @@ func (s *Server) buildSnapshot(ctx context.Context, current *settings) (*snapsho
 	return snap, nil
 }
 
-func podGroupsByOwnerJob(groups *scheduling.PodGroupList) map[string]*scheduling.PodGroup {
-	result := make(map[string]*scheduling.PodGroup, len(groups.Items))
+func (s *Server) serviceUsage(ctx context.Context, current *settings, ns string) (workload.Usage, map[string]workload.Reservation, error) {
+	if current.config != nil && !current.config.IsQueueQuotaActive() {
+		return workload.Usage{}, nil, nil
+	}
+	store := workload.Store{Reader: s.reader, Namespace: ns}
+	usage, err := store.Services(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries, err := store.List(ctx)
+	return usage, entries, err
+}
+
+func podGroupsByOwnerJob(groups *scheduling.PodGroupList) map[types.UID]*scheduling.PodGroup {
+	result := make(map[types.UID]*scheduling.PodGroup, len(groups.Items))
 	for i := range groups.Items {
 		group := &groups.Items[i]
 		if owner := controllerOwnerJobName(group.OwnerReferences); owner != "" {
-			result[owner] = group
+			ref := metav1.GetControllerOf(group)
+			if ref != nil && ref.UID != "" {
+				result[ref.UID] = group
+			}
 		}
 	}
 	return result
@@ -130,6 +161,7 @@ func controllerOwnerJobName(refs []metav1.OwnerReference) string {
 func newJobView(job *batch.Job, group *scheduling.PodGroup) *jobView {
 	resources := vcjobservice.CalculateJobResources(job)
 	view := &jobView{
+		account:        job.Labels[crclient.LalbeKeyTaskAccount],
 		name:           job.Name,
 		namespace:      job.Namespace,
 		uid:            job.UID,

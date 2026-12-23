@@ -145,7 +145,7 @@ func TestPodGroupOwnership(t *testing.T) {
 
 		groups := podGroupsByOwnerJob(&scheduling.PodGroupList{Items: []scheduling.PodGroup{*first, *second, *orphan}})
 		So(len(groups), ShouldEqual, 1)
-		So(groups[jobA].Name, ShouldEqual, second.Name)
+		So(groups[job.UID].Name, ShouldEqual, second.Name)
 	})
 }
 

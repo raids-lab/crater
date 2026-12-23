@@ -99,7 +99,7 @@ export function DataTableFacetedFilter<TData, TValue>({
           variant="outline"
           size="sm"
           className="h-9 border-dashed"
-          disabled={!remoteFacets && facets?.size === 0}
+          disabled={!remoteFacets && !showZeroCountOptions && facets?.size === 0}
         >
           <ListFilter className="size-4" />
           <span className="text-xs">{title}</span>
@@ -146,11 +146,11 @@ export function DataTableFacetedFilter<TData, TValue>({
                       option.count === undefined ||
                       option.count > 0 ||
                       selectedValues.has(option.value)
-                    : 0 < (facets?.get(option.value) || 0)
+                    : showZeroCountOptions || 0 < (facets?.get(option.value) || 0)
                 )
                 .map((option) => {
                   const isSelected = selectedValues.has(option.value)
-                  const count = remoteFacets ? option.count : facets?.get(option.value)
+                  const count = remoteFacets ? option.count : (facets?.get(option.value) ?? 0)
                   return (
                     <CommandItem
                       key={option.value}

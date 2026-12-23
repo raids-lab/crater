@@ -351,6 +351,17 @@ backendConfig:
   # Keep the backend at one replica: quota reservations live in process memory and are not shared.
   schedulerExtenderPort: :8089
 
+  # -- Online service billing and network policy
+  customDeployment:
+    # -- Allow unbilled online services while billing is active
+    allowWhenBillingActive: false
+    # -- Additional host labels reserved under the configured domain
+    reservedHostPrefixes: []
+    # -- Lowest explicit NodePort allowed within the cluster's allocation range
+    nodePortMin: 30000
+    # -- Highest explicit NodePort allowed within the cluster's allocation range
+    nodePortMax: 32767
+
   # -- Model download functionality configurations
   modelDownload:
     # -- Container image used for model download jobs

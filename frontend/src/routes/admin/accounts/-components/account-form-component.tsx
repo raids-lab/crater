@@ -163,7 +163,7 @@ export const AccountForm = ({ onOpenChange, account }: AccountFormProps) => {
   const formSchema = useMemo(() => createAccountFormSchema(t), [t])
 
   const resourceDimensionQuery = useQuery({
-    queryKey: ['resources', 'list'],
+    queryKey: ['resources', 'list', false],
     queryFn: () => apiResourceList(false),
     select: (res) => {
       return res.data

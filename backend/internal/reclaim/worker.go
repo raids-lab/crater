@@ -229,7 +229,9 @@ func hasActiveDownloads(tx *gorm.DB, relative string) (bool, error) {
 
 func hasActiveRead(rows []model.Dataset) bool {
 	for i := range rows {
-		for _, use := range rows[i].ReclaimInfo.Data().Uses {
+		uses := rows[i].ReclaimInfo.Data().Uses
+		for j := range uses {
+			use := &uses[j]
 			if use.ReadOnly {
 				return true
 			}
