@@ -15,12 +15,16 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/testpostgres"
 )
 
 func TestAgentRunActionMigrationAndRollback(t *testing.T) {
@@ -164,6 +168,78 @@ func TestModelDownloadSubmissionMigrationAndRollback(t *testing.T) {
 	}
 	if db.Migrator().HasTable(&model.ModelDownloadSubmission{}) {
 		t.Fatal("model download submission table remains after rollback")
+	}
+}
+
+//nolint:gocyclo // Tests upgrade and both rollback outcomes against the same data.
+func TestHarborImageMigrationPostgres(t *testing.T) {
+	db := testpostgres.Open(t)
+	const link = "harbor.example/user-alice/old:v1"
+	for _, statement := range []string{
+		"CREATE TABLE kanikos (image_link varchar(512) NOT NULL)",
+		"CREATE TABLE images (image_link varchar(128) NOT NULL)",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec("INSERT INTO kanikos (image_link) VALUES (?)", link).Error; err != nil {
+		t.Fatal(err)
+	}
+	list := migrations()
+	index := slices.IndexFunc(list, func(m *gormigrate.Migration) bool { return m.ID == "202612081820" })
+	if index == -1 {
+		t.Fatal("Harbor image migration is missing")
+	}
+	runner := gormigrate.New(db, gormigrate.DefaultOptions, list[index:index+1])
+	if err := runner.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	var build struct {
+		ImageLink       string
+		PublishedDigest *string
+	}
+	if err := db.Table("kanikos").Take(&build).Error; err != nil {
+		t.Fatal(err)
+	}
+	if build.ImageLink != link || build.PublishedDigest != nil {
+		t.Fatalf("legacy build changed: %+v", build)
+	}
+	assertLinkLength := func(want int) {
+		t.Helper()
+		var got int
+		if err := db.Raw(`SELECT character_maximum_length FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'images' AND column_name = 'image_link'`).Scan(&got).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("images.image_link length = %d, want %d", got, want)
+		}
+	}
+	assertLinkLength(512)
+	longLink := link + strings.Repeat("x", 128)
+	if err := db.Exec("INSERT INTO images (image_link) VALUES (?)", longLink).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.RollbackLast(); err == nil {
+		t.Fatal("rollback accepted an oversized image link")
+	}
+	var storedLink string
+	if err := db.Table("images").Pluck("image_link", &storedLink).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedLink != longLink || !db.Migrator().HasColumn(&model.Kaniko{}, "PublishedDigest") {
+		t.Fatal("failed rollback changed the image link or build schema")
+	}
+	if err := db.Exec("UPDATE images SET image_link = ?", link).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.RollbackLast(); err != nil {
+		t.Fatal(err)
+	}
+	assertLinkLength(128)
+	if db.Migrator().HasColumn(&model.Kaniko{}, "PublishedDigest") {
+		t.Fatal("published_digest remains after rollback")
 	}
 }
 

@@ -211,21 +211,30 @@ func TestUserFieldsContractCompatibility(t *testing.T) {
 			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
 		}
 	}
-	if got := EvaluateCompatibility(12, 8); got != CompatibilityCompatible {
-		t.Fatalf("backend API 12: got %s, want compatible", got)
+	if got := evaluateCompatibility(12, 12, 12, 8); got != CompatibilityCompatible {
+		t.Fatalf("CLI API 12 with backend API 12: got %s, want compatible", got)
 	}
 }
 
 func TestApprovalOrderSortContractCompatibility(t *testing.T) {
-	if APIVersion != 13 || MinSupportedBackendAPIVersion != 12 {
-		t.Fatalf("approval order sort contract = %d, minimum backend = %d, want 13/12", APIVersion, MinSupportedBackendAPIVersion)
-	}
-	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
+	if got := evaluateCompatibility(13, 12, 13, 13); got != CompatibilityCompatible {
 		t.Fatalf("backend API 13: got %s, want compatible", got)
 	}
 	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}, {11, 11}, {12, 12}} {
 		if got := evaluateCompatibility(client.api, client.minimumBackend, 13, 13); got != CompatibilityCLITooOld {
 			t.Fatalf("CLI API %d with backend API 13: got %s, want CLI too old", client.api, got)
 		}
+	}
+}
+
+func TestHarborImageVersionCompatibility(t *testing.T) {
+	if APIVersion != HarborImageAPIVersion || MinSupportedBackendAPIVersion != 12 {
+		t.Fatalf("Harbor image contract = %d, minimum backend = %d, want 14/12", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
+		t.Fatalf("backend API 13: got %s, want compatible", got)
+	}
+	if got := EvaluateCompatibility(14, 13); got != CompatibilityCompatible {
+		t.Fatalf("backend API 14: got %s, want compatible", got)
 	}
 }

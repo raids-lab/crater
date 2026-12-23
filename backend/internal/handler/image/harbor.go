@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"k8s.io/klog/v2"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -59,13 +60,13 @@ func (mgr *ImagePackMgr) CheckLinkValidity(c *gin.Context) {
 }
 
 func (mgr *ImagePackMgr) checkLinkValidity(link string) bool {
-	ip, project, repository, tag, err := utils.SplitImageLink(link)
+	ip, project, repository, reference, err := utils.SplitImageLink(link)
 	if err != nil {
 		klog.Errorf("split image link failed, err %v", err)
 		return false
 	}
 	encodedRepo := url.PathEscape(repository)
-	encodedURL := fmt.Sprintf("https://%s/api/v2.0/projects/%s/repositories/%s/artifacts/%s", ip, project, encodedRepo, tag)
+	encodedURL := fmt.Sprintf("https://%s/api/v2.0/projects/%s/repositories/%s/artifacts/%s", ip, project, encodedRepo, reference)
 	response, err := mgr.req.R().Get(encodedURL)
 	if err != nil {
 		klog.Errorf("http failure between checking link validity failed, err %v", err)
@@ -87,12 +88,14 @@ func (mgr *ImagePackMgr) UserGetProjectDetail(c *gin.Context) {
 	token := util.GetToken(c)
 	detail, err := mgr.imageRegistry.GetProjectDetail(c, token.Username)
 	if err != nil {
-		klog.Errorf("fetch project quota failed, err:%v", err)
+		resputil.HandleError(c, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Unable to read storage usage from Harbor."))
+		return
 	}
 	resp := GetProjectDetailResponse{
-		Quota:   float64(detail.TotalSize) / float64(GBit),
-		Used:    float64(detail.UsedSize) / float64(GBit),
-		Project: detail.ProjectName,
+		Quota:     float64(detail.TotalSize) / float64(GBit),
+		Used:      float64(detail.UsedSize) / float64(GBit),
+		Project:   detail.ProjectName,
+		Unlimited: detail.TotalSize == -1,
 	}
 	resputil.Success(c, resp)
 }

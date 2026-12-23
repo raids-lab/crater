@@ -30,6 +30,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -49,16 +50,18 @@ type BuildKitReconciler struct {
 	Scheme        *runtime.Scheme
 	log           logr.Logger
 	imageRegistry imageregistry.ImageRegistryInterface
+	kubeClient    kubernetes.Interface
 }
 
 // NewVcJobReconciler returns a new reconcile.Reconciler
-func NewBuildKitReconciler(crClient client.Client, scheme *runtime.Scheme,
+func NewBuildKitReconciler(crClient client.Client, kubeClient kubernetes.Interface, scheme *runtime.Scheme,
 	imageRegistry imageregistry.ImageRegistryInterface) *BuildKitReconciler {
 	return &BuildKitReconciler{
 		Client:        crClient,
 		Scheme:        scheme,
 		log:           ctrl.Log.WithName("BuildKit-reconciler"),
 		imageRegistry: imageRegistry,
+		kubeClient:    kubeClient,
 	}
 }
 
@@ -114,13 +117,13 @@ func (r *BuildKitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 
 	// 2. Check if this is an image-create job, ignore other jobs
-	if job.Labels == nil || job.Labels["app"] != "image-create" {
+	if job.Labels["app"] != "image-create" {
 		logger.V(1).Info("Ignoring job without app=image-create label", "job", job.Name)
 		return ctrl.Result{}, nil
 	}
 
 	// 3. fetch kaniko record from database
-	kaniko, err := k.WithContext(ctx).Preload(k.User).Where(k.ImagePackName.Eq(job.Name)).First()
+	kaniko, err := k.WithContext(ctx).Unscoped().Preload(k.User).Where(k.ImagePackName.Eq(job.Name)).First()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// 4. if kaniko record not found, then create a new one.
@@ -130,6 +133,9 @@ func (r *BuildKitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		logger.Error(err, "unable to fetch kaniko record in database")
 		return ctrl.Result{Requeue: true}, err
 	}
+	if kaniko.DeletedAt.Valid {
+		return ctrl.Result{}, nil
+	}
 
 	// 6. get the job status from k8s job
 	oldStatus := kaniko.Status
@@ -137,22 +143,26 @@ func (r *BuildKitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	// 7. if buildkit job finished
 	if jobStatus == model.BuildJobFinished && kaniko.Status != model.BuildJobFinished {
-		var size int64
-		size, err = r.imageRegistry.GetImageSize(ctx, kaniko.ImageLink)
+		digest := r.publishedBuildDigest(ctx, &job, kaniko.ImageLink, kaniko.BuildSource)
+		size, err := r.imageRegistry.GetImageSize(ctx, kaniko.ImageLink, digest)
 		if err != nil {
 			logger.Error(err, "get image size failed")
 			return ctrl.Result{Requeue: true}, err
 		}
-		// 8. update kaniko record size
-		if err = r.updateKanikoSize(ctx, kaniko, size); err != nil {
-			logger.Error(err, "kaniko record size updated failed")
-			return ctrl.Result{Requeue: true}, err
+		kaniko.Size = size
+		if digest != "" {
+			kaniko.PublishedDigest = &digest
 		}
-		// 9. create image record
 		if err = r.createImageRecord(ctx, kaniko); err != nil {
 			logger.Error(err, "create image record failed")
 			return ctrl.Result{Requeue: true}, err
 		}
+		if _, err = k.WithContext(ctx).Where(k.ID.Eq(kaniko.ID)).UpdateColumns(map[string]any{
+			"size": kaniko.Size, "status": jobStatus, "published_digest": kaniko.PublishedDigest,
+		}); err != nil {
+			return ctrl.Result{Requeue: true}, err
+		}
+		return ctrl.Result{}, nil
 	}
 
 	if err = r.updateKanikoStatus(ctx, kaniko, jobStatus); err != nil {
@@ -243,14 +253,6 @@ func (r *BuildKitReconciler) updateKanikoStatus(ctx context.Context, kaniko *mod
 	_, err := k.WithContext(ctx).
 		Where(k.ImagePackName.Eq(kaniko.ImagePackName)).
 		Update(k.Status, status)
-	return err
-}
-
-func (r *BuildKitReconciler) updateKanikoSize(ctx context.Context, kaniko *model.Kaniko, size int64) error {
-	k := query.Kaniko
-	_, err := k.WithContext(ctx).
-		Where(k.ImagePackName.Eq(kaniko.ImagePackName)).
-		Update(k.Size, size)
 	return err
 }
 

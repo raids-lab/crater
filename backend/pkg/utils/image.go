@@ -14,20 +14,19 @@ import (
 )
 
 const (
-	splitLinkRegExp  = `^([^/]+)/([^/]+)/(.+):([^/:]+)$`
+	splitLinkRegExp  = `^([^/]+)/([^/]+)/([^@]+?)(@sha256:[a-f0-9]{64}|:[^/:]+)$`
 	getNameTagRegExp = `([^/]+/){2}([^:]+):([^/]+)$`
 	splitLinkParts   = 5
 	parts            = 4
 )
 
-func SplitImageLink(imageLink string) (ip, project, repository, tag string, err error) {
+func SplitImageLink(imageLink string) (ip, project, repository, reference string, err error) {
 	re := regexp.MustCompile(splitLinkRegExp)
 	matches := re.FindStringSubmatch(imageLink)
 	if len(matches) != splitLinkParts {
 		return "", "", "", "", fmt.Errorf("invalid image link: %s", imageLink)
 	}
-	ip, project, repository, tag = matches[1], matches[2], matches[3], matches[4]
-	return ip, project, repository, tag, nil
+	return matches[1], matches[2], matches[3], matches[4][1:], nil
 }
 
 func GetImageNameAndTag(imageLink string) (name, tag string, err error) {
