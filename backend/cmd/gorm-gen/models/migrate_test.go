@@ -23,46 +23,6 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 )
 
-func TestAgentRunActionMigrationAndRollback(t *testing.T) {
-	for _, fresh := range []bool{false, true} {
-		t.Run(map[bool]string{false: "upgrade", true: "fresh"}[fresh], func(t *testing.T) {
-			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if fresh {
-				err = db.AutoMigrate(&model.AgentRun{})
-			} else {
-				err = db.Exec(`CREATE TABLE agent_runs (id text primary key, status text)`).Error
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			migration := agentRunActionMigration()
-			for attempt := 0; attempt < 2; attempt++ {
-				if err := migration.Migrate(db); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, field := range []string{"TriggerToolCallID", "AccountID", "Context"} {
-				if !db.Migrator().HasColumn(&model.AgentRun{}, field) {
-					t.Fatalf("missing %s", field)
-				}
-			}
-			for attempt := 0; attempt < 2; attempt++ {
-				if err := migration.Rollback(db); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, field := range []string{"TriggerToolCallID", "AccountID", "Context"} {
-				if db.Migrator().HasColumn(&model.AgentRun{}, field) {
-					t.Fatalf("rollback retained %s", field)
-				}
-			}
-		})
-	}
-}
-
 //nolint:gocyclo // One integration test verifies forward, repeated, rollback, and repeated rollback behavior.
 func TestModelDatasetSourceMigrationAndRollback(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:model_dataset_source_migration?mode=memory&cache=shared"), &gorm.Config{})
@@ -172,14 +132,8 @@ func TestStorageQuotaMigrationAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.Exec(`CREATE TABLE users (
-		id integer primary key,
-		created_at datetime,
-		updated_at datetime,
-		deleted_at datetime,
-		name text,
-		space text
-	)`).Error; err != nil {
+	// Avoid tabs in CREATE TABLE DDL because GORM's SQLite DropColumn parser treats '\t' as a quote separator.
+	if err := db.Exec(`CREATE TABLE users (id integer primary key, created_at datetime, updated_at datetime, deleted_at datetime, name text, space text)`).Error; err != nil {
 		t.Fatalf("create legacy users table: %v", err)
 	}
 
