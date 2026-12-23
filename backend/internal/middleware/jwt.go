@@ -32,7 +32,7 @@ func AuthProtected(userBanService *service.UserBanService) gin.HandlerFunc {
 
 		// Reload status and permissions for every request, including reads.
 		ctx := c.Request.Context()
-		user, err := util.LoadPlatformUser(ctx, query.Q, token.UserID)
+		user, err := util.LoadPlatformUser(ctx, query.Q, token.UserID, token)
 		if err != nil {
 			resputil.HandleError(c, err)
 			c.Abort()

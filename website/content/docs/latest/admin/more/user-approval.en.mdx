@@ -29,6 +29,16 @@ User approval, automatic activation, and approval-setting changes each commit th
 - **Update User Approval Config** (`UpdateUserApprovalConfig`): Operator, role, previous value, new value, and timestamp.
 - **Auto Activate User** (`AutoActivateUser`): Operator `system`, user ID, username, source `approval_disabled`, the policy used (`approvalRequired=false`), and timestamp.
 
+## Restore a deleted platform account
+
+When LDAP authentication succeeds but the platform account was soft-deleted, sign-in asks the user to contact an administrator (business code `40309`) without creating another account.
+
+In **User Management**, find the account marked **Deleted** and choose **Restore account**. Verify the original owner, space ownership and project permissions, then confirm each check and record the evidence. Restoration retains the original user ID, space, memberships and billing history without reissuing initial credit. Existing approval, inactive and ban restrictions still apply.
+
+When the directory exposes `entryUUID`, `objectGUID` or `objectSid`, the platform stores a digest scoped to that directory and compares it during restoration and sign-in. Mismatches are rejected with business code `40310`. For historical accounts without an identifier, or directories without one, the administrator must verify the original owner from directory administration records or equivalent evidence and rule out username reassignment. Restoration and verification evidence commit atomically with a `restore_user` audit record.
+
+Before restoring accounts, run database migrations and upgrade all Backend and Storage replicas and the TensorBoard authorization entry point. Old access tokens, refresh tokens and TensorBoard cookies remain invalid after restoration; users must sign in again.
+
 ## Upgrade and rollback
 
 - **Upgrade order**: Older releases such as v1.4.5 ignore the new setting and continue creating active users. Enable approval after all Backend and Storage replicas are upgraded, TensorBoard authorization uses the new Backend, and verification succeeds. Keep approval disabled during mixed-version operation. To restrict admission during rollout, pause standard registration and first-time LDAP sign-in until the upgrade completes.

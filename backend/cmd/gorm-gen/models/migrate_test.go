@@ -295,3 +295,41 @@ func TestUserLastLoginMigration(t *testing.T) {
 		t.Fatal("rollback lost existing users")
 	}
 }
+
+func TestAuthenticationRecoveryMigration(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	requireRecoveryMigrationNoError(t, err)
+	conn, err := db.DB()
+	requireRecoveryMigrationNoError(t, err)
+	defer conn.Close()
+	requireRecoveryMigrationNoError(t, db.Exec(`CREATE TABLE users (id integer primary key, name text, space text, deleted_at datetime)`).Error)
+	requireRecoveryMigrationNoError(t, db.Exec(`INSERT INTO users VALUES (7, 'old-user', 'old-space', '2026-01-01')`).Error)
+	migration := userRecoveryMigration()
+	for range 2 {
+		requireRecoveryMigrationNoError(t, migration.Migrate(db))
+	}
+	var row struct {
+		ID             uint
+		Name           string
+		Space          string
+		DeletedAt      *string
+		SessionVersion uint
+		LDAPIdentity   string
+	}
+	requireRecoveryMigrationNoError(t, db.Table("users").First(&row).Error)
+	if row.ID != 7 || row.Name != "old-user" || row.Space != "old-space" || row.DeletedAt == nil || row.SessionVersion != 0 || row.LDAPIdentity != "" {
+		t.Fatal("migration changed historical identity or guessed a directory identifier")
+	}
+	for range 2 {
+		requireRecoveryMigrationNoError(t, migration.Rollback(db))
+	}
+	if db.Migrator().HasColumn("users", "session_version") || db.Migrator().HasColumn("users", "ldap_identity") {
+		t.Fatal("rollback kept recovery columns")
+	}
+}
+func requireRecoveryMigrationNoError(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

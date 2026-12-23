@@ -1829,6 +1829,7 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
+		userRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2231,4 +2232,22 @@ func userLastLoginMigration() *gormigrate.Migration {
 			return dropColumnIfPresent(tx, "users", &User{}, "LastLoginAt")
 		},
 	}
+}
+
+func userRecoveryMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "202612080001", Migrate: func(tx *gorm.DB) error {
+		for _, field := range []string{"SessionVersion", "LDAPIdentity"} {
+			if err := addColumnIfMissing(tx, "users", &model.User{}, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, Rollback: func(tx *gorm.DB) error {
+		for _, field := range []string{"LDAPIdentity", "SessionVersion"} {
+			if err := dropColumnIfPresent(tx, "users", &model.User{}, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}
 }

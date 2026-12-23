@@ -5487,6 +5487,12 @@ const docTemplate = `{
                         "description": "Sort fields",
                         "name": "sort",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include soft-deleted platform accounts",
+                        "name": "includeDeleted",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -5822,6 +5828,51 @@ const docTemplate = `{
                         "description": "其他错误",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/users/{name}/restore": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "恢复已删除用户（需核验目录身份、空间归属和项目权限）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "username",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "核验记录和原用户 ID",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.RestoreUserReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
                         }
                     }
                 }
@@ -20340,6 +20391,31 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.RestoreUserReq": {
+            "type": "object",
+            "required": [
+                "reason",
+                "userId"
+            ],
+            "properties": {
+                "identityVerified": {
+                    "type": "boolean"
+                },
+                "projectsVerified": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "spaceVerified": {
+                    "type": "boolean"
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
         "internal_handler.ReviewApprovalOrderReq": {
             "type": "object",
             "required": [
@@ -21091,6 +21167,9 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "deletedAt": {
+                    "type": "string"
+                },
                 "extraBalance": {
                     "description": "用户额外点数",
                     "type": "number"
@@ -21100,6 +21179,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "lastLoginAt": {
+                    "type": "string"
+                },
+                "ldapIdentity": {
                     "type": "string"
                 },
                 "name": {
@@ -21117,6 +21199,9 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.Role"
                         }
                     ]
+                },
+                "space": {
+                    "type": "string"
                 },
                 "status": {
                     "description": "用户状态",

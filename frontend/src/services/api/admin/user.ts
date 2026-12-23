@@ -18,7 +18,7 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Put } from '@/services/client'
+import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
 import { IResponse } from '@/services/types'
 import type { IPage } from '@/services/types'
 
@@ -52,6 +52,9 @@ export interface IAdminUpdateUserAttributesReq extends Partial<IUserAttributes> 
 }
 
 export interface IUser {
+  deletedAt?: string | null
+  ldapIdentity?: string
+  space?: string
   createdAt: string
   lastLoginAt?: string | null
   containerSysAdminEnabled: boolean
@@ -98,7 +101,10 @@ export interface IUpdateUserBanReq {
 
 export const apiAdminUserList = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<IUser>>>('admin/users', {
-    searchParams: buildRemoteSearchParams(params),
+    searchParams: new URLSearchParams([
+      ...buildRemoteSearchParams(params),
+      ['includeDeleted', 'true'],
+    ]),
     signal,
   })
 
@@ -127,3 +133,13 @@ export const apiAdminGetUserBanStatus = (userName: string) =>
 
 export const apiAdminUpdateUserBanStatus = (userName: string, data: IUpdateUserBanReq) =>
   apiV1Put<IResponse<IUserBanStatus>>(`admin/users/${userName}/ban`, data)
+
+export interface IRestoreUserReq {
+  userId: number
+  reason: string
+  identityVerified: boolean
+  spaceVerified: boolean
+  projectsVerified: boolean
+}
+export const apiAdminUserRestore = (name: string, data: IRestoreUserReq) =>
+  apiV1Post<IResponse<string>>(`admin/users/${encodeURIComponent(name)}/restore`, data)
