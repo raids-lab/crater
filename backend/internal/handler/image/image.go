@@ -50,23 +50,6 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		return
 	}
 
-	imageQuery := query.Image
-	_, err = imageQuery.WithContext(c).
-		Where(imageQuery.UserID.Eq(token.UserID), imageQuery.ImageLink.Eq(req.ImageLink)).
-		First()
-	if err == nil {
-		resputil.HandleError(c, bizerr.Conflict.ResourceAlreadyExists.New(fmt.Sprintf(
-			"Image %q already exists in your images. Edit the existing entry to update its information.",
-			req.ImageLink,
-		)))
-		return
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		klog.Errorf("check existing images failed, params: %+v err:%v", req, err)
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to check existing images."))
-		return
-	}
-
 	imageEntity := &model.Image{
 		UserID:      token.UserID,
 		User:        *user,
@@ -78,11 +61,15 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		Archs:       datatypes.NewJSONType(req.Archs),
 		ImageSource: model.ImageUploadType,
 	}
-	if err := imageQuery.WithContext(c).Create(imageEntity); err != nil {
-		klog.Errorf("create imagepack entity failed, params: %+v err:%v", imageEntity, err)
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to save image."))
+	reader := mgr.imageReader
+	if reader == nil && mgr.imagepackClient != nil {
+		reader = mgr.imagepackClient.Client
+	}
+	if err := imageservice.ImportImage(c.Request.Context(), query.Q.DB(), reader, UserNameSpace, imageEntity); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
+
 	resputil.Success(c, "")
 }
 
@@ -367,7 +354,7 @@ func (mgr *ImagePackMgr) AdminChangeImageTaskType(c *gin.Context) {
 	mgr.changeImageTaskType(c, true, req.ID, req.TaskType)
 }
 
-func (mgr ImagePackMgr) changeImageTaskType(c *gin.Context, isAdminMode bool, imageID uint, newTaskType model.JobType) {
+func (mgr *ImagePackMgr) changeImageTaskType(c *gin.Context, isAdminMode bool, imageID uint, newTaskType model.JobType) {
 	imageQuery := query.Image
 	specifiedQuery := query.Image.WithContext(c).Preload(imageQuery.User)
 	if !isAdminMode {

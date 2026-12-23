@@ -36,7 +36,7 @@ import (
 
 func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission) error {
 	var payload buildSubmissionPayload
-	if err := json.Unmarshal(row.Payload, &payload); err != nil || payload.Job == nil || payload.ConfigMap == nil {
+	if err := json.Unmarshal(row.Payload, &payload); err != nil || !payload.valid() {
 		return bizerr.Internal.ServiceError.Wrap(err, "The stored image build submission is invalid.")
 	}
 	fresh := row.State == model.ImageBuildPrepared
@@ -65,6 +65,9 @@ func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.D
 }
 
 func (s *BuildSubmissionService) finishBuildConfiguration(ctx context.Context, desired *corev1.ConfigMap, job *batchv1.Job) error {
+	if desired == nil {
+		return nil
+	}
 	configMap, err := s.ensureBuildConfigMap(ctx, desired)
 	if err == nil {
 		original := configMap.DeepCopy()
@@ -157,12 +160,15 @@ func (s *BuildSubmissionService) prepareSubmission(
 		return reservation, errors.Join(
 			bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."), s.release(ctx, db, row))
 	}
-	if _, err := s.ensureBuildConfigMap(ctx, payload.ConfigMap); err != nil {
-		if definiteBuildRejection(err) || buildNameCollision(err) {
-			err = errors.Join(err, s.rejectSubmission(ctx, db, row))
+	if payload.ConfigMap != nil {
+		if _, err := s.ensureBuildConfigMap(ctx, payload.ConfigMap); err != nil {
+			if definiteBuildRejection(err) || buildNameCollision(err) {
+				err = errors.Join(err, s.rejectSubmission(ctx, db, row))
+			}
+			return reservation, bizerr.Internal.K8sServiceError.Wrap(err, "Failed to prepare the image build configuration.")
 		}
-		return reservation, bizerr.Internal.K8sServiceError.Wrap(err, "Failed to prepare the image build configuration.")
 	}
+
 	var err error
 	reservation, err = reclaim.BeginImageBuildJobWithDB(ctx, db, payload.Job)
 	if err != nil {

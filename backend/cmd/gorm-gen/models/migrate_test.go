@@ -345,3 +345,27 @@ func TestImageBuildSubmissionMigrationAndRollback(t *testing.T) {
 		t.Fatalf("migration changed historical builds: count=%d, error=%v", count, err)
 	}
 }
+
+func TestImageTargetMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Image{}); err != nil {
+		t.Fatal(err)
+	}
+	migration := imageTargetMigration()
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasIndex(&model.Image{}, "idx_images_owner_link_active") {
+		t.Fatal("rollback retained the index")
+	}
+}

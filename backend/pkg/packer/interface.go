@@ -39,6 +39,7 @@ type BuildKitReq struct {
 }
 
 type SnapshotReq struct {
+	UserName      string
 	UserID        uint
 	IsAdmin       bool
 	Namespace     string

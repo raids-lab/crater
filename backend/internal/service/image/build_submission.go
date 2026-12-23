@@ -81,12 +81,18 @@ func (s *BuildSubmissionService) Submit(ctx context.Context, userID uint, userNa
 	if job.Annotations == nil {
 		job.Annotations = make(map[string]string)
 	}
-	if configMap.Annotations == nil {
+	if configMap != nil && configMap.Annotations == nil {
 		configMap.Annotations = make(map[string]string)
 	}
 	job.Annotations[BuildSubmissionAnnotation] = id
-	configMap.Annotations[BuildSubmissionAnnotation] = id
-	payload, err := json.Marshal(buildSubmissionPayload{UserName: userName, Job: job, ConfigMap: configMap})
+	if configMap != nil {
+		configMap.Annotations[BuildSubmissionAnnotation] = id
+	}
+	stored := buildSubmissionPayload{UserName: userName, Job: job, ConfigMap: configMap}
+	if !stored.valid() {
+		return bizerr.Internal.ServiceError.New("The image build configuration is missing.")
+	}
+	payload, err := json.Marshal(stored)
 	if err != nil {
 		return bizerr.Internal.ServiceError.Wrap(err, "Failed to prepare image build submission.")
 	}
@@ -94,7 +100,7 @@ func (s *BuildSubmissionService) Submit(ctx context.Context, userID uint, userNa
 		ID: id, ImageLink: imageLink, UserID: userID, Namespace: job.Namespace, JobName: job.Name,
 		State: model.ImageBuildPrepared, Payload: datatypes.JSON(payload),
 	}
-	err = s.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = WithTargetTransaction(ctx, s.database(), imageLink, func(tx *gorm.DB) error {
 		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "image_link"}}, DoNothing: true}).Create(&row)
 		if result.Error != nil {
 			return bizerr.Internal.DatabaseError.Wrap(result.Error, "Failed to reserve the image build target.")
@@ -203,11 +209,15 @@ func (s *BuildSubmissionService) finishHandoff(ctx context.Context, db *gorm.DB,
 		return bizerr.Conflict.ResourceAlreadyExists.New("The image build Job belongs to a different submission.")
 	}
 	var payload buildSubmissionPayload
-	if err := json.Unmarshal(row.Payload, &payload); err != nil || payload.ConfigMap == nil {
+	if err := json.Unmarshal(row.Payload, &payload); err != nil || !payload.valid() {
 		return bizerr.Internal.ServiceError.Wrap(err, "The stored image build submission is invalid.")
 	}
 	if err := s.finishBuildConfiguration(ctx, payload.ConfigMap, job); err != nil {
 		return err
 	}
 	return s.release(ctx, db, row)
+}
+
+func (p *buildSubmissionPayload) valid() bool {
+	return p.Job != nil && (p.ConfigMap != nil || p.Job.Annotations["build-data/Source"] == string(model.Snapshot))
 }

@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
@@ -94,8 +95,11 @@ func setupImageConflictTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageBuildSubmission{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)
+	}
+	if err := imagetarget.EnsureActiveIndex(db); err != nil {
+		t.Fatal(err)
 	}
 	query.SetDefault(db)
 
@@ -641,6 +645,9 @@ func TestUserUploadImageRejectsBuiltImageConflict(t *testing.T) {
 
 func TestDeleteKanikoSkipsHarborUntilLastFinishedReference(t *testing.T) {
 	db := setupImageConflictTestDB(t)
+	if err := imagetarget.DropActiveIndex(db); err != nil {
+		t.Fatal(err)
+	}
 	gin.SetMode(gin.TestMode)
 
 	const sharedLink = "registry.example/user-alice/legacy-dup:v1"

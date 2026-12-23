@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 	imageservice "github.com/raids-lab/crater/internal/service/image"
@@ -52,7 +53,7 @@ func (r *submissionTestRegistry) CheckOrCreateProjectForUser(ctx context.Context
 	}
 }
 
-func TestImageBuildDockerfileAndEnvdShareReservation(t *testing.T) {
+func TestImageBuildPackersShareReservation(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -68,6 +69,9 @@ func TestImageBuildDockerfileAndEnvdShareReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := imagetarget.EnsureActiveIndex(db); err != nil {
 		t.Fatal(err)
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).Build()
@@ -98,10 +102,11 @@ func TestImageBuildDockerfileAndEnvdShareReservation(t *testing.T) {
 		UserID: 1, UserName: "alice", Namespace: "builds", JobName: "envd-attempt", ImageLink: link,
 		Envd: &envd, Description: &description, BuildSource: model.EnvdRaw, Archs: []string{"linux/amd64"},
 	})
-	business, ok := bizerr.FromError(err)
-	if !ok || business.Code != bizerr.Conflict.ResourceAlreadyExists {
-		t.Fatalf("expected 40901, got %v", err)
-	}
+	requirePackerConflict(t, err)
+	err = second.CreateFromSnapshot(ctx, &SnapshotReq{
+		UserID: 1, UserName: "alice", Namespace: "builds", PodName: "source", ImageLink: link, BuildSource: model.Snapshot,
+	})
+	requirePackerConflict(t, err)
 	release.Do(func() { close(registry.proceed) })
 	if err := <-result; err != nil {
 		t.Fatal(err)
@@ -112,5 +117,13 @@ func TestImageBuildDockerfileAndEnvdShareReservation(t *testing.T) {
 	}
 	if len(jobs.Items) != 1 || jobs.Items[0].Name != "dockerfile-attempt" {
 		t.Fatalf("unexpected jobs: %+v", jobs.Items)
+	}
+}
+
+func requirePackerConflict(t *testing.T, err error) {
+	t.Helper()
+	business, ok := bizerr.FromError(err)
+	if !ok || business.Code != bizerr.Conflict.ResourceAlreadyExists {
+		t.Fatalf("want40901 from shared target reservation, got %v", err)
 	}
 }
