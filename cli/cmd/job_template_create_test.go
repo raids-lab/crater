@@ -16,11 +16,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/raids-lab/crater/cli/internal/i18n"
 	"github.com/raids-lab/crater/cli/internal/jobtemplate"
 	"github.com/spf13/cobra"
 )
@@ -61,7 +64,7 @@ func TestTemplateFlagsOnlyOverrideExplicitValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := applyTemplateOverrides(customTemplateCommand(t), source); err != nil {
+	if err := applyFormOverrides(customTemplateCommand(t), source, true); err != nil {
 		t.Fatal(err)
 	}
 	after, err := prepareTemplateRequests(source, "alice")
@@ -71,8 +74,8 @@ func TestTemplateFlagsOnlyOverrideExplicitValues(t *testing.T) {
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("flag defaults changed template")
 	}
-	cmd := customTemplateCommand(t, "--name", "retry", "--cpu", "6", "--memory", "16384Mi", "--alert=false", "--env", "NEW=value", "--volume", "user/new:/new", "--selector", "kubernetes.io/hostname=NotIn:node-b", "--set", "task.resource.cpu=9")
-	if err := applyTemplateOverrides(cmd, source); err != nil {
+	cmd := customTemplateCommand(t, "--name", "retry", "--cpu", "6", "--memory", "16", "--alert=false", "--env", "NEW=value", "--volume", "user/new:/new", "--selector", "kubernetes.io/hostname=NotIn:node-b", "--set", "task.resource.cpu=9")
+	if err := applyFormOverrides(cmd, source, true); err != nil {
 		t.Fatal(err)
 	}
 	result, err := prepareTemplateRequests(source, "alice")
@@ -100,26 +103,193 @@ func TestTemplateSourceConflictsBeforeCredentials(t *testing.T) {
 		{"--from-template", "template.json", "--from-job", "source"},
 		{"--set", "alertEnabled=false"},
 		{"--from-template", ""},
-		{"--from-job", "source", "--template", "old"},
 	} {
-		handled, err := tryCreateFromTemplate(customTemplateCommand(t, args...))
+		handled, err := tryCreateFromForm(customTemplateCommand(t, args...))
 		if !handled || err == nil {
 			t.Fatalf("args=%v handled=%v error=%v", args, handled, err)
 		}
 	}
 }
 
-func TestTemplateMemory(t *testing.T) {
-	for value, want := range map[string]int64{"8Gi": 8, "8192Mi": 8, "1Ti": 1024, "8589934592": 8, "0": 0} {
-		got, err := templateMemoryGiB(value)
-		if err != nil || got != want {
-			t.Fatalf("%s: %d %v", value, got, err)
+func TestCreationResourceFlagsRequireIntegers(t *testing.T) {
+	for _, flag := range []string{"cpu", "memory"} {
+		for _, value := range []string{"0.5", "1.5", "8Gi", "8192Mi", "garbage"} {
+			cmd := customTemplateCommand(t)
+			if err := cmd.ParseFlags([]string{"--" + flag, value}); err == nil {
+				t.Fatalf("accepted --%s %s", flag, value)
+			}
+		}
+		for _, source := range [][]string{nil, {"--from-job", "must-not-be-read"}} {
+			cmd := customTemplateCommand(t, append(source, "--"+flag, "-1")...)
+			if handled, err := tryCreateFromForm(cmd); !handled || err == nil {
+				t.Fatalf("accepted negative --%s", flag)
+			}
 		}
 	}
-	for _, value := range []string{"-1Gi", "512Mi", "garbage", "1e999Gi"} {
-		if _, err := templateMemoryGiB(value); err == nil {
-			t.Errorf("accepted %s", value)
+	if err := customTemplateCommand(t).ParseFlags([]string{"--template", "old"}); err == nil {
+		t.Fatal("accepted removed --template flag")
+	}
+	cmd := customTemplateCommand(t, "--name", "test", "--image", "example/image:v1")
+	if handled, err := tryCreateFromForm(cmd); !handled || err == nil || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("omitted memory must fail before authentication: %v", err)
+	}
+}
+
+func TestOrdinaryFlagsSaveRestorableForm(t *testing.T) {
+	for _, typ := range []string{"custom", "jupyter", "webide"} {
+		for _, zero := range []bool{false, true} {
+			for _, pinning := range []bool{false, true} {
+				if typ == "webide" && pinning {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s/zero=%v/pinning=%v", typ, zero, pinning), func(t *testing.T) {
+					cmd := &cobra.Command{Use: typ}
+					addCreateCommonFlags(cmd)
+					addTemplateSourceFlags(cmd)
+					if typ == "custom" {
+						cmd.Flags().String("shell", "sh", "")
+						cmd.Flags().String("command", "", "")
+						cmd.Flags().String("working-dir", "/workspace", "")
+					}
+					cpu, memory := "4", "8"
+					if zero {
+						cpu, memory = "0", "0"
+					}
+					args := []string{"--name", "new-job", "--image", "example/image:v1", "--cpu", cpu, "--memory", memory,
+						"--env", "FOO=bar", "--volume", "user/alice:/data", "--dataset", "7:/dataset", "--forward", "metrics:8080",
+						"--selector", "kubernetes.io/hostname=NotIn:node-a,node-a,node-b"}
+					if pinning {
+						args = append(args, "--cpu-pinning")
+					}
+					if err := cmd.ParseFlags(args); err != nil {
+						t.Fatal(err)
+					}
+					form := newFlagTemplate(cmd)
+					if err := form.Normalize(); err != nil {
+						t.Fatal(err)
+					}
+					if err := applyFormOverrides(cmd, form, false); err != nil {
+						t.Fatal(err)
+					}
+					built, err := buildAndValidateTemplate(form, "alice")
+					if err != nil {
+						t.Fatal(err)
+					}
+					req := built.Interactive
+					if req.Resource["cpu"] != cpu || req.Resource["memory"] != memory+"Gi" || req.CpuPinningEnabled != pinning {
+						t.Fatalf("incorrect resource values or CPU pinning: %+v", req)
+					}
+					if len(req.Selectors) != 1 || req.Selectors[0].Operator != "NotIn" || !reflect.DeepEqual(req.Selectors[0].Values, []string{"node-a", "node-b"}) {
+						t.Fatalf("lost node restrictions: %v", req.Selectors)
+					}
+					cloned, err := jobtemplate.Parse([]byte(req.Template), typ)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if cloned.Version != jobtemplate.CurrentVersion || cloned.Data["tensorboardLogDir"] != "" || cloned.Data["sysAdminEnabled"] != false {
+						t.Fatal("incorrect snapshot metadata or defaults")
+					}
+					restored, err := buildAndValidateTemplate(cloned, "alice")
+					if err != nil || !reflect.DeepEqual(built, restored) {
+						t.Fatalf("clone changed the request: %v", err)
+					}
+				})
+			}
 		}
+	}
+}
+
+func TestResourceFlagErrorsAreLocalizedAndScoped(t *testing.T) {
+	previous := i18n.GetCurrentLanguage()
+	defer i18n.SetLanguage(previous)
+	for _, lang := range []string{"en", "zh-CN"} {
+		i18n.SetLanguage(lang)
+		for _, flag := range []string{"cpu", "memory"} {
+			for _, value := range []string{"0.5", "8Gi", "", "9223372036854775808"} {
+				cmd := customTemplateCommand(t)
+				err := cmd.ParseFlags([]string{"--" + flag, value})
+				if err == nil {
+					t.Fatalf("accepted --%s %q", flag, value)
+				}
+				err = cmd.FlagErrorFunc()(cmd, err)
+				if err.Error() != i18n.T("err_job_"+flag+"_integer", value) {
+					t.Fatalf("unhelpful error: %v", err)
+				}
+			}
+		}
+	}
+	parent := &cobra.Command{Use: "create"}
+	want := errors.New("shared flag handler")
+	parent.SetFlagErrorFunc(func(*cobra.Command, error) error { return want })
+	for _, args := range [][]string{{"--unknown"}, {"--gpu", "fraction"}, {"--cpu"}} {
+		cmd := customTemplateCommand(t)
+		parent.AddCommand(cmd)
+		err := cmd.ParseFlags(args)
+		if err == nil || cmd.FlagErrorFunc()(cmd, err) != want {
+			t.Fatalf("changed unrelated flag error: %v", args)
+		}
+		parent.RemoveCommand(cmd)
+	}
+}
+
+func TestInteractiveGPUResourceBoundaries(t *testing.T) {
+	for _, typ := range []string{"custom", "jupyter", "webide", "pytorch", "tensorflow"} {
+		for _, tc := range []struct {
+			cpu, memory, gpu int
+			blocked          bool
+		}{
+			{2, 4, 1, true}, {1, 2, 1, true}, {0, 0, 1, true},
+			{3, 4, 1, false}, {2, 5, 1, false}, {0, 5, 1, false}, {3, 0, 1, false},
+			{2, 4, 0, false}, {0, 0, 0, false},
+		} {
+			t.Run(fmt.Sprintf("%s/%d/%d/%d", typ, tc.cpu, tc.memory, tc.gpu), func(t *testing.T) {
+				source := templateForType(t, typ)
+				for _, task := range source.TaskKeys() {
+					resource := source.Data[task].(map[string]any)["resource"].(map[string]any)
+					resource["cpu"], resource["memory"] = tc.cpu, tc.memory
+					resource["gpu"].(map[string]any)["count"] = tc.gpu
+				}
+				before, _ := json.Marshal(source.Data)
+				_, err := prepareTemplateRequests(source, "alice")
+				blocked := tc.blocked && (typ == "jupyter" || typ == "webide")
+				if (err != nil) != blocked {
+					t.Fatalf("blocked=%v: %v", blocked, err)
+				}
+				after, _ := json.Marshal(source.Data)
+				if string(before) != string(after) {
+					t.Fatal("validation changed the resource configuration")
+				}
+			})
+		}
+	}
+}
+
+func TestOrdinaryFlagsRejectUnrepresentableFields(t *testing.T) {
+	for _, args := range [][]string{
+		{"--selector", "custom.example/label=In:value"},
+		{"--selector", "kubernetes.io/hostname=In:a", "--selector", "kubernetes.io/hostname=NotIn:b"},
+		{"--selector", "kubernetes.io/hostname=In:"},
+		{"--env", "EMPTY="},
+		{"--env", "TENSORBOARD_LOGDIR=/logs"},
+		{"--name", strings.Repeat("n", 41)},
+	} {
+		cmd := customTemplateCommand(t, append([]string{"--name", "new-job", "--image", "example/image:v1", "--memory", "8"}, args...)...)
+		form := newFlagTemplate(cmd)
+		if err := form.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		err := applyFormOverrides(cmd, form, false)
+		if err == nil {
+			_, err = buildAndValidateTemplate(form, "alice")
+		}
+		if err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	cmd := &cobra.Command{Use: "webide"}
+	addCreateCommonFlags(cmd)
+	if err := cmd.ParseFlags([]string{"--cpu-pinning"}); err == nil {
+		t.Fatal("accepted CPU pinning for WebIDE")
 	}
 }
 
@@ -140,6 +310,12 @@ func templateForType(t *testing.T, typ string) *jobtemplate.Template {
 	if typ == "pytorch" || typ == "tensorflow" {
 		source.Data["ps"] = source.Data["task"]
 		source.Data["worker"] = loadTemplateFixture(t).Data["task"]
+		name := "master"
+		if typ == "tensorflow" {
+			name = "ps"
+		}
+		source.Data["ps"].(map[string]any)["taskName"] = name
+		source.Data["worker"].(map[string]any)["taskName"] = "worker"
 		delete(source.Data, "task")
 	}
 	return source
@@ -247,5 +423,83 @@ func TestTemplateValidBoundaryRoundTrip(t *testing.T) {
 				t.Fatalf("restoring changed the request or snapshot: %v", err)
 			}
 		})
+	}
+}
+
+func TestTemplateOverrideDependencies(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		invalid bool
+	}{
+		{"image needs arch", []string{"--image", "example/new:v2"}, true},
+		{"same image", []string{"--image", "example/image:v1"}, false},
+		{"explicit arch", []string{"--image", "example/new:v2", "--arch", "linux/arm64"}, false},
+		{"set image needs arch", []string{"--set", `task.image.imageLink="example/new:v2"`}, true},
+		{"whole image", []string{"--set", `task.image={"imageLink":"example/new:v2","archs":[]}`}, false},
+		{"replaced arch is not explicit", []string{"--set", `task.image.archs=[]`, "--set", `task.image={"imageLink":"example/new:v2"}`}, true},
+		{"gpu inherited dependencies", []string{"--gpu-resource", "vendor.example/new"}, true},
+		{"gpu explicitly disabled dependencies", []string{"--gpu-resource", "vendor.example/new", "--set", "task.resource.network.enabled=false", "--set", "task.resource.vgpu.enabled=false"}, false},
+		{"gpu explicit selection", []string{"--set", `task.resource.network.model="rdma/new"`, "--set", `task.resource.vgpu.models=[{"label":"vendor.example/new-memory","value":30}]`, "--set", `task.resource.gpu.model="vendor.example/new"`}, false},
+		{"reserved env flag", []string{"--env", "TENSORBOARD_LOGDIR=/logs"}, true},
+		{"reserved env set", []string{"--set", `envs=[{"name":"TENSORBOARD_LOGDIR","value":"/logs"}]`}, true},
+		{"explicit logdir", []string{"--set", `tensorboardLogDir="/logs"`}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := loadTemplateFixture(t)
+			err := applyFormOverrides(customTemplateCommand(t, tc.args...), source, true)
+			if (err != nil) != tc.invalid {
+				t.Fatalf("error=%v, want invalid=%v", err, tc.invalid)
+			}
+			if err != nil {
+				return
+			}
+			built, err := buildAndValidateTemplate(source, "alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := jobtemplate.Parse([]byte(built.Training.Template), "custom")
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored, err := buildAndValidateTemplate(saved, "alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(built, restored) {
+				t.Fatal("restored request differs from explicit overrides")
+			}
+		})
+	}
+}
+
+func TestExactFileRejectsOverrides(t *testing.T) {
+	for _, typ := range []string{"custom", "jupyter", "webide", "pytorch", "tensorflow"} {
+		for _, flag := range []string{"name", "selector", "env", "alert"} {
+			t.Run(typ+"/"+flag, func(t *testing.T) {
+				cmd := &cobra.Command{Use: typ}
+				if typ == "pytorch" || typ == "tensorflow" {
+					addDistributedTemplateFlags(cmd)
+				} else {
+					addCreateCommonFlags(cmd)
+				}
+				addTemplateSourceFlags(cmd)
+				value := "value"
+				if flag == "alert" {
+					value = "false"
+				}
+				if err := cmd.ParseFlags([]string{"--file", "missing.json", "--" + flag, value}); err != nil {
+					t.Fatal(err)
+				}
+				handled, err := tryCreateFromForm(cmd)
+				if !handled || err == nil || !strings.Contains(err.Error(), "--"+flag) {
+					t.Fatalf("handled=%v err=%v", handled, err)
+				}
+			})
+		}
+	}
+	cmd := customTemplateCommand(t, "--file", "missing.json")
+	if handled, err := tryCreateFromForm(cmd); handled || err != nil {
+		t.Fatalf("plain file blocked: %v %v", handled, err)
 	}
 }

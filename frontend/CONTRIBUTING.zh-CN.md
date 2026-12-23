@@ -96,7 +96,7 @@ src/
 
 - 对于前端与 CLI 共同支持的作业类型，必须保持整个模板生命周期的行为一致：导入与迁移、字段校验和默认值、显式编辑或覆盖、创建请求转换、模板生成与保存，以及后续导出和克隆。即使模板版本不变，也适用这一要求。字段语义以前端表单 schema 和提交行为为参照，包括空值与缺省、布尔值、资源、节点限制、挂载、环境变量及各类型专有字段。有意保留的 CLI 专属行为必须在 `cli/docs/COMMANDS.md` 中明确说明；`--file` 提供的原始 API 创建请求仍遵循独立契约。
 - 客户端从同一份编辑后的表单分别生成实际创建参数和保存的 `template` 快照；后端保存模板，不从其他请求字段反向生成。快照必须保留表单意图，不能把只为实际请求计算的派生值静默固化为显式配置。例如，`tensorboardLogDir` 为空或缺省时，模板保留该状态，仅请求的环境变量使用计算后的默认目录。验证须同时检查实际请求、保存的快照及再次恢复后的行为，不能只断言版本迁移结果；比较字段语义和恢复行为，不要求 JSON 格式或键顺序相同。
-- 共享模板版本或字段行为变化时，必须在同一次改动中同步更新受影响的前端 schema、导入 / 提交逻辑（`src/components/form/types.ts`、`src/utils/form.ts` 和作业创建页面）以及 CLI 实现（`../cli/internal/jobtemplate/`）。两端支持的版本、相邻版本迁移链及导入时的规范化行为必须保持一致。迁移变化时更新 `../cli/internal/jobtemplate/testdata/migrations.json` 中的共享样例；字段行为变化时补充请求转换与快照再次恢复的用例。分别在 `frontend/` 运行 `make test-job-templates`、在 `cli/` 运行 `make unit-test`，验证受影响的行为。
+- 共享模板版本或字段行为变化时，必须在同一次改动中同步更新受影响的前端 schema、导入 / 提交逻辑（`src/components/form/types.ts`、`src/utils/form.ts` 和作业创建页面）以及 CLI 实现（`../cli/internal/jobtemplate/`）。两端支持的版本、相邻版本迁移链及导入时的规范化行为必须保持一致。迁移变化时更新 `../cli/internal/jobtemplate/testdata/migrations.json` 中的共享样例；在 `frontend/` 运行 `make test-job-templates` 检查迁移兼容性。字段行为变化时，更新 `../cli/internal/jobtemplate/testdata/requests.json` 中的 CLI 请求转换与快照再次恢复用例，并在 `cli/` 运行 `make unit-test`。结合这些用例审查对应的前端表单和提交行为，维护两端一致性。
 
 ## 多语言（核心规范）
 

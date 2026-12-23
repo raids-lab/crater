@@ -41,6 +41,14 @@ func projectJSONFields(raw json.RawMessage, typ reflect.Type, path string) (json
 	if path != "" && typ.Kind() != reflect.Map && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return nil, invalid("field_null", path)
 	}
+	// Report form field names and units instead of encoding/json's Go types.
+	role, field, resourceField := strings.Cut(path, ".resource.")
+	if resourceField && (role == "task" || role == "ps" || role == "worker") && (field == "cpu" || field == "memory") {
+		var value int64
+		if err := json.Unmarshal(raw, &value); err != nil || value < 0 {
+			return nil, invalid(field+"_integer", path, string(raw))
+		}
+	}
 	switch typ.Kind() {
 	case reflect.Struct:
 		var fields map[string]json.RawMessage

@@ -607,7 +607,15 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 
 作业容器的 `SYS_ADMIN` 默认关闭。所有创建命令的 `--file` 请求可显式设置 `sysAdminEnabled: true`；后端在创建时核对管理员授予的当前资格，未授权时返回 403。省略或设为 `false` 不注入该权限；模板内容本身不构成授权。
 
-### 从模板或源作业创建（五种通用作业类型）
+### 自动保存模板与从模板或源作业创建（五种通用作业类型）
+
+普通参数创建 custom / jupyter / webide 时，CLI 从同一份表单配置生成创建请求和当前版本的模板快照，供网页或 CLI 后续恢复；不再提供 `--template` 参数。普通参数与模板覆盖统一采用非负整数 CPU 核数和非负整数 GiB 内存：`--cpu 4 --memory 8` 表示 4 核、8 GiB，不接受小数或 `8Gi`、`8192Mi` 等带单位写法。名称长度、非空环境变量、节点限制及类型专属字段使用同一套表单校验。
+
+Jupyter / WebIDE 沿用网页的提交校验：当 GPU 数量大于 0、CPU ≤ 2 核且内存 ≤ 4 GiB 三个条件同时满足时，拒绝创建并提示增加 CPU 或内存；CPU > 2 或内存 > 4 GiB 即可通过此项检查。此规则应用于普通参数、模板导入和作业克隆的最终配置，预览与提交一致；不适用于 custom、分布式作业或完整 `--file` 请求。CLI 不自动增加资源。
+
+CPU / 内存格式不合法时，返回本地化提示，明确整数核数 / 整数 GiB、当前错误值及填写示例；模板和 `--set` 错误包含具体字段路径（如 `worker.resource.memory`）。仍使用 `usage_error` / `ERR_INVALID_FLAG_VALUE` 和退出码 2；其它参数错误及 `--file` 的解析规则保持不变。
+
+`--file` 保持独立的完整 API 请求语义，资源量仍使用后端字符串格式；可以提供小数 CPU、带单位内存及自定义标签选择器。请求自带的 `template` 原样保留，未提供则不自动生成；没有有效模板的作业不能用 `--from-job` 恢复，可复用原请求文件创建。
 
 `job create custom|jupyter|webide|pytorch|tensorflow` 支持以下互斥来源：
 
@@ -615,13 +623,21 @@ CLI 发出的平台请求带 `User-Agent: crater-cli/<product-version>` 与 `X-C
 - `--from-template template.json`：网页导出配置或 `crater job template NAME` 导出的原始 `{version,type,data}` 模板文件（不是 `--json` 输出信封）。
 - `--from-job NAME`：获取源作业保存的模板，再创建新作业；不会停止或修改源作业。
 
+`--file` 不接受 `--name`、`--selector` 等创建字段覆盖参数；发现混用时返回用法错误，全局认证与输出选项不受影响。
+
 模板类型必须匹配子命令。先按前端相同的版本链迁移并重置 `sysAdminEnabled=false`，再应用显式覆盖，校验后提交。未知类型、未知版本、缺失或无效模板均返回 `usage_error`，不创建作业。模板导入不会继承 SYS_ADMIN；需要时显式 `--set sysAdminEnabled=true`，资格仍由后端检查。
 
 模板导入按前端相同的精确字段名读取，非标准大小写键不能覆盖标准字段。未填写 `tensorboardLogDir` 时，WebIDE 默认使用 `/home/<username>/workspace/tensorboard-runs/__CRATER_JOB_NAME__`，其余四种类型使用 `/home/<username>/tensorboard-runs/__CRATER_JOB_NAME__`；显式目录优先。默认目录只用于创建请求中的 `TENSORBOARD_LOGDIR` 环境变量，不写回模板；模板保留覆盖后的原始字段值（包括空值或缺省），供下次恢复时重新计算默认目录。
 
-模板来源支持 `--name`、`--alert`、`--env`、`--volume`、`--dataset`、`--forward` 覆盖。custom / jupyter 还支持 `--cpu-pinning`；单机类型还支持原有镜像、架构、CPU、内存和 GPU 参数，custom 另支持命令、shell 和工作目录。只有显式传入的参数生效；布尔值可用 `--alert=false` 关闭。列表参数替换对应列表；volume 和 dataset 各替换自身类型的挂载，保留另一类型。模板模式下 `--selector` 仅接受一条 `kubernetes.io/hostname=In:...` 或 `NotIn:...`，以保证保存的模板能被网页准确恢复；其它选择器使用原有 `--file`。
+模板来源支持 `--name`、`--alert`、`--env`、`--volume`、`--dataset`、`--forward` 覆盖。custom / jupyter 还支持 `--cpu-pinning`；单机类型还支持原有镜像、架构、CPU、内存和 GPU 参数，custom 另支持命令、shell 和工作目录。只有显式传入的参数生效；布尔值可用 `--alert=false` 关闭。列表参数替换对应列表；volume 和 dataset 各替换自身类型的挂载，保留另一类型。普通参数及模板模式下 `--selector` 仅接受一条 `kubernetes.io/hostname=In:...` 或 `NotIn:...`，以保证保存的模板能被网页准确恢复；其它选择器使用原有 `--file`。
 
-`--set PATH=JSON` 可重复，路径相对于模板 `data`，用于覆盖复杂字段，例如 `--set worker.replicas=4`、`--set 'nodeSelector.nodes=["node-a"]'`、`--set 'envs=[]'`。支持公共表单字段和当前类型的 `task`（单机）或 `ps` / `worker`（分布式）字段；拒绝未知字段、错误类型、null、数组下标及无效路径。对象/数组整体替换，不做隐式合并；重复路径按最后一次取值。先应用普通 flags，再按顺序应用 `--set`。节点限制可用 `--set nodeSelector.enable=false` 关闭；启用时节点列表不得为空。模板资源使用前端的非负整数 CPU 核数和 GiB 内存；`--memory` 必须能精确转换成整数 GiB。
+`--set PATH=JSON` 可重复，路径相对于模板 `data`，用于覆盖复杂字段，例如 `--set worker.replicas=4`、`--set 'nodeSelector.nodes=["node-a"]'`、`--set 'envs=[]'`。支持公共表单字段和当前类型的 `task`（单机）或 `ps` / `worker`（分布式）字段；拒绝未知字段、错误类型、null、数组下标及无效路径。对象/数组整体替换，不做隐式合并；重复路径按最后一次取值。先应用普通 flags，再按顺序应用 `--set`。节点限制可用 `--set nodeSelector.enable=false` 关闭；启用时节点列表不得为空。模板资源使用前端的非负整数 CPU 核数和 GiB 内存；`--memory` 直接填写整数 GiB，不接受单位后缀。
+
+显式更换导入模板的镜像地址时必须同时提供对应的架构列表（单机使用 `--arch` 或 `--set task.image.archs=...`）；不推断镜像架构，空列表表示未指定架构元数据，当前后端按 amd64 处理。普通参数创建未传 `--arch` 时也保持未指定。更换 GPU 型号后，若仍启用 RDMA/vGPU，必须显式指定 `network.model` / `vgpu.models`，否则提示重新配置或关闭对应的 `enabled`，不自动清除资源。按所有覆盖后的最终值检查，因此关联参数的先后顺序不影响结果；同一字段仍以后写值为准。
+
+普通参数及模板模式拒绝通过 `--env` 或 `--set envs=...` 显式设置 `TENSORBOARD_LOGDIR`，自定义目录请使用模板来源的 `--set tensorboardLogDir=...`；历史模板环境变量的迁移与默认值处理不变。实际请求中的 GPU/RDMA/vGPU 资源名不能占用 `cpu`、`memory` 或彼此重复。分布式模板的角色名固定为 PyTorch `master` / `worker`、TensorFlow `ps` / `worker`，两个角色的 RDMA 开关必须一致，开启时型号必须相同。
+
+跨用户或跨集群导入不会自动映射挂载位置、数据集 ID、镜像、架构、节点名或 GPU/RDMA/vGPU 资源名；创建前核对这些字段。默认 TensorBoard 路径使用当前用户名，可能与模板保留的挂载位置不一致。
 
 CLI 指定节点限制时自动启用开关：`--selector`、非空的 `--set nodeSelector.nodes=...` 会设置 `enable=true`；整体覆盖 `nodeSelector` 时，省略 `enable` 也按 `true` 处理，同一对象中显式给出的 `false` 则保留。覆盖按顺序执行，可在最后追加 `--set nodeSelector.enable=false` 关闭。仅修改 `mode` 或清空 `nodes` 不自动改变开关；启用状态下空名单仍报错。此便利行为只用于显式参数覆盖，导入模板本身不会自动启用节点限制。生成请求时对节点名单去空白、去重并移除空项；保存的模板保留覆盖后的原始名单，与前端一致。
 
@@ -629,7 +645,7 @@ CLI 指定节点限制时自动启用开关：`--selector`、非空的 `--set no
 
 表单校验区分缺失字段和显式零值：导入的 `nodeSelector.enable` 必须存在，vGPU 列表每项必须提供非负整数 `value`（允许 `0`）；`nodeSelector.mode` 仅在缺失时默认 `include`，显式空字符串报错。作业名称沿用前端最多 40 个 UTF-16 编码单元的长度限制。`tensorboardLogDir` 按原值校验，仅允许空字符串或以 `/` 开头的路径，然后为请求计算默认值或去除两端空白；原值仍保存在模板中。转发名称及挂载路径也校验实际提交的原值，不因临时去空白而接受非法输入；这项修正同样适用于 `--file` 的请求校验。CLI 保留端口范围等额外有效性检查，以及缺省列表、GPU 和单机任务元数据的兼容补全。
 
-`--set` 只用于模板来源，`--template` 不可与模板来源组合。分布式命令通过 `--set ps...` / `--set worker...` 指定任务覆盖，不提供有歧义的全任务镜像/资源覆盖。最终请求与重新保存的模板都由覆盖后的同一份配置生成，后续网页克隆和 CLI 导出可继续使用。输出、当前身份/队列及退出码沿用普通创建命令。
+`--set` 只用于模板来源。分布式命令通过 `--set ps...` / `--set worker...` 指定任务覆盖，不提供有歧义的全任务镜像/资源覆盖。最终请求与重新保存的模板都由覆盖后的同一份配置生成，后续网页克隆和 CLI 导出可继续使用。输出、当前身份/队列及退出码沿用普通创建命令。
 
 ```bash
 crater job template source-job > template.json
@@ -638,30 +654,47 @@ crater job create custom --from-job source-job --name retry --set nodeSelector.e
 crater job create pytorch --from-job source-ddp --set worker.replicas=4
 ```
 
+### 创建预览（`--preview`）
+
+上述五种创建命令支持 `--preview`，适用于各命令已有的普通参数、`--file`、`--from-template`、`--from-job` 来源；不增加新的输入方式。复用实际创建的解析、覆盖、迁移和校验，在发送创建请求之前输出预览并结束，不询问是否继续创建。`--preview=false` 保持实际创建行为。
+
+- `--show-sensitive` 仅在 `--preview=true` 时可指定（包括显式 `false`）；默认隐藏用户环境变量值，并同步隐藏保存模板内的环境变量。普通参数或模板来源生成的 `TENSORBOARD_LOGDIR` 路径正常展示；请求文件中的同名环境变量仍按用户输入脱敏。无法解析的非空 `template` 字符串默认整体隐藏。命令、路径等其它内容原样展示，不保证预览可公开分享。
+- `--file` 仍不接受创建字段覆盖，但可组合 `--preview`、`--show-sensitive` 和全局输出/认证选项。`--set` 仍要求模板来源；预览不绕过任何参数关系或本地校验。
+- 预览要求已登录，通过只读认证检查获取当前队列；`--from-job` 还会读取源模板。会话刷新沿用现有认证机制，不切换队列，不创建作业，不探测所有镜像、挂载或节点。认证检查失败时返回原有错误。
+- 普通输出完整列出目标平台、身份、队列、作业类型/来源、运行配置、每副本资源、节点限制、挂载、环境变量、转发、通知和绑核。长内容不截断。`SYS_ADMIN` 关闭时隐藏，开启时显示“申请开启”，不表示已获授权。模板仅显示类型、版本和原始 TensorBoard 字段，以区分原值与请求派生路径。
+- `--json` 的成功信封 `data` 固定包含 `preview: true`、`job_type`、`context: {platform_url, username, method, queue}`、`source: {kind, value}`（kind 为 `flags|file|template|job`，普通参数来源 value 为空）、`request` 和 `redacted_fields`。`request` 是实际序列化请求的副本，`template` 保持 API 的字符串格式；脱敏使用 `[REDACTED]`，`redacted_fields` 是相对于 `data` 的 JSON Pointer 数组，模板字符串内部被脱敏时记录 `/request/template`。未脱敏时数组为空，不隐藏请求中的 `sysAdminEnabled`。
+- 成功返回 0，失败沿用现有错误信封和退出码；JSON 成功只写 stdout，错误只写 stderr。预览信封不是可直接用于 `--file` 的请求或模板文件；默认脱敏结果不能拿来提交。预览只反映当前客户端准备提交的内容，不代表后端授权、配额、调度检查通过，也不锁定下一次创建时的源模板或队列状态。
+
+```bash
+crater job create custom --from-job source-job --cpu 4 --preview
+crater job create custom --from-template template.json --preview --json
+crater job create pytorch --file request.json --preview
+```
+
 ### `crater job create jupyter|webide`
-- **描述**: 创建交互式作业。支持 flags 构造常用请求，也支持 `--file` 传入完整 JSON 请求体。
+- **描述**: 创建交互式作业。支持 flags 构造常用请求并自动保存模板，也支持 `--file` 传入完整 JSON 请求体。
 - **位置参数**: 无；如果提供任何位置参数，返回 `usage_error`。
 - **选项**:
-  - `--file` (string): 从文件读取完整 JSON 请求体；提供后忽略其它创建 flags。文件必须只包含一个 JSON 对象，未知字段会在发起请求前被拒绝。
+  - `--file` (string): 从文件读取完整 JSON 请求体；不能与其它创建字段参数混用；请修改请求文件，或使用模板来源进行覆盖。文件必须只包含一个 JSON 对象，未知字段会在发起请求前被拒绝。
   - `--name` (string, required without `--file` or a template source): 显示名称。
   - `--image` (string, required without `--file` or a template source): 镜像地址。
   - `--arch` (stringSlice): 镜像架构。
-  - `--cpu` (float, default `1`): CPU 请求量，必须大于等于 0。
-  - `--memory` (string, required without `--file` or a template source): 内存请求量，不能为负数。
+  - `--cpu` (int64, default `1`): CPU 核数，非负整数。
+  - `--memory` (int64, required without `--file` or a template source): 内存大小，单位 GiB，非负整数。
   - `--gpu` (int, default `0`): GPU 数量，必须大于等于 0。
   - `--gpu-resource` (string, default `nvidia.com/gpu`): GPU 资源名；`--gpu > 0` 时必填。
-  - `--env` (stringArray): `KEY=VALUE`，可重复。
+  - `--env` (stringArray): `KEY=VALUE`，可重复，值不能为空。
   - `--volume` (stringArray): `subPath:mountPath`，可重复；转换为后端 `volumeMounts` 的工作区类型（`type=1`）。
   - `--dataset` (stringArray): `datasetID:mountPath`，可重复；转换为后端实际消费的 `volumeMounts` 数据集类型（`type=2`），`datasetID` 必须大于 0。
-  - `--selector` (stringArray): `key=Operator:value1,value2`，可重复。
+  - `--selector` (stringArray): 仅接受一条 `kubernetes.io/hostname=In:...` 或 `NotIn:...`；其它标签选择器使用 `--file`。
   - `--forward` (stringArray): `name:port`，可重复；名称使用 1–20 个小写字母，端口范围为 1–65535。
-  - `--template`、`--alert`、`--cpu-pinning`。
+  - `--alert`；`--cpu-pinning` 仅适用于 custom / jupyter。
 - **本地校验**: CPU、Memory、GPU 不允许负数；缺少 `name`、`image`、`memory` 会在发起请求前聚合报错。
 - **`--json` 的 `data`**：`job`（后端返回的 Volcano Job 对象）。
 - **状态**: [x] Completed
 
 ### `crater job create custom`
-- **描述**: 创建单机自定义训练作业。支持 flags 构造常用请求，也支持 `--file` 传入完整 JSON 请求体。
+- **描述**: 创建单机自定义训练作业。支持 flags 构造常用请求并自动保存模板，也支持 `--file` 传入完整 JSON 请求体。
 - **位置参数**: 无；如果提供任何位置参数，返回 `usage_error`。
 - **额外选项**:
   - `--working-dir` (string, default `/workspace`): 工作目录。

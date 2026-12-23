@@ -171,7 +171,7 @@ format-translation: ## 🌐 Format translation files
 	fi
 
 .PHONY: test
-test: ## 🧪 Run tests
+test: test-job-templates ## 🧪 Run tests
 	@echo "$(CYAN)Running tests...$(RESET)"
 	pnpm test
 	pnpm test:data-list

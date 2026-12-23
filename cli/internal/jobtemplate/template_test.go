@@ -16,11 +16,70 @@ package jobtemplate
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestResourceErrorsIdentifyFormPaths(t *testing.T) {
+	for _, role := range []string{"task", "ps", "worker"} {
+		for _, field := range []string{"cpu", "memory"} {
+			path := role + ".resource." + field
+			for _, rawValue := range []string{`1.5`, `-1`, `"8Gi"`, `"8"`, `true`, `9223372036854775808`} {
+				t.Run(path+"/"+rawValue, func(t *testing.T) {
+					newSource := func() *Template {
+						source := fixture(t)
+						if role != "task" {
+							source.Type = "pytorch"
+							source.Data["ps"] = source.Data["task"]
+							source.Data["worker"] = fixture(t).Data["task"]
+							source.Data["ps"].(map[string]any)["taskName"] = "master"
+							source.Data["worker"].(map[string]any)["taskName"] = "worker"
+							delete(source.Data, "task")
+						}
+						return source
+					}
+					checkError := func(err error) {
+						t.Helper()
+						if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "non-negative integer") || strings.Contains(err.Error(), "cannot unmarshal") {
+							t.Fatalf("missing useful resource error: %v", err)
+						}
+						if field == "memory" && !strings.Contains(err.Error(), "GiB") {
+							t.Fatalf("missing unit: %v", err)
+						}
+					}
+					source := newSource()
+					before, _ := json.Marshal(source)
+					checkError(source.SetJSON(path + "=" + rawValue))
+					after, _ := json.Marshal(source)
+					if string(before) != string(after) {
+						t.Fatal("invalid resource override changed the source")
+					}
+					// Whole-object replacement must retain the specific nested path.
+					checkError(source.SetJSON(role + ".resource=" + fmt.Sprintf(`{"%s":%s}`, field, rawValue)))
+					// Import invalid values without --set to exercise saved files/jobs.
+					var value any
+					if err := json.Unmarshal([]byte(rawValue), &value); err != nil {
+						t.Fatal(err)
+					}
+					source.Data[role].(map[string]any)["resource"].(map[string]any)[field] = value
+					encoded, _ := json.Marshal(source)
+					imported, err := Parse(encoded, source.Type)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := imported.Normalize(); err != nil {
+						t.Fatal(err)
+					}
+					_, err = imported.Build("alice")
+					checkError(err)
+				})
+			}
+		}
+	}
+}
 
 func TestSharedWebMigrationFixtures(t *testing.T) {
 	raw, err := os.ReadFile("testdata/migrations.json")
@@ -127,6 +186,9 @@ func TestAllJobTypesAndLegacyImages(t *testing.T) {
 			delete(resource, "vgpu")
 			if typ == "pytorch" || typ == "tensorflow" {
 				task["taskName"] = "master"
+				if typ == "tensorflow" {
+					task["taskName"] = "ps"
+				}
 				task["replicas"] = float64(1)
 				task["ports"] = []any{map[string]any{"name": "worker", "port": float64(23456)}}
 				source.Data["ps"] = task
@@ -338,12 +400,12 @@ func TestInvalidTemplatesAndOverrides(t *testing.T) {
 			t.Errorf("accepted %s", raw)
 		}
 	}
-	for _, override := range []string{`task.resource.cpu="8"`, `task.resource.cpu=1.5`, `task.resource.cpux=8`, `Task.resource.cpu=8`, `task.resource.CPU=8`, `nodeSelector={"Enable":true}`, `envs=null`, `envs=[null]`, `nodeSelector={"enabled":true}`, `nodeSelector.mode=null`, `worker.replicas=2`, `task.ports=[]`, `envs.0.name="x"`, `jobName=unquoted`, `version="future"`, `task..image="x"`} {
+	for _, override := range []string{`task.resource.cpu="8"`, `task.resource.cpu=1.5`, `task.resource.cpu=-1`, `task.resource.cpux=8`, `Task.resource.cpu=8`, `task.resource.CPU=8`, `nodeSelector={"Enable":true}`, `envs=null`, `envs=[null]`, `nodeSelector={"enabled":true}`, `nodeSelector.mode=null`, `worker.replicas=2`, `task.ports=[]`, `envs.0.name="x"`, `jobName=unquoted`, `version="future"`, `task..image="x"`} {
 		if err := fixture(t).SetJSON(override); err == nil {
 			t.Errorf("accepted %s", override)
 		}
 	}
-	for _, override := range []string{`nodeSelector.mode="wrong"`, `nodeSelector.nodes=[]`, `task.resource.cpu=-1`, `task.resource.gpu.count=2`, `jobName=""`} {
+	for _, override := range []string{`nodeSelector.mode="wrong"`, `nodeSelector.nodes=[]`, `task.resource.gpu.count=2`, `jobName=""`} {
 		source := fixture(t)
 		if strings.HasPrefix(override, "task.resource.gpu") {
 			_ = source.SetJSON(`task.resource.gpu.model=""`)
@@ -589,5 +651,182 @@ func TestWholeObjectOverrideKeepsWebFormFields(t *testing.T) {
 	}
 	if requests.Training.Resource["memory"] != "4Gi" || len(requests.Training.Resource) != 2 {
 		t.Fatal(requests.Training.Resource)
+	}
+}
+
+func TestResourceNamesCannotOverwriteRequests(t *testing.T) {
+	for _, expression := range []string{
+		`task.resource.network.model="cpu"`,
+		`task.resource.network.model="memory"`,
+		`task.resource.network.model="vendor.example/gpu"`,
+		`task.resource.network.model=" rdma/example "`,
+		`task.resource.vgpu.models=[{"label":"cpu","value":1}]`,
+		`task.resource.vgpu.models=[{"label":"memory","value":1}]`,
+		`task.resource.vgpu.models=[{"label":"vendor.example/gpu","value":1}]`,
+		`task.resource.vgpu.models=[{"label":"rdma/example","value":1}]`,
+		`task.resource.vgpu.models=[{"label":"vendor.example/memory","value":1},{"label":"vendor.example/memory","value":2}]`,
+	} {
+		t.Run(expression, func(t *testing.T) {
+			source := fixture(t)
+			if err := source.SetJSON(expression); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := source.Build("alice"); err == nil {
+				t.Fatal("accepted conflicting resource")
+			}
+		})
+	}
+}
+
+func distributedFixture(t *testing.T, typ string) *Template {
+	source := fixture(t)
+	source.Type = typ
+	task := source.Data["task"].(map[string]any)
+	task["taskName"] = "master"
+	if typ == "tensorflow" {
+		task["taskName"] = "ps"
+	}
+	task["replicas"] = float64(1)
+	raw, err := json.Marshal(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worker map[string]any
+	if err := json.Unmarshal(raw, &worker); err != nil {
+		t.Fatal(err)
+	}
+	worker["taskName"] = "worker"
+	source.Data["ps"], source.Data["worker"] = task, worker
+	delete(source.Data, "task")
+	return source
+}
+
+func TestDistributedTemplateConstraints(t *testing.T) {
+	for _, typ := range []string{"pytorch", "tensorflow"} {
+		for _, expression := range []string{`ps.taskName="coordinator"`, `worker.taskName="other"`, `worker.resource.network.enabled=false`, `worker.resource.network.model="rdma/other"`} {
+			t.Run(typ+"/"+expression, func(t *testing.T) {
+				source := distributedFixture(t, typ)
+				if err := source.SetJSON(expression); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := source.Build("alice"); err == nil {
+					t.Fatal("accepted invalid distributed configuration")
+				}
+				raw, err := json.Marshal(source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				imported, err := Parse(raw, typ)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := imported.Build("alice"); err == nil {
+					t.Fatal("import bypassed constraint")
+				}
+			})
+		}
+		source := distributedFixture(t, typ)
+		if _, err := source.Build("alice"); err != nil {
+			t.Fatal(err)
+		}
+		for _, expression := range []string{`ps.resource.network.enabled=false`, `worker.resource.network.enabled=false`, `worker.resource.network.model="rdma/other"`} {
+			if err := source.SetJSON(expression); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := source.Build("alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Check CLI requests, saved snapshots and restore behavior against expected
+// field semantics, ignoring optional-field JSON spelling and whitespace.
+func TestRequestAndSnapshotFixtures(t *testing.T) {
+	raw, err := os.ReadFile("testdata/requests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Username string
+		Input          json.RawMessage
+		Request        map[string]any
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var envelope Template
+			if err := json.Unmarshal(tc.Input, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			source, err := Parse(tc.Input, envelope.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := source.Normalize(); err != nil {
+				t.Fatal(err)
+			}
+			built, err := source.Build(tc.Username)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var req any = built.Interactive
+			if source.Type == "custom" {
+				req = built.Training
+			} else if len(source.TaskKeys()) == 2 {
+				req = built.Distributed
+			}
+			encoded, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(encoded, &got); err != nil {
+				t.Fatal(err)
+			}
+			snapshot := got["template"].(string)
+			delete(got, "template")
+			for _, key := range []string{"sysAdminEnabled", "cpuPinningEnabled"} {
+				if _, ok := got[key]; !ok {
+					got[key] = false
+				}
+			}
+			for _, key := range []string{"envs", "forwards", "selectors", "volumeMounts"} {
+				if _, ok := got[key]; !ok {
+					got[key] = []any{}
+				}
+			}
+			if tasks, ok := got["tasks"].([]any); ok {
+				for _, task := range tasks {
+					v := task.(map[string]any)
+					if _, ok := v["ports"]; !ok {
+						v["ports"] = []any{}
+					}
+				}
+			}
+			if !reflect.DeepEqual(got, tc.Request) {
+				t.Fatalf("request=%s\nexpected=%v", encoded, tc.Request)
+			}
+			var saved Template
+			if err := json.Unmarshal([]byte(snapshot), &saved); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(saved.Data, envelope.Data) {
+				t.Fatalf("snapshot differs: %s", snapshot)
+			}
+			restored, err := Parse([]byte(snapshot), source.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			again, err := restored.Build(tc.Username)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(built, again) {
+				t.Fatal("restored request differs")
+			}
+		})
 	}
 }

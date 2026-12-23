@@ -15,7 +15,6 @@
 package jobtemplate
 
 import (
-	"bytes"
 	"encoding/json"
 	"reflect"
 	"sort"
@@ -56,10 +55,15 @@ func (t *Template) Set(path string, value any) error {
 		return err
 	}
 	var form Form
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&form); err != nil {
+	// Unknown override fields were rejected above; use the same field validation
+	// as imported forms, including resource units and integer errors.
+	if err := unmarshalExactJSON(raw, &form); err != nil {
 		return invalid("override", path, err)
+	}
+	for _, env := range form.Envs {
+		if env.Name == "TENSORBOARD_LOGDIR" {
+			return invalid("reserved_env")
+		}
 	}
 	// Mutation follows successful validation; unknown template fields remain intact.
 	current = t.Data
