@@ -51,38 +51,19 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	}
 
 	imageQuery := query.Image
-	existingImages, err := imageQuery.WithContext(c).
+	_, err = imageQuery.WithContext(c).
 		Where(imageQuery.UserID.Eq(token.UserID), imageQuery.ImageLink.Eq(req.ImageLink)).
-		Order(imageQuery.ID.Desc()).
-		Find()
-	if err != nil {
-		klog.Errorf("check existing images failed, params: %+v err:%v", req, err)
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to check existing images."))
+		First()
+	if err == nil {
+		resputil.HandleError(c, bizerr.Conflict.ResourceAlreadyExists.New(fmt.Sprintf(
+			"Image %q already exists in your images. Edit the existing entry to update its information.",
+			req.ImageLink,
+		)))
 		return
 	}
-
-	for _, existing := range existingImages {
-		if existing.ImageSource == model.ImageCreateType || (existing.ImagePackName != nil && *existing.ImagePackName != "") {
-			resputil.HandleError(c, bizerr.Conflict.ResourceAlreadyExists.New(fmt.Sprintf(
-				"Image %q already exists in your built images. Delete the existing image build or use a different image link.",
-				req.ImageLink,
-			)))
-			return
-		}
-	}
-
-	if len(existingImages) > 0 {
-		target := existingImages[0]
-		target.Description = &req.Description
-		target.TaskType = req.TaskType
-		target.Tags = datatypes.NewJSONType(req.Tags)
-		target.Archs = datatypes.NewJSONType(req.Archs)
-		if err := imageQuery.WithContext(c).Save(target); err != nil {
-			klog.Errorf("update existing uploaded image failed, params: %+v err:%v", target, err)
-			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to update existing image."))
-			return
-		}
-		resputil.Success(c, "")
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		klog.Errorf("check existing images failed, params: %+v err:%v", req, err)
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to check existing images."))
 		return
 	}
 

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -450,7 +451,7 @@ func postUploadImageForTest(
 	mgr *ImagePackMgr,
 	userID uint,
 	username string,
-	req *UploadImageRequest,
+	req any,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(req)
@@ -486,7 +487,7 @@ func seedUploadTestUsers(t *testing.T, db *gorm.DB) {
 	}
 }
 
-func TestUserUploadImageOverwriteAndTenantIsolation(t *testing.T) {
+func TestUserUploadImageRejectsDuplicatesAndPreservesTenantIsolation(t *testing.T) {
 	db := setupImageConflictTestDB(t)
 	gin.SetMode(gin.TestMode)
 	seedUploadTestUsers(t, db)
@@ -510,27 +511,45 @@ func TestUserUploadImageOverwriteAndTenantIsolation(t *testing.T) {
 		t.Fatalf("query first uploaded image: %v", err)
 	}
 
-	// 2. Alice re-uploads same ImageLink -> overwrites metadata in place.
-	rec = postUploadImageForTest(t, mgr, 1, "alice", &UploadImageRequest{
-		ImageLink:   sharedUploadLink,
-		TaskType:    model.JobTypeJupyter,
-		Description: "updated description",
-		Tags:        []string{"PyTorch", "Jupyter"},
-		Archs:       []string{"linux/amd64", "linux/arm64"},
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("second upload status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	var aliceImages []model.Image
-	if err := db.Where("user_id = ? AND image_link = ?", 1, sharedUploadLink).Find(&aliceImages).Error; err != nil {
-		t.Fatalf("query alice uploaded images: %v", err)
-	}
-	if len(aliceImages) != 1 || aliceImages[0].ID != firstImage.ID {
-		t.Fatalf("expected 1 in-place image row with ID %d, got %+v", firstImage.ID, aliceImages)
-	}
-	if aliceImages[0].Description == nil || *aliceImages[0].Description != "updated description" ||
-		aliceImages[0].TaskType != model.JobTypeJupyter {
-		t.Fatalf("expected updated metadata, got desc=%v taskType=%s", aliceImages[0].Description, aliceImages[0].TaskType)
+	// 2. Neither omitted fields nor replacement metadata may change an existing image.
+	for _, tc := range []struct {
+		name    string
+		request any
+	}{
+		{
+			name: "frontend omits task type and architectures",
+			request: map[string]any{
+				"imageLink": sharedUploadLink, "description": "replacement description", "tags": []string{"Jupyter"},
+			},
+		},
+		{
+			name: "replacement metadata is also rejected",
+			request: &UploadImageRequest{
+				ImageLink: sharedUploadLink, TaskType: model.JobTypeJupyter, Description: "replacement description",
+				Tags: []string{"Jupyter"}, Archs: []string{"linux/amd64", "linux/arm64"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postUploadImageForTest(t, mgr, 1, "alice", tc.request)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("duplicate upload status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+			}
+			var response resputil.Response[any]
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatalf("decode duplicate response: %v", err)
+			}
+			if response.Code != bizerr.Conflict.ResourceAlreadyExists {
+				t.Fatalf("duplicate code = %d, want %d", response.Code, bizerr.Conflict.ResourceAlreadyExists)
+			}
+			var images []model.Image
+			if err := db.Where("user_id = ? AND image_link = ?", 1, sharedUploadLink).Find(&images).Error; err != nil {
+				t.Fatalf("query existing image: %v", err)
+			}
+			if len(images) != 1 || !reflect.DeepEqual(images[0], firstImage) {
+				t.Fatalf("duplicate upload changed existing image: got %+v, want %+v", images, firstImage)
+			}
+		})
 	}
 
 	// 3. Bob uploading the same public link creates Bob's own record.
@@ -550,6 +569,34 @@ func TestUserUploadImageOverwriteAndTenantIsolation(t *testing.T) {
 	}
 	if totalCount != 2 {
 		t.Fatalf("expected 2 total records (alice + bob), got %d", totalCount)
+	}
+}
+
+func TestUserUploadImageAllowsReimportAfterSoftDelete(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	gin.SetMode(gin.TestMode)
+	seedUploadTestUsers(t, db)
+	mgr := &ImagePackMgr{}
+	const imageLink = "registry.example/user-alice/reimport:v1"
+	original := model.Image{UserID: 1, ImageLink: imageLink, ImageSource: model.ImageUploadType, TaskType: model.JobTypeCustom}
+	if err := db.Create(&original).Error; err != nil {
+		t.Fatalf("create original image: %v", err)
+	}
+	if err := db.Delete(&original).Error; err != nil {
+		t.Fatalf("soft-delete original image: %v", err)
+	}
+	rec := postUploadImageForTest(t, mgr, 1, "alice", &UploadImageRequest{
+		ImageLink: imageLink, Description: "reimported image", TaskType: model.JobTypeJupyter,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reimport status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var images []model.Image
+	if err := db.Unscoped().Where("user_id = ? AND image_link = ?", 1, imageLink).Order("id").Find(&images).Error; err != nil {
+		t.Fatalf("query image history: %v", err)
+	}
+	if len(images) != 2 || images[0].ID != original.ID || !images[0].DeletedAt.Valid || images[1].DeletedAt.Valid {
+		t.Fatalf("expected preserved deleted record and one new active record, got %+v", images)
 	}
 }
 

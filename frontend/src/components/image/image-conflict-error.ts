@@ -52,12 +52,12 @@ export function handleImageUploadSubmitError<T extends FieldValues>(
 ) {
   const handled = handleApiErrorByCode(error, {
     [ERROR_RESOURCE_ALREADY_EXISTS]: (errorResponse) => {
-      const fieldMessage = i18n.t('imageUpload.errors.builtImageConflictField')
+      const fieldMessage = i18n.t('imageUpload.errors.imageLinkConflictField')
       form.setError(imageLinkPath, {
         type: 'server',
         message: fieldMessage,
       })
-      toast.error(i18n.t('imageUpload.errors.builtImageConflictTitle'), {
+      toast.error(i18n.t('imageUpload.errors.imageLinkConflictTitle'), {
         description: errorResponse.msg || fieldMessage,
       })
     },
