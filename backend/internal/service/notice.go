@@ -233,6 +233,13 @@ func (s *NoticeService) CreateSystem(
 	return notice, true, nil
 }
 
+func updateNoticeIfUnchanged(tx *gorm.DB, notice *model.Notice, values map[string]any) (int64, error) {
+	result := tx.Model(&model.Notice{}).
+		Where("id = ? AND active = ? AND updated_at = ?", notice.ID, true, notice.UpdatedAt).
+		Updates(values)
+	return result.RowsAffected, result.Error
+}
+
 func (s *NoticeService) Update(
 	ctx context.Context,
 	operator util.JWTMessage,
@@ -257,19 +264,17 @@ func (s *NoticeService) Update(
 			return bizerr.Conflict.ResourceStatusError.New("only platform announcements can be edited")
 		}
 		previousTitle := notice.Title
-		result := tx.Model(&model.Notice{}).
-			Where("id = ? AND active = ?", id, true).
-			Updates(map[string]any{
-				"title":    title,
-				"content":  content,
-				"category": category,
-				"severity": severity,
-			})
-		if result.Error != nil {
-			return result.Error
+		rows, err := updateNoticeIfUnchanged(tx, notice, map[string]any{
+			"title":    title,
+			"content":  content,
+			"category": category,
+			"severity": severity,
+		})
+		if err != nil {
+			return err
 		}
-		if result.RowsAffected == 0 {
-			return bizerr.Conflict.ResourceStatusError.New("notice has already been withdrawn")
+		if rows == 0 {
+			return bizerr.Conflict.ResourceStatusError.New("notice was modified concurrently or has been withdrawn")
 		}
 		if err := tx.First(&updated, id).Error; err != nil {
 			return err
