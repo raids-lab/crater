@@ -46,6 +46,10 @@ const operationTypeGroups = [
     labelKey: 'operationLog.typeGroups.notices',
     types: ['PublishNotice', 'UpdateNotice', 'WithdrawNotice'],
   },
+  {
+    labelKey: 'idleData.title',
+    types: ['DataReclaim'],
+  },
 ] as const
 
 interface OperationTypeFilterProps {

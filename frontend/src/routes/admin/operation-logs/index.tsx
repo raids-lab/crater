@@ -35,6 +35,7 @@ import {
 
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 
+import { formatBytes } from '@/utils/formatter'
 import { betterResourceQuantity, convertKResourceToResource } from '@/utils/resource'
 
 import { cn } from '@/lib/utils'
@@ -480,6 +481,51 @@ const DeleteJobDetailsView = ({ details }: { details?: JsonObject }) => {
     []
   )
 
+  return <OperationDetailRows rows={rows} />
+}
+
+const DataReclaimDetailsView = ({ details }: { details: JsonObject }) => {
+  const { t } = useTranslation()
+  const result = {
+    Deleted: t('operationLog.details.reclaim.deleted'),
+    CleanupFailed: t('idleData.state.CleanupFailed'),
+    Cancelled: t('operationLog.details.reclaim.cancelled'),
+    Skipped: t('operationLog.details.reclaim.skipped'),
+  }
+  const rows = [
+    { key: 'path', label: t('operationLog.details.reclaim.path'), value: details.path },
+    {
+      key: 'state',
+      label: t('operationLog.details.reclaim.result'),
+      value: result[details.state as keyof typeof result] ?? details.state,
+    },
+    {
+      key: 'sizeBytes',
+      label: t('idleData.size'),
+      value:
+        typeof details.sizeBytes === 'number' && details.sizeBytes > 0
+          ? formatBytes(details.sizeBytes)
+          : '—',
+    },
+    { key: 'attempts', label: t('operationLog.details.reclaim.attempts'), value: details.attempts },
+    {
+      key: 'datasetId',
+      label: t('operationLog.details.reclaim.datasetId'),
+      value: details.datasetId,
+    },
+    { key: 'batchId', label: t('operationLog.details.reclaim.batchId'), value: details.batchId },
+  ]
+  return (
+    <OperationDetailRows rows={rows.map((row) => ({ ...row, value: String(row.value ?? '—') }))} />
+  )
+}
+
+const OperationDetailRows = ({
+  rows,
+}: {
+  rows: { key: string; label: string; value: string }[]
+}) => {
+  const { t } = useTranslation()
   if (rows.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
@@ -764,6 +810,7 @@ function OperationLogsPage() {
       UpdateUserApprovalConfig: t('operationLog.type.UpdateUserApprovalConfig'),
       DeleteJob: t('operationLog.type.DeleteJob', { defaultValue: '删除作业' }),
       AdminJobExec: t('operationLog.type.AdminJobExec', { defaultValue: '管理员进入作业' }),
+      DataReclaim: t('operationLog.type.DataReclaim'),
       SetExclusive: t('operationLog.type.SetExclusive', { defaultValue: '设为独占' }),
       CancelExclusive: t('operationLog.type.CancelExclusive', { defaultValue: '取消独占' }),
       SetUnschedulable: t('operationLog.type.SetUnschedulable', {
@@ -1094,6 +1141,8 @@ function OperationLogsPage() {
                 {selectedLog &&
                   (selectedLog.operation_type === 'UpdateVPA' ? (
                     <VpaResourceDiff details={selectedLog.details} />
+                  ) : selectedLog.operation_type === 'DataReclaim' ? (
+                    <DataReclaimDetailsView details={selectedLog.details} />
                   ) : selectedLog.operation_type === 'DeleteJob' ? (
                     <DeleteJobDetailsView details={selectedLog.details} />
                   ) : selectedLog.operation_type === 'UpdateLLMConfig' ||

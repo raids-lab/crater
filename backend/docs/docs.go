@@ -1786,54 +1786,6 @@ const docTemplate = `{
             }
         },
         "/v1/admin/dataset/reclaim/batches": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Dataset"
-                ],
-                "summary": "List reclaim batch summaries",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Batch ID cursor for older batches",
-                        "name": "before",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            },
             "post": {
                 "security": [
                     {
@@ -1882,63 +1834,6 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            }
-        },
-        "/v1/admin/dataset/reclaim/batches/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Dataset"
-                ],
-                "summary": "Get reclaim batch details",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Batch ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -2046,12 +1941,6 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Resource type",
                         "name": "category",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Creation date cutoff (YYYY-MM-DD)",
-                        "name": "createdBefore",
                         "in": "query"
                     }
                 ],
@@ -15121,14 +15010,16 @@ const docTemplate = `{
                 "Deleting",
                 "Deleted",
                 "Skipped",
-                "CleanupFailed"
+                "CleanupFailed",
+                "Cancelled"
             ],
             "x-enum-varnames": [
                 "DataReclaimQueued",
                 "DataReclaimDeleting",
                 "DataReclaimDeleted",
                 "DataReclaimSkipped",
-                "DataReclaimFailed"
+                "DataReclaimFailed",
+                "DataReclaimCancelled"
             ]
         },
         "github_com_raids-lab_crater_dao_model.DataType": {
@@ -16072,28 +15963,8 @@ const docTemplate = `{
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchItem"
                     }
                 },
-                "operator": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
-                },
                 "skippedCount": {
                     "type": "integer"
-                },
-                "userId": {
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_reclaim.BatchHeader": {
-            "type": "object",
-            "properties": {
-                "createdAt": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "operator": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                 },
                 "userId": {
                     "type": "integer"
@@ -16105,6 +15976,12 @@ const docTemplate = `{
             "properties": {
                 "attempts": {
                     "type": "integer"
+                },
+                "category": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DataType"
+                },
+                "createdAt": {
+                    "type": "string"
                 },
                 "detailDatasetId": {
                     "type": "integer"
@@ -16138,20 +16015,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_raids-lab_crater_internal_reclaim.BatchPage": {
-            "type": "object",
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchHeader"
-                    }
-                },
-                "nextCursor": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_raids-lab_crater_internal_reclaim.Candidate": {
             "type": "object",
             "properties": {
@@ -16163,6 +16026,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                     }
+                },
+                "batchId": {
+                    "type": "string"
                 },
                 "category": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory"
@@ -16182,6 +16048,12 @@ const docTemplate = `{
                 "detailDatasetId": {
                     "type": "integer"
                 },
+                "downloadId": {
+                    "type": "integer"
+                },
+                "identity": {
+                    "type": "string"
+                },
                 "idleSince": {
                     "type": "string"
                 },
@@ -16191,8 +16063,14 @@ const docTemplate = `{
                 "path": {
                     "type": "string"
                 },
+                "reason": {
+                    "type": "string"
+                },
                 "sizeBytes": {
                     "type": "integer"
+                },
+                "state": {
+                    "type": "string"
                 },
                 "userInfo": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
@@ -16208,9 +16086,6 @@ const docTemplate = `{
                 "category": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory"
                 },
-                "createdBefore": {
-                    "type": "string"
-                },
                 "days": {
                     "type": "integer"
                 }
@@ -16219,13 +16094,19 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_reclaim.Selection": {
             "type": "object",
             "required": [
-                "datasetId",
                 "path",
                 "version"
             ],
             "properties": {
                 "datasetId": {
                     "type": "integer"
+                },
+                "downloadId": {
+                    "type": "integer"
+                },
+                "identity": {
+                    "type": "string",
+                    "maxLength": 128
                 },
                 "path": {
                     "type": "string"
@@ -16918,21 +16799,6 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.Batch"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchPage"
                 },
                 "msg": {
                     "type": "string"
@@ -20456,6 +20322,9 @@ const docTemplate = `{
                 "category": {
                     "type": "string"
                 },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -20844,6 +20713,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.Candidate"
                     }
+                },
+                "storageUnavailable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -22439,6 +22311,9 @@ const docTemplate = `{
                 },
                 "buildSource": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildSource"
+                },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },
                 "createdAt": {
                     "type": "string"

@@ -38,6 +38,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
@@ -226,6 +227,7 @@ func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batc
 		Dockerfile:    &script,
 		Description:   &description,
 		BuildSource:   model.BuildSource(source),
+		ClientInfo:    resolveBuildClientInfo(job.Annotations),
 		Tags:          datatypes.NewJSONType(tags),
 		Template:      job.Annotations[packer.AnnotationKeyTemplate],
 		Archs:         datatypes.NewJSONType(archs),
@@ -236,6 +238,16 @@ func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batc
 		logger.Info("successfully created kaniko record")
 	}
 	return ctrl.Result{}, nil
+}
+
+// resolveBuildClientInfo validates the build Job's display-only client
+// metadata. Missing or malformed annotations stay NULL for historical Jobs.
+func resolveBuildClientInfo(annotations map[string]string) datatypes.JSON {
+	info := util.DecodeClientInfo([]byte(annotations[packer.AnnotationKeyClientInfo]))
+	if info == nil {
+		return nil
+	}
+	return datatypes.JSON(util.EncodeClientInfo(*info))
 }
 
 func (r *BuildKitReconciler) updateKanikoStatus(ctx context.Context, kaniko *model.Kaniko, status model.BuildStatus) error {
