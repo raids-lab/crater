@@ -210,6 +210,48 @@ func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName string) {
 	}
 }
 
+func TestConfirmAndStopJobCreatesNoticeWhenMarkConfirmedFails(t *testing.T) {
+	db, target, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_mark_failure", "mark-failure-owner", "mark-failure-job", true)
+	trigger := fmt.Sprintf(`CREATE TRIGGER fail_confirm BEFORE UPDATE ON gpu_analyses
+		WHEN NEW.review_status = %d
+		BEGIN SELECT RAISE(ABORT, 'forced confirmation failure'); END`, model.ReviewStatusConfirmed)
+	if err := db.Exec(trigger).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	first := requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody)
+	if first.Code != http.StatusInternalServerError {
+		t.Fatalf("first confirm-stop returned HTTP %d: %s", first.Code, first.Body.String())
+	}
+	assertStopNotice(t, db, target.ID, "mark-failure-job")
+	var pending model.GpuAnalysis
+	if err := db.First(&pending, analysis.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pending.ReviewStatus != model.ReviewStatusPending {
+		t.Fatalf("review status = %d, want pending after confirmation failure", pending.ReviewStatus)
+	}
+
+	if err := db.Exec("DROP TRIGGER fail_confirm").Error; err != nil {
+		t.Fatal(err)
+	}
+	repeated := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if !repeated.AlreadyStopped || repeated.NoticeID != nil {
+		t.Fatalf("retry after confirmation failure = %+v", repeated)
+	}
+	var confirmed model.GpuAnalysis
+	if err := db.First(&confirmed, analysis.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if confirmed.ReviewStatus != model.ReviewStatusConfirmed {
+		t.Fatalf("review status = %d, want confirmed after retry", confirmed.ReviewStatus)
+	}
+	var count int64
+	if err := db.Model(&model.Notice{}).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("notice count = %d, err = %v", count, err)
+	}
+}
+
 func TestConfirmAndStopJobOptionalPlatformAnnouncement(t *testing.T) {
 	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_announcement", "announcement-owner", "announcement-job", false)
 	body := `{"announcement":{"title":"资源使用提醒","content":"请合理使用 GPU 资源。","severity":"important"}}`

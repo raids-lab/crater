@@ -308,13 +308,16 @@ func (mgr *GpuAnalysisMgr) ConfirmAndStopJob(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+
+	resp := buildConfirmAndStopResp(analysis, stopResult)
+	// Create the idempotent personal notice before marking the analysis confirmed.
+	// If the status update fails, a retry sees the job as already stopped and will
+	// not revisit this branch, so delaying the notice until after it can lose it.
+	mgr.attachStopNotice(ctx, analysis, stopResult, &resp)
 	if err := markAnalysisConfirmed(ctx, id); err != nil {
 		resputil.Error(c, fmt.Sprintf("failed to update review status: %v", err), resputil.NotSpecified)
 		return
 	}
-
-	resp := buildConfirmAndStopResp(analysis, stopResult)
-	mgr.attachStopNotice(ctx, analysis, stopResult, &resp)
 	mgr.createRequestedAnnouncement(c, req.Announcement, &resp)
 	resputil.Success(c, resp)
 }
