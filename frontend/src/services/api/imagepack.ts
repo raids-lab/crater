@@ -23,7 +23,7 @@ import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
-import { IUserInfo, JobType } from './vcjob'
+import { IUserInfo, JobClientInfo, JobType } from './vcjob'
 
 export type KanikoInfoResponse = {
   ID: number
@@ -41,6 +41,7 @@ export type KanikoInfoResponse = {
   tags: string[]
   imagepackName: string
   archs: string[]
+  clientInfo?: JobClientInfo | null
 }
 
 export type KanikoDetailResponse = Pick<
