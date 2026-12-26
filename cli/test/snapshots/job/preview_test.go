@@ -65,6 +65,10 @@ func TestJobPreviewMatchesSubmissionAcrossSources(t *testing.T) {
 		delete(req, "template")
 		req["selectors"] = []any{map[string]any{"key": "example.com/label", "operator": "In", "values": []string{"value"}}}
 		resource := map[string]any{"cpu": "0.5", "memory": "512Mi"}
+		if typ == "jupyter" || typ == "webide" {
+			// --file must preserve even a GPU request below the interactive form thresholds.
+			resource["nvidia.com/gpu"] = "1"
+		}
 		if tasks, ok := req["tasks"].([]any); ok {
 			for _, task := range tasks {
 				task.(map[string]any)["resource"] = resource
@@ -243,70 +247,35 @@ func TestJobPreviewMatchesSubmissionAcrossSources(t *testing.T) {
 			})
 		}
 	}
-	// The interactive GPU guard applies to the final form in every source mode,
-	// while exact request files retain their existing advanced semantics.
+	// Unit tests cover the thresholds. Exercise one rejected configuration per
+	// form source here, in both preview and submit mode.
 	for _, typ := range []string{"jupyter", "webide"} {
-		for _, mode := range []string{"flags", "template", "job", "file"} {
-			for _, tc := range []struct {
-				name             string
-				cpu, memory, gpu int
-				blocked          bool
-			}{
-				{"low-gpu-resources", 2, 4, 1, true},
-				{"increase-cpu", 3, 4, 1, false},
-				{"increase-memory", 2, 5, 1, false},
-				{"cpu-only", 2, 4, 0, false},
-			} {
-				t.Run(typ+"/"+mode+"/"+tc.name, func(t *testing.T) {
-					args := []string{"job", "create", typ, "--json", "--no-interactive"}
-					switch mode {
-					case "flags":
-						args = append(args, "--name", "gpu-boundary", "--image", "example/image:v1")
-					case "template":
-						args = append(args, "--from-template", filepath.Join(dir, typ+"-template.json"))
-					case "job":
-						args = append(args, "--from-job", typ)
-					case "file":
-						path := filepath.Join(dir, "gpu-boundary.json")
-						body := fmt.Sprintf(`{"name":"gpu-boundary","image":{"imageLink":"example/image:v1"},"resource":{"cpu":"%d","memory":"%dGi","nvidia.com/gpu":"%d"}}`, tc.cpu, tc.memory, tc.gpu)
-						if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-							t.Fatal(err)
-						}
-						args = append(args, "--file", path)
+		for _, source := range []struct {
+			mode string
+			args []string
+		}{
+			{"flags", []string{"--name", "gpu-boundary", "--image", "example/image:v1"}},
+			{"template", []string{"--from-template", filepath.Join(dir, typ+"-template.json")}},
+			{"job", []string{"--from-job", typ}},
+		} {
+			t.Run(typ+"/"+source.mode+"/low-gpu-resources", func(t *testing.T) {
+				args := []string{"job", "create", typ, "--json", "--no-interactive", "--cpu", "2", "--memory", "4", "--gpu", "1"}
+				args = append(args, source.args...)
+				mu.Lock()
+				before := posts
+				mu.Unlock()
+				for _, preview := range []bool{true, false} {
+					result := run(append(args, fmt.Sprintf("--preview=%v", preview)))
+					if result.ExitCode != 2 || result.Stdout != "" || !strings.Contains(result.Stderr, "more than 2 CPU cores or more than 4 GiB") {
+						t.Fatalf("expected GPU resource error (preview=%v): %+v", preview, result)
 					}
-					if mode != "file" {
-						args = append(args, "--cpu", fmt.Sprint(tc.cpu), "--memory", fmt.Sprint(tc.memory), "--gpu", fmt.Sprint(tc.gpu))
-					}
-					blocked := tc.blocked && mode != "file"
-					for _, preview := range []bool{true, false} {
-						mu.Lock()
-						before := posts
-						mu.Unlock()
-						result := run(append(append([]string{}, args...), fmt.Sprintf("--preview=%v", preview)))
-						if blocked {
-							if result.ExitCode != 2 || result.Stdout != "" || !strings.Contains(result.Stderr, "more than 2 CPU cores or more than 4 GiB") {
-								t.Fatalf("expected GPU resource error: %+v", result)
-							}
-						} else if result.ExitCode != 0 {
-							t.Fatalf("valid boundary rejected: %+v", result)
-						}
-						mu.Lock()
-						after, body := posts, submitted
-						mu.Unlock()
-						wantPosts := before
-						if !blocked && !preview {
-							wantPosts++
-							resource := body["resource"].(map[string]any)
-							if resource["cpu"] != fmt.Sprint(tc.cpu) || resource["memory"] != fmt.Sprintf("%dGi", tc.memory) {
-								t.Fatal("resources were adjusted implicitly")
-							}
-						}
-						if after != wantPosts {
-							t.Fatalf("unexpected create requests: %d, want %d", after, wantPosts)
-						}
-					}
-				})
-			}
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if posts != before {
+					t.Fatal("invalid GPU request was submitted")
+				}
+			})
 		}
 	}
 	// Missing credentials and local validation errors must not contact the server.

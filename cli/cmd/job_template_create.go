@@ -94,23 +94,21 @@ func tryCreateFromForm(cmd *cobra.Command) (bool, error) {
 		if len(issues) > 0 {
 			return true, errUsageFromIssues(issues)
 		}
-	}
-	templateMode := cmd.Flags().Changed("from-template") || cmd.Flags().Changed("from-job")
-	if !templateMode && !cmd.Flags().Changed("set") && (cmd.Flags().Changed("file") || cmd.Name() == "pytorch" || cmd.Name() == "tensorflow") {
 		return false, nil
 	}
-	sources := []string{}
+	sources := 0
 	issues := []usageIssue{}
-	for _, key := range []string{"file", "from-template", "from-job"} {
+	for _, key := range []string{"from-template", "from-job"} {
 		if cmd.Flags().Changed(key) {
-			sources = append(sources, key)
+			sources++
 			value, _ := cmd.Flags().GetString(key)
 			if strings.TrimSpace(value) == "" {
 				issues = append(issues, invalidIssue(key, i18n.T("err_value_empty", key)))
 			}
 		}
 	}
-	if len(sources) > 1 {
+	templateMode := sources > 0
+	if sources > 1 {
 		issues = append(issues, invalidIssue("source", i18n.T("err_job_template_sources")))
 	}
 	if cmd.Flags().Changed("set") && !templateMode {
@@ -118,6 +116,9 @@ func tryCreateFromForm(cmd *cobra.Command) (bool, error) {
 	}
 	if len(issues) > 0 {
 		return true, errUsageFromIssues(issues)
+	}
+	if !templateMode && (cmd.Name() == "pytorch" || cmd.Name() == "tensorflow") {
+		return false, nil
 	}
 	for _, flag := range []string{"cpu", "memory", "gpu"} {
 		if !cmd.Flags().Changed(flag) {

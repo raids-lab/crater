@@ -126,17 +126,19 @@ test('SYS_ADMIN import normalization does not affect non-job configurations', ()
 })
 
 // Shared with the Go importer. A version or semantic change must update both.
-const cliMigrationCases = JSON.parse(
+const cliMigrationGroups = JSON.parse(
   await readFile(
     new URL('../../cli/internal/jobtemplate/testdata/migrations.json', import.meta.url),
     'utf8'
   )
 )
-for (const fixture of cliMigrationCases) {
-  test('CLI/Web migration parity: ' + fixture.name, () => {
-    const form = Object.values(metadata).find((value) => value?.type === fixture.input.type)
-    assert.equal(form.version, '20261103')
-    const actual = importFromJsonString(form, JSON.stringify(fixture.input))
-    assert.deepEqual(JSON.parse(JSON.stringify(actual)), fixture.expected)
-  })
+for (const { cases, data, expected } of cliMigrationGroups) {
+  for (const { name, type, version } of cases) {
+    test('CLI/Web migration parity: ' + name, () => {
+      const form = Object.values(metadata).find((value) => value?.type === type)
+      assert.equal(form.version, '20261103')
+      const actual = importTemplate(form, version, data)
+      assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected)
+    })
+  }
 }

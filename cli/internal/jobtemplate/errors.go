@@ -58,7 +58,6 @@ var errorMessages = map[string]string{
 	"username":                  "current username is required for the default TensorBoard log directory",
 	"required":                  "%s is required",
 	"task_resource":             "%s.resource: %v",
-	"task":                      "task is required",
 	"path":                      "invalid override path %q",
 	"override":                  "invalid override %s: %v",
 	"null":                      "override %s cannot be null; use false, an empty string or []",

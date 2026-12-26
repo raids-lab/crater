@@ -250,10 +250,17 @@ func TestInteractiveGPUResourceBoundaries(t *testing.T) {
 					resource["gpu"].(map[string]any)["count"] = tc.gpu
 				}
 				before, _ := json.Marshal(source.Data)
-				_, err := prepareTemplateRequests(source, "alice")
-				blocked := tc.blocked && (typ == "jupyter" || typ == "webide")
+				requests, err := prepareTemplateRequests(source, "alice")
+				interactive := typ == "jupyter" || typ == "webide"
+				blocked := tc.blocked && interactive
 				if (err != nil) != blocked {
 					t.Fatalf("blocked=%v: %v", blocked, err)
+				}
+				if interactive && !blocked {
+					resources := requests.Interactive.Resource
+					if resources["cpu"] != fmt.Sprint(tc.cpu) || resources["memory"] != fmt.Sprintf("%dGi", tc.memory) {
+						t.Fatalf("resources were adjusted implicitly: %v", resources)
+					}
 				}
 				after, _ := json.Marshal(source.Data)
 				if string(before) != string(after) {

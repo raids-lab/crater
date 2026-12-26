@@ -229,24 +229,25 @@ func (t *Template) Build(username string) (Requests, error) {
 		Selectors: selectors, Template: string(snapshot), AlertEnabled: form.AlertEnabled,
 		SysAdminEnabled: form.SysAdminEnabled, CpuPinningEnabled: form.CpuPinningEnabled,
 	}
-	tasksToValidate := []*Task{form.Task}
-	if len(t.TaskKeys()) == 2 {
-		tasksToValidate = []*Task{form.PS, form.Worker}
+	taskKeys := t.TaskKeys()
+	formTasks := []*Task{form.Task}
+	if len(taskKeys) == 2 {
+		formTasks = []*Task{form.PS, form.Worker}
 	}
-	for i, task := range tasksToValidate {
+	for i, task := range formTasks {
 		if task == nil {
-			return out, invalid("required", t.TaskKeys()[i])
+			return out, invalid("required", taskKeys[i])
 		}
 		if task.TaskName == "" || task.Replicas < 1 {
-			return out, invalid("task_identity", t.TaskKeys()[i])
+			return out, invalid("task_identity", taskKeys[i])
 		}
 		for _, port := range task.Ports {
 			if port.Name == "" || port.Port < 1 || port.Port > 65535 {
-				return out, invalid("ports", t.TaskKeys()[i])
+				return out, invalid("ports", taskKeys[i])
 			}
 		}
 	}
-	if t.Type == "pytorch" || t.Type == "tensorflow" {
+	if len(formTasks) == 2 {
 		expected := "master"
 		if t.Type == "tensorflow" {
 			expected = "ps"
@@ -262,22 +263,16 @@ func (t *Template) Build(username string) (Requests, error) {
 			return out, invalid("rdma_roles")
 		}
 		tasks := []api.TaskRequest{}
-		for i, task := range []*Task{form.PS, form.Worker} {
-			if task == nil {
-				return out, invalid("required", t.TaskKeys()[i])
-			}
+		for i, task := range formTasks {
 			resource, err := task.Resource.resources()
 			if err != nil {
-				return out, invalid("task_resource", t.TaskKeys()[i], err)
+				return out, invalid("task_resource", taskKeys[i], err)
 			}
 			tasks = append(tasks, api.TaskRequest{Name: task.TaskName, Replicas: task.Replicas,
 				Resource: resource, Image: task.Image, Command: task.Command, WorkingDir: task.WorkingDir, Ports: task.Ports})
 		}
 		out.Distributed = api.CreateDistributedJobRequest{JobCommonRequest: common, Tasks: tasks}
 	} else {
-		if form.Task == nil {
-			return out, invalid("task")
-		}
 		resource, err := form.Task.Resource.resources()
 		if err != nil {
 			return out, err

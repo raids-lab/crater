@@ -86,32 +86,37 @@ func TestSharedWebMigrationFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []struct {
-		Name     string
-		Input    json.RawMessage
-		Expected map[string]any
+	var groups []struct {
+		Cases          []struct{ Name, Type, Version string }
+		Data, Expected map[string]any
 	}
-	if err := json.Unmarshal(raw, &cases); err != nil {
+	if err := json.Unmarshal(raw, &groups); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.Name, func(t *testing.T) {
-			var envelope Template
-			if err := json.Unmarshal(tc.Input, &envelope); err != nil {
-				t.Fatal(err)
-			}
-			result, err := Parse(tc.Input, envelope.Type)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Normalize Go slices to JSON arrays for comparison with shared fixtures.
-			actualJSON, _ := json.Marshal(result.Data)
-			var actual map[string]any
-			_ = json.Unmarshal(actualJSON, &actual)
-			if result.Version != CurrentVersion || !reflect.DeepEqual(actual, tc.Expected) {
-				t.Fatalf("got %s, want %#v", actualJSON, tc.Expected)
-			}
-		})
+	for _, group := range groups {
+		want, err := json.Marshal(group.Expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range group.Cases {
+			t.Run(tc.Name, func(t *testing.T) {
+				input, err := json.Marshal(Template{Type: tc.Type, Version: tc.Version, Data: group.Data})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := Parse(input, tc.Type)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := json.Marshal(result.Data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Version != CurrentVersion || string(got) != string(want) {
+					t.Fatalf("got %s %s, want %s %s", result.Version, got, CurrentVersion, want)
+				}
+			})
+		}
 	}
 }
 

@@ -1,29 +1,51 @@
 [
   {
-    "name": "custom-20250317",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
+    "cases": [
+      {
+        "name": "custom-20250317",
+        "type": "custom",
+        "version": "20250317"
+      },
+      {
+        "name": "jupyter-20250420",
+        "type": "jupyter",
+        "version": "20250420"
+      },
+      {
+        "name": "webide-20251126",
+        "type": "webide",
+        "version": "20251126"
+      },
+      {
+        "name": "pytorch-20240528",
+        "type": "pytorch",
+        "version": "20240528"
+      },
+      {
+        "name": "tensorflow-20240528",
+        "type": "tensorflow",
+        "version": "20240528"
+      }
+    ],
+    "data": {
+      "jobName": "saved",
+      "scheduleType": "backfill",
+      "sysAdminEnabled": true,
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": " /home/alice/old "
         }
+      ],
+      "tensorboardLogDir": "",
+      "nodeSelector": {
+        "enable": true,
+        "mode": "exclude",
+        "nodes": [
+          " node-a ",
+          "node-a",
+          "node-b"
+        ]
       }
     },
     "expected": {
@@ -47,30 +69,77 @@
     }
   },
   {
-    "name": "custom-20260707",
-    "input": {
-      "type": "custom",
-      "version": "20260707",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
+    "cases": [
+      {
+        "name": "custom-20260707",
+        "type": "custom",
+        "version": "20260707"
+      },
+      {
+        "name": "custom-20260728",
+        "type": "custom",
+        "version": "20260728"
+      },
+      {
+        "name": "jupyter-20260707",
+        "type": "jupyter",
+        "version": "20260707"
+      },
+      {
+        "name": "jupyter-20260729",
+        "type": "jupyter",
+        "version": "20260729"
+      },
+      {
+        "name": "webide-20260707",
+        "type": "webide",
+        "version": "20260707"
+      },
+      {
+        "name": "webide-20260729",
+        "type": "webide",
+        "version": "20260729"
+      },
+      {
+        "name": "pytorch-20260707",
+        "type": "pytorch",
+        "version": "20260707"
+      },
+      {
+        "name": "pytorch-20260729",
+        "type": "pytorch",
+        "version": "20260729"
+      },
+      {
+        "name": "tensorflow-20260707",
+        "type": "tensorflow",
+        "version": "20260707"
+      },
+      {
+        "name": "tensorflow-20260729",
+        "type": "tensorflow",
+        "version": "20260729"
+      }
+    ],
+    "data": {
+      "jobName": "saved",
+      "scheduleType": "backfill",
+      "sysAdminEnabled": true,
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": " /home/alice/old "
         }
+      ],
+      "tensorboardLogDir": "",
+      "nodeSelector": {
+        "enable": true,
+        "mode": "exclude",
+        "nodes": [
+          " node-a ",
+          "node-a",
+          "node-b"
+        ]
       }
     },
     "expected": {
@@ -95,42 +164,44 @@
     }
   },
   {
-    "name": "custom-20260728",
-    "input": {
-      "type": "custom",
-      "version": "20260728",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
+    "cases": [
+      {
+        "name": "custom-20260922",
+        "type": "custom",
+        "version": "20260922"
+      },
+      {
+        "name": "jupyter-20260922",
+        "type": "jupyter",
+        "version": "20260922"
+      },
+      {
+        "name": "webide-20260922",
+        "type": "webide",
+        "version": "20260922"
+      },
+      {
+        "name": "pytorch-20260922",
+        "type": "pytorch",
+        "version": "20260922"
+      },
+      {
+        "name": "tensorflow-20260922",
+        "type": "tensorflow",
+        "version": "20260922"
       }
-    },
-    "expected": {
+    ],
+    "data": {
       "jobName": "saved",
-      "sysAdminEnabled": false,
+      "scheduleType": "backfill",
+      "sysAdminEnabled": true,
       "envs": [
         {
           "name": "TENSORBOARD_LOGDIR",
           "value": " /home/alice/old "
         }
       ],
-      "tensorboardLogDir": "/home/alice/old",
+      "tensorboardLogDir": "",
       "nodeSelector": {
         "enable": true,
         "mode": "exclude",
@@ -139,34 +210,6 @@
           "node-a",
           "node-b"
         ]
-      }
-    }
-  },
-  {
-    "name": "custom-20260922",
-    "input": {
-      "type": "custom",
-      "version": "20260922",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
       }
     },
     "expected": {
@@ -192,30 +235,77 @@
     }
   },
   {
-    "name": "custom-20261030",
-    "input": {
-      "type": "custom",
-      "version": "20261030",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
+    "cases": [
+      {
+        "name": "custom-20261030",
+        "type": "custom",
+        "version": "20261030"
+      },
+      {
+        "name": "custom-20261103",
+        "type": "custom",
+        "version": "20261103"
+      },
+      {
+        "name": "jupyter-20261030",
+        "type": "jupyter",
+        "version": "20261030"
+      },
+      {
+        "name": "jupyter-20261103",
+        "type": "jupyter",
+        "version": "20261103"
+      },
+      {
+        "name": "webide-20261030",
+        "type": "webide",
+        "version": "20261030"
+      },
+      {
+        "name": "webide-20261103",
+        "type": "webide",
+        "version": "20261103"
+      },
+      {
+        "name": "pytorch-20261030",
+        "type": "pytorch",
+        "version": "20261030"
+      },
+      {
+        "name": "pytorch-20261103",
+        "type": "pytorch",
+        "version": "20261103"
+      },
+      {
+        "name": "tensorflow-20261030",
+        "type": "tensorflow",
+        "version": "20261030"
+      },
+      {
+        "name": "tensorflow-20261103",
+        "type": "tensorflow",
+        "version": "20261103"
+      }
+    ],
+    "data": {
+      "jobName": "saved",
+      "scheduleType": "backfill",
+      "sysAdminEnabled": true,
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": " /home/alice/old "
         }
+      ],
+      "tensorboardLogDir": "",
+      "nodeSelector": {
+        "enable": true,
+        "mode": "exclude",
+        "nodes": [
+          " node-a ",
+          "node-a",
+          "node-b"
+        ]
       }
     },
     "expected": {
@@ -241,1235 +331,28 @@
     }
   },
   {
-    "name": "custom-20261103",
-    "input": {
-      "type": "custom",
-      "version": "20261103",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
+    "cases": [
+      {
+        "name": "legacy-blacklist",
+        "type": "custom",
+        "version": "20250317"
       }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
+    ],
+    "data": {
       "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
+        "enable": false,
+        "excludedNodes": [
           " node-a ",
-          "node-a",
-          "node-b"
+          "node-a"
         ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20250420",
-    "input": {
-      "type": "jupyter",
-      "version": "20250420",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
+      },
+      "tensorboardLogDir": " /explicit ",
       "envs": [
         {
           "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
+          "value": "/ignored"
         }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20260707",
-    "input": {
-      "type": "jupyter",
-      "version": "20260707",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20260729",
-    "input": {
-      "type": "jupyter",
-      "version": "20260729",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20260922",
-    "input": {
-      "type": "jupyter",
-      "version": "20260922",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20261030",
-    "input": {
-      "type": "jupyter",
-      "version": "20261030",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "jupyter-20261103",
-    "input": {
-      "type": "jupyter",
-      "version": "20261103",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20251126",
-    "input": {
-      "type": "webide",
-      "version": "20251126",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20260707",
-    "input": {
-      "type": "webide",
-      "version": "20260707",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20260729",
-    "input": {
-      "type": "webide",
-      "version": "20260729",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20260922",
-    "input": {
-      "type": "webide",
-      "version": "20260922",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20261030",
-    "input": {
-      "type": "webide",
-      "version": "20261030",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "webide-20261103",
-    "input": {
-      "type": "webide",
-      "version": "20261103",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20240528",
-    "input": {
-      "type": "pytorch",
-      "version": "20240528",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20260707",
-    "input": {
-      "type": "pytorch",
-      "version": "20260707",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20260729",
-    "input": {
-      "type": "pytorch",
-      "version": "20260729",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20260922",
-    "input": {
-      "type": "pytorch",
-      "version": "20260922",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20261030",
-    "input": {
-      "type": "pytorch",
-      "version": "20261030",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "pytorch-20261103",
-    "input": {
-      "type": "pytorch",
-      "version": "20261103",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20240528",
-    "input": {
-      "type": "tensorflow",
-      "version": "20240528",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20260707",
-    "input": {
-      "type": "tensorflow",
-      "version": "20260707",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20260729",
-    "input": {
-      "type": "tensorflow",
-      "version": "20260729",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20260922",
-    "input": {
-      "type": "tensorflow",
-      "version": "20260922",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "/home/alice/old",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20261030",
-    "input": {
-      "type": "tensorflow",
-      "version": "20261030",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "tensorflow-20261103",
-    "input": {
-      "type": "tensorflow",
-      "version": "20261103",
-      "data": {
-        "jobName": "saved",
-        "scheduleType": "backfill",
-        "sysAdminEnabled": true,
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": " /home/alice/old "
-          }
-        ],
-        "tensorboardLogDir": "",
-        "nodeSelector": {
-          "enable": true,
-          "mode": "exclude",
-          "nodes": [
-            " node-a ",
-            "node-a",
-            "node-b"
-          ]
-        }
-      }
-    },
-    "expected": {
-      "jobName": "saved",
-      "scheduleType": "backfill",
-      "sysAdminEnabled": false,
-      "envs": [
-        {
-          "name": "TENSORBOARD_LOGDIR",
-          "value": " /home/alice/old "
-        }
-      ],
-      "tensorboardLogDir": "",
-      "nodeSelector": {
-        "enable": true,
-        "mode": "exclude",
-        "nodes": [
-          " node-a ",
-          "node-a",
-          "node-b"
-        ]
-      }
-    }
-  },
-  {
-    "name": "legacy-blacklist",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": {
-          "enable": false,
-          "excludedNodes": [
-            " node-a ",
-            "node-a"
-          ]
-        },
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
-      }
+      ]
     },
     "expected": {
       "nodeSelector": {
@@ -1490,26 +373,28 @@
     }
   },
   {
-    "name": "legacy-whitelist-priority",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": {
-          "enable": true,
-          "nodeName": " node-b ",
-          "excludedNodes": [
-            "node-a"
-          ]
-        },
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
+    "cases": [
+      {
+        "name": "legacy-whitelist-priority",
+        "type": "custom",
+        "version": "20250317"
       }
+    ],
+    "data": {
+      "nodeSelector": {
+        "enable": true,
+        "nodeName": " node-b ",
+        "excludedNodes": [
+          "node-a"
+        ]
+      },
+      "tensorboardLogDir": " /explicit ",
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/ignored"
+        }
+      ]
     },
     "expected": {
       "nodeSelector": {
@@ -1530,26 +415,28 @@
     }
   },
   {
-    "name": "disabled-modern",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": {
-          "enable": false,
-          "nodes": [
-            "node-a"
-          ],
-          "mode": "exclude"
-        },
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
+    "cases": [
+      {
+        "name": "disabled-modern",
+        "type": "custom",
+        "version": "20250317"
       }
+    ],
+    "data": {
+      "nodeSelector": {
+        "enable": false,
+        "nodes": [
+          "node-a"
+        ],
+        "mode": "exclude"
+      },
+      "tensorboardLogDir": " /explicit ",
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/ignored"
+        }
+      ]
     },
     "expected": {
       "nodeSelector": {
@@ -1570,20 +457,22 @@
     }
   },
   {
-    "name": "absent",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": null,
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
+    "cases": [
+      {
+        "name": "absent",
+        "type": "custom",
+        "version": "20250317"
       }
+    ],
+    "data": {
+      "nodeSelector": null,
+      "tensorboardLogDir": " /explicit ",
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/ignored"
+        }
+      ]
     },
     "expected": {
       "nodeSelector": {
@@ -1602,23 +491,25 @@
     }
   },
   {
-    "name": "empty",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": {
-          "enable": true,
-          "nodes": []
-        },
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
+    "cases": [
+      {
+        "name": "empty",
+        "type": "custom",
+        "version": "20250317"
       }
+    ],
+    "data": {
+      "nodeSelector": {
+        "enable": true,
+        "nodes": []
+      },
+      "tensorboardLogDir": " /explicit ",
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/ignored"
+        }
+      ]
     },
     "expected": {
       "nodeSelector": {
@@ -1637,29 +528,31 @@
     }
   },
   {
-    "name": "invalid-list-items",
-    "input": {
-      "type": "custom",
-      "version": "20250317",
-      "data": {
-        "nodeSelector": {
-          "enable": true,
-          "nodes": [
-            3,
-            " ",
-            "node-a",
-            null
-          ],
-          "mode": "invalid"
-        },
-        "tensorboardLogDir": " /explicit ",
-        "envs": [
-          {
-            "name": "TENSORBOARD_LOGDIR",
-            "value": "/ignored"
-          }
-        ]
+    "cases": [
+      {
+        "name": "invalid-list-items",
+        "type": "custom",
+        "version": "20250317"
       }
+    ],
+    "data": {
+      "nodeSelector": {
+        "enable": true,
+        "nodes": [
+          3,
+          " ",
+          "node-a",
+          null
+        ],
+        "mode": "invalid"
+      },
+      "tensorboardLogDir": " /explicit ",
+      "envs": [
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/ignored"
+        }
+      ]
     },
     "expected": {
       "nodeSelector": {
