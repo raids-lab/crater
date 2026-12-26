@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 import { Badge } from '@/components/ui/badge'
 
 import { formatBillingPoints } from '@/utils/billing'
@@ -11,13 +13,18 @@ interface BillingPointsBadgeProps {
 }
 
 export function BillingPointsBadge({
-  value = 0,
+  value,
   className,
   showLabel = false,
 }: BillingPointsBadgeProps) {
+  const { t } = useTranslation()
   return (
     <Badge variant="secondary" className={cn('font-mono font-normal', className)}>
-      {showLabel ? `累计 ${formatBillingPoints(value)}` : formatBillingPoints(value)}
+      {value === undefined
+        ? t('billing.cost.unavailable')
+        : showLabel
+          ? t('billing.cost.cumulative', { value: formatBillingPoints(value) })
+          : formatBillingPoints(value)}
     </Badge>
   )
 }

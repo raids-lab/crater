@@ -4048,7 +4048,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Requires a platform administrator and the billing feature to be enabled.\nAccepts a nonnegative price in points per resource unit per hour with at most two decimal places.\nWhen billing is active, running jobs are settled at the previous prices before the new price is saved.",
+                "description": "Requires a platform administrator and the billing feature to be enabled.\nRequires unitPrice, a nonnegative price in points per resource unit per hour with at most two decimal places.\nWhen billing is active, running jobs are settled at the previous prices before the new price is saved.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20763,6 +20763,9 @@ const docTemplate = `{
         },
         "internal_handler.UpdateResourceUnitPriceReq": {
             "type": "object",
+            "required": [
+                "unitPrice"
+            ],
             "properties": {
                 "unitPrice": {
                     "type": "number",
@@ -22478,6 +22481,9 @@ const docTemplate = `{
         "internal_handler_vcjob.JobDetailResp": {
             "type": "object",
             "properties": {
+                "billedPointsTotal": {
+                    "type": "number"
+                },
                 "clientInfo": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },

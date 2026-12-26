@@ -38,7 +38,6 @@ import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { RemoteDataTable } from '@/components/query-table/remote'
 import { buildFacetQueryKey, buildRemoteQueryKey } from '@/components/query-table/remote-state'
 
-import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
   JobPhase,
@@ -49,6 +48,7 @@ import {
   batchJobTypes,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 
 import useJobTableState from '@/hooks/use-job-table-state'
 
@@ -65,8 +65,7 @@ const VolcanoOverview = () => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
   })
   const billingVisible = isBillingVisibleForUser(billingStatus)
   const tableState = useJobTableState('portal_batch_job_overview', {
@@ -170,7 +169,7 @@ const VolcanoOverview = () => {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal} />,
             } as ColumnDef<JobTableRow>,
           ]
         : []),

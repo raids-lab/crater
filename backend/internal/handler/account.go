@@ -263,14 +263,6 @@ func (mgr *AccountMgr) isBillingUserFacingEnabled(ctx context.Context) bool {
 	return mgr.billingService != nil && mgr.billingService.IsUserFacingEnabled(ctx)
 }
 
-func (mgr *AccountMgr) getAccountIssueOverrideFlags(ctx context.Context) (amountEnabled, periodEnabled bool) {
-	if !mgr.isBillingFeatureEnabled(ctx) {
-		return false, false
-	}
-	return mgr.billingService.IsAccountIssueAmountOverrideEnabled(ctx),
-		mgr.billingService.IsAccountIssuePeriodOverrideEnabled(ctx)
-}
-
 func (mgr *AccountMgr) requireBillingEnabled(ctx context.Context) error {
 	if mgr.billingService == nil || !mgr.isBillingFeatureEnabled(ctx) {
 		return bizerr.Conflict.ResourceStatusError.New("billing feature is disabled")
@@ -428,25 +420,15 @@ func bindAccountName(c *gin.Context) (string, bool) {
 	return uriReq.Name, true
 }
 
-func (mgr *AccountMgr) buildAccountBillingConfigResp(
-	ctx context.Context,
-	account *model.Account,
-) AccountBillingConfigResp {
-	resp := AccountBillingConfigResp{}
-	if account == nil {
-		return resp
-	}
-	resp.LastIssuedAt = account.BillingLastIssuedAt
-	if !mgr.isBillingFeatureEnabled(ctx) {
-		return resp
-	}
+func buildAccountBillingConfigResp(account *model.Account, cfg service.BillingIssueConfig) AccountBillingConfigResp {
+	resp := AccountBillingConfigResp{LastIssuedAt: account.BillingLastIssuedAt}
 	if account.BillingIssueAmount != nil {
 		resp.IssueAmount = service.ToDisplayPoints(*account.BillingIssueAmount)
 	}
 	if account.BillingIssuePeriodMinutes != nil {
 		resp.IssuePeriodMinutes = *account.BillingIssuePeriodMinutes
 	}
-	effectiveIssueAmount, effectiveIssuePeriodMinutes := mgr.billingService.ResolveEffectiveIssueConfigForAccount(ctx, account)
+	effectiveIssueAmount, effectiveIssuePeriodMinutes := cfg.ResolveForAccount(account)
 	resp.EffectiveIssueAmount = service.ToDisplayPoints(effectiveIssueAmount)
 	resp.EffectiveIssuePeriodMinutes = effectiveIssuePeriodMinutes
 	return resp
@@ -465,7 +447,15 @@ func (mgr *AccountMgr) getAccountBillingConfigResp(
 		return AccountBillingConfigResp{}, err
 	}
 
-	return mgr.buildAccountBillingConfigResp(c.Request.Context(), account), nil
+	ctx := c.Request.Context()
+	if !mgr.isBillingFeatureEnabled(ctx) {
+		return AccountBillingConfigResp{LastIssuedAt: account.BillingLastIssuedAt}, nil
+	}
+	cfg, err := mgr.billingService.LoadIssueConfig(ctx)
+	if err != nil {
+		return AccountBillingConfigResp{}, err
+	}
+	return buildAccountBillingConfigResp(account, cfg), nil
 }
 
 func (mgr *AccountMgr) updateAccountBillingConfigCore(
@@ -481,8 +471,12 @@ func (mgr *AccountMgr) updateAccountBillingConfigCore(
 		return AccountBillingConfigResp{}, err
 	}
 
+	cfg, err := mgr.billingService.LoadIssueConfig(c.Request.Context())
+	if err != nil {
+		return AccountBillingConfigResp{}, err
+	}
 	updates := map[string]any{}
-	amountOverrideEnabled, periodOverrideEnabled := mgr.getAccountIssueOverrideFlags(c.Request.Context())
+	amountOverrideEnabled, periodOverrideEnabled := cfg.AccountOverrideFlags()
 	if amountOverrideEnabled && req != nil && req.IssueAmount != nil {
 		updates["billing_issue_amount"] = req.IssueAmount.MicroPoints()
 	}
@@ -502,7 +496,7 @@ func (mgr *AccountMgr) updateAccountBillingConfigCore(
 		return AccountBillingConfigResp{}, raiseAccountNotFoundByID(err, accountID)
 	}
 
-	return mgr.buildAccountBillingConfigResp(c.Request.Context(), account), nil
+	return buildAccountBillingConfigResp(account, cfg), nil
 }
 
 func (mgr *AccountMgr) resetAccountBillingBalanceCore(c *gin.Context, accountID uint) (string, error) {
@@ -1318,17 +1312,11 @@ type UserProjectGetResp struct {
 }
 
 type AccountBillingMemberResp struct {
-	IssueAmountOverride         *float64   `json:"issueAmountOverride,omitempty"`
-	UserID                      uint       `json:"userId"`
-	Username                    string     `json:"username"`
-	Nickname                    string     `json:"nickname"`
-	PeriodFreeBalance           float64    `json:"periodFreeBalance"`
-	ExtraBalance                float64    `json:"extraBalance"`
-	TotalAvailable              float64    `json:"totalAvailable"`
-	LastIssuedAt                *time.Time `json:"lastIssuedAt"`
-	NextIssueAt                 *time.Time `json:"nextIssueAt"`
-	EffectiveIssueAmount        float64    `json:"effectiveIssueAmount"`
-	EffectiveIssuePeriodMinutes int        `json:"effectiveIssuePeriodMinutes"`
+	IssueAmountOverride *float64 `json:"issueAmountOverride,omitempty"`
+	UserID              uint     `json:"userId"`
+	Username            string   `json:"username"`
+	Nickname            string   `json:"nickname"`
+	service.BillingSummary
 }
 
 type UpdateAccountBillingMemberIssueAmountReq struct {
@@ -2087,6 +2075,11 @@ func (mgr *AccountMgr) getBillingMembersInAccount(
 		}
 	}
 
+	issueConfig, err := mgr.billingService.LoadIssueConfig(c.Request.Context())
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
 	resp := make([]AccountBillingMemberResp, 0, len(userAccounts))
 	for i := range userAccounts {
 		userAccount := userAccounts[i]
@@ -2094,24 +2087,18 @@ func (mgr *AccountMgr) getBillingMembersInAccount(
 		if user == nil {
 			continue
 		}
-		resp = append(resp, mgr.buildAccountBillingMemberResp(c, account, userAccount, user))
+		resp = append(resp, mgr.buildAccountBillingMemberResp(issueConfig, now, account, userAccount, user))
 	}
 	return resp, nil
 }
 
 func (mgr *AccountMgr) buildAccountBillingMemberResp(
-	c *gin.Context,
+	issueConfig service.BillingIssueConfig,
+	now time.Time,
 	account *model.Account,
 	userAccount *model.UserAccount,
 	user *model.User,
 ) AccountBillingMemberResp {
-	issueAmount, issuePeriod := mgr.billingService.ResolveEffectiveIssueConfigForUserAccount(
-		c.Request.Context(),
-		userAccount,
-		account,
-	)
-	nextIssueAt := mgr.billingService.ComputeNextIssueAt(account.BillingLastIssuedAt, issuePeriod, time.Now())
-
 	var issueAmountOverride *float64
 	if userAccount.BillingIssueAmountOverride != nil {
 		override := service.ToDisplayPoints(*userAccount.BillingIssueAmountOverride)
@@ -2119,17 +2106,11 @@ func (mgr *AccountMgr) buildAccountBillingMemberResp(
 	}
 
 	return AccountBillingMemberResp{
-		IssueAmountOverride:         issueAmountOverride,
-		UserID:                      user.ID,
-		Username:                    user.Name,
-		Nickname:                    user.Nickname,
-		PeriodFreeBalance:           service.ToDisplayPoints(userAccount.PeriodFreeBalance),
-		ExtraBalance:                service.ToDisplayPoints(user.ExtraBalance),
-		TotalAvailable:              service.ToDisplayPoints(userAccount.PeriodFreeBalance + user.ExtraBalance),
-		LastIssuedAt:                account.BillingLastIssuedAt,
-		NextIssueAt:                 nextIssueAt,
-		EffectiveIssueAmount:        service.ToDisplayPoints(issueAmount),
-		EffectiveIssuePeriodMinutes: issuePeriod,
+		IssueAmountOverride: issueAmountOverride,
+		UserID:              user.ID,
+		Username:            user.Name,
+		Nickname:            user.Nickname,
+		BillingSummary:      issueConfig.Summary(userAccount, account, user, now),
 	}
 }
 
@@ -2171,6 +2152,10 @@ func (mgr *AccountMgr) updateAccountBillingMemberIssueAmount(
 		return nil, bizerr.BadRequest.ParameterError.New("issue amount override must be non-negative")
 	}
 
+	issueConfig, err := mgr.billingService.LoadIssueConfig(c.Request.Context())
+	if err != nil {
+		return nil, err
+	}
 	updateValue := any(nil)
 	if req != nil && req.IssueAmountOverride != nil {
 		updateValue = req.IssueAmountOverride.MicroPoints()
@@ -2190,7 +2175,7 @@ func (mgr *AccountMgr) updateAccountBillingMemberIssueAmount(
 		userAccount.BillingIssueAmountOverride = &override
 	}
 
-	resp := mgr.buildAccountBillingMemberResp(c, account, userAccount, user)
+	resp := mgr.buildAccountBillingMemberResp(issueConfig, time.Now(), account, userAccount, user)
 	return &resp, nil
 }
 

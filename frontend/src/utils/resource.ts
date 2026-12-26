@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { showErrorToast } from './toast'
 
 export type V1ResourceList = Record<string, string> | undefined
 
@@ -24,38 +23,35 @@ export type Resources = {
 }
 
 export const convertKResourceToResource = (key: string, value?: string): number | undefined => {
-  // key is cpu or memory or others
-  if (!value) {
-    return undefined
+  if (!value) return undefined
+  const match = value.match(
+    /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))((?:[eE][+-]?\d+)|[numkKMGTPE]|[KMGTPE]i)?$/
+  )
+  if (!match) return undefined
+  const suffix = match[2] ?? ''
+  const factors: Record<string, number> = {
+    '': 1,
+    n: 1e-9,
+    u: 1e-6,
+    m: 1e-3,
+    k: 1e3,
+    K: 1e3,
+    M: 1e6,
+    G: 1e9,
+    T: 1e12,
+    P: 1e15,
+    E: 1e18,
+    Ki: 2 ** 10,
+    Mi: 2 ** 20,
+    Gi: 2 ** 30,
+    Ti: 2 ** 40,
+    Pi: 2 ** 50,
+    Ei: 2 ** 60,
   }
-  switch (key) {
-    case 'cpu':
-      // 100m -> 0.1
-      if (value.includes('m')) {
-        return parseFloat(value.replace('m', '')) / 1000
-      } else {
-        return parseFloat(value)
-      }
-    case 'memory':
-      // "Ki", "Mi", "Gi" "Ti" => "Gi"
-      if (value.includes('Ki')) {
-        return parseInt(value.replace('Ki', '')) / 1024 / 1024
-      } else if (value.includes('Mi')) {
-        return parseInt(value.replace('Mi', '')) / 1024
-      } else if (value.includes('Gi')) {
-        return parseInt(value.replace('Gi', ''))
-      } else if (value.includes('Ti')) {
-        return parseInt(value.replace('Ti', '')) * 1024
-      } else if (/^\d+$/.test(value)) {
-        // Pure number, treat as bytes, convert to GiB
-        return parseInt(value) / 1024 / 1024 / 1024
-      } else {
-        showErrorToast(`Invalid memory ${value} with unrecognized unit`)
-        return 0
-      }
-    default:
-      return parseInt(value)
-  }
+  const factor = /^[eE][+-]?\d+$/.test(suffix) ? 10 ** Number(suffix.slice(1)) : factors[suffix]
+  const amount = Number(match[1]) * factor
+  if (!Number.isFinite(amount) || amount < 0) return undefined
+  return key === 'memory' ? amount / 2 ** 30 : amount
 }
 
 export const betterResourceQuantity = (key: string, value?: number, withUnit?: boolean): string => {
