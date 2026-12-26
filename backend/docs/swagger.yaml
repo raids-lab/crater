@@ -12382,9 +12382,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: 传入int64参数，查找用户的project，并更新镜像存储的配额
+      description: 用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。
       parameters:
-      - description: 更新镜像的ID和存储大小
+      - description: 项目存储配额（字节）
         in: body
         name: req
         required: true
@@ -12392,10 +12392,14 @@ paths:
           $ref: '#/definitions/internal_handler_image.UpdateProjectQuotaRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "403":
+          description: 权限不足
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 更新project的配额
+      summary: 更新 Harbor 项目存储配额（已停用）
       tags:
       - ImagePack
   /v1/images/remove:
