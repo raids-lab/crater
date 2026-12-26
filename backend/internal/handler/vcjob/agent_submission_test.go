@@ -118,7 +118,7 @@ func TestAgentConfirmationThroughCreateHandler(t *testing.T) {
 	}
 }
 
-func newConfirmedCreateFixture(t *testing.T, scenario string) (*gorm.DB, uint, http.Handler, client.Client, *testJobIngressFailure) {
+func newJobCreateDependencies(t *testing.T, scenario string) (*gorm.DB, model.User, client.Client) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -181,9 +181,15 @@ func newConfirmedCreateFixture(t *testing.T, scenario string) (*gorm.DB, uint, h
 		Status: corev1.NodeStatus{Capacity: capacity, Allocatable: capacity,
 			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
 	}).Build()
+	return db, user, kube
+}
+
+func newConfirmedCreateFixture(t *testing.T, scenario string) (*gorm.DB, uint, http.Handler, client.Client, *testJobIngressFailure) {
+	t.Helper()
+	db, user, kube := newJobCreateDependencies(t, scenario)
 	ingress := &testJobIngressFailure{}
 	mgr := &VolcanojobMgr{
-		client: kube, serviceManager: ingress, configService: service.NewConfigService(q),
+		client: kube, serviceManager: ingress, configService: service.NewConfigService(query.Use(db)),
 		billingService: &service.BillingService{},
 	}
 	router := gin.New()

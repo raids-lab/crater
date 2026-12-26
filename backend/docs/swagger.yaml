@@ -1655,6 +1655,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictions'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult:
     properties:
       code:
@@ -2664,6 +2674,20 @@ definitions:
         type: string
       run:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun'
+    type: object
+  github_com_raids-lab_crater_internal_service.JobCreationRestrictions:
+    properties:
+      disableCustomIngress:
+        type: boolean
+      disableWebIDE:
+        type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate:
+    properties:
+      disableCustomIngress:
+        type: boolean
+      disableWebIDE:
+        type: boolean
     type: object
   github_com_raids-lab_crater_internal_service.LLMConfigSource:
     enum:
@@ -9621,6 +9645,27 @@ paths:
       summary: 设置 GPU 分析功能开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/job-creation-restrictions:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 至少提供一项开关，true 表示禁止创建
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 更新自行创建 Ingress 和创建 WebIDE 作业的限制
+      tags:
+      - SystemConfig
   /v1/admin/system-config/large-file-upload-limits:
     get:
       responses:
@@ -13188,6 +13233,10 @@ paths:
           description: 请求参数错误或规则冲突
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: 管理员已禁止自行创建 Ingress
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "404":
           description: Pod未找到
           schema:
@@ -14292,6 +14341,18 @@ paths:
       summary: Get the current user's enforced storage quota
       tags:
       - Storage
+  /v1/system-config/job-creation-restrictions:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions'
+      security:
+      - Bearer: []
+      summary: 获取自行创建 Ingress 和创建 WebIDE 作业的限制
+      tags:
+      - SystemConfig
   /v1/system-config/model-download-limit:
     get:
       description: 获取当前用户的并发任务上限、滚动窗口成功下载上限和白名单豁免状态

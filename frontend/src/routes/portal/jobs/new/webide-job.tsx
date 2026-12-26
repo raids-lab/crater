@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
@@ -56,12 +55,13 @@ import { TemplateInfo } from '@/components/form/template-info'
 import { TensorboardLogDirFormField } from '@/components/form/tensorboard-log-dir-form-field'
 import { MetadataFormWebIDE } from '@/components/form/types'
 import { CreateBillingBlockDialog } from '@/components/job/create-billing-block-dialog'
-import { JobSubmitButton } from '@/components/job/job-submit-button'
+import { JobSubmitButton, useJobFormResolver } from '@/components/job/job-submit-button'
 import { PublishConfigForm, publishValidateSearch } from '@/components/job/publish'
 import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
 import { type ConfirmJobSubmission, apiWebIDECreate } from '@/services/api/vcjob'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
 import { useTemplateLoader } from '@/hooks/use-template-loader'
@@ -129,6 +129,14 @@ const dataProcessor = (data: FormSchema) => {
 }
 
 function RouteComponent() {
+  const { data } = useSuspenseQuery(queryJobCreationRestrictions)
+  if (data.disableWebIDE) {
+    return <p role="status">{t('systemConfig.jobCreation.webIDEDisabled')}</p>
+  }
+  return <WebIDEJobForm />
+}
+
+function WebIDEJobForm() {
   const searchParams = Route.useSearch()
   const [envOpen, setEnvOpen] = useState(false)
   const [otherOpen, setOtherOpen] = useState(true)
@@ -178,7 +186,7 @@ function RouteComponent() {
   })
 
   const form = useForm<FormSchema>({
-    resolver: zodResolver(formSchema),
+    resolver: useJobFormResolver(formSchema),
     defaultValues: {
       jobName: '',
       sysAdminEnabled: false,

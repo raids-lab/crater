@@ -51,6 +51,7 @@ func (mgr *SystemConfigMgr) RegisterProtected(g *gin.RouterGroup) {
 	g.GET("/user-fields", mgr.GetUserFields)
 	g.GET("/billing", mgr.GetBillingStatus)
 	g.GET("/model-download-limit", mgr.GetModelDownloadLimitConfig)
+	g.GET("/job-creation-restrictions", mgr.GetJobCreationRestrictions)
 }
 
 func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
@@ -75,6 +76,7 @@ func (mgr *SystemConfigMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.PUT("/pod-bandwidth", mgr.UpdateAdminPodBandwidthConfig)
 	g.GET("/user-approval", mgr.GetUserApprovalConfig)
 	g.PUT("/user-approval", mgr.UpdateUserApprovalConfig)
+	g.PUT("/job-creation-restrictions", mgr.UpdateJobCreationRestrictions)
 
 	mgr.registerBillingAdminRoutes(g)
 }
@@ -342,6 +344,42 @@ func (mgr *SystemConfigMgr) SetGpuAnalysisStatus(c *gin.Context) {
 		action = "enabled"
 	}
 	resputil.Success(c, "GPU analysis "+action)
+}
+
+// GetJobCreationRestrictions godoc
+// @Summary 获取自行创建 Ingress 和创建 WebIDE 作业的限制
+// @Tags SystemConfig
+// @Security Bearer
+// @Success 200 {object} resputil.Response[service.JobCreationRestrictions]
+// @Router /v1/system-config/job-creation-restrictions [get]
+func (mgr *SystemConfigMgr) GetJobCreationRestrictions(c *gin.Context) {
+	cfg, err := mgr.service.GetJobCreationRestrictions(c.Request.Context())
+	if err != nil {
+		resputil.HandleError(c, err)
+		return
+	}
+	resputil.Success(c, cfg)
+}
+
+// UpdateJobCreationRestrictions godoc
+// @Summary 更新自行创建 Ingress 和创建 WebIDE 作业的限制
+// @Tags SystemConfig
+// @Security Bearer
+// @Accept json
+// @Param data body service.JobCreationRestrictionsUpdate true "至少提供一项开关，true 表示禁止创建"
+// @Success 200 {object} resputil.Response[string]
+// @Router /v1/admin/system-config/job-creation-restrictions [put]
+func (mgr *SystemConfigMgr) UpdateJobCreationRestrictions(c *gin.Context) {
+	var req service.JobCreationRestrictionsUpdate
+	if err := c.ShouldBindJSON(&req); err != nil || (req.DisableCustomIngress == nil && req.DisableWebIDE == nil) {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Provide at least one boolean job creation setting."))
+		return
+	}
+	if err := mgr.service.UpdateJobCreationRestrictions(c.Request.Context(), req); err != nil {
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to update job creation restrictions."))
+		return
+	}
+	resputil.Success(c, "Job creation restrictions updated.")
 }
 
 // GetSchedulerExtenderConfig godoc

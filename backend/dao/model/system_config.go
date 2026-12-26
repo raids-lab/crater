@@ -19,6 +19,8 @@ const (
 	ConfigKeyEnableGpuAnalysis = "ENABLE_GPU_ANALYSIS" // 值: "true" or "false"
 	// ConfigKeyUserApprovalRequired 控制新用户是否需要管理员审核，值为 "true" 或 "false"，默认 "false"。
 	ConfigKeyUserApprovalRequired = "USER_APPROVAL_REQUIRED"
+	ConfigKeyDisableCustomIngress = "DISABLE_CUSTOM_INGRESS"
+	ConfigKeyDisableWebIDE        = "DISABLE_WEBIDE"
 
 	// Billing 功能与调度配置键
 	ConfigKeyEnableBillingFeature                     = "ENABLE_BILLING_FEATURE"
@@ -58,6 +60,8 @@ var DefaultConfigKeys = []string{
 	ConfigKeyLLMModelName,
 	ConfigKeyEnableGpuAnalysis,
 	ConfigKeyUserApprovalRequired,
+	ConfigKeyDisableCustomIngress,
+	ConfigKeyDisableWebIDE,
 	ConfigKeyEnableBillingFeature,
 	ConfigKeyEnableBillingActive,
 	ConfigKeyEnableRunningSettlement,

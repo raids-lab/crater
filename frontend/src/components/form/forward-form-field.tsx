@@ -17,6 +17,7 @@
 // Modified code
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
+import { useQuery } from '@tanstack/react-query'
 import { CirclePlus, NetworkIcon, XIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { ArrayPath, UseFormReturn, useFieldArray } from 'react-hook-form'
@@ -37,6 +38,8 @@ import { Separator } from '@/components/ui/separator'
 import AccordionCard from '@/components/form/accordion-card'
 import FormLabelMust from '@/components/form/form-label-must'
 
+import { queryJobCreationRestrictions } from '@/services/query/job'
+
 import { cn } from '@/lib/utils'
 
 const getForwardCardTitle = (t) => t('forwardCard.title')
@@ -56,6 +59,7 @@ export function ForwardFormCard<
   },
 >({ form, className }: ForwardFormCardProps<T>) {
   const { t } = useTranslation()
+  const { data: restrictions } = useQuery(queryJobCreationRestrictions)
   const [forwardOpen, setForwardOpen] = useState<boolean>(true)
 
   // Field array for forwards
@@ -67,6 +71,8 @@ export function ForwardFormCard<
     name: 'forwards' as ArrayPath<T>,
     control: form.control,
   })
+
+  if (!restrictions || restrictions.disableCustomIngress) return null
 
   return (
     <AccordionCard

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   type FieldPath,
   type FieldPathValue,
@@ -22,6 +22,7 @@ import type {
 
 import { type Resource, apiResourceList } from '@/services/api/resource'
 import { queryBaseImages } from '@/services/query/image'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 import { gpuDependentDefaults } from '@/utils/form'
 import {
@@ -72,7 +73,7 @@ export function defineAgentFormFields<TValues extends FieldValues>() {
 
 export function useAgentFormCapability<TValues extends FieldValues>({
   capability,
-  fields,
+  fields: registeredFields,
   form,
   adapter,
   submission,
@@ -85,6 +86,18 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   const account = useAtomValue(atomUserContext)?.queue
   const userId = useAtomValue(atomUserInfo)?.id
   const isJobForm = capability.id.startsWith('job.')
+  const hasForwards = isJobForm && registeredFields.some((field) => field.path === 'forwards')
+  const { data: restrictions, isLoading } = useQuery({
+    ...queryJobCreationRestrictions,
+    enabled: hasForwards,
+  })
+  const fields = useMemo(() => {
+    if (!hasForwards) return registeredFields
+    if (isLoading) return
+    return restrictions?.disableCustomIngress === false
+      ? registeredFields
+      : registeredFields.filter((field) => field.path !== 'forwards')
+  }, [hasForwards, registeredFields, isLoading, restrictions?.disableCustomIngress])
   const adapterRef = useRef(adapter)
   adapterRef.current = adapter
   const submissionRef = useRef(submission)
@@ -100,7 +113,8 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   } = useQuery({
     queryKey: ['resources', 'list'],
     queryFn: () => apiResourceList(true),
-    enabled: isJobForm && fields.some((field) => field.path.endsWith('.resource.gpu.model')),
+    enabled:
+      isJobForm && registeredFields.some((field) => field.path.endsWith('.resource.gpu.model')),
   })
   const {
     data: images,
@@ -108,7 +122,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
     refetch: refetchImages,
   } = useQuery({
     ...queryBaseImages(),
-    enabled: isJobForm && fields.some((field) => field.path.endsWith('.image.imageLink')),
+    enabled: isJobForm && registeredFields.some((field) => field.path.endsWith('.image.imageLink')),
   })
   const resourcesRef = useRef<Resource[] | undefined>(undefined)
   const imagesRef = useRef<typeof images>(undefined)
@@ -133,6 +147,7 @@ export function useAgentFormCapability<TValues extends FieldValues>({
   ])
 
   useEffect(() => {
+    if (!fields) return
     const allowedFields = new Map(fields.map((field) => [field.path, field]))
     const gpuFields = fields.filter((field) => field.path.endsWith('.resource.gpu.model'))
     const imageFields = fields.filter((field) => field.path.endsWith('.image.imageLink'))
