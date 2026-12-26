@@ -238,13 +238,15 @@ export const apiFetch = async (input: RequestInfo | URL, init?: RequestInit): Pr
   return apiClient(relativeURL, { ...requestInit, timeout: false })
 }
 
+export type ApiErrorHandling = 'global' | 'caller'
+
 /**
  * 通用 API 请求方法，处理错误并返回统一的响应格式
  */
 export async function apiRequest<T>(
   requestFn: () => Promise<T>,
   errorMessage?: string,
-  errorHandling: 'global' | 'caller' = 'global'
+  errorHandling: ApiErrorHandling = 'global'
 ): Promise<IResponse<T extends IResponse<infer U> ? U : T>> {
   try {
     const response = await requestFn()
@@ -264,7 +266,7 @@ export async function apiRequest<T>(
           httpStatus: error.response.status,
         })
 
-        // Authentication forms own every failure, including field errors and network failures.
+        // Callers that display errors inline own the failed request.
         if (errorHandling === 'caller') {
           throw enhancedError
         }
@@ -326,8 +328,8 @@ export const getErrorCode = async (error: unknown): Promise<[ErrorCode, string]>
 /**
  * GET 请求的辅助函数
  */
-export const apiV1Get = <T>(url: string, options?: Options) =>
-  apiRequest(() => apiClient.get(`v1/${url}`, options).json<T>())
+export const apiV1Get = <T>(url: string, options?: Options, errorHandling?: ApiErrorHandling) =>
+  apiRequest(() => apiClient.get(`v1/${url}`, options).json<T>(), undefined, errorHandling)
 
 /**
  * POST 请求的辅助函数

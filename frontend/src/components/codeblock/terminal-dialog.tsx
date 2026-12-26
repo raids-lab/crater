@@ -22,7 +22,6 @@ import { useDebounceCallback } from 'usehooks-ts'
 
 import { Card } from '@/components/ui/card'
 
-import { ContainerInfo } from '@/services/api/tool'
 import { getAuthErrorMessage } from '@/services/auth-errors'
 import { apiClient } from '@/services/client'
 import { openTerminalWebSocket } from '@/services/terminal-session'
@@ -30,9 +29,9 @@ import { openTerminalWebSocket } from '@/services/terminal-session'
 import { configAPIBaseAtom } from '@/utils/store/config'
 
 import {
+  type PodContainerActionProps,
   PodContainerDialog,
-  PodContainerDialogProps,
-  PodNamespacedName,
+  type PodContainerDialogProps,
 } from './pod-container-dialog'
 
 // 发送终端大小变更消息
@@ -58,33 +57,22 @@ function sendTerminalInput(websocket: WebSocket, data: string) {
   }
 }
 
-function TerminalCard({
-  namespacedName,
-  selectedContainer,
-}: {
-  namespacedName: PodNamespacedName
-  selectedContainer: ContainerInfo
-}) {
+function TerminalCard({ namespacedName, selectedContainer, account }: PodContainerActionProps) {
   const apiBase = useAtomValue(configAPIBaseAtom)
-  const terminalRef = useRef<Terminal | null>(null)
+  const { namespace, name: podName } = namespacedName
+  const { name: containerName } = selectedContainer
+  const running = !!selectedContainer.state.running
+  const scope = account.scope
   const xtermRef = useRef<HTMLDivElement>(null)
-  const fitAddonRef = useRef<FitAddon | null>(null)
-  const wsRef = useRef<WebSocket | null>(null)
 
-  // 使用防抖函数，延迟300ms发送尺寸变更信息
-  const debouncedSendResize = useDebounceCallback((ws: WebSocket, cols: number, rows: number) => {
-    sendTerminalResize(ws, cols, rows)
-  }, 300)
+  const debouncedSendResize = useDebounceCallback(sendTerminalResize, 300)
 
   useEffect(() => {
-    if (!selectedContainer.state.running || !xtermRef.current) {
+    if (!scope || !running || !xtermRef.current) {
       return
     }
     const terminal = new Terminal()
     const fitAddon = new FitAddon()
-
-    terminalRef.current = terminal
-    fitAddonRef.current = fitAddon
 
     terminal.loadAddon(fitAddon)
     terminal.open(xtermRef.current)
@@ -104,9 +92,9 @@ function TerminalCard({
       client: apiClient,
       origin: window.location.origin,
       apiBase,
-      namespace: namespacedName.namespace,
-      podName: namespacedName.name,
-      containerName: selectedContainer.name,
+      namespace,
+      podName,
+      containerName,
       signal: abortController.signal,
     })
       .then((socket) => {
@@ -115,7 +103,6 @@ function TerminalCard({
           return
         }
         ws = socket
-        wsRef.current = socket
         socket.onmessage = (event: MessageEvent) => {
           terminal.write(event.data as string)
         }
@@ -170,10 +157,9 @@ function TerminalCard({
         ws.onmessage = ws.onerror = ws.onclose = ws.onopen = null
         ws.close()
       }
-      wsRef.current = null
       terminal.dispose()
     }
-  }, [namespacedName, selectedContainer, apiBase, debouncedSendResize])
+  }, [namespace, podName, containerName, running, scope, apiBase, debouncedSendResize])
 
   return (
     <Card className="overflow-hidden rounded-md bg-black p-1 md:col-span-2 xl:col-span-3 dark:border">

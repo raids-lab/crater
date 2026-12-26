@@ -275,6 +275,7 @@ function RegistryInfo({
                 namespace: kanikoInfo?.podNameSpace ?? '',
                 name: kanikoInfo?.podName ?? '',
               }}
+              terminal={shouldShowDelete}
               appendInfos={[
                 {
                   title: '节点',
