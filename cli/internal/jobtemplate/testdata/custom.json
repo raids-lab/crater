@@ -1,0 +1,75 @@
+{
+  "type": "custom",
+  "version": "20261103",
+  "data": {
+    "jobName": "saved",
+    "sysAdminEnabled": true,
+    "alertEnabled": true,
+    "cpuPinningEnabled": true,
+    "tensorboardLogDir": "",
+    "nodeSelector": {
+      "enable": true,
+      "mode": "exclude",
+      "nodes": [
+        "node-a"
+      ]
+    },
+    "envs": [
+      {
+        "name": "KEEP",
+        "value": "yes"
+      }
+    ],
+    "volumeMounts": [
+      {
+        "type": 1,
+        "subPath": "user",
+        "mountPath": "/workspace"
+      },
+      {
+        "type": 2,
+        "datasetID": 7,
+        "subPath": "dataset",
+        "mountPath": "/data"
+      }
+    ],
+    "forwards": [
+      {
+        "name": "metrics",
+        "port": 8080
+      }
+    ],
+    "task": {
+      "resource": {
+        "cpu": 4,
+        "memory": 8,
+        "gpu": {
+          "count": 2,
+          "model": "vendor.example/gpu"
+        },
+        "network": {
+          "enabled": true,
+          "model": "rdma/example"
+        },
+        "vgpu": {
+          "enabled": true,
+          "models": [
+            {
+              "label": "vendor.example/vmemory",
+              "value": 20
+            }
+          ]
+        }
+      },
+      "image": {
+        "imageLink": "example/image:v1",
+        "archs": [
+          "linux/amd64"
+        ]
+      },
+      "shell": "bash",
+      "command": "python train.py",
+      "workingDir": "/workspace"
+    }
+  }
+}

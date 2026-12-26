@@ -84,6 +84,7 @@ snapshot-update: ## 重写 golden：UPDATE_SNAPSHOTS=1 go test ./test/snapshots/
 UNIT_TEST_PKGS := \
 	./cmd \
 	./internal/api \
+	./internal/jobtemplate \
 	./internal/completion \
 	./internal/output \
 	./internal/session \

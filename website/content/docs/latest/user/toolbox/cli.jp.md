@@ -112,7 +112,7 @@ crater job create custom \
   --name cpu-training \
   --image IMAGE \
   --cpu 2 \
-  --memory 4Gi \
+  --memory 4 \
   --volume user/project:/workspace \
   --working-dir /workspace \
   --shell sh \
@@ -129,7 +129,7 @@ crater job create custom \
   --name gpu-training \
   --image IMAGE \
   --cpu 4 \
-  --memory 16Gi \
+  --memory 16 \
   --gpu 1 \
   --gpu-resource GPU_RESOURCE_NAME \
   --volume user/project:/workspace \

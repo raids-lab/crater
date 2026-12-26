@@ -62,18 +62,18 @@ crater job ls --no-interactive --json --status bad
   "message": "无效的作业状态：bad"
 }
 -- zh-CN/07-create-jupyter-multi-usage-nojson/argv --
-crater job create jupyter --no-interactive --name demo --cpu -1 --memory -2Gi --gpu -1
+crater job create jupyter --no-interactive --name demo --cpu -1 --memory -2 --gpu -1
 -- zh-CN/07-create-jupyter-multi-usage-nojson/exit --
 2
 -- zh-CN/07-create-jupyter-multi-usage-nojson/stdout --
 -- zh-CN/07-create-jupyter-multi-usage-nojson/stderr --
 Error:
-  缺少必要参数：镜像 (--image)
-  cpu 不能为负数
-  memory 不能为负数
+  --cpu 必须填写非负整数核数，例如 --cpu 4（当前值："-1"）
+  --memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值："-2"）
   gpu 不能为负数
+  缺少必要参数：镜像 (--image)
 -- zh-CN/08-create-jupyter-multi-usage-json/argv --
-crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory -2Gi --gpu -1
+crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory -2 --gpu -1
 -- zh-CN/08-create-jupyter-multi-usage-json/exit --
 2
 -- zh-CN/08-create-jupyter-multi-usage-json/stdout --
@@ -81,34 +81,34 @@ crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory 
 {
   "category": "usage_error",
   "code": "ERR_INVALID_FLAG_VALUE",
-  "message": "缺少必要参数：镜像 (--image)\ncpu 不能为负数\nmemory 不能为负数\ngpu 不能为负数",
+  "message": "--cpu 必须填写非负整数核数，例如 --cpu 4（当前值：\"-1\"）\n--memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值：\"-2\"）\ngpu 不能为负数\n缺少必要参数：镜像 (--image)",
   "context": {
     "issues": [
       {
-        "code": "ERR_MISSING_REQUIRED_FLAG",
-        "field": "image",
-        "message": "缺少必要参数：镜像 (--image)"
-      },
-      {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "cpu",
-        "message": "cpu 不能为负数"
+        "message": "--cpu 必须填写非负整数核数，例如 --cpu 4（当前值：\"-1\"）"
       },
       {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "memory",
-        "message": "memory 不能为负数"
+        "message": "--memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值：\"-2\"）"
       },
       {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "gpu",
         "message": "gpu 不能为负数"
+      },
+      {
+        "code": "ERR_MISSING_REQUIRED_FLAG",
+        "field": "image",
+        "message": "缺少必要参数：镜像 (--image)"
       }
     ]
   }
 }
 -- zh-CN/09-create-custom-missing-working-dir-json/argv --
-crater job create custom --no-interactive --json --name demo --image example/image:tag --memory 2Gi --working-dir 
+crater job create custom --no-interactive --json --name demo --image example/image:tag --memory 2 --working-dir=
 -- zh-CN/09-create-custom-missing-working-dir-json/exit --
 2
 -- zh-CN/09-create-custom-missing-working-dir-json/stdout --
