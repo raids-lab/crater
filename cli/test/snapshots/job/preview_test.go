@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/raids-lab/crater/cli/internal/api"
+	"github.com/raids-lab/crater/cli/internal/jobtemplate"
 	"github.com/raids-lab/crater/cli/internal/snaptest"
 )
 
@@ -155,6 +156,12 @@ func TestJobPreviewMatchesSubmissionAcrossSources(t *testing.T) {
 				if mode == "template" || mode == "job" {
 					args = append(args, "--name", "preview-overridden", "--set", "nodeSelector.enable=false")
 				}
+				if typ == "custom" && mode == "flags" {
+					args = append(args, "--command", "python train.py", "--shell", "")
+				}
+				if typ == "custom" && mode == "job" {
+					args = append(args, "--shell", "  ")
+				}
 				mu.Lock()
 				before := posts
 				mu.Unlock()
@@ -221,6 +228,19 @@ func TestJobPreviewMatchesSubmissionAcrossSources(t *testing.T) {
 				}
 				if preview.Data.Source.Kind != sourceKind || (mode != "flags" && preview.Data.Source.Value == "") {
 					t.Fatal("preview lost its source")
+				}
+				if typ == "custom" && (mode == "flags" || mode == "job") {
+					req := preview.Data.Request
+					if _, exists := req["shell"]; exists || req["command"] != "python train.py" {
+						t.Fatal("blank shell must be omitted without dropping the command")
+					}
+					var saved jobtemplate.Template
+					if err := json.Unmarshal([]byte(req["template"].(string)), &saved); err != nil {
+						t.Fatal(err)
+					}
+					if _, exists := saved.Data["task"].(map[string]any)["shell"]; exists {
+						t.Fatal("saved template retained a blank shell")
+					}
 				}
 				if mode == "template" || mode == "job" {
 					if preview.Data.Request["name"] != "preview-overridden" || preview.Data.Request["selectors"] != nil {

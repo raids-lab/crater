@@ -181,6 +181,7 @@ func TestAllJobTypesAndLegacyImages(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			source := fixture(t)
 			source.Type = typ
+			delete(source.Data, "alertEnabled")
 			task := source.Data["task"].(map[string]any)
 			task["image"] = "example/legacy:v1"
 			if typ == "webide" {
@@ -243,6 +244,9 @@ func TestAllJobTypesAndLegacyImages(t *testing.T) {
 			}
 			if saved.Data["tensorboardLogDir"] != "" {
 				t.Fatalf("saved log directory = %v", saved.Data["tensorboardLogDir"])
+			}
+			if common.AlertEnabled || saved.Data["alertEnabled"] != false {
+				t.Fatal("missing alertEnabled must default to false in the request and snapshot")
 			}
 			again, err := Parse([]byte(common.Template), typ)
 			if err != nil {

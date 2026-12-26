@@ -97,6 +97,33 @@ func TestTemplateFlagsOnlyOverrideExplicitValues(t *testing.T) {
 	}
 }
 
+func TestTemplateMountsAfterOverrides(t *testing.T) {
+	source := loadTemplateFixture(t)
+	// Replacing the workspace retains the dataset mounted at /data.
+	cmd := customTemplateCommand(t, "--volume", "user:/./data/")
+	if err := applyFormOverrides(cmd, source, true); err != nil {
+		t.Fatal(err)
+	}
+	want := i18n.T("err_duplicate_mount_path", 0, 1, "/data")
+	if _, err := prepareTemplateRequests(source, "alice"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected a mount conflict at /data, got %v", err)
+	}
+
+	// A later override can resolve the conflict without rewriting the path.
+	source = loadTemplateFixture(t)
+	cmd = customTemplateCommand(t, "--volume", "user:/data", "--dataset", "9:/data/cache/")
+	if err := applyFormOverrides(cmd, source, true); err != nil {
+		t.Fatal(err)
+	}
+	result, err := prepareTemplateRequests(source, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mounts := result.Training.VolumeMounts; len(mounts) != 2 || mounts[0].MountPath != "/data" || mounts[1].MountPath != "/data/cache/" {
+		t.Fatal(mounts)
+	}
+}
+
 func TestTemplateSourceConflictsBeforeCredentials(t *testing.T) {
 	for _, args := range [][]string{
 		{"--file", "request.json", "--from-job", "source"},
@@ -277,6 +304,7 @@ func TestOrdinaryFlagsRejectUnrepresentableFields(t *testing.T) {
 		{"--selector", "kubernetes.io/hostname=In:a", "--selector", "kubernetes.io/hostname=NotIn:b"},
 		{"--selector", "kubernetes.io/hostname=In:"},
 		{"--env", "EMPTY="},
+		{"--volume", "user:/data", "--dataset", "7:/data"},
 		{"--env", "TENSORBOARD_LOGDIR=/logs"},
 		{"--name", strings.Repeat("n", 41)},
 	} {
@@ -339,6 +367,7 @@ func TestTemplateValidationBoundaries(t *testing.T) {
 				`tensorboardLogDir=" "`,
 				`forwards=[{"name":" metrics ","port":8080}]`,
 				`volumeMounts=[{"type":1,"subPath":"user","mountPath":" /workspace"}]`,
+				`volumeMounts=[{"type":1,"subPath":"one","mountPath":"/data"},{"type":1,"subPath":"two","mountPath":"/data/"}]`,
 				`jobName="` + strings.Repeat("😀", 21) + `"`,
 			} {
 				t.Run(expression, func(t *testing.T) {

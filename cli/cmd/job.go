@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -895,6 +896,7 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 	if strings.TrimSpace(common.Name) == "" {
 		issues = append(issues, missingIssue("name", "job_label_display_name"))
 	}
+	mountPaths := make(map[string]int, len(common.VolumeMounts))
 	for i, mount := range common.VolumeMounts {
 		field := fmt.Sprintf("volumeMounts[%d]", i)
 		if mount.Type != volumeTypeFile && mount.Type != volumeTypeDataset {
@@ -902,6 +904,12 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 		}
 		if !validMountPath(mount.MountPath) {
 			issues = append(issues, invalidIssue(field+".mountPath", i18n.T("err_invalid_mount_path", mount.MountPath)))
+		} else if dest := path.Clean(mount.MountPath); dest != "/" {
+			if first, exists := mountPaths[dest]; exists {
+				issues = append(issues, invalidIssue(field+".mountPath", i18n.T("err_duplicate_mount_path", first, i, dest)))
+			} else {
+				mountPaths[dest] = i
+			}
 		}
 		switch mount.Type {
 		case volumeTypeFile:

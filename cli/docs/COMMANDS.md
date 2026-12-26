@@ -626,6 +626,10 @@ CPU / 内存格式不合法时，返回本地化提示，明确整数核数 / �
 
 `--file` 不接受 `--name`、`--selector` 等创建字段覆盖参数；发现混用时返回用法错误，全局认证与输出选项不受影响。
 
+预览和提交都会检查最终的容器挂载路径，包括 `--file` 中的挂载。工作区和数据集不能重复占用同一挂载点。`/data`、`/data/` 和 `/./data` 视为同一路径，检查时保留原始写法。
+
+从模板或作业创建时，保留原有的邮件通知设置。模板缺少 `alertEnabled` 时默认关闭，可用 `--alert` 开启。
+
 模板类型必须匹配子命令。先按前端相同的版本链迁移并重置 `sysAdminEnabled=false`，再应用显式覆盖，校验后提交。未知类型、未知版本、缺失或无效模板均返回 `usage_error`，不创建作业。模板导入不会继承 SYS_ADMIN；需要时显式 `--set sysAdminEnabled=true`，资格仍由后端检查。
 
 模板导入按前端相同的精确字段名读取，非标准大小写键不能覆盖标准字段。未填写 `tensorboardLogDir` 时，WebIDE 默认使用 `/home/<username>/workspace/tensorboard-runs/__CRATER_JOB_NAME__`，其余四种类型使用 `/home/<username>/tensorboard-runs/__CRATER_JOB_NAME__`；显式目录优先。默认目录只用于创建请求中的 `TENSORBOARD_LOGDIR` 环境变量，不写回模板；模板保留覆盖后的原始字段值（包括空值或缺省），供下次恢复时重新计算默认目录。
@@ -700,7 +704,7 @@ crater job create pytorch --file request.json --preview
 - **额外选项**:
   - `--working-dir` (string, default `/workspace`): 工作目录。
   - `--command` (string): 容器中执行的命令。
-  - `--shell` (string, default `sh`): `--command` 使用的 shell。
+  - `--shell` (string, default `sh`): `--command` 使用的 shell。普通参数或模板中的空字符串和纯空白值会从请求和保存的模板中省略，由后端使用 `sh`。
 - **其余选项与校验**: 同 `jupyter|webide`。
 - **`--json` 的 `data`**：`job`。
 - **状态**: [x] Completed

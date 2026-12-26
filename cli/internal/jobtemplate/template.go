@@ -133,6 +133,10 @@ func (t *Template) Normalize() error {
 		if !ok {
 			return invalid("object", key)
 		}
+		// The backend defaults to sh only when the shell is omitted.
+		if shell, ok := task["shell"].(string); t.Type == "custom" && ok && strings.TrimSpace(shell) == "" {
+			delete(task, "shell")
+		}
 		// Single-node requests omit task identity, but web forms still require it.
 		if key == "task" {
 			if _, exists := task["taskName"]; !exists {
@@ -186,7 +190,7 @@ func (t *Template) Normalize() error {
 		}
 	}
 	if _, exists := t.Data["alertEnabled"]; !exists {
-		t.Data["alertEnabled"] = true
+		t.Data["alertEnabled"] = false
 	}
 	if _, exists := t.Data["cpuPinningEnabled"]; !exists {
 		t.Data["cpuPinningEnabled"] = false
