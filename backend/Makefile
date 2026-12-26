@@ -130,12 +130,15 @@ lint-full: golangci-lint
 		-c .golangci-full.yml\
 		--timeout 5m
 
+LINT_BASE_REF ?=
+
 .PHONY: lint-diff
 lint-diff: golangci-lint
-	@echo "$(BLUE)Linting changed code (ignore deprecated)...$(RESET)"
+	@base_ref="$$(bash hack/resolve-lint-base.sh $(if $(LINT_BASE_REF),--base "$(LINT_BASE_REF)"))" || exit 1; \
+	echo "$(BLUE)Linting changed code against $$base_ref (ignore deprecated)...$(RESET)"; \
 	$(GOLANGCI_LINT) run \
-		-c .golangci-diff.yml\
-		--new-from-rev=upstream/main \
+		-c .golangci-diff.yml \
+		--new-from-rev="$$base_ref" \
 		--timeout 5m
 
 .PHONY: curd

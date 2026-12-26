@@ -4,19 +4,15 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test": "node --experimental-strip-types --test 'tests/*.test.mjs' 'src/**/*.test.ts'",
     "dev": "vite",
     "dev:debug": "vite --debug",
     "build": "vite build",
     "build-testing": "tsc && vite build --mode testing",
     "lint": "tsc && eslint .",
-    "test:auth": "node --experimental-strip-types --test tests/auth-errors.test.mjs tests/session-client.test.mjs tests/auth-login.test.mjs tests/terminal-session.test.mjs tests/session-transports.test.mjs",
-    "test:data-list": "node --experimental-strip-types --test src/components/layout/data-list-remote.test.ts",
-    "test:pagination": "node --experimental-strip-types --test src/services/query/pagination-cache.test.ts",
     "fix": "eslint . --fix",
     "eslint": "eslint . --max-warnings 0",
-    "preview": "vite preview",
-    "test:user-fields": "node --experimental-strip-types --test tests/user-fields.test.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.97",
