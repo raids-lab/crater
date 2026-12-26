@@ -3,7 +3,6 @@ package tool
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -137,15 +136,10 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		resputil.BadRequestError(c, err.Error())
 		return
 	}
-	var upgrade = websocket.Upgrader{
+	upgrade := websocket.Upgrader{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,
-	}
-	// Allow all origins in debug mode
-	if config.IsDebugMode() {
-		upgrade.CheckOrigin = func(_ *http.Request) bool {
-			return true
-		}
+		CheckOrigin:     config.AllowWebSocketOrigin,
 	}
 	ws, err := upgrade.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {

@@ -21,9 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -584,16 +582,9 @@ func normalizeTensorboardName(name string) (string, error) {
 	return name, nil
 }
 
-// resolveTensorboardIngressAuth applies the existing Gin debug mode only to new panel ingresses.
+// resolveTensorboardIngressAuth applies the unified debug policy only to new panel ingresses.
 func resolveTensorboardIngressAuth(cfg *config.TensorboardConfig) (bool, error) {
-	if !config.IsDebugMode() {
-		return cfg.IsIngressAuthEnabled(), nil
-	}
-	value := os.Getenv("CRATER_DEV_TENSORBOARD_INGRESS_AUTH")
-	if value == "" {
-		return true, nil
-	}
-	enabled, err := strconv.ParseBool(value)
+	enabled, err := config.ResolveTensorboardIngressAuth(cfg)
 	if err != nil {
 		return false, bizerr.Internal.K8sServiceError.New(
 			"TensorBoard development ingress authentication option must be a boolean",
