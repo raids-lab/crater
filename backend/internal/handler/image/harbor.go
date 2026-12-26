@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"k8s.io/klog/v2"
 
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/utils"
@@ -141,25 +142,15 @@ func (mgr *ImagePackMgr) UserGetProjectCredential(c *gin.Context) {
 
 // UpdateProjectQuota godoc
 //
-//	@Summary		更新project的配额
-//	@Description	传入int64参数，查找用户的project，并更新镜像存储的配额
+//	@Summary		更新 Harbor 项目存储配额（已停用）
+//	@Description	用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。
 //	@Tags			ImagePack
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			req	body	UpdateProjectQuotaRequest	true	"更新镜像的ID和存储大小"
+//	@Param			req	body	UpdateProjectQuotaRequest	true	"项目存储配额（字节）"
+//	@Failure		403	{object}	resputil.Response[any]	"权限不足"
 //	@Router			/v1/images/quota [POST]
 func (mgr *ImagePackMgr) UpdateProjectQuota(c *gin.Context) {
-	req := &UpdateProjectQuotaRequest{}
-	token := util.GetToken(c)
-	if err := c.ShouldBindJSON(req); err != nil {
-		klog.Errorf("validate update project quota failed, err %v", err)
-		resputil.BadRequestError(c, "validate failed")
-		return
-	}
-	projectName := fmt.Sprintf("user-%s", token.Username)
-	if err := mgr.imageRegistry.UpdateQuotaForProject(c, projectName, req.Size); err != nil {
-		resputil.Error(c, "update harbor project quota failed", resputil.NotSpecified)
-	}
-	resputil.Success(c, "")
+	resputil.HandleError(c, bizerr.Forbidden.PermissionDenied.New("Permission denied for Harbor project quota updates."))
 }

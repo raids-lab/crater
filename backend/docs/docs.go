@@ -9386,7 +9386,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "传入int64参数，查找用户的project，并更新镜像存储的配额",
+                "description": "用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -9396,10 +9396,10 @@ const docTemplate = `{
                 "tags": [
                     "ImagePack"
                 ],
-                "summary": "更新project的配额",
+                "summary": "更新 Harbor 项目存储配额（已停用）",
                 "parameters": [
                     {
-                        "description": "更新镜像的ID和存储大小",
+                        "description": "项目存储配额（字节）",
                         "name": "req",
                         "in": "body",
                         "required": true,
@@ -9408,7 +9408,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/remove": {
