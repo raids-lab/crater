@@ -478,11 +478,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 통합 설정 예시:
 
+기존 프록시가 활성화된 상태에서 `grafanaProxy.existingSecretName`을 비워 두고 Helm으로 업그레이드하면 훅이 인증 값을 `<release>-grafana-auth`로 한 번 이전합니다. 훅을 비활성화하지 마세요. 이전 values와 이력에 평문이 남거나 롤백 시 복원될 수 있습니다. 신규 프록시는 참조할 Secret을 먼저 생성하세요. 자동 이전은 온라인 Helm 업그레이드에서만 가능합니다. 재설치, 프록시 ConfigMap 재생성 또는 Grafana 주소 변경 시 대상에 맞는 Secret을 명시하세요.
+
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana 서비스 이름
-  token: <MASKED>                                # Grafana 읽기 전용 API 토큰
+  existingSecretName: grafana-proxy-auth         # 동일 네임스페이스의 Secret 이름
   host: gpu-grafana.example.com                  # 외부 접근 도메인
 ```
 

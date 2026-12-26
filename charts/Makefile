@@ -15,6 +15,8 @@ lint: ## Validate chart versions and lint the chart.
 .PHONY: test
 test: ## Run version tests, render templates, and test packaging.
 	@bash hack/check-chart-version_test.sh
+	@bash hack/test-grafana-proxy.sh
+	@if [ "$$(uname -s)" = Linux ]; then python3 -B hack/test-grafana-migration.py; fi
 	helm template crater crater/ --dry-run > /dev/null
 	@set -eu; \
 	package_dir=$$(mktemp -d); \

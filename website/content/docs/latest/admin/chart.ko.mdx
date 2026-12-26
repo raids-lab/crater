@@ -63,12 +63,14 @@ Crater Chart 자체는 Prometheus나 Grafana를 배포하지 않으므로 클러
 | `grafanaProxy.enable` | bool | `false` | `true`일 때 클러스터 내 기존 Grafana 인스턴스를 위한 Nginx 리버스 프록시 및 Ingress 배포 |
 | `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | 클러스터 내 기존 Grafana Service 주소. `grafanaProxy.enable=true`일 때 적용 |
 | `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | 프록시 Ingress 도메인. `enable=false`여도 프론트엔드 대시보드 URL 조합에 사용 |
-| `grafanaProxy.token` | string | `"<MASKED>"` | Nginx `Authorization` 헤더에 주입할 읽기 전용 Grafana API Token 자리 표시자 |
+| `grafanaProxy.existingSecretName` | string | `""` | 동일 네임스페이스의 Secret 이름 |
 | `frontendConfig.version` | string | `"1.0.0"` | 프론트엔드 표시 버전 |
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | 프론트엔드 문서 링크 기본 URL |
 | `frontendConfig.grafana.*` | string | 대시보드 상대 경로 | `grafanaProxy.host`와 결합하여 프론트엔드 Iframe 대시보드 URL 생성 |
 
-`grafanaProxy.enable=true` 설정 전 기존 Grafana에서 읽기 전용 Service Account Token을 발급받아 `grafanaProxy.token`을 교체하고 `grafanaProxy.host`가 Ingress로 라우팅되도록 구성하십시오.
+기존 프록시가 활성화된 상태에서 `grafanaProxy.existingSecretName`을 비워 두고 Helm으로 업그레이드하면 훅이 인증 값을 `<release>-grafana-auth`로 한 번 이전합니다. 훅을 비활성화하지 마세요. 이전 values와 이력에 평문이 남거나 롤백 시 복원될 수 있습니다. 신규 프록시는 참조할 Secret을 먼저 생성하세요. 자동 이전은 온라인 Helm 업그레이드에서만 가능합니다. 재설치, 프록시 ConfigMap 재생성 또는 Grafana 주소 변경 시 대상에 맞는 Secret을 명시하세요.
+
+**신규 또는 외부 Secret**  Crater와 같은 네임스페이스의 Secret에 `token` 키로 읽기 전용 인증 값 전체(예: `Bearer <token>`, 끝에 줄바꿈 없음)를 저장합니다. `grafanaProxy.token`을 삭제하고 `grafanaProxy.existingSecretName`을 설정하세요. 기존 토큰을 교체하고 프록시를 재시작하세요. `grafanaProxy.host`를 Ingress로 연결하세요.
 
 ## 3. 스토리지, CephFS 할당량 및 데이터 회수
 
