@@ -1,9 +1,15 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { listJobApprovalOrders } from '@/services/api/approvalorder'
+import { apiGetJobCreationRestrictions } from '@/services/api/system-config'
 import { apiJobGetDetail, apiJupyterTokenGet, apiWebIDETokenGet } from '@/services/api/vcjob'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
+
+export const queryJobCreationRestrictions = queryOptions({
+  queryKey: ['system-config', 'job-creation-restrictions'],
+  queryFn: () => apiGetJobCreationRestrictions().then((res) => res.data),
+})
 
 export const queryJupyterToken = (name: string) =>
   queryOptions({

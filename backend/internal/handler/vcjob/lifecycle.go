@@ -14,6 +14,7 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/utils"
 	vcjobadmission "github.com/raids-lab/crater/pkg/vcjob/admission"
 )
@@ -26,6 +27,11 @@ func (mgr *VolcanojobMgr) submitJob(
 	job *batch.Job,
 	sysAdminEnabled bool,
 ) error {
+	webIDE := job.Labels[crclient.LabelKeyTaskType] == string(CraterJobTypeWebIDE)
+	customIngress := job.Annotations[AnnotationKeyForwards] != ""
+	if err := mgr.configService.CheckCreationRestrictions(ctx, webIDE, customIngress); err != nil {
+		return err
+	}
 	pods := make([]*v1.PodSpec, 0, len(job.Spec.Tasks))
 	for i := range job.Spec.Tasks {
 		pods = append(pods, &job.Spec.Tasks[i].Template.Spec)

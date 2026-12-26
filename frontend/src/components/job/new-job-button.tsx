@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useQuery } from '@tanstack/react-query'
 import { linkOptions, useNavigate } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { PlusCircleIcon } from 'lucide-react'
@@ -21,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import ListedButton, { SplitButtonItem } from '@/components/button/listed-button'
 
 import { JobType } from '@/services/api/vcjob'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 export const linkJupyterJob = linkOptions({
   to: '/portal/jobs/new/jupyter-job',
@@ -85,31 +87,31 @@ export const getNewJobLink = (jobType: JobType) => {
   }
 }
 
+export function useNewJobLink(jobType?: JobType) {
+  const { data } = useQuery({
+    ...queryJobCreationRestrictions,
+    enabled: jobType === JobType.WebIDE,
+  })
+  if (!jobType || (jobType === JobType.WebIDE && data?.disableWebIDE !== false)) return null
+  return getNewJobLink(jobType)
+}
+
 const ListedNewJobButton = ({ mode }: { mode: 'inter' | 'custom' | 'all' }) => {
   const navigate = useNavigate()
   const { t } = useTranslation()
-
-  const getOptionsByMode = (mode: 'inter' | 'custom' | 'all') => {
-    switch (mode) {
-      case 'inter':
-        return interOptions
-      case 'custom':
-        return customOptions
-      case 'all':
-        return allOptions
-      default:
-        return allOptions
-    }
-  }
-
-  const options = getOptionsByMode(mode)
-
-  const items: SplitButtonItem[] = options.map((option) => ({
-    key: option.to,
-    title: option.label,
-    action: () => navigate(option),
-    disabled: false,
-  }))
+  const { data, isLoading } = useQuery({
+    ...queryJobCreationRestrictions,
+    enabled: mode !== 'custom',
+  })
+  if (isLoading) return null
+  const options = { inter: interOptions, custom: customOptions, all: allOptions }[mode]
+  const items: SplitButtonItem[] = options
+    .filter((option) => option !== linkWebIDEJob || data?.disableWebIDE === false)
+    .map((option) => ({
+      key: option.to,
+      title: option.label,
+      action: () => navigate(option),
+    }))
 
   return (
     <ListedButton

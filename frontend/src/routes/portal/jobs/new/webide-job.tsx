@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { t } from 'i18next'
 import { useAtomValue } from 'jotai'
@@ -62,6 +62,7 @@ import CardTitle from '@/components/label/card-title'
 import PageTitle from '@/components/layout/page-title'
 
 import { type ConfirmJobSubmission, apiWebIDECreate } from '@/services/api/vcjob'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 import { useJobCreateBillingBlockDialog } from '@/hooks/use-job-create-billing-block'
 import { useTemplateLoader } from '@/hooks/use-template-loader'
@@ -129,6 +130,14 @@ const dataProcessor = (data: FormSchema) => {
 }
 
 function RouteComponent() {
+  const { data } = useSuspenseQuery(queryJobCreationRestrictions)
+  if (data.disableWebIDE) {
+    return <p role="status">{t('systemConfig.jobCreation.webIDEDisabled')}</p>
+  }
+  return <WebIDEJobForm />
+}
+
+function WebIDEJobForm() {
   const searchParams = Route.useSearch()
   const [envOpen, setEnvOpen] = useState(false)
   const [otherOpen, setOtherOpen] = useState(true)
