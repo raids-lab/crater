@@ -31,6 +31,7 @@ const expectedGroups = [
     'operationLog.typeGroups.approvalOrders',
     ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
   ],
+  ['operationLog.typeGroups.notices', ['PublishNotice', 'UpdateNotice', 'WithdrawNotice']],
   ['idleData.title', ['DataReclaim']],
 ]
 

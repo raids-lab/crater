@@ -1,0 +1,152 @@
+// Copyright 2026 The Crater Project Team, RAIDS-Lab
+package service
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+
+	"github.com/raids-lab/crater/dao/model"
+	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/internal/util"
+)
+
+func newNoticeServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := "file:notice_service_" + strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()) + "?mode=memory&cache=shared"
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.User{}, &model.Notice{}, &model.NoticeRead{}, &model.OperationLog{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func createNoticeServiceTestNotice(t *testing.T, db *gorm.DB, title string) model.Notice {
+	t.Helper()
+	notice := model.Notice{
+		Title:     title,
+		Content:   "body",
+		Severity:  model.NoticeSeverityNormal,
+		Audience:  model.NoticeAudiencePlatform,
+		Source:    model.NoticeSourceAdmin,
+		Active:    true,
+		CreatedBy: "admin",
+	}
+	if err := db.Create(&notice).Error; err != nil {
+		t.Fatal(err)
+	}
+	return notice
+}
+
+func TestNoticeUpdateIfUnchangedRejectsStaleVersion(t *testing.T) {
+	db := newNoticeServiceTestDB(t)
+	notice := createNoticeServiceTestNotice(t, db, "A")
+	stale := notice
+
+	// Simulate another administrator committing an edit after this snapshot.
+	if err := db.Model(&model.Notice{}).Where("id = ?", notice.ID).Updates(map[string]any{
+		"title":      "B",
+		"updated_at": notice.UpdatedAt.Add(time.Minute),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := updateNoticeIfUnchanged(db, &stale, map[string]any{"title": "C"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("stale update affected %d rows, want 0", rows)
+	}
+	var stored model.Notice
+	if err := db.First(&stored, notice.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != "B" {
+		t.Fatalf("stale update changed title to %q", stored.Title)
+	}
+}
+
+func TestNoticeUpdateRejectsConcurrentEditWithoutAuditLog(t *testing.T) {
+	db := newNoticeServiceTestDB(t)
+	notice := createNoticeServiceTestNotice(t, db, "A")
+	simulated := false
+	if err := db.Callback().Query().After("gorm:query").Register("test:notice_race", func(tx *gorm.DB) {
+		if simulated || tx.Statement.Table != "notices" {
+			return
+		}
+		simulated = true
+		if _, err := tx.Statement.ConnPool.ExecContext(
+			context.Background(),
+			"UPDATE notices SET title = ?, updated_at = ? WHERE id = ?",
+			"B", notice.UpdatedAt.Add(time.Minute), notice.ID,
+		); err != nil {
+			t.Fatalf("simulate concurrent update: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewNoticeService(db)
+	operator := util.JWTMessage{Username: "admin", RolePlatform: model.RoleAdmin}
+	_, err := svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
+		Title: "C", Content: "body", Severity: string(model.NoticeSeverityNormal),
+	})
+	assertNoticeConflict(t, db, err, &notice)
+
+	// A fresh read/update must still work after the conflict.
+	updated, err := svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
+		Title: "D", Content: "body", Severity: string(model.NoticeSeverityNormal),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != "D" {
+		t.Fatalf("fresh update title = %q", updated.Title)
+	}
+	var updatedLogs int64
+	if err := db.Model(&model.OperationLog{}).Count(&updatedLogs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updatedLogs != 1 {
+		t.Fatalf("fresh update wrote %d audit logs, want 1", updatedLogs)
+	}
+}
+
+func assertNoticeConflict(t *testing.T, db *gorm.DB, err error, notice *model.Notice) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("concurrent update unexpectedly succeeded")
+	}
+	be, ok := bizerr.FromError(err)
+	if !ok || be.Code.Group() != 409 {
+		t.Fatalf("concurrent update error = %v, want conflict", err)
+	}
+	var logs int64
+	if err := db.Model(&model.OperationLog{}).Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if logs != 0 {
+		t.Fatalf("conflict wrote %d audit logs", logs)
+	}
+	var stored model.Notice
+	if err := db.First(&stored, notice.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != notice.Title {
+		t.Fatalf("rolled-back transaction left title %q", stored.Title)
+	}
+}
