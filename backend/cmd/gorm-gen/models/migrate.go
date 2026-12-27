@@ -2255,6 +2255,9 @@ func noticeCapabilityMigration() *gormigrate.Migration {
 			return createTableIfMissing(tx, &model.NoticeRead{})
 		},
 		Rollback: func(tx *gorm.DB) error {
+			if err := ensureNoPersonalNoticesBeforeRollback(tx); err != nil {
+				return err
+			}
 			if err := dropTableIfPresent(tx, &model.NoticeRead{}); err != nil {
 				return err
 			}
@@ -2294,6 +2297,29 @@ func noticeCapabilityMigration() *gormigrate.Migration {
 			return nil
 		},
 	}
+}
+
+func ensureNoPersonalNoticesBeforeRollback(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable(&model.Notice{}) ||
+		!tx.Migrator().HasColumn(&model.Notice{}, "Audience") {
+		return nil
+	}
+	noticeQuery := tx.Unscoped().Model(&model.Notice{}).
+		Where("audience = ?", model.NoticeAudienceUser)
+	if tx.Migrator().HasColumn(&model.Notice{}, "UserID") {
+		noticeQuery = noticeQuery.Or("user_id IS NOT NULL")
+	}
+	var personalCount int64
+	if err := noticeQuery.Count(&personalCount).Error; err != nil {
+		return err
+	}
+	if personalCount > 0 {
+		return fmt.Errorf(
+			"cannot roll back notice capability migration: %d personal notification(s) exist; retain or remove them before rollback",
+			personalCount,
+		)
+	}
+	return nil
 }
 
 func jobClientInfoMigration() *gormigrate.Migration {

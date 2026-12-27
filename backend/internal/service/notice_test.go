@@ -80,6 +80,39 @@ func TestNoticeUpdateIfUnchangedRejectsStaleVersion(t *testing.T) {
 	}
 }
 
+func TestCreatePlatformAnnouncementIsIdempotent(t *testing.T) {
+	db := newNoticeServiceTestDB(t)
+	svc := NewNoticeService(db)
+	operator := util.JWTMessage{Username: "admin", RolePlatform: model.RoleAdmin}
+	input := &UpsertNoticeInput{
+		Title:    "关于违规占用 GPU 资源的通报",
+		Content:  "平台已核实并停止相关违规占用 GPU 资源的作业。",
+		Category: "资源管理",
+		Severity: string(model.NoticeSeverityImportant),
+		Audience: string(model.NoticeAudiencePlatform),
+	}
+	const key = "gpu-analysis:42:confirm-stop:announcement"
+
+	first, created, err := svc.CreatePlatformAnnouncement(context.Background(), operator, key, input)
+	if err != nil || !created {
+		t.Fatalf("first announcement = %+v, created=%v, err=%v", first, created, err)
+	}
+	changed := *input
+	changed.Title = "重复提交不应覆盖"
+	second, created, err := svc.CreatePlatformAnnouncement(context.Background(), operator, key, &changed)
+	if err != nil || created || second.ID != first.ID || second.Title != first.Title {
+		t.Fatalf("duplicate announcement = %+v, created=%v, err=%v", second, created, err)
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 1 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+	var logCount int64
+	if err := db.Model(&model.OperationLog{}).Count(&logCount).Error; err != nil || logCount != 1 {
+		t.Fatalf("audit log count = %d, err=%v", logCount, err)
+	}
+}
+
 func TestNoticeUpdateRejectsConcurrentEditWithoutAuditLog(t *testing.T) {
 	db := newNoticeServiceTestDB(t)
 	notice := createNoticeServiceTestNotice(t, db, "A")

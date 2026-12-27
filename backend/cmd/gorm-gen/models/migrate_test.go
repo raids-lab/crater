@@ -349,6 +349,54 @@ func TestNoticeCapabilityMigrationFromLegacyTable(t *testing.T) {
 	assertNoticeCapabilityRolledBack(t, db)
 }
 
+func TestNoticeCapabilityRollbackRefusesPersonalNotifications(t *testing.T) {
+	db := newLegacyNoticeDB(t)
+	migration := noticeCapabilityMigration()
+	if err := migration.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	userID := uint(42)
+	personal := model.Notice{
+		Title:     "personal notice",
+		Content:   "personal body",
+		Severity:  model.NoticeSeverityNormal,
+		Audience:  model.NoticeAudienceUser,
+		Source:    model.NoticeSourceAdmin,
+		UserID:    &userID,
+		CreatedBy: "admin",
+		Active:    true,
+	}
+	if err := db.Create(&personal).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := migration.Rollback(db); err == nil {
+		t.Fatal("rollback succeeded while personal notifications exist")
+	}
+	for _, field := range []string{"Audience", "UserID", "SourceKey"} {
+		if !db.Migrator().HasColumn(&model.Notice{}, field) {
+			t.Fatalf("aborted rollback dropped notice column %s", field)
+		}
+	}
+	if !db.Migrator().HasTable(&model.NoticeRead{}) {
+		t.Fatal("aborted rollback dropped notice_reads")
+	}
+	var personalCount int64
+	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudienceUser).Count(&personalCount).Error; err != nil || personalCount != 1 {
+		t.Fatalf("personal notice count = %d, err=%v", personalCount, err)
+	}
+
+	if err := db.Unscoped().Delete(&personal).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Rollback(db); err != nil {
+		t.Fatalf("rollback after removing personal notifications failed: %v", err)
+	}
+	if db.Migrator().HasColumn(&model.Notice{}, "Audience") {
+		t.Fatal("rollback kept Audience after personal notifications were removed")
+	}
+}
+
 func newLegacyNoticeDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:notice_capability_migration?mode=memory&cache=shared"), &gorm.Config{})

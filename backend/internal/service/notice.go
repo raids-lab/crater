@@ -163,6 +163,61 @@ func (s *NoticeService) Create(
 	return notice, nil
 }
 
+// CreatePlatformAnnouncement creates a platform announcement using a
+// caller-supplied idempotency key. A repeated call for the same key returns the
+// existing announcement without creating another audit entry.
+func (s *NoticeService) CreatePlatformAnnouncement(
+	ctx context.Context,
+	operator util.JWTMessage,
+	sourceKey string,
+	input *UpsertNoticeInput,
+) (*model.Notice, bool, error) {
+	normalized, err := normalizeAdminInput(input)
+	if err != nil {
+		return nil, false, err
+	}
+	if normalized.audience != model.NoticeAudiencePlatform {
+		return nil, false, bizerr.BadRequest.ParameterError.New("platform announcement audience is required")
+	}
+	sourceKey = strings.TrimSpace(sourceKey)
+	if sourceKey == "" {
+		return nil, false, bizerr.BadRequest.ParameterError.New("announcement source key is required")
+	}
+
+	notice := &model.Notice{
+		Title:     normalized.title,
+		Content:   normalized.content,
+		Category:  normalized.category,
+		Severity:  normalized.severity,
+		Audience:  model.NoticeAudiencePlatform,
+		Source:    model.NoticeSourceAdmin,
+		SourceKey: &sourceKey,
+		CreatedBy: operator.Username,
+		Active:    true,
+	}
+	var existing model.Notice
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "source_key"}},
+			DoNothing: true,
+		}).Create(notice)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return tx.Where("source_key = ?", sourceKey).First(&existing).Error
+		}
+		return writeNoticeLog(ctx, tx, operator, constants.OpTypePublishNotice, notice, "")
+	})
+	if err != nil {
+		return nil, false, wrapNoticeError(err, "create platform announcement failed")
+	}
+	if existing.ID != 0 {
+		return &existing, false, nil
+	}
+	return notice, true, nil
+}
+
 // CreateSystem creates an idempotent notification for a business event. It is
 // intentionally separate from Create so system notices do not create an
 // administrator operation-log entry.
