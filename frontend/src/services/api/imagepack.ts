@@ -372,9 +372,6 @@ export async function FetchAllUniqueImageTagObjects(
   return [...ImageDefaultTags, ...topTags]
 }
 
-export const imageLinkRegex =
-  /^[a-zA-Z0-9.-]+(\/[a-zA-Z0-9_.-]+)+:[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/
-
 export const imageNameRegex = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/
 export const imageTagRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$/
 
@@ -383,24 +380,7 @@ export const imageTagRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$
 // 允许字母数字、点、下划线、连字符，长度1-128字符，不能以点或连字符开头/结尾
 export const cudaImageLabelRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$/
 
-// value 是完整的镜像链接，包含registry地址、镜像名称和标签
-// 格式: [registry_host[:port]/]namespace/repository:tag
-// 例如: crater-harbor.act.buaa.edu.cn/nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04
-export const cudaImageValueRegex =
-  /^[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]+)+:[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/
-
 export const dockerfileImageLinkRegex = /^FROM\s+(?:--platform=[^\s]+\s+)?([^\s#]+)/gim
-
-export function parseImageLink(imageLink: string) {
-  const parts = imageLink.split(':')
-  if (parts.length === 2) {
-    const nameParts = parts[0].split('/')
-    const imageName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : nameParts[0]
-    const imageTag = parts[1]
-    return { imageName, imageTag }
-  }
-  return { imageName: '', imageTag: '' }
-}
 
 export const apiUserListKanikoPage = (params: RemoteTableParams, signal?: AbortSignal) =>
   apiV1Get<IResponse<IPage<KanikoInfoResponse>>>('images/kaniko', {

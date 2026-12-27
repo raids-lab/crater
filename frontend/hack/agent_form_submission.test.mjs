@@ -2,7 +2,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { createFormControl } from 'react-hook-form'
 import ts from 'typescript'
+import { z } from 'zod'
+
+import { loadAgentModule } from './agent_test_module.mjs'
 
 const require = createRequire(import.meta.url)
 function loadFormModule(path, imports = {}) {
@@ -68,6 +73,39 @@ function createFormFixture() {
 }
 
 const staleError = () => new Error('form changed')
+
+test('forwarding restrictions apply before manual submit, clone preview and confirmation', async () => {
+  let disableCustomIngress = true
+  const { useJobFormResolver } = await loadAgentModule('../job/job-submit-button', {
+    '@hookform/resolvers/zod': { zodResolver },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({ fetchQuery: async () => ({ disableCustomIngress }) }),
+    },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    'react/jsx-runtime': {},
+    'react-hook-form': {},
+    'lucide-react': {},
+    '@/components/ui/button': {},
+    '@/components/button/loadable-button': {},
+    '@/services/query/job': {},
+  }, 'tsx')
+  const { values, adapter, calls } = createFormFixture()
+  values.forwards = [{ name: 'http', port: 8080 }]
+  const form = createFormControl({
+    defaultValues: values,
+    resolver: useJobFormResolver(z.object({ forwards: formUtils.forwardsSchema }).passthrough()),
+  })
+  const clone = bindAgentFormSubmission(form, adapter.sourceJob, adapter.loadId, () => adapter)
+  await form.handleSubmit(() => assert.fail('manual submission'))()
+  assert.equal(await clone.prepare(), undefined)
+  disableCustomIngress = false
+  const plan = await clone.prepare()
+  disableCustomIngress = true
+  await clone.submit(plan.revision, () => assert.fail('unexpected confirmation'), staleError)
+  assert.equal(calls.length, 0)
+  form.reset({ ...values, forwards: [] })
+  assert.ok(await clone.prepare())
+})
 
 test('clone confirmation uses validated values once, with a credential-free local preview', async () => {
   const { runtime, values, calls } = createFormFixture()
