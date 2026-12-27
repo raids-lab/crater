@@ -12,22 +12,25 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
-	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/storagequota"
 )
 
 func (service *Service) NeedLeaderElection() bool { return true }
 
-func (service *Service) Start(ctx context.Context) error {
-	if !Enabled() {
-		return nil
-	}
-	cfg := config.GetConfig()
+func reclaimStorageClient() *storagequota.Client {
+	cfg := settings.Load()
 	serverURL := cfg.Storage.Reclaim.StorageServerURL
 	if serverURL == "" {
 		serverURL = fmt.Sprintf("http://webdav-service.%s.svc:7320", cfg.Namespaces.Job)
 	}
-	client := storagequota.NewClient(serverURL, cfg.Auth.Token.AccessTokenSecret)
+	return storagequota.NewClient(serverURL, cfg.Auth.Token.AccessTokenSecret)
+}
+
+func (service *Service) Start(ctx context.Context) error {
+	if !Enabled() {
+		return nil
+	}
+	client := reclaimStorageClient()
 	ready := false
 	for ctx.Err() == nil {
 		var runErr error
@@ -152,7 +155,11 @@ func prepareItem(ctx context.Context, id uint, batchID string, observed *snapsho
 				return nil
 			}
 			if scanErr != nil {
-				op.Reason = "Could not verify workload mounts. Cleanup will retry."
+				op.Attempts++
+				op.Reason = "Could not verify workload mounts."
+				if op.Attempts >= maxCleanupAttempts {
+					op.State = model.DataReclaimFailed
+				}
 				op.NextAttemptAt = now.Add(reclaimRetryDelay)
 				return saveOperation(tx, row)
 			}
@@ -168,13 +175,12 @@ func prepareItem(ctx context.Context, id uint, batchID string, observed *snapsho
 				if err != nil {
 					return err
 				}
-				for i := range related {
-					blocked = blocked || len(related[i].ReclaimInfo.Data().Uses) != 0
+				if observed.paths.overlaps(op.Path) {
+					recordObservedMounts(row, op.Path, observed, now)
+					return cancelOperation(tx, row, "overlapping storage use is still active")
 				}
-				if blocked || observed.paths.overlaps(op.Path) {
-					op.NextAttemptAt = now.Add(reclaimRetryDelay)
-					op.Reason = "overlapping storage use is still active"
-					return saveOperation(tx, row)
+				if blocked || hasStorageUses(related) {
+					return cancelOperation(tx, row, "overlapping storage use is still active")
 				}
 			}
 			if op.Attempts >= maxCleanupAttempts {
@@ -227,12 +233,10 @@ func hasActiveDownloads(tx *gorm.DB, relative string) (bool, error) {
 	return count != 0, err
 }
 
-func hasActiveRead(rows []model.Dataset) bool {
+func hasStorageUses(rows []model.Dataset) bool {
 	for i := range rows {
-		for _, use := range rows[i].ReclaimInfo.Data().Uses {
-			if use.ReadOnly {
-				return true
-			}
+		if len(rows[i].ReclaimInfo.Data().Uses) != 0 {
+			return true
 		}
 	}
 	return false
@@ -251,12 +255,17 @@ func beginDeletion(tx *gorm.DB, item *model.Dataset, related []model.Dataset, ob
 	}
 	if observed.paths.overlaps(op.Path) {
 		recordObservedMounts(item, op.Path, observed, now)
-		return skip("resource is in use")
+		return cancelOperation(tx, item, "resource is in use")
 	}
-	if hasActiveRead(related) {
-		op.NextAttemptAt = now.Add(reclaimRetryDelay)
-		op.Reason = "Waiting for file reads to finish."
-		return saveOperation(tx, item)
+	if hasStorageUses(related) {
+		return cancelOperation(tx, item, "resource is in use")
+	}
+	active, err := hasActiveDownloads(tx, op.Path)
+	if err != nil {
+		return err
+	}
+	if active {
+		return cancelOperation(tx, item, "an overlapping download is active")
 	}
 	data, err := catalogForRows(tx, related)
 	if err != nil {
@@ -266,24 +275,18 @@ func beginDeletion(tx *gorm.DB, item *model.Dataset, related []model.Dataset, ob
 	if !candidate.matchesOperation(item.ID, op, now) || data.blocked.overlaps(op.Path) {
 		return skip("resource changed or is in use")
 	}
-	active, err := hasActiveDownloads(tx, op.Path)
-	if err != nil {
-		return err
-	}
-	if active {
-		return skip("an overlapping download is active")
-	}
-	err = matchingDownloads(tx, []string{op.Path}).Where("status = ?", model.ModelDownloadStatusReady).
+
+	op.State = model.DataReclaimDeleting
+	return nil
+}
+
+func invalidateReclaimDownloads(tx *gorm.DB, relative string) error {
+	return matchingDownloads(tx, []string{relative}).Where("status = ?", model.ModelDownloadStatusReady).
 		Updates(map[string]any{
 			"status":   model.ModelDownloadStatusFailed,
 			"job_name": "", // Detach the completed Job so stale events cannot restore Ready.
-			"message":  "Stored files reclaimed by a platform administrator.",
+			"message":  reclaimedDownloadMessage,
 		}).Error
-	if err != nil {
-		return err
-	}
-	op.State = model.DataReclaimDeleting
-	return nil
 }
 
 func (candidate *Candidate) matchesOperation(id uint, op *model.DataReclaimOperation, now time.Time) bool {
@@ -306,7 +309,7 @@ func recordObservedMounts(item *model.Dataset, relative string, observed *snapsh
 	setReclaimInfo(item, &info)
 }
 
-func (service *Service) Retry(ctx context.Context, batchID string, id uint) error {
+func (service *Service) Retry(ctx context.Context, batchID string, id, userID uint) error {
 	if !Enabled() {
 		return bizerr.Conflict.ResourceStatusError.New("Idle data reclaim is disabled.")
 	}
@@ -314,6 +317,10 @@ func (service *Service) Retry(ctx context.Context, batchID string, id uint) erro
 		func(tx *gorm.DB, row *model.Dataset, _ []model.Dataset) error {
 			op := row.ReclaimInfo.Data().Operation
 			op.State = model.DataReclaimDeleting
+			if op.DirectoryIdentity == "" {
+				op.State = model.DataReclaimQueued
+			}
+			op.UserID = userID
 			op.Attempts = 0
 			op.NextAttemptAt = time.Now().UTC()
 			op.Reason = ""
@@ -333,13 +340,13 @@ func ItemForDeletion(ctx context.Context, id uint, batchID string) (model.Datase
 	if storageKey() == "" {
 		return model.Dataset{}, fmt.Errorf("idle data reclaim storage is not configured")
 	}
-	return findOperation(query.GetDB().WithContext(ctx), storageKey(), batchID, id, model.DataReclaimDeleting)
+	return findOperation(query.Q.DB().WithContext(ctx), storageKey(), batchID, id, model.DataReclaimDeleting)
 }
 
 func withItem(ctx context.Context, id uint, batchID string, states []model.DataReclaimState,
 	apply func(*gorm.DB, *model.Dataset, []model.Dataset) error,
 ) error {
-	return query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return query.Q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := findOperation(tx, storageKey(), batchID, id, states...)
 		if err != nil {
 			return err
@@ -356,7 +363,12 @@ func withItem(ctx context.Context, id uint, batchID string, states []model.DataR
 		for i := range rows {
 			if rows[i].ID == id {
 				// Use the same JSON value for validation, mutation, and the write.
-				return apply(tx, &rows[i], rows)
+				row := &rows[i]
+				before := row.ReclaimInfo.Data().Operation.State
+				if err := apply(tx, row, rows); err != nil {
+					return err
+				}
+				return logReclaimResult(tx, row, before)
 			}
 		}
 		return fmt.Errorf("dataset path changed during the reclaim operation")
@@ -371,19 +383,28 @@ func SaveDirectoryIdentity(ctx context.Context, item *model.Dataset, identity st
 			if info.DirectoryIdentity != "" {
 				return fmt.Errorf("reclaim item changed before directory validation")
 			}
+			if err := invalidateReclaimDownloads(tx, info.Path); err != nil {
+				return err
+			}
 			info.DirectoryIdentity = identity
 			return saveOperation(tx, current)
 		},
 	)
 }
 
-func FailDeletion(ctx context.Context, item *model.Dataset, reason string, permanent bool) error {
+func FailDeletion(ctx context.Context, item *model.Dataset, reason string, targetChanged bool) error {
 	op := item.ReclaimInfo.Data().Operation
 	return withItem(ctx, item.ID, op.BatchID, protectedStates,
 		func(tx *gorm.DB, current *model.Dataset, _ []model.Dataset) error {
 			info := current.ReclaimInfo.Data().Operation
+			// Storage already holds the execution lock. Only the locked row knows
+			// whether SaveDirectoryIdentity committed before this failure.
+			if targetChanged && info.DirectoryIdentity == "" {
+				markCancelled(info, reason)
+				return saveOperation(tx, current)
+			}
 			info.Reason = reason
-			if permanent || info.Attempts >= maxCleanupAttempts {
+			if targetChanged || info.Attempts >= maxCleanupAttempts {
 				info.State = model.DataReclaimFailed
 			}
 			return saveOperation(tx, current)
@@ -395,6 +416,9 @@ func FinishDeletion(ctx context.Context, item *model.Dataset) error {
 	op := item.ReclaimInfo.Data().Operation
 	return withItem(ctx, item.ID, op.BatchID, protectedStates,
 		func(tx *gorm.DB, current *model.Dataset, rows []model.Dataset) error {
+			if err := invalidateReclaimDownloads(tx, op.Path); err != nil {
+				return err
+			}
 			var ids []uint
 			for i := range rows {
 				row := &rows[i]

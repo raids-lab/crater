@@ -67,6 +67,7 @@ func newModelDownload(db *gorm.DB, opts ...gen.DOOption) modelDownload {
 	_modelDownload.JobName = field.NewString(tableName, "job_name")
 	_modelDownload.CreatorID = field.NewUint(tableName, "creator_id")
 	_modelDownload.ReferenceCount = field.NewInt(tableName, "reference_count")
+	_modelDownload.ClientInfo = field.NewField(tableName, "client_info")
 	_modelDownload.ModelDatasetSource = modelDownloadBelongsToModelDatasetSource{
 		db: db.Session(&gorm.Session{}),
 
@@ -137,6 +138,7 @@ type modelDownload struct {
 	JobName              field.String // K8s Job名称
 	CreatorID            field.Uint   // 首个发起下载的用户ID
 	ReferenceCount       field.Int    // 提交下载需求的用户计数
+	ClientInfo           field.Field  // 下载任务创建客户端元数据
 	ModelDatasetSource   modelDownloadBelongsToModelDatasetSource
 
 	Creator modelDownloadBelongsToCreator
@@ -195,6 +197,7 @@ func (m *modelDownload) updateTableName(table string) *modelDownload {
 	m.JobName = field.NewString(table, "job_name")
 	m.CreatorID = field.NewUint(table, "creator_id")
 	m.ReferenceCount = field.NewInt(table, "reference_count")
+	m.ClientInfo = field.NewField(table, "client_info")
 
 	m.fillFieldMap()
 
@@ -223,7 +226,7 @@ func (m *modelDownload) GetFieldByName(fieldName string) (field.OrderExpr, bool)
 }
 
 func (m *modelDownload) fillFieldMap() {
-	m.fieldMap = make(map[string]field.Expr, 41)
+	m.fieldMap = make(map[string]field.Expr, 42)
 	m.fieldMap["id"] = m.ID
 	m.fieldMap["created_at"] = m.CreatedAt
 	m.fieldMap["updated_at"] = m.UpdatedAt
@@ -263,6 +266,7 @@ func (m *modelDownload) fillFieldMap() {
 	m.fieldMap["job_name"] = m.JobName
 	m.fieldMap["creator_id"] = m.CreatorID
 	m.fieldMap["reference_count"] = m.ReferenceCount
+	m.fieldMap["client_info"] = m.ClientInfo
 
 }
 

@@ -56,6 +56,7 @@ import {
 import ModelDownloadPhaseBadge from '@/components/badge/model-download-phase-badge'
 import DocsButton from '@/components/button/docs-button'
 import { TimeDistance } from '@/components/custom/time-distance'
+import { JobClientCell } from '@/components/job/job-client-column'
 import SimpleTooltip from '@/components/label/simple-tooltip'
 import UserLabel from '@/components/label/user-label'
 import { stopInactiveRowEvent } from '@/components/layout/data-list-remote'
@@ -323,6 +324,12 @@ function AccountModelDownloads({
         accessorKey: 'userInfo',
         header: t('modelDownload.list.creator'),
         cell: ({ row }) => <UserLabel info={row.original.userInfo} />,
+      },
+      {
+        id: 'clientInfo',
+        enableSorting: false,
+        header: t('jobs.clientType'),
+        cell: ({ row }) => <JobClientCell clientInfo={row.original.clientInfo} />,
       },
       {
         accessorKey: 'path',

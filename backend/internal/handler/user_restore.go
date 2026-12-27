@@ -30,7 +30,7 @@ import (
 func directoryIdentity(cfg *config.Config, entry *ldap.Entry) string {
 	for _, attribute := range []string{"entryUUID", "objectGUID", "objectSid"} {
 		if value := entry.GetRawAttributeValue(attribute); len(value) > 0 {
-			scope := cfg.Auth.LDAP.Server.Address + "\x00" + cfg.Auth.LDAP.Server.BaseDN + "\x00" + attribute
+			scope := cfg.Auth.LDAP.Server.DirectoryID + "\x00" + cfg.Auth.LDAP.Server.BaseDN + "\x00" + attribute
 			return fmt.Sprintf("%x", sha256.Sum256([]byte(scope+"\x00"+string(value))))
 		}
 	}

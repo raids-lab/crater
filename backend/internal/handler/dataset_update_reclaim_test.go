@@ -63,9 +63,11 @@ func TestUpdateDatasetWithReclaim(t *testing.T) {
 			requireListSuccess(t, db.Exec("CREATE UNIQUE INDEX dataset_update_test_name ON datasets (name)").Error)
 			requestDatasetUpdate(t, dataset.ID, "changed", "public/Models/destination", http.StatusInternalServerError, "failed to update dataset")
 			assertDatasetUpdateRegistration(t, db, dataset, dataset.URL, dataset.Describe)
-			// Skipped shows that the guard ran; no remaining references shows that it was released.
-			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimSkipped)
+			// Cancellation shows that the guard ran; no remaining references shows that it was released.
+			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimCancelled)
 		}},
+		{"repository URL can be omitted, cleared or replaced", testDatasetUpdateRepositoryURL},
+		{"idle clock follows the registered directory", testDatasetUpdateIdleClock},
 		{"legacy collection root can be edited and moved", func(t *testing.T, db *gorm.DB, dataset *model.Dataset) {
 			requireListSuccess(t, db.Model(dataset).UpdateColumn("url", publicModels).Error)
 			target := createDatasetUpdateReclaimTarget(t, db, storageKey, path.Join(publicModels, "destination"), model.DataReclaimQueued)
@@ -75,7 +77,7 @@ func TestUpdateDatasetWithReclaim(t *testing.T) {
 
 			requestDatasetUpdate(t, dataset.ID, "moved description", "public/Models/destination", http.StatusOK, "")
 			assertDatasetUpdateRegistration(t, db, dataset, filepath.FromSlash(target.URL), "moved description")
-			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimSkipped)
+			assertDatasetUpdateReclaimState(t, db, target, model.DataReclaimCancelled)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +85,64 @@ func TestUpdateDatasetWithReclaim(t *testing.T) {
 			dataset := model.Dataset{Name: "original", URL: path.Join(publicModels, "original"), Describe: "original description", UserID: 1}
 			requireListSuccess(t, db.Create(&dataset).Error)
 			tc.run(t, db, &dataset)
+		})
+	}
+}
+
+func testDatasetUpdateIdleClock(t *testing.T, db *gorm.DB, dataset *model.Dataset) {
+	t.Helper()
+	idle := time.Now().UTC().AddDate(0, 0, -60).Truncate(time.Second)
+	original := path.Join(config.GetConfig().Storage.Prefix.Public, "Models", "org", "original")
+	requireListSuccess(t, db.Model(dataset).UpdateColumns(map[string]any{
+		"url": "/" + original + "/", "reclaim_idle_since": idle,
+	}).Error)
+
+	for _, selected := range []string{"", "public/Models/org/original"} {
+		requestDatasetUpdate(t, dataset.ID, "updated description", selected, http.StatusOK, "")
+		var saved model.Dataset
+		requireListSuccess(t, db.First(&saved, dataset.ID).Error)
+		if saved.ReclaimIdleSince == nil || !saved.ReclaimIdleSince.Equal(idle) {
+			t.Fatalf("editing the same directory reset its idle clock to %v", saved.ReclaimIdleSince)
+		}
+	}
+
+	before := time.Now().UTC().Truncate(time.Microsecond)
+	requestDatasetUpdate(t, dataset.ID, "moved description", "public/Models/org/new", http.StatusOK, "")
+	var moved model.Dataset
+	requireListSuccess(t, db.First(&moved, dataset.ID).Error)
+	requireListField(t, "new directory", moved.URL, filepath.Join(path.Dir(original), "new"))
+	if moved.ReclaimIdleSince == nil || moved.ReclaimIdleSince.Before(before) || moved.ReclaimIdleSince.After(time.Now()) {
+		t.Fatalf("expected idle clock to start at the move, got %v", moved.ReclaimIdleSince)
+	}
+}
+
+func testDatasetUpdateRepositoryURL(t *testing.T, db *gorm.DB, dataset *model.Dataset) {
+	t.Helper()
+	original := "https://example.com/original"
+	const replacement = "https://example.com/replacement"
+	dataset.Extra = datatypes.NewJSONType(model.ExtraContent{WebURL: &original})
+	requireListSuccess(t, db.Model(dataset).UpdateColumn("extra", dataset.Extra).Error)
+	for _, tc := range []struct {
+		name, webURLJSON, want string
+	}{
+		{name: "omitted", want: original},
+		{name: "null", webURLJSON: "null", want: original},
+		{name: "empty", webURLJSON: `""`},
+		{name: "replacement", webURLJSON: fmt.Sprintf("%q", replacement), want: replacement},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{"datasetID":%d,"name":"original","describe":"updated"`, dataset.ID)
+			if tc.webURLJSON != "" {
+				body += `,"weburl":` + tc.webURLJSON
+			}
+			assertDatasetUpdateResponse(t, body+"}", http.StatusOK, "")
+			var saved model.Dataset
+			requireListSuccess(t, db.First(&saved, dataset.ID).Error)
+			webURL := saved.Extra.Data().WebURL
+			if webURL == nil {
+				t.Fatal("repository URL is missing")
+			}
+			requireListField(t, "repository URL", *webURL, tc.want)
 		})
 	}
 }
@@ -126,7 +186,7 @@ func openDatasetUpdateReclaimTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	requireListSuccess(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Dataset{}))
+	requireListSuccess(t, db.AutoMigrate(&model.User{}, &model.Dataset{}, &model.OperationLog{}))
 	requireListSuccess(t, db.Create(&model.User{Name: "alice", Space: "alice", Role: model.RoleUser, Status: model.StatusActive}).Error)
 	query.SetDefault(db)
 	return db
@@ -150,8 +210,13 @@ func requestDatasetUpdate(t *testing.T, id uint, description, selectedPath strin
 	if selectedPath != "" {
 		body += fmt.Sprintf(`,"selectedUrl":%q`, selectedPath)
 	}
+	assertDatasetUpdateResponse(t, body+"}", wantStatus, wantMessage)
+}
+
+func assertDatasetUpdateResponse(t *testing.T, body string, wantStatus int, wantMessage string) {
+	t.Helper()
 	response := httptest.NewRecorder()
-	datasetPageTestRouter(2).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body+"}")))
+	datasetPageTestRouter(2).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/dataset/update", strings.NewReader(body)))
 	if response.Code != wantStatus || !strings.Contains(response.Body.String(), wantMessage) {
 		t.Fatalf("dataset update returned HTTP %d with %s, want HTTP %d containing %q", response.Code, response.Body, wantStatus, wantMessage)
 	}

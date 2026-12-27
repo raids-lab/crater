@@ -10,7 +10,11 @@ import {
   assertAccountListScope,
   getAccountListScope,
 } from '../src/services/query/account-list-scope.ts'
-import { invalidateDatasetLists } from '../src/services/query/pagination-cache.ts'
+import {
+  datasetShareKey,
+  invalidateDatasetLists,
+  invalidateDatasetSharing,
+} from '../src/services/query/pagination-cache.ts'
 
 const context = { queue: 'q-101', roleQueue: 2, rolePlatform: 2, accessQueue: 3, accessPublic: 2 }
 const accountA = getAccountListScope(25, context)
@@ -278,6 +282,98 @@ test('dataset mutations stale both applicable scopes but only fetch the active a
   assert.deepEqual(client.getQueryData(oldKey), pageA)
   assert.equal(b.observer.getCurrentResult().data.total, 23)
 })
+
+for (const target of ['user', 'account']) {
+  test(
+    'late ' + target + ' sharing candidates are discarded after an account switch',
+    async (t) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      t.after(() => client.clear())
+      const candidates = [...datasetShareKey(7, target), 'candidates']
+      const oldResponse = deferred()
+      const newResponse = deferred()
+      let active = accountA
+      let oldSignal
+      const a = mountList(
+        client,
+        [...candidates, accountA],
+        () => active === accountA,
+        (signal) => {
+          oldSignal = signal
+          return oldResponse.promise
+        }
+      )
+
+      active = accountB
+      a.unmount()
+      const b = mountList(
+        client,
+        [...candidates, accountB],
+        () => active === accountB,
+        () => newResponse.promise
+      )
+      t.after(b.unmount)
+      assertPendingWithoutRows(b.observer)
+      newResponse.resolve([202])
+      await setImmediate()
+      oldResponse.resolve([101])
+      await setImmediate()
+      assert.equal(oldSignal.aborted, true)
+      assert.deepEqual(b.observer.getCurrentResult().data, [202])
+      assert.equal(client.getQueryData([...candidates, accountA]), undefined)
+    }
+  )
+
+  test('revoking a dataset ' + target + ' share refreshes members and candidates', async (t) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    t.after(() => client.clear())
+    const prefix = datasetShareKey(7, target)
+    const oldAccountKey = [...prefix, 'candidates', accountA]
+    const candidatesKey = [...prefix, 'candidates', accountB]
+    const membersKey = [...prefix, 'members', accountB]
+    const otherDatasetKey = [...datasetShareKey(8, target), 'candidates', accountB]
+    const otherTargetKey = [
+      ...datasetShareKey(7, target === 'user' ? 'account' : 'user'),
+      'candidates',
+      accountB,
+    ]
+    client.setQueryData(oldAccountKey, [])
+    client.setQueryData(membersKey, [202])
+    client.setQueryData(otherDatasetKey, [303])
+    client.setQueryData(otherTargetKey, [404])
+    const members = mountList(
+      client,
+      membersKey,
+      () => true,
+      async () => []
+    )
+    t.after(members.unmount)
+
+    const staleResponse = deferred()
+    let staleSignal
+    const candidates = mountList(
+      client,
+      candidatesKey,
+      () => true,
+      (signal) => {
+        if (staleSignal) return Promise.resolve([202])
+        staleSignal = signal
+        return staleResponse.promise
+      }
+    )
+    t.after(candidates.unmount)
+
+    await invalidateDatasetSharing(client, 7, target)
+    staleResponse.resolve([])
+    await setImmediate()
+    assert.equal(staleSignal.aborted, true)
+    assert.deepEqual(candidates.observer.getCurrentResult().data, [202])
+    assert.deepEqual(members.observer.getCurrentResult().data, [])
+    assert.equal(client.getQueryState(oldAccountKey).isInvalidated, true)
+    assert.equal(client.getQueryState(otherDatasetKey).isInvalidated, false)
+    assert.equal(client.getQueryState(otherTargetKey).isInvalidated, false)
+  })
+}
 
 test('scope guard rejects an old query even before observer teardown and after an unabortable response', async () => {
   let active = accountA

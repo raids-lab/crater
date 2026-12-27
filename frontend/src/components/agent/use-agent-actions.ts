@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { useEffect, useRef } from 'react'
@@ -5,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { type AgentIdentity, apiSaveAgentToolOutput } from '@/services/api/agent'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 import { atomAgentActionContext, atomAgentFormRevision, atomAgentFormRuntime } from '@/utils/store'
 
@@ -19,6 +21,7 @@ import { matchesAgentForm } from './agent-page-context'
 import { type AgentToolPart, parsePatches } from './agent-tool-card'
 import { isRecord, readAgentSubmission } from './agent-tool-status'
 import {
+  agentFormCapabilities,
   agentNavigationFormTarget,
   isAgentNavigationBlocked,
   isAgentNavigationDestination,
@@ -66,6 +69,7 @@ export function useAgentActions({
   const { t } = useTranslation()
   const { messages, busy } = chat
   const account = currentScope()?.account
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
   const store = useStore()
@@ -129,6 +133,22 @@ export function useAgentActions({
     }
   }
 
+  const canNavigate = async (messageID: string, part: AgentToolPart, path: string) => {
+    ensureNavigationOrder(messageID, part)
+    if (path !== agentFormCapabilities.webIDEJob.route) return true
+    const scope = currentScope()
+    const { disableWebIDE } = await queryClient.fetchQuery({
+      ...queryJobCreationRestrictions,
+      staleTime: 0,
+    })
+    if (!scope || !sameAgentScope(scope, currentScope()))
+      throw new Error(t('craterAgent.formChanged'))
+    if (!disableWebIDE) return true
+    await rejectTool(messageID, part)
+    toast.error(t('systemConfig.jobCreation.webIDEDisabled'))
+    return false
+  }
+
   const queueFormAction = (messageID: string, toolCallID: string) => {
     pendingFormActionRef.current = {
       messageID,
@@ -148,7 +168,7 @@ export function useAgentActions({
     form: readForm,
     pathname: readPathname,
     navigate,
-    ensureNavigationOrder,
+    canNavigate,
     save: saveToolOutput,
     runAction: withToolAction,
     synchronize: chat.synchronize,
@@ -164,12 +184,15 @@ export function useAgentActions({
 
   const navigateFromTool = async (messageID: string, part: AgentToolPart, path: string) => {
     const target = cloneTarget(part)
-    if (target) return jobClone.openForm(messageID, part, target)
+    if (target) {
+      await jobClone.openForm(messageID, part, target)
+      return
+    }
     return withToolAction(async () => {
-      ensureNavigationOrder(messageID, part)
       if (!isAgentNavigationDestination(identity, path)) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
+      if (!(await canNavigate(messageID, part, path))) return
       const orderInput = part.input as { approvalOrderId?: unknown; editApprovalOrder?: unknown }
       const boardID = (part.input as { tensorboardId?: unknown }).tensorboardId
       const orderID = orderInput.approvalOrderId
@@ -325,17 +348,16 @@ export function useAgentActions({
     if (cloneTarget(part) && part.state === 'output-available') {
       return jobClone.cancel(messageID, part)
     }
-    await withToolAction(() =>
-      saveToolOutput(
-        messageID,
-        part,
-        isAgentNavigationUnfinished(part) &&
-          part.state === 'output-available' &&
-          isRecord(part.input)
-          ? { status: 'accepted', path: part.input.path, assistanceStatus: 'skipped' }
-          : { status: 'rejected' }
-      )
+    await saveToolOutput(
+      messageID,
+      part,
+      isAgentNavigationUnfinished(part) && part.state === 'output-available' && isRecord(part.input)
+        ? { status: 'accepted', path: part.input.path, assistanceStatus: 'skipped' }
+        : { status: 'rejected' }
     )
+    if (pendingFormActionRef.current?.toolCallID === part.toolCallId) {
+      pendingFormActionRef.current = undefined
+    }
   }
 
   const continueFormAction = async (messageID: string, part: AgentToolPart) => {
@@ -355,7 +377,7 @@ export function useAgentActions({
     const clone = jobClone.actions(messageID, navigation)
     if (clone) return clone.retryEdits()
     await withToolAction(async () => {
-      ensureNavigationOrder(messageID, navigation)
+      if (!(await canNavigate(messageID, navigation, path))) return
       const scope = currentScope()
       await navigate({ to: path })
       if (scope && !sameAgentScope(scope, currentScope()))
@@ -465,7 +487,8 @@ export function useAgentActions({
     navigateFromTool,
     navigateToJobDetailFromTool,
     applyFormPatch,
-    rejectTool,
+    rejectTool: (messageID: string, part: AgentToolPart) =>
+      withToolAction(() => rejectTool(messageID, part)),
     continueFormAction,
     cloneActions: jobClone.actions,
     reset: () => {

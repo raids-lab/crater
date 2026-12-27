@@ -280,6 +280,9 @@ auth:
       # Base DN for LDAP searches
       # Required if ldap.enable is true
       baseDN: dc=example,dc=com
+      # Stable namespace for independent directories sharing a baseDN. Keep it across endpoint changes.
+      # 共享 baseDN 的不同目录使用不同的固定标识，迁移服务地址时保持不变。
+      directoryID: ""
       # Admin account for LDAP bind (used for searching users)
       # Required if ldap.enable is true
       bindDN: cn=admin,dc=example,dc=com

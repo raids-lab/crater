@@ -192,3 +192,27 @@ func assertDeletedUserVisibility(t *testing.T, original *model.User) {
 		}
 	}
 }
+
+func TestAuthenticationDirectoryMigration(t *testing.T) {
+	mgr, db := newFirstLoginHarness(t, false, false)
+	requireRecoveryNoError(t, db.AutoMigrate(&model.OperationLog{}))
+	session := firstSession(t, mgr)
+	server := &config.GetConfig().Auth.LDAP.Server
+	server.Address = startFirstLoginLDAP(t, firstLoginEntry(firstLoginUsername, false))
+	if next := firstSession(t, mgr); next.User.ID != session.User.ID {
+		t.Fatal("endpoint change created another account")
+	}
+
+	base := server.BaseDN
+	server.BaseDN = "dc=other"
+	requireAuthResponse(t, requestFirstLDAPLogin(t, mgr, firstLoginPassword), 403, bizerr.Forbidden.DirectoryIdentityMismatch)
+	server.BaseDN = base
+	server.DirectoryID = "independent-directory"
+	requireAuthResponse(t, requestFirstLDAPLogin(t, mgr, firstLoginPassword), 403, bizerr.Forbidden.DirectoryIdentityMismatch)
+
+	requireRecoveryNoError(t, db.Delete(&model.User{}, session.User.ID).Error)
+	body := recoveryBody(t, session.User.ID)
+	requireAuthResponse(t, restoreTestRequest(t, true, body), 403, bizerr.Forbidden.DirectoryIdentityMismatch)
+	server.DirectoryID = ""
+	requireAuthResponse(t, restoreTestRequest(t, true, body), 200, 0)
+}

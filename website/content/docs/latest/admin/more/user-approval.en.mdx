@@ -37,6 +37,8 @@ In **User Management**, find the account marked **Deleted** and choose **Restore
 
 When the directory exposes `entryUUID`, `objectGUID` or `objectSid`, the platform stores a digest scoped to that directory and compares it during restoration and sign-in. Mismatches are rejected with business code `40310`. For historical accounts without an identifier, or directories without one, the administrator must verify the original owner from directory administration records or equivalent evidence and rule out username reassignment. Restoration and verification evidence commit atomically with a `restore_user` audit record.
 
+When moving the same directory to another host, port or LDAPS, change only `address`. Keep `baseDN` and `auth.ldap.server.directoryID` unchanged. The latter defaults to an empty string. For independent directories with the same `baseDN`, assign distinct permanent IDs before first sign-in. If a preview build stored address-based digests, set `directoryID` to the exact original address and keep it fixed.
+
 Before restoring accounts, run database migrations and upgrade all Backend and Storage replicas and the TensorBoard authorization entry point. Old access tokens, refresh tokens and TensorBoard cookies remain invalid after restoration; users must sign in again.
 
 ## Upgrade and rollback
