@@ -557,14 +557,14 @@ backendConfig:
       # Must be a private, randomly generated string; public example values are rejected
       refreshTokenSecret: ""
 
-    # -- Optional CAS browser login. Register the public frontend callback including its state query.
+    # -- Optional CAS browser login. Use HTTPS and allow the state query parameter if the provider requires callback registration.
     sso:
       enable: false
       alias: ""
       provider: cas
       cas:
         serverURL: ""
-        # -- Public HTTPS URL of the Crater login page, e.g. https://crater.example.edu/auth/
+        # -- Optional override for the public HTTPS login URL. When SSO is enabled, Helm defaults to {protocol}://{host}/auth/ if left empty.
         serviceURL: ""
         version: "3.0"
       attributeMapping:

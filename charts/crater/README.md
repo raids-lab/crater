@@ -60,8 +60,8 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | backendConfig.auth.normal | object | `{"allowLogin":true,"allowRegister":true}` | Normal login/registration settings |
 | backendConfig.auth.normal.allowLogin | bool | `true` | Allow local login |
 | backendConfig.auth.normal.allowRegister | bool | `true` | Allow local registration |
-| backendConfig.auth.sso | object | `{"alias":"","attributeMapping":{"displayName":"","email":"","employeeNumber":"","group":"","identity":"","phone":"","teacher":"","username":"user"},"cas":{"serverURL":"","serviceURL":"","version":"3.0"},"enable":false,"provider":"cas","registration":{"list":[],"policy":"disabled"}}` | Optional CAS browser login. Register the public frontend callback including its state query. |
-| backendConfig.auth.sso.cas.serviceURL | string | `""` | Public HTTPS URL of the Crater login page, e.g. https://crater.example.edu/auth/ |
+| backendConfig.auth.sso | object | `{"alias":"","attributeMapping":{"displayName":"","email":"","employeeNumber":"","group":"","identity":"","phone":"","teacher":"","username":"user"},"cas":{"serverURL":"","serviceURL":"","version":"3.0"},"enable":false,"provider":"cas","registration":{"list":[],"policy":"disabled"}}` | Optional CAS browser login. Use HTTPS and allow the state query parameter if the provider requires callback registration. |
+| backendConfig.auth.sso.cas.serviceURL | string | `""` | Optional override for the public HTTPS login URL. When SSO is enabled, Helm defaults to {protocol}://{host}/auth/ if left empty. |
 | backendConfig.auth.sso.registration.list | list | `[]` | Exact, case-sensitive match identifiers before username normalization. Quote numeric IDs. |
 | backendConfig.auth.sso.registration.policy | string | `"disabled"` | Applies only to new CAS users. One of disabled, open, allowlist, denylist. |
 | backendConfig.auth.token | object | `{"accessTokenSecret":"","refreshTokenSecret":""}` | Authentication token configuration for JWT-based authentication (Required) Both token secrets must be specified for secure authentication |

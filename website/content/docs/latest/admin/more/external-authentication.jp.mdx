@@ -46,6 +46,8 @@ LDAP 認証に成功しても一致するアカウントがなければ、番号
 ブラウザーは CAS 認証後に使い捨てチケットを受け取ります。バックエンドが CAS で検証し、承認状態、利用停止、プロジェクト権限を確認します。Crater からログアウトしても CAS セッションは残ります。共有端末では次の利用者がセッションを再利用できないよう、CAS からもログアウトしてください。
 
 ```yaml
+protocol: https
+host: crater.example.org
 backendConfig:
   auth:
     sso:
@@ -54,7 +56,6 @@ backendConfig:
       alias: CAS
       cas:
         serverURL: https://login.example.org/cas
-        serviceURL: https://crater.example.org/auth/
         version: "3.0"
       attributeMapping:
         username: user
@@ -64,7 +65,9 @@ backendConfig:
 
 `serverURL` はパスの接頭辞を含む CAS のベース URL です。既定の `"3.0"` は `/p3/serviceValidate`、`"2.0"` は `/serviceValidate` を使います。`cas:attributes` または `authenticationSuccess` 直下の属性を確認してマッピングします。`alias` でボタンの表示名を設定します。
 
-`serviceURL` には、クエリとフラグメントを含まない同一オリジンの Crater ログインページの HTTPS URL を指定します。CAS サービスによっては、この URL の事前登録が必要です。その場合は、32 桁の小文字の 16 進数を値とする `state` パラメータが許可されていることを確認してください。クエリを保持し、`ticket` をログに残さないでください。元のタブで 10 分以内にログインします。
+CAS が有効で `serviceURL` が空の場合、Helm はトップレベルの `protocol` と `host` からコールバック URL を生成します。上の例では `https://crater.example.org/auth/` になります。`protocol` は `https` に設定し、`host` には利用者が Crater にアクセスする際のホスト名を指定してください。
+
+ログインページの URL が異なる場合や Helm を使わずにバックエンドを設定する場合は、`serviceURL` を明示的に指定してください。フロントエンドと同一オリジンで、クエリやフラグメントを含まない HTTPS URL を使用します。CAS サービスによっては、この URL の事前登録が必要です。その場合は、32 桁の小文字の 16 進数を値とする `state` パラメータが許可されていることを確認してください。クエリを保持し、`ticket` をログに残さないでください。元のタブで 10 分以内にログインします。
 
 ### CAS で新規登録できる利用者を決める
 

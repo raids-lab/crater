@@ -46,6 +46,8 @@ LDAP creates an account when no match is found, even without an employee number.
 The browser returns from CAS with a one-time ticket. The backend validates the ticket with CAS and applies Crater’s approval, block and project access checks. Signing out of Crater leaves the CAS session active. On shared devices, sign out of CAS as well so the next user cannot reuse your session.
 
 ```yaml
+protocol: https
+host: crater.example.org
 backendConfig:
   auth:
     sso:
@@ -54,7 +56,6 @@ backendConfig:
       alias: CAS
       cas:
         serverURL: https://login.example.org/cas
-        serviceURL: https://crater.example.org/auth/
         version: "3.0"
       attributeMapping:
         username: user
@@ -64,7 +65,9 @@ backendConfig:
 
 Set `serverURL` to the CAS base URL including any path prefix. Version `"3.0"` (default) uses `/p3/serviceValidate` and `"2.0"` uses `/serviceValidate`. Map the fields your provider releases in `cas:attributes` or directly under `authenticationSuccess`. Use `alias` for the sign-in button label.
 
-Set `serviceURL` to the same-origin HTTPS URL of the Crater sign-in page, without a query or fragment. Some CAS providers require you to register this URL. If so, make sure the registration allows a `state` parameter with 32 lowercase hexadecimal characters. Preserve query parameters without logging `ticket`. Complete sign-in in the original tab within ten minutes.
+When CAS is enabled and `serviceURL` is empty, Helm builds the callback URL from the top-level `protocol` and `host` settings. The example above produces `https://crater.example.org/auth/`. Set `protocol` to `https` and use the public Crater hostname for `host`.
+
+If the sign-in page uses a different URL or you configure the backend without Helm, set `serviceURL` explicitly. Use a same-origin HTTPS URL without a query or fragment. Some CAS providers require you to register this URL. If so, make sure the registration allows a `state` parameter with 32 lowercase hexadecimal characters. Preserve query parameters without logging `ticket`. Complete sign-in in the original tab within ten minutes.
 
 ### Decide who can register through CAS
 

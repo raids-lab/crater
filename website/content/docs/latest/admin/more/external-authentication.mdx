@@ -48,6 +48,8 @@ Crater 不会转换 LDAP 用户名。用户名格式不符时，Crater 会拒绝
 用户在 CAS 完成认证后，浏览器会携带一次性票据返回 Crater 登录页，随后由 Crater 后端向 CAS 验票。退出 Crater 只结束平台会话。如果 CAS 会话仍然有效，再次登录时可能无需输入密码。在共享设备上使用后，请同时退出组织的统一认证系统。
 
 ```yaml
+protocol: https
+host: crater.example.org
 backendConfig:
   auth:
     sso:
@@ -56,7 +58,6 @@ backendConfig:
       alias: CAS
       cas:
         serverURL: https://login.example.org/cas
-        serviceURL: https://crater.example.org/auth/
         version: "3.0"
       attributeMapping:
         username: user
@@ -66,7 +67,9 @@ backendConfig:
 
 `serverURL` 是 CAS 服务根地址，需包含部署路径前缀。默认的 CAS 3.0 使用 `/p3/serviceValidate` 验票，2.0 使用 `/serviceValidate`。请按服务实际返回的 `cas:user`、`cas:attributes` 或 `authenticationSuccess` 下的扩展字段配置映射。`alias` 决定登录按钮上的名称。
 
-`serviceURL` 填写 Crater 前端登录页的 URL，须与站点同源，使用 HTTPS 且不带查询参数或片段。部分 CAS 服务要求提前登记该 URL。登记时请确认该地址允许附加 `state` 参数，其值为 32 位小写十六进制随机数。代理应保留回调参数，避免在日志中记录 `ticket`。用户需在原标签页中于十分钟内完成登录。
+启用 CAS 后，如果 `serviceURL` 留空，Helm 会根据顶层的 `protocol` 和 `host` 生成回调地址。上例生成的地址为 `https://crater.example.org/auth/`。请将 `protocol` 设为 `https`，并确保 `host` 与用户访问 Crater 的域名一致。
+
+如果前端登录页使用其他地址，或直接配置后端而不经过 Helm，请显式填写 `serviceURL`。该地址须与前端站点同源，使用 HTTPS 且不带查询参数或片段。部分 CAS 服务要求提前登记该 URL。登记时请确认该地址允许附加 `state` 参数，其值为 32 位小写十六进制随机数。代理应保留回调参数，避免在日志中记录 `ticket`。用户需在原标签页中于十分钟内完成登录。
 
 ### CAS 自动注册策略
 
