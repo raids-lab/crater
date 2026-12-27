@@ -24,6 +24,7 @@ import {
 
 import type { IGpuAnalysis } from '@/services/api/gpu-analysis'
 import type { IConfirmStopAnnouncement } from '@/services/api/gpu-analysis'
+import { JobPhase } from '@/services/api/vcjob'
 
 interface ConfirmAndStopDialogProps {
   record: IGpuAnalysis
@@ -34,6 +35,12 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
   const { t } = useTranslation()
   const defaultTitle = t('gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementTitle')
   const defaultContent = t('gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementContent')
+  const jobEnded = [
+    JobPhase.Completed,
+    JobPhase.Failed,
+    JobPhase.Aborted,
+    JobPhase.Terminated,
+  ].includes(record.status)
   const [publishAnnouncement, setPublishAnnouncement] = useState(false)
   const [title, setTitle] = useState(defaultTitle)
   const [content, setContent] = useState(defaultContent)
@@ -61,41 +68,49 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
       </AlertDialogHeader>
 
       <div className="space-y-3">
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox
-            checked={publishAnnouncement}
-            onCheckedChange={(value) => setPublishAnnouncement(value === true)}
-          />
-          {t('gpuAnalysis.dialog.confirmAndStop.publishAnnouncement')}
-        </label>
-        {publishAnnouncement ? (
-          <div className="space-y-2 rounded-md border p-3">
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder={t('notice.form.titlePlaceholder')}
-            />
-            <Textarea
-              value={content}
-              onChange={(event) => setContent(event.target.value)}
-              rows={3}
-              placeholder={t('notice.form.contentPlaceholder')}
-            />
-            <Select value={severity} onValueChange={setSeverity}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="normal">{t('notice.severity.normal')}</SelectItem>
-                <SelectItem value="important">{t('notice.severity.important')}</SelectItem>
-                <SelectItem value="urgent">{t('notice.severity.urgent')}</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-muted-foreground text-xs">
-              {t('gpuAnalysis.dialog.confirmAndStop.announcementHint')}
-            </p>
-          </div>
-        ) : null}
+        {jobEnded ? (
+          <p className="text-muted-foreground text-sm">
+            {t('gpuAnalysis.dialog.confirmAndStop.jobEndedHint')}
+          </p>
+        ) : (
+          <>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <Checkbox
+                checked={publishAnnouncement}
+                onCheckedChange={(value) => setPublishAnnouncement(value === true)}
+              />
+              {t('gpuAnalysis.dialog.confirmAndStop.publishAnnouncement')}
+            </label>
+            {publishAnnouncement ? (
+              <div className="space-y-2 rounded-md border p-3">
+                <Input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder={t('notice.form.titlePlaceholder')}
+                />
+                <Textarea
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  rows={3}
+                  placeholder={t('notice.form.contentPlaceholder')}
+                />
+                <Select value={severity} onValueChange={setSeverity}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="normal">{t('notice.severity.normal')}</SelectItem>
+                    <SelectItem value="important">{t('notice.severity.important')}</SelectItem>
+                    <SelectItem value="urgent">{t('notice.severity.urgent')}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  {t('gpuAnalysis.dialog.confirmAndStop.announcementHint')}
+                </p>
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
 
       <AlertDialogFooter>
@@ -104,7 +119,7 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
           variant="destructive"
           onClick={() => {
             onConfirm(
-              publishAnnouncement
+              !jobEnded && publishAnnouncement
                 ? {
                     title,
                     content,

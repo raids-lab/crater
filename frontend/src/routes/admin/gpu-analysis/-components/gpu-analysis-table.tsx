@@ -70,6 +70,7 @@ import {
 } from '@/services/api/gpu-analysis'
 import { IJobInfo, JobType } from '@/services/api/vcjob'
 
+import { summarizeConfirmStopResults } from '@/utils/gpu-analysis-batch'
 import { logger } from '@/utils/loglevel'
 import { showErrorToast } from '@/utils/toast'
 
@@ -586,26 +587,38 @@ const GpuAnalysisOverview = () => {
             icon: <Trash2Icon className="text-destructive size-5" />,
             isDanger: true,
             handleSubmit: (rows) => {
-              const promises = rows.map((row) => confirmAndStopAsync({ id: row.original.ID }))
-              Promise.all(promises)
-                .then(() => {
-                  queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
-                  toast.success(
-                    t('gpuAnalysis.handlers.confirmAndStopSuccess', { count: rows.length })
-                  )
+              const promises = rows.map((row) => apiAdminConfirmAndStopJob(row.original.ID))
+              void Promise.allSettled(promises).then((results) => {
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
+                const summary = summarizeConfirmStopResults(results)
+                const firstFailure = results.find(
+                  (result): result is PromiseRejectedResult => result.status === 'rejected'
+                )
+                if (firstFailure) {
+                  showErrorToast(firstFailure.reason)
+                }
 
-                  // Bulk Copy
-                  const jobList = rows
-                    .map((row) => `- ${row.original.JobName} (Stopped)`)
-                    .join('\n')
-                  const message = t('gpuAnalysis.copy.template', {
-                    jobList: jobList,
-                  })
-                  copyHoggingMessage(message)
+                const stoppedRows = summary.stoppedIndexes.map((index) => rows[index].original)
+                if (stoppedRows.length > 0) {
+                  const jobList = stoppedRows.map((row) => `- ${row.JobName} (Stopped)`).join('\n')
+                  const message = t('gpuAnalysis.copy.template', { jobList })
+                  void copyHoggingMessage(message)
+                }
+
+                const summaryMessage = t('gpuAnalysis.handlers.confirmAndStopSummary', {
+                  stopped: stoppedRows.length,
+                  already: summary.alreadyStopped,
+                  warning: summary.notificationFailures,
+                  failed: summary.requestFailures,
                 })
-                .catch((error) => {
-                  showErrorToast(error)
-                })
+                if (summary.requestFailures > 0 || summary.notificationFailures > 0) {
+                  toast.warning(summaryMessage)
+                } else if (stoppedRows.length > 0) {
+                  toast.success(summaryMessage)
+                } else {
+                  toast.info(summaryMessage)
+                }
+              })
             },
           },
           // 2. Bulk Confirm - Changed color to highlight-orange to match "SquareIcon" style in File 1
