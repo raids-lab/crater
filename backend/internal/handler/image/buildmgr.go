@@ -412,6 +412,7 @@ func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoIn
 			Archs:         archs,
 			ImagePackName: kaniko.ImagePackName,
 			BuildSource:   kaniko.BuildSource,
+			ClientInfo:    util.DecodeClientInfo(kaniko.ClientInfo),
 		}
 		kanikoInfos = append(kanikoInfos, kanikoInfo)
 	}

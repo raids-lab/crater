@@ -20,7 +20,7 @@ import { useEffect, useState } from 'react'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import DocsButton from '@/components/button/docs-button'
-import { getNewJobLink } from '@/components/job/new-job-button'
+import { useNewJobLink } from '@/components/job/new-job-button'
 import TooltipLink from '@/components/label/tooltip-link'
 import DataList, { DataListRemoteQuery } from '@/components/layout/data-list'
 import { confirmedRemotePageTotal } from '@/components/query-table/remote-state'
@@ -44,22 +44,27 @@ const defaultListQuery: DataListRemoteQuery = {
   sortDirection: 'descending',
 }
 
-// 新增 JSON 解析函数
-const getJobUrlFromTemplate = (template: string) => {
+function templateJobType(template: string): JobType {
   try {
-    const parsed = JSON.parse(template)
-
-    // 类型安全校验
-    if (!parsed.type || !Object.values(JobType).includes(parsed.type)) {
-      return getNewJobLink(JobType.Jupyter)
-    }
-
-    // 通过类型断言确保类型安全
-    const jobType = parsed.type as JobType
-    return getNewJobLink(jobType)
+    const { type } = JSON.parse(template)
+    return Object.values(JobType).includes(type) ? type : JobType.Jupyter
   } catch {
-    return getNewJobLink(JobType.Jupyter) // 解析失败返回默认
+    return JobType.Jupyter
   }
+}
+
+function TemplateLink({ template, id, name }: { template: string; id: number; name: string }) {
+  const link = useNewJobLink(templateJobType(template))
+  if (!link) return <p className="font-semibold">{name}</p>
+  return (
+    <TooltipLink
+      {...link}
+      search={{ fromTemplate: id }}
+      name={<p className="text-left">{name}</p>}
+      tooltip="使用该模板"
+      className="font-semibold"
+    />
+  )
 }
 
 function RouteComponent() {
@@ -158,13 +163,7 @@ function AccountTemplates({
             >
               <PackageIcon />
             </div>
-            <TooltipLink
-              {...getJobUrlFromTemplate(item.template || '')}
-              search={{ fromTemplate: item.id }}
-              name={<p className="text-left">{item.name}</p>}
-              tooltip={`使用该模板`}
-              className="font-semibold"
-            />
+            <TemplateLink template={item.template || ''} id={item.id} name={item.name} />
           </div>
         )
       }}

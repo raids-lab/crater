@@ -46,6 +46,7 @@ import {
   apiGetPodIngresses,
 } from '@/services/api/tool'
 import { PodIngressMgr } from '@/services/api/tool'
+import { queryJobCreationRestrictions } from '@/services/query/job'
 
 import { ExternalAccessItem, ExternalAccessList } from './external-access-list'
 
@@ -66,6 +67,8 @@ interface IngressPanelProps {
 }
 
 export const IngressPanel = ({ namespacedName, jobType }: IngressPanelProps) => {
+  const { data: restrictions } = useQuery(queryJobCreationRestrictions)
+  const canAddIngress = restrictions?.disableCustomIngress === false
   const [isEditIngressDialogOpen, setIsEditIngressDialogOpen] = useState(false)
 
   const ingressForm = useForm<PodIngressMgr>({
@@ -98,9 +101,6 @@ export const IngressPanel = ({ namespacedName, jobType }: IngressPanelProps) => 
       void refetchIngresses()
       toast.success('添加成功')
       setIsEditIngressDialogOpen(false)
-    },
-    onError: () => {
-      toast.error('添加失败')
     },
   })
 
@@ -170,14 +170,19 @@ export const IngressPanel = ({ namespacedName, jobType }: IngressPanelProps) => 
         isLoading={isLoading}
         docsButton={<DocsButton title={'帮助文档'} url={`toolbox/external-access/ingress-rule`} />}
         addButton={
-          <Button onClick={handleAddIngress} disabled={isCreating}>
-            <Plus className="size-4" />
-            添加 Ingress 规则
-          </Button>
+          canAddIngress && (
+            <Button onClick={handleAddIngress} disabled={isCreating}>
+              <Plus className="size-4" />
+              添加 Ingress 规则
+            </Button>
+          )
         }
       />
 
-      <Dialog open={isEditIngressDialogOpen} onOpenChange={setIsEditIngressDialogOpen}>
+      <Dialog
+        open={isEditIngressDialogOpen && canAddIngress}
+        onOpenChange={setIsEditIngressDialogOpen}
+      >
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>添加 Ingress 规则</DialogTitle>
