@@ -508,7 +508,7 @@ type jobStopResult struct {
 	JobEnded     bool
 }
 
-var errJobEndedAfterClaim = errors.New("job ended while stopping")
+var errJobEndedAfterClaim = bizerr.Internal.K8sServiceError.New("job ended while stopping")
 
 // stopJobByName claims the active-to-stopped transition atomically, then
 // deletes the Kubernetes Job for the request that won the claim.

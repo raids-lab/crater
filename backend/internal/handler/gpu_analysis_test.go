@@ -606,7 +606,7 @@ func (c *phaseChangingClient) Get(ctx context.Context, key client.ObjectKey, obj
 	if c.gets == 2 {
 		job, ok := obj.(*batch.Job)
 		if !ok {
-			return fmt.Errorf("unexpected object type %T", obj)
+			return c.Client.Get(ctx, key, obj, opts...)
 		}
 		job.Name = key.Name
 		job.Namespace = key.Namespace
