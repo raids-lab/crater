@@ -30,7 +30,7 @@ func TestManagedDownloadPathsNormalizeLegacySeparators(t *testing.T) {
 		if got, ok := managedDownloadPath(&download); !ok || got != "shared/Datasets/bigai-nlco/VideoHallucer" {
 			t.Fatalf("legacy repository path was rejected: %q (%q, %t)", raw, got, ok)
 		}
-		if matchingReadyDownload(&row, []*model.ModelDownload{&download}) == nil {
+		if matchingReclaimableDownload(&row, []*model.ModelDownload{&download}) == nil {
 			t.Fatalf("Ready download did not match its legacy Dataset URL: %q", raw)
 		}
 	}
@@ -40,6 +40,24 @@ func TestManagedDownloadPathsNormalizeLegacySeparators(t *testing.T) {
 		}); ok {
 			t.Fatalf("unrelated or unsafe repository path was accepted: %q", raw)
 		}
+	}
+}
+
+func TestRegisteredResourcesDoNotRequireReadyDownloads(t *testing.T) {
+	configureSnapshotTest(t)
+	now := time.Now().UTC()
+	row := model.Dataset{Name: "custom", Type: model.DataTypeDataset, URL: "shared/uploads/example", ReclaimIdleSince: &now}
+	row.ID = 12
+	for _, downloads := range [][]*model.ModelDownload{nil, {{Category: model.DownloadCategoryDataset, Status: model.ModelDownloadStatusFailed}}} {
+		var blocked pathIndex
+		candidate := candidateForPath(row.URL, []*model.Dataset{&row}, downloads, &blocked)
+		if candidate.DatasetID != row.ID || blocked.overlaps(row.URL) || !candidate.needsIdentity {
+			t.Fatalf("missing candidate: %+v", candidate)
+		}
+	}
+	setReclaimInfo(&row, &model.DataReclaimInfo{Operation: &model.DataReclaimOperation{State: model.DataReclaimDeleted, StorageKey: storageKey(), Path: row.URL, ReclaimedAt: &now}})
+	if item := candidateForPath(row.URL, []*model.Dataset{&row}, nil, &pathIndex{}); item.DatasetID != 0 {
+		t.Fatal("completed reclaim appeared again")
 	}
 }
 

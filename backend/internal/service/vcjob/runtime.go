@@ -63,8 +63,8 @@ func ApplyClientInfoAnnotations(annotations map[string]string, info util.ClientI
 	if annotations == nil {
 		return
 	}
-	data, err := json.Marshal(util.NormalizeClientInfo(info))
-	if err != nil {
+	data := util.EncodeClientInfo(info)
+	if len(data) == 0 {
 		return
 	}
 	annotations[AnnotationKeyClientInfo] = string(data)
@@ -76,15 +76,11 @@ func ResolveClientInfo(annotations map[string]string) datatypes.JSON {
 	if raw == "" {
 		return nil
 	}
-	var info util.ClientInfo
-	if err := json.Unmarshal([]byte(raw), &info); err != nil {
+	info := util.DecodeClientInfo([]byte(raw))
+	if info == nil {
 		return nil
 	}
-	data, err := json.Marshal(util.NormalizeClientInfo(info))
-	if err != nil {
-		return nil
-	}
-	return data
+	return datatypes.JSON(util.EncodeClientInfo(*info))
 }
 
 // ApplyClientInfoToRecord copies the job's client metadata onto a database

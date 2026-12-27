@@ -2,6 +2,7 @@ package constants
 
 const (
 	// Operation Types
+	OpTypeDataReclaim                = "DataReclaim"
 	OpTypeSetExclusive               = "SetExclusive"
 	OpTypeCancelExclusive            = "CancelExclusive"
 	OpTypeSetUnschedulable           = "SetUnschedulable"

@@ -31,6 +31,7 @@ const expectedGroups = [
     'operationLog.typeGroups.approvalOrders',
     ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
   ],
+  ['idleData.title', ['DataReclaim']],
 ]
 
 const children = (node) => [node?.props?.children].flat(Infinity).filter(Boolean)

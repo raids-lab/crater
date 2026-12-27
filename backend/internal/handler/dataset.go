@@ -77,10 +77,9 @@ func (mgr *DatasetMgr) RegisterProtected(g *gin.RouterGroup) {
 
 func (mgr *DatasetMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/reclaim/candidates", mgr.AdminReclaimCandidates)
-	g.GET("/reclaim/batches", mgr.AdminReclaimBatches)
 	g.POST("/reclaim/batches", mgr.AdminQueueReclaim)
-	g.GET("/reclaim/batches/:id", mgr.AdminReclaimBatch)
 	g.POST("/reclaim/batches/:id/items/:itemId/retry", mgr.AdminRetryReclaim)
+
 	g.GET("/alldataset", mgr.GetAllDataset)
 	g.POST("/share/user", mgr.AdminShareDatasetWithUser)
 	g.POST("/share/queue", mgr.AdminShareDatasetWithQueue)
@@ -915,6 +914,22 @@ func datasetUpdateReclaimPaths(currentURL, selectedURL string) []string {
 	return paths
 }
 
+func setDatasetUpdatePath(changes map[string]any, dataset *model.Dataset, selectedURL string) {
+	if selectedURL == "" {
+		return
+	}
+	changes["url"] = selectedURL
+	if dataset.Type == model.DataTypeShareFile {
+		return
+	}
+	// The idle interval belongs to the directory. Update it atomically with a move.
+	current, currentErr := reclaim.StoragePath(dataset.URL)
+	selected, selectedErr := reclaim.StoragePath(selectedURL)
+	if currentErr != nil || selectedErr != nil || current != selected {
+		changes["reclaim_idle_since"] = time.Now().UTC()
+	}
+}
+
 // swagger
 // UpdateDataset godoc
 //
@@ -975,9 +990,7 @@ func (mgr *DatasetMgr) UpdateDataset(c *gin.Context) {
 		"describe": req.Describe,
 		"extra":    datatypes.NewJSONType(tempExtra),
 	}
-	if url != "" {
-		changes["url"] = url
-	}
+	setDatasetUpdatePath(changes, dataset, url)
 	update := d.WithContext(c).Where(d.ID.Eq(req.DatasetID))
 	if reclaim.Protecting() {
 		update = update.Where(d.URL.Eq(dataset.URL))

@@ -105,7 +105,7 @@ import { getDaysDifference } from '@/utils/time'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-import { getNewJobLink } from '../new-job-button'
+import { useNewJobLink } from '../new-job-button'
 import JobOrderList from './job-order-list'
 import { PodTable } from './pod-table'
 import { SSHPortDialog } from './s-s-h-port-dialog'
@@ -129,6 +129,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
     select: (res) => res.data,
     refetchInterval: REFETCH_INTERVAL,
   })
+  const cloneLink = useNewJobLink(data?.jobType)
   const { data: billingDetail } = useQuery({
     queryKey: ['job', 'detail', jobName, 'billing'],
     queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
@@ -483,23 +484,22 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
                   data={yaml}
                   language={'yaml'}
                   moreActions={
-                    <>
+                    cloneLink && (
                       <TooltipButton
                         size="icon"
                         variant="outline"
                         className="size-8"
                         tooltipContent="克隆作业"
                         onClick={() => {
-                          const option = getNewJobLink(data.jobType)
                           navigate({
-                            ...option,
+                            ...cloneLink,
                             search: { fromJob: data.jobName, fromTemplate: 0 },
                           })
                         }}
                       >
                         <RedoDotIcon />
                       </TooltipButton>
-                    </>
+                    )
                   }
                 />
               )}
