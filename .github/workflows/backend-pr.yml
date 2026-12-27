@@ -65,14 +65,17 @@ jobs:
           go test -count=1 -skip '^Test((Admin)?Agent|LLMConfigAudit)' ./internal/handler ./internal/handler/image ./internal/handler/operations \
             ./internal/pagination ./internal/resputil ./internal/service/jobtemplate ./internal/version
 
-      - name: Test client info parsing and upsert
+      - name: Test client info parsing, build annotations, and migration
         env:
           GIN_MODE: debug
           CRATER_DEBUG_CONFIG_PATH: ${{ github.workspace }}/backend/etc/example-config.yaml
         run: |
           go test -count=1 ./internal/util
+          go test -count=1 ./pkg/packer
           go test -count=1 -gcflags="all=-N -l" ./pkg/reconciler \
-            -run '^TestCreateOrUpdateJobRecordClientInfo$'
+            -run '^(TestCreateOrUpdateJobRecordClientInfo|TestResolveBuildClientInfo)$'
+          go test -count=1 ./cmd/gorm-gen/models \
+            -run '^TestBuildDownloadClientInfoMigrationAndRollback$'
 
       - name: Test TensorBoard launcher
         run: make test-tensorboard-launcher

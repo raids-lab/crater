@@ -101,6 +101,8 @@ func defaultSystemConfigValue(key string) string {
 	switch key {
 	case model.ConfigKeyEnableGpuAnalysis,
 		model.ConfigKeyUserApprovalRequired,
+		model.ConfigKeyDisableCustomIngress,
+		model.ConfigKeyDisableWebIDE,
 		model.ConfigKeyEnableBillingFeature,
 		model.ConfigKeyEnableBillingActive,
 		model.ConfigKeyEnableRunningSettlement,
@@ -532,6 +534,64 @@ func (s *ConfigService) getConfigs(ctx context.Context, keys ...string) (map[str
 		configMap[cfg.Key] = cfg.Value
 	}
 	return configMap, nil
+}
+
+type JobCreationRestrictions struct {
+	DisableCustomIngress bool `json:"disableCustomIngress"`
+	DisableWebIDE        bool `json:"disableWebIDE"`
+}
+
+func (s *ConfigService) GetJobCreationRestrictions(ctx context.Context) (JobCreationRestrictions, error) {
+	var cfg JobCreationRestrictions
+	values, err := s.getConfigs(ctx, model.ConfigKeyDisableCustomIngress, model.ConfigKeyDisableWebIDE)
+	if err != nil {
+		return cfg, bizerr.Internal.DatabaseError.Wrap(err, "Failed to load job creation restrictions.")
+	}
+	for key, target := range map[string]*bool{
+		model.ConfigKeyDisableCustomIngress: &cfg.DisableCustomIngress,
+		model.ConfigKeyDisableWebIDE:        &cfg.DisableWebIDE,
+	} {
+		if value, ok := values[key]; ok {
+			*target, err = strconv.ParseBool(value)
+			if err != nil {
+				return cfg, bizerr.Internal.DatabaseError.Wrap(err, "Invalid job creation setting: "+key)
+			}
+		}
+	}
+	return cfg, nil
+}
+
+type JobCreationRestrictionsUpdate struct {
+	DisableCustomIngress *bool `json:"disableCustomIngress"`
+	DisableWebIDE        *bool `json:"disableWebIDE"`
+}
+
+func (s *ConfigService) UpdateJobCreationRestrictions(ctx context.Context, req JobCreationRestrictionsUpdate) error {
+	updates := make(map[string]string)
+	if req.DisableCustomIngress != nil {
+		updates[model.ConfigKeyDisableCustomIngress] = strconv.FormatBool(*req.DisableCustomIngress)
+	}
+	if req.DisableWebIDE != nil {
+		updates[model.ConfigKeyDisableWebIDE] = strconv.FormatBool(*req.DisableWebIDE)
+	}
+	return s.updateConfigs(ctx, updates)
+}
+
+func (s *ConfigService) CheckCreationRestrictions(ctx context.Context, webIDE, customIngress bool) error {
+	if !webIDE && !customIngress {
+		return nil
+	}
+	cfg, err := s.GetJobCreationRestrictions(ctx)
+	if err != nil {
+		return err
+	}
+	if webIDE && cfg.DisableWebIDE {
+		return bizerr.Forbidden.PermissionDenied.New("An administrator has disabled WebIDE job creation.")
+	}
+	if customIngress && cfg.DisableCustomIngress {
+		return bizerr.Forbidden.PermissionDenied.New("An administrator has disabled custom Ingress creation.")
+	}
+	return nil
 }
 
 func (s *ConfigService) GetSchedulerExtenderConfig(ctx context.Context) (*model.SchedulerExtenderConfig, error) {

@@ -295,3 +295,47 @@ func TestUserLastLoginMigration(t *testing.T) {
 		t.Fatal("rollback lost existing users")
 	}
 }
+
+func TestBuildDownloadClientInfoMigrationAndRollback(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:build_download_client_info_migration?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	for _, statement := range []string{
+		`CREATE TABLE kanikos (id integer primary key)`,
+		`CREATE TABLE model_downloads (id integer primary key)`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatalf("create legacy table: %v", err)
+		}
+	}
+
+	migration := buildDownloadClientInfoMigration()
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Migrate(db); err != nil {
+			t.Fatalf("migrate attempt %d: %v", attempt+1, err)
+		}
+	}
+	for table, value := range map[string]any{
+		"kanikos":         &model.Kaniko{},
+		"model_downloads": &model.ModelDownload{},
+	} {
+		if !db.Table(table).Migrator().HasColumn(value, "ClientInfo") {
+			t.Fatalf("%s is missing client_info", table)
+		}
+	}
+
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migration.Rollback(db); err != nil {
+			t.Fatalf("rollback attempt %d: %v", attempt+1, err)
+		}
+	}
+	for table, value := range map[string]any{
+		"kanikos":         &model.Kaniko{},
+		"model_downloads": &model.ModelDownload{},
+	} {
+		if db.Table(table).Migrator().HasColumn(value, "ClientInfo") {
+			t.Fatalf("%s retained client_info after rollback", table)
+		}
+	}
+}
