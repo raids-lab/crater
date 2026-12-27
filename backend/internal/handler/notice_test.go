@@ -408,8 +408,8 @@ func TestNoticeSystemIdempotency(t *testing.T) {
 	target := createNoticeUser(t, env.db, "system-target", model.RoleUser)
 	svc := service.NewNoticeService(env.db)
 	input := service.SystemNoticeInput{
-		Title:       "作业已被停止",
-		Content:     "作业 job-1 已被停止。",
+		Title:       "作业因违规占用 GPU 资源被停止",
+		Content:     "经管理员核实，作业 job-1 因违规占用 GPU 资源已被停止。",
 		Severity:    model.NoticeSeverityImportant,
 		UserID:      target.ID,
 		SourceKey:   "gpu-analysis:1:confirm-stop",

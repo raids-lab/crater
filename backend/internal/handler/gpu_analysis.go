@@ -29,6 +29,7 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config" // 需要引入 config 获取 namespace
+	"github.com/raids-lab/crater/pkg/utils"
 )
 
 //nolint:gochecknoinits // init is used to register handler routes
@@ -318,7 +319,13 @@ func (mgr *GpuAnalysisMgr) ConfirmAndStopJob(c *gin.Context) {
 		resputil.Error(c, fmt.Sprintf("failed to update review status: %v", err), resputil.NotSpecified)
 		return
 	}
-	mgr.createRequestedAnnouncement(c, req.Announcement, &resp)
+	if stopResult.JobEnded {
+		if req.Announcement != nil {
+			appendWarning(&resp, "platform announcement was not published because the job had already ended")
+		}
+	} else {
+		mgr.createRequestedAnnouncement(c, analysis, req.Announcement, &resp)
+	}
 	resputil.Success(c, resp)
 }
 
@@ -345,13 +352,15 @@ func markAnalysisConfirmed(ctx context.Context, id uint) error {
 }
 
 func buildConfirmAndStopResp(analysis *model.GpuAnalysis, result jobStopResult) ConfirmAndStopResp {
-	stopped := result.RecordUpdated || result.KubernetesDeleted
+	stopped := result.Transitioned
 	resp := ConfirmAndStopResp{
 		JobName:        analysis.JobName,
 		Stopped:        stopped,
 		AlreadyStopped: !stopped,
 	}
-	if !stopped {
+	if result.JobEnded {
+		resp.Warning = "job has already ended; its status and completion time were preserved and no new notification was sent"
+	} else if !stopped {
 		resp.Warning = "job was already stopped; no new notification was sent"
 	}
 	return resp
@@ -377,6 +386,7 @@ func (mgr *GpuAnalysisMgr) attachStopNotice(
 
 func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 	c *gin.Context,
+	analysis *model.GpuAnalysis,
 	announcement *ConfirmAndStopAnnouncement,
 	resp *ConfirmAndStopResp,
 ) {
@@ -387,13 +397,18 @@ func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 		appendWarning(resp, "platform announcement service is unavailable")
 		return
 	}
-	_, err := mgr.noticeService.Create(c.Request.Context(), util.GetToken(c), &service.UpsertNoticeInput{
-		Title:    announcement.Title,
-		Content:  announcement.Content,
-		Category: announcement.Category,
-		Severity: announcement.Severity,
-		Audience: string(model.NoticeAudiencePlatform),
-	})
+	_, _, err := mgr.noticeService.CreatePlatformAnnouncement(
+		c.Request.Context(),
+		util.GetToken(c),
+		fmt.Sprintf("gpu-analysis:%d:confirm-stop:announcement", analysis.ID),
+		&service.UpsertNoticeInput{
+			Title:    announcement.Title,
+			Content:  announcement.Content,
+			Category: announcement.Category,
+			Severity: announcement.Severity,
+			Audience: string(model.NoticeAudiencePlatform),
+		},
+	)
 	if err != nil {
 		appendWarning(resp, "platform announcement was not created: "+err.Error())
 	}
@@ -451,15 +466,14 @@ func (mgr *GpuAnalysisMgr) createStopNotice(
 		"jobName": analysis.JobName,
 		"gpu":     fmt.Sprint(gpuCount),
 		"nodes":   nodeNames,
-		"reason":  "系统检测到该作业存在占用 GPU 资源但未有效使用的情况。",
 	})
 	if err != nil {
 		return nil, "notification template parameters were not encoded"
 	}
 
 	createdNotice, _, err := mgr.noticeService.CreateSystem(ctx, &service.SystemNoticeInput{
-		Title:          "作业已被停止",
-		Content:        fmt.Sprintf("作业 %s 已被停止。涉及 GPU：%d 张；节点：%s。如需说明情况，请联系平台管理员。", analysis.JobName, gpuCount, nodeNames),
+		Title:          "作业因违规占用 GPU 资源被停止",
+		Content:        fmt.Sprintf("经管理员核实，作业 %s 因违规占用 GPU 资源已被停止。涉及 GPU：%d 张；节点：%s。如有异议，请联系平台管理员。", analysis.JobName, gpuCount, nodeNames),
 		Severity:       model.NoticeSeverityImportant,
 		UserID:         userID,
 		SourceKey:      fmt.Sprintf("gpu-analysis:%d:confirm-stop", analysis.ID),
@@ -489,12 +503,15 @@ func jobResourceSummary(job *model.Job) (gpuCount int64, nodeNames string) {
 }
 
 type jobStopResult struct {
-	JobRecord         *model.Job
-	RecordUpdated     bool
-	KubernetesDeleted bool
+	JobRecord    *model.Job
+	Transitioned bool
+	JobEnded     bool
 }
 
-// stopJobByName updates the database state and deletes the Kubernetes Job.
+var errJobEndedAfterClaim = errors.New("job ended while stopping")
+
+// stopJobByName claims the active-to-stopped transition atomically, then
+// deletes the Kubernetes Job for the request that won the claim.
 func (mgr *GpuAnalysisMgr) stopJobByName(ctx context.Context, jobName string) (jobStopResult, error) {
 	var result jobStopResult
 	j := query.Job
@@ -507,6 +524,13 @@ func (mgr *GpuAnalysisMgr) stopJobByName(ctx context.Context, jobName string) (j
 		return result, bizerr.Internal.DatabaseError.Wrap(err, "get job record failed")
 	}
 
+	// A terminal job has already ended normally. Confirming the review must not
+	// rewrite its state, completion time, or send a "stopped" notification.
+	if jobRecord != nil && utils.IsJobPhaseTerminal(jobRecord.Status) {
+		result.JobEnded = true
+		return result, nil
+	}
+
 	// 2. Look up the Kubernetes resource. NotFound means it is already stopped.
 	job := &batch.Job{}
 	namespace := config.GetConfig().Namespaces.Job
@@ -515,26 +539,114 @@ func (mgr *GpuAnalysisMgr) stopJobByName(ctx context.Context, jobName string) (j
 	if err != nil && !k8serrors.IsNotFound(err) {
 		return result, bizerr.Internal.K8sServiceError.Wrap(err, "get job from Kubernetes failed")
 	}
-
-	// 3. Delete Kubernetes first. A deletion failure must not be reported as success.
-	if exists {
-		deleteOptions := &client.DeleteOptions{}
-		if err := mgr.client.Delete(ctx, job, deleteOptions); err != nil && !k8serrors.IsNotFound(err) {
-			return result, bizerr.Internal.K8sServiceError.Wrap(err, "delete job from Kubernetes failed")
-		}
-		result.KubernetesDeleted = true
+	if exists && utils.IsJobPhaseTerminal(job.Status.State.Phase) {
+		result.JobEnded = true
+		return result, nil
 	}
 
-	// 4. Update the database only when an active record still exists.
-	if result.JobRecord != nil && result.JobRecord.Status != model.Deleted {
-		if _, err := j.WithContext(ctx).Where(j.JobName.Eq(jobName)).Updates(model.Job{
-			Status:             model.Deleted,
-			CompletedTimestamp: time.Now(),
-		}); err != nil {
-			return result, bizerr.Internal.DatabaseError.Wrap(err, "update stopped job status failed")
+	// Compatibility path for a Kubernetes Job without a database record: the
+	// delete itself is the only observable transition. This path is best-effort;
+	// normal jobs always have a database row and use the atomic claim below.
+	if jobRecord == nil {
+		if !exists {
+			return result, nil
 		}
-		result.RecordUpdated = true
+		if err := mgr.client.Delete(ctx, job, &client.DeleteOptions{}); err != nil {
+			if !k8serrors.IsNotFound(err) {
+				return result, bizerr.Internal.K8sServiceError.Wrap(err, "delete job from Kubernetes failed")
+			}
+			return result, nil
+		}
+		result.Transitioned = true
+		return result, nil
 	}
 
+	// 3. Claim the DB transition inside a transaction, then delete Kubernetes.
+	// The conditional update ensures only one concurrent request can win.
+	if err := mgr.claimJobTransition(ctx, jobName, job, exists, &result); err != nil {
+		if errors.Is(err, errJobEndedAfterClaim) {
+			result.JobEnded = true
+			return result, nil
+		}
+		return jobStopResult{}, err
+	}
 	return result, nil
+}
+
+func (mgr *GpuAnalysisMgr) claimJobTransition(
+	ctx context.Context,
+	jobName string,
+	job *batch.Job,
+	exists bool,
+	result *jobStopResult,
+) error {
+	return query.Q.TransactionWithContext(ctx, func(tx *query.Query) error {
+		terminalStatuses := make([]string, 0, len(utils.TerminalJobPhases())+1)
+		for _, phase := range utils.TerminalJobPhases() {
+			terminalStatuses = append(terminalStatuses, string(phase))
+		}
+		terminalStatuses = append(terminalStatuses, string(model.Deleted))
+		update, updateErr := tx.Job.WithContext(ctx).
+			Where(tx.Job.JobName.Eq(jobName), tx.Job.Status.NotIn(terminalStatuses...)).
+			Updates(&model.Job{
+				Status:             model.Deleted,
+				CompletedTimestamp: time.Now(),
+			})
+		if updateErr != nil {
+			return bizerr.Internal.DatabaseError.Wrap(updateErr, "update stopped job status failed")
+		}
+		if update.RowsAffected == 0 {
+			current, err := tx.Job.WithContext(ctx).Where(tx.Job.JobName.Eq(jobName)).First()
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return bizerr.Internal.DatabaseError.Wrap(err, "reload stopped job state failed")
+			}
+			if current != nil {
+				result.JobRecord = current
+				result.JobEnded = utils.IsJobPhaseTerminal(current.Status)
+				// DB already recorded the stop, but an older/partial request may
+				// still have left the Kubernetes object behind. Clean it up without
+				// reporting another transition or sending another notification.
+				if current.Status == model.Deleted && exists {
+					if err := mgr.client.Delete(ctx, job, &client.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+						return bizerr.Internal.K8sServiceError.Wrap(err, "clean up stopped job from Kubernetes failed")
+					}
+				}
+			}
+			return nil
+		}
+		if err := mgr.deleteClaimedKubernetesJob(ctx, jobName, job, exists); err != nil {
+			return err
+		}
+		result.Transitioned = true
+		return nil
+	})
+}
+
+func (mgr *GpuAnalysisMgr) deleteClaimedKubernetesJob(
+	ctx context.Context,
+	jobName string,
+	job *batch.Job,
+	exists bool,
+) error {
+	if !exists {
+		return nil
+	}
+	// Re-read the Kubernetes phase after claiming the DB row. The job may have
+	// naturally completed between the pre-check and the claim; in that case the
+	// caller rolls back the claim and preserves the terminal state.
+	latest := &batch.Job{}
+	if err := mgr.client.Get(ctx, client.ObjectKey{Name: jobName, Namespace: job.Namespace}, latest); err != nil {
+		if !k8serrors.IsNotFound(err) {
+			return bizerr.Internal.K8sServiceError.Wrap(err, "recheck job from Kubernetes failed")
+		}
+	} else {
+		if utils.IsJobPhaseTerminal(latest.Status.State.Phase) {
+			return errJobEndedAfterClaim
+		}
+		job = latest
+	}
+	if err := mgr.client.Delete(ctx, job, &client.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return bizerr.Internal.K8sServiceError.Wrap(err, "delete job from Kubernetes failed")
+	}
+	return nil
 }

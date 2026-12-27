@@ -96,6 +96,150 @@ func TestConfirmAndStopJobSucceedsWhenJobWasAlreadyDeleted(t *testing.T) {
 	}
 }
 
+func TestConfirmAndStopJobPreservesCompletedJob(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_completed_job", "completed-owner", "completed-job", true)
+	completedAt := time.Date(2026, 12, 27, 10, 30, 0, 0, time.UTC)
+	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Updates(map[string]any{
+		"status":              batch.Completed,
+		"completed_timestamp": completedAt,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := model.Job{}
+	if err := db.Where("job_name = ?", analysis.JobName).First(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if response.Stopped || !response.AlreadyStopped || response.Warning == "" {
+		t.Fatalf("completed-job response = %+v", response)
+	}
+	var updatedAnalysis model.GpuAnalysis
+	if err := db.First(&updatedAnalysis, analysis.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updatedAnalysis.ReviewStatus != model.ReviewStatusConfirmed {
+		t.Fatalf("review status = %d, want confirmed", updatedAnalysis.ReviewStatus)
+	}
+	after := model.Job{}
+	if err := db.Where("job_name = ?", analysis.JobName).First(&after).Error; err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != batch.Completed || !after.CompletedTimestamp.Equal(completedAt) {
+		t.Fatalf("completed job changed: status=%s completedAt=%v", after.Status, after.CompletedTimestamp)
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+	job := &batch.Job{}
+	if err := mgr.client.Get(context.Background(), client.ObjectKey{
+		Name: analysis.JobName, Namespace: config.GetConfig().Namespaces.Job,
+	}, job); err != nil {
+		t.Fatalf("completed Kubernetes job was deleted: %v", err)
+	}
+}
+
+func TestConfirmAndStopJobDoesNotPublishAnnouncementForEndedJob(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_ended_announcement", "ended-owner", "ended-job", false)
+	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Updates(map[string]any{
+		"status": batch.Completed,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := `{"announcement":{"title":"不能发布的公告","content":"终态作业不应发布","severity":"normal"}}`
+	recorder := requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body))
+	response := decodeConfirmAndStopResponse(t, recorder)
+	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "announcement") {
+		t.Fatalf("ended-job announcement response = %+v", response)
+	}
+	var platformCount int64
+	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudiencePlatform).Count(&platformCount).Error; err != nil || platformCount != 0 {
+		t.Fatalf("ended job published %d platform announcements, err=%v", platformCount, err)
+	}
+	var logCount int64
+	if err := db.Model(&model.OperationLog{}).Count(&logCount).Error; err != nil || logCount != 0 {
+		t.Fatalf("ended job wrote %d audit logs, err=%v", logCount, err)
+	}
+}
+
+func TestConfirmAndStopJobPreservesJobWhenKubernetesPhaseTerminal(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_k8s_terminal", "terminal-owner", "terminal-job", false)
+	mgr.client = newGpuAnalysisFakeClientWithJobPhase(t, analysis.JobName, batch.Completed)
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if response.Stopped || !response.AlreadyStopped {
+		t.Fatalf("terminal Kubernetes job response = %+v", response)
+	}
+	var updatedAnalysis model.GpuAnalysis
+	if err := db.First(&updatedAnalysis, analysis.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updatedAnalysis.ReviewStatus != model.ReviewStatusConfirmed {
+		t.Fatalf("review status = %d, want confirmed", updatedAnalysis.ReviewStatus)
+	}
+	var job model.Job
+	if err := db.Where("job_name = ?", analysis.JobName).First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != batch.Running {
+		t.Fatalf("terminal Kubernetes lookup rewrote DB status to %s", job.Status)
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+}
+
+func TestConfirmAndStopJobCleansUpKubernetesWhenDBAlreadyDeleted(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_db_deleted", "deleted-owner", "deleted-job", false)
+	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Update("status", model.Deleted).Error; err != nil {
+		t.Fatal(err)
+	}
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if response.Stopped || !response.AlreadyStopped {
+		t.Fatalf("already-deleted DB response = %+v", response)
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+	job := &batch.Job{}
+	if err := mgr.client.Get(context.Background(), client.ObjectKey{
+		Name: analysis.JobName, Namespace: config.GetConfig().Namespaces.Job,
+	}, job); err == nil {
+		t.Fatal("Kubernetes job was not cleaned up for an already-deleted DB record")
+	}
+}
+
+func TestConfirmAndStopJobRechecksTerminalPhaseAfterClaim(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_recheck_terminal", "recheck-owner", "recheck-job", false)
+	mgr.client = &phaseChangingClient{
+		Client: mgr.client,
+		getJob: func() *batch.Job {
+			job := &batch.Job{}
+			job.Name = analysis.JobName
+			job.Namespace = config.GetConfig().Namespaces.Job
+			job.Status.State.Phase = batch.Completed
+			return job
+		},
+	}
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "ended") {
+		t.Fatalf("terminal recheck response = %+v", response)
+	}
+	var job model.Job
+	if err := db.Where("job_name = ?", analysis.JobName).First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.Status == model.Deleted {
+		t.Fatal("terminal recheck overwrote the database job status")
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+}
+
 func TestConfirmAndStopJobDoesNotMarkReviewWhenKubernetesLookupFails(t *testing.T) {
 	db := newGpuAnalysisHandlerTestDB(t, "confirm_stop_kubernetes_error")
 	analysis := model.GpuAnalysis{
@@ -270,6 +414,20 @@ func TestConfirmAndStopJobOptionalPlatformAnnouncement(t *testing.T) {
 	if err := db.Find(&logs).Error; err != nil || len(logs) != 1 || logs[0].OperationType != constants.OpTypePublishNotice {
 		t.Fatalf("announcement audit logs = %+v, err=%v", logs, err)
 	}
+
+	// Replaying the same confirm-stop request must not publish a second
+	// announcement or write a second audit entry.
+	repeat := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
+	if !repeat.AlreadyStopped || repeat.NoticeID != nil {
+		t.Fatalf("repeated announcement request = %+v", repeat)
+	}
+	var platformCount int64
+	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudiencePlatform).Count(&platformCount).Error; err != nil || platformCount != 1 {
+		t.Fatalf("platform announcement count = %d, err=%v", platformCount, err)
+	}
+	if err := db.Find(&logs).Error; err != nil || len(logs) != 1 {
+		t.Fatalf("audit logs after replay = %+v, err=%v", logs, err)
+	}
 }
 
 func TestConfirmAndStopJobNotificationFailureStillStops(t *testing.T) {
@@ -370,6 +528,10 @@ func newGpuAnalysisFakeClient(t *testing.T) client.Client {
 }
 
 func newGpuAnalysisFakeClientWithJob(t *testing.T, jobName string) client.Client {
+	return newGpuAnalysisFakeClientWithJobPhase(t, jobName, "")
+}
+
+func newGpuAnalysisFakeClientWithJobPhase(t *testing.T, jobName string, phase batch.JobPhase) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := batch.AddToScheme(scheme); err != nil {
@@ -378,6 +540,7 @@ func newGpuAnalysisFakeClientWithJob(t *testing.T, jobName string) client.Client
 	job := &batch.Job{}
 	job.Name = jobName
 	job.Namespace = config.GetConfig().Namespaces.Job
+	job.Status.State.Phase = phase
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(job).Build()
 }
 
@@ -430,4 +593,25 @@ type failingGetClient struct {
 
 func (c failingGetClient) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
 	return c.err
+}
+
+type phaseChangingClient struct {
+	client.Client
+	gets   int
+	getJob func() *batch.Job
+}
+
+func (c *phaseChangingClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	c.gets++
+	if c.gets == 2 {
+		job, ok := obj.(*batch.Job)
+		if !ok {
+			return fmt.Errorf("unexpected object type %T", obj)
+		}
+		job.Name = key.Name
+		job.Namespace = key.Namespace
+		job.Status.State.Phase = c.getJob().Status.State.Phase
+		return nil
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
 }
