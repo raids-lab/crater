@@ -32,7 +32,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
-import { AdminUserSelect } from '@/components/form/admin-user-select'
+import { AdminUserSelect, useAdminUserOptions } from '@/components/form/admin-user-select'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -119,6 +119,13 @@ export function NoticeFormDialog({
     },
   })
   const audience = form.watch('audience')
+  const recipientQuery = useAdminUserOptions(
+    pendingValues?.audience === 'user' && Boolean(pendingValues?.userId)
+  )
+  const pendingRecipient =
+    pendingValues?.audience === 'user' && pendingValues.userId
+      ? recipientQuery.data?.find((option) => option.value === String(pendingValues.userId))
+      : undefined
 
   useEffect(() => {
     if (open) {
@@ -280,7 +287,7 @@ export function NoticeFormDialog({
                         <FormControl>
                           <AdminUserSelect
                             value={field.value ? [field.value] : []}
-                            onChange={(values) => field.onChange(values[0] ?? '')}
+                            onChange={(values) => field.onChange(values[values.length - 1] ?? '')}
                             placeholder={t('notice.form.recipientPlaceholder')}
                           />
                         </FormControl>
@@ -333,6 +340,14 @@ export function NoticeFormDialog({
                   : t('notice.form.confirmCreateDescription', {
                       title: pendingValues?.title ?? '',
                     })}
+              {pendingRecipient ? (
+                <span className="mt-2 block">
+                  {t('notice.form.confirmPersonalRecipient', {
+                    name: pendingRecipient.label,
+                    username: pendingRecipient.labelNote,
+                  })}
+                </span>
+              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

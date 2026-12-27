@@ -24,7 +24,7 @@ const NOTICE_ROTATE_INTERVAL = 6000
 
 export function NoticeBoard() {
   const { t } = useTranslation()
-  const { announcements } = useNotices()
+  const { announcements, query } = useNotices()
   const { hiddenKeys, hideNotice, hideAll, pruneHiddenNotices } = useNoticePreferences()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -36,8 +36,13 @@ export function NoticeBoard() {
   )
 
   useEffect(() => {
+    // Before the first successful fetch, announcements is an empty fallback;
+    // pruning then would erase the user's persisted hidden notice keys.
+    if (!query.isSuccess || !query.data) {
+      return
+    }
     pruneHiddenNotices(announcements)
-  }, [announcements, pruneHiddenNotices])
+  }, [announcements, pruneHiddenNotices, query.data, query.isSuccess])
 
   useEffect(() => {
     setIndex((current) => (notices.length === 0 ? 0 : Math.min(current, notices.length - 1)))

@@ -28,9 +28,13 @@ const requiredKeys = [
   'notice.admin.tabs.platform',
   'notice.admin.tabs.personal',
   'notice.form.confirmPersonalDescription',
+  'notice.form.confirmPersonalRecipient',
   'notice.system.gpuStopped.title',
   'notice.system.gpuStopped.body',
   'gpuAnalysis.dialog.confirmAndStop.publishAnnouncement',
+  'gpuAnalysis.dialog.confirmAndStop.jobEndedHint',
+  'gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementTitle',
+  'gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementContent',
 ]
 
 for (const locale of locales) {
@@ -47,9 +51,12 @@ for (const locale of locales) {
 }
 
 test('system notification templates interpolate the GPU stop parameters', () => {
-  const path = new URL('../src/i18n/locales/zhCN/translation.json', import.meta.url)
-  const messages = JSON.parse(readFileSync(path, 'utf8'))
-  for (const parameter of ['jobName', 'gpu', 'nodes', 'reason']) {
-    assert.match(messages['notice.system.gpuStopped.body'], new RegExp(`{{${parameter}}}`))
+  for (const locale of locales) {
+    const path = new URL(`../src/i18n/locales/${locale}/translation.json`, import.meta.url)
+    const messages = JSON.parse(readFileSync(path, 'utf8'))
+    for (const parameter of ['jobName', 'gpu', 'nodes']) {
+      assert.match(messages['notice.system.gpuStopped.body'], new RegExp(`{{${parameter}}}`))
+    }
+    assert.doesNotMatch(messages['notice.system.gpuStopped.body'], /{{reason}}/)
   }
 })
