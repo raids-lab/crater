@@ -1,0 +1,177 @@
+---
+title: External authentication and user fields
+description: Configure LDAP and CAS, account matching, profile synchronization, visibility and sign-in times.
+---
+
+<ChartBadge />
+
+Crater supports local sign-in with a Crater username and password, LDAP directory authentication and CAS single sign-on. External authentication lets users sign in with their organization’s credentials.
+
+Choose LDAP for users who enter their OpenLDAP or Active Directory credentials in Crater. Choose CAS for users who sign in on your organization’s page and can reuse a browser session. Both are off by default. Enable either or both, with or without local sign-in.
+
+The backend fails to start if all sign-in methods are disabled or local registration is enabled without local sign-in. Keep at least one method enabled and disable local registration if you turn off local sign-in. Clusters with local sign-in only can go straight to [User fields and sign-in times](#user-fields-and-sign-in-times).
+
+## Connect an external authentication service
+
+Use the relevant Helm values fragments below. Substitute your own addresses and credentials. When enabling both, merge `ldap` and `sso` under a single `backendConfig.auth` key.
+
+### LDAP directory authentication
+
+The backend searches under `baseDN` with a service account, then binds with the user’s DN and supplied password. Use a read-only service account with access to the mapped attributes. Ensure the backend trusts the LDAPS certificate. Replace the password placeholder outside version control.
+
+```yaml
+backendConfig:
+  auth:
+    ldap:
+      enable: true
+      alias: LDAP
+      server:
+        address: ldaps://ldap.example.org:636
+        bindDN: "cn=crater-reader,dc=example,dc=org"
+        bindPassword: "<replace-with-bind-password>"
+        baseDN: "ou=people,dc=example,dc=org"
+      attributeMapping:
+        username: uid
+        displayName: cn
+      uid:
+        source: default
+```
+
+All four `server` settings, `attributeMapping.username` and `displayName` are required. This example searches by `uid`. Active Directory often uses `sAMAccountName`. The directory must return a single username value. Map `displayName` to the same attribute if necessary. Use `alias` and `help` for the sign-in label and hint.
+
+LDAP creates an account when no match is found, even without an employee number. The directory username must meet the rules for new accounts. Use 2–20 lowercase ASCII letters, digits or hyphens, starting with a letter and ending with a letter or digit. Crater uses the directory value unchanged and rejects registration if the format is invalid. Check the attribute selected by `attributeMapping.username`.
+
+### CAS single sign-on
+
+The browser returns from CAS with a one-time ticket. The backend validates the ticket with CAS and applies Crater’s approval, block and project access checks. Signing out of Crater leaves the CAS session active. On shared devices, sign out of CAS as well so the next user cannot reuse your session.
+
+```yaml
+backendConfig:
+  auth:
+    sso:
+      enable: true
+      provider: cas
+      alias: CAS
+      cas:
+        serverURL: https://login.example.org/cas
+        serviceURL: https://crater.example.org/auth/
+        version: "3.0"
+      attributeMapping:
+        username: user
+      registration:
+        policy: disabled
+```
+
+Set `serverURL` to the CAS base URL including any path prefix. Version `"3.0"` (default) uses `/p3/serviceValidate` and `"2.0"` uses `/serviceValidate`. Map the fields your provider releases in `cas:attributes` or directly under `authenticationSuccess`. Use `alias` for the sign-in button label.
+
+Set `serviceURL` to the same-origin HTTPS URL of the Crater sign-in page, without a query or fragment. Some CAS providers require you to register this URL. If so, make sure the registration allows a `state` parameter with 32 lowercase hexadecimal characters. Preserve query parameters without logging `ticket`. Complete sign-in in the original tab within ten minutes.
+
+### Decide who can register through CAS
+
+Crater checks `backendConfig.auth.sso.registration.policy` only when no account matches. The default, `disabled`, rejects sign-in without creating an account.
+
+`registration.policy` controls only new CAS registrations. `disabled` blocks creation, `open` allows it, `allowlist` admits listed identifiers and `denylist` excludes them. Use exact, case-sensitive values before normalization in `list`, quoting numeric strings. These lists do not restrict LDAP registration or prevent existing users from signing in. To revoke access, block the user in Crater.
+
+Use the original CAS username in `registration.list` when matching by username, or the employee number when matching by number.
+
+CAS lowercases usernames, replaces dots and underscores with hyphens, and prefixes names starting with a digit with `u`. Invalid or conflicting names are rejected. Usernames derived from employee numbers may expose those numbers to other users. Choose a `username` attribute that stays unique after conversion and omits any private identifiers.
+
+### Check file permissions before registration
+
+Crater assigns `1001:1001` to new CAS accounts and keeps these IDs on subsequent LDAP sign-ins. If the IDs differ from those used by shared storage, users may lose access to their files.
+
+<Callout type="warn">
+  If storage uses directory IDs, configure `ldap.uid.source` to match the storage system, disable CAS registration and create accounts through LDAP.
+</Callout>
+
+Choose `uid.source` before registration. `default` and `none` use `1001:1001`. `ldap` reads POSIX IDs from `uid.ldapAttribute.uid` and `gid`, which default to `uidNumber` and `gidNumber`. `rid` adds `uid.rid.offset` to the last part of AD’s `objectSid` and to `primaryGroupID` respectively. Match the mapping used by your storage system. `external` is deprecated.
+
+## Match accounts across sign-in methods
+
+All sign-in methods share the same Crater accounts. Project memberships and permissions follow the account. Local sign-in always uses the Crater username. Set `backendConfig.auth.accountMatching` in Helm values for external sign-in.
+
+| Matching rule | LDAP | CAS |
+| --- | --- | --- |
+| Username (default `""`) | Use the directory username | Use the mapped username, defaulting to `cas:user` |
+| Employee number (`employeeNumber`) | Try the username first, then a valid number if no username matches | Require a valid number and look up only that number |
+
+When `accountMatching` is empty, Crater looks up accounts by username. Mapping an employee number only updates the user profile. To match by number, enable `userFields.employeeNumber` and set `attributeMapping.employeeNumber` for each enabled external provider. The backend fails to start if any of these settings are missing.
+
+With `accountMatching` set to `employeeNumber`, CAS sign-in uses only the employee number. For example, if CAS returns username `u1024` and employee number `001024`, and `lin` is the only Crater account with that number, the user signs in to `lin`.
+
+Reassigning a number could give its new holder access to the previous holder’s account. Employee number matching is case-sensitive and preserves leading zeros. Crater rejects sign-in if multiple accounts match. When enabling this option, make sure numbers come from a trusted source, identify only one person each, and are never reassigned.
+
+<Callout type="warn">
+  Regardless of how you configure account matching across sign-in methods, Crater always looks up the username first during LDAP sign-in. If an account created through CAS single sign-on has the same username, Crater signs the LDAP user in to that account. When using LDAP alongside local sign-in or CAS, make sure identical usernames belong to the same person across sign-in methods.
+</Callout>
+
+## User fields and sign-in times
+
+`backendConfig.userFields` enables profile fields. Each provider’s `attributeMapping` determines which values to read at sign-in. For example, `email: {}` lets users verify email and receive notifications even without an email mapping.
+
+For the `lin` example, both providers supply `employeeNumber`. LDAP maintains the group and position, while CAS provides email. Merge this fragment into the connection settings above. For local sign-in alone, keep only `userFields`.
+
+```yaml
+backendConfig:
+  userFields:
+    nickname: {}
+    employeeNumber: {}
+    email: {}
+    group:
+      showToAll: true
+      labels:
+        zh: 组别
+        en: Research group
+    identity: {}
+    createdAt: {}
+    lastLoginAt: {}
+  auth:
+    accountMatching: employeeNumber
+    ldap:
+      attributeMapping:
+        employeeNumber: employeeNumber
+        group: department
+        identity: title
+    sso:
+      attributeMapping:
+        employeeNumber: employeeNumber
+        email: mail
+```
+
+### When values change
+
+For each enabled provider, mapped profile fields must be enabled in `userFields`. The backend fails to start if a mapped profile field is disabled. Login names, display names and LDAP UID/GID mappings are exempt. Administrators maintain unmapped fields. Edits merge only changed keys, preserving concurrent changes to other fields. The next sign-in can overwrite mapped values.
+
+If both providers map a field, a later sign-in can overwrite the earlier value. Map each field only in the service that maintains it. When matching by number, ensure both services return the same number for each person.
+
+An empty LDAP `department` clears the group. If CAS omits `mail`, Crater retains the email. Sign-in never overwrites verified email.
+
+<Callout type="warn">
+  An empty or invalid mapped LDAP number clears the stored number. CAS can no longer find that account by its previous number. Ensure the directory returns valid numbers. If a number changes, an administrator must verify ownership and update the original account.
+</Callout>
+
+### Who can see each field
+
+The Chart defaults to `userFields: {}`. System fields such as username and role remain available.
+
+Administrators see every enabled column, including empty columns, and can hide columns locally. Expiration and creation/sign-in times are read-only; administrators can maintain other enabled fields. `showToAll` defaults to `false`. The backend omits disabled or private configurable fields from other users' detail, project membership and dataset membership responses. Administrators and the subject can read enabled private fields. Users may change only their avatar and verified email.
+
+A hidden or missing nickname falls back to the username. Keep `email: {}` for private email notifications. Disabling email stops notifications even for existing jobs but retains stored addresses.
+
+### Labels and timestamps
+
+Web and CLI resolve `labels` using the exact locale, base language, another configured name, then the built-in name. Run `crater user fields --json --no-interactive` for field metadata. `crater admin user ls --json` returns only the list.
+
+`createdAt` records when Crater created the account. `lastLoginAt` changes only when login or registration establishes a session. Failed attempts, token refresh, session restoration and project switches leave it unchanged. Unknown historical times remain blank.
+
+## Verify sign-in
+
+Apply the configuration and try each method with a test account. Check registration, profile values and file access from a job. Confirm that the same user sees the same username and projects across sign-in methods.
+
+For browser authorization, see the [CLI guide](../../user/toolbox/cli#cli-login-on-a-headless-server).
+
+## Upgrading an existing cluster
+
+Run migrations for sign-in times (`202611150001`), employee numbers (`202612230001`) and CLI device authorization (`202612230002`). Helm runs them before backend startup. Update both frontend and backend.
+
+When matching by number, CAS cannot find an account without a stored number. Depending on the registration policy, Crater may reject sign-in or try to create a second account. List every field you want to keep when upgrading. Populate existing accounts manually or through LDAP before enabling number matching. Verify ownership before opening CAS registration. Confirm administrator access before disabling previous methods.

@@ -34,7 +34,7 @@ func authRequest(t *testing.T, mgr *AuthMgr, path, body, token string) *httptest
 		method = http.MethodGet
 	}
 	prefix := "/api/auth/"
-	if path == "probe" || path == "switch" {
+	if path == "probe" || path == "switch" || path == "device/decision" {
 		prefix = "/api/v1/auth/"
 	}
 	req := httptest.NewRequest(method, prefix+path, strings.NewReader(body))
@@ -191,8 +191,8 @@ func TestAuthenticationLocalCredentialsAndProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	attributes := uidUser.Attributes.Data()
-	if *attributes.GID != "2002" || *attributes.UID != "1001" {
-		t.Fatal("independent group update lost")
+	if *attributes.GID != "1001" || *attributes.UID != "1001" {
+		t.Fatal("login overwrote existing filesystem IDs")
 	}
 	config.GetConfig().Auth.Normal.AllowLogin = false
 	requireAuthResponse(t, authRequest(t, mgr, "login", body, ""), 403, bizerr.Forbidden.LoginMethodDisabled)

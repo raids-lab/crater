@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { HelpCircle } from 'lucide-react'
+import { HelpCircle, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -46,8 +46,12 @@ import { LoginForm } from './-components/login-form'
 import { SignupForm } from './-components/signup-form'
 
 export const Route = createFileRoute('/auth/')({
-  validateSearch: (search) => ({
+  validateSearch: (
+    search
+  ): { redirect?: string; token?: string; state?: string; ticket?: string } => ({
     redirect: (search.redirect as string) || undefined,
+    ticket: typeof search.ticket === 'string' ? search.ticket : undefined,
+    state: typeof search.state === 'string' ? search.state : undefined,
     token: (search.token as string) || undefined,
   }),
   beforeLoad: ({ context, search }) => {
@@ -64,6 +68,7 @@ export const Route = createFileRoute('/auth/')({
         // We need to manually access .data here
         return {
           modeUnavailable: false,
+          sso: res.data?.sso,
           enableLdap: res.data?.enableLdap ?? false,
           ldapAlias: res.data?.ldapAlias,
           ldapHelp: res.data?.ldapHelp,
@@ -74,6 +79,7 @@ export const Route = createFileRoute('/auth/')({
       .catch(() => {
         return {
           modeUnavailable: true,
+          sso: undefined,
           enableLdap: false,
           ldapAlias: undefined,
           ldapHelp: undefined,
@@ -101,6 +107,7 @@ function LoginPage() {
   const { theme, setTheme } = useTheme()
   const {
     modeUnavailable,
+    sso,
     enableLdap,
     ldapAlias,
     ldapHelp,
@@ -115,6 +122,7 @@ function LoginPage() {
   })
 
   // Calculate if we should show mode switcher
+  const ssoOnly = !!sso && !enableLdap && !enableNormalLogin
   const showSwitcher = enableLdap && enableNormalLogin
 
   // Handle mode switching
@@ -197,7 +205,7 @@ function LoginPage() {
       </div>
       {/* 右侧表单部分 */}
       <div className="flex items-center justify-center py-12">
-        {modeUnavailable || (!enableLdap && !enableNormalLogin && !showSignup) ? (
+        {modeUnavailable || (!enableLdap && !enableNormalLogin && !sso && !showSignup) ? (
           <div className="space-y-3 text-center" role="alert">
             <p>
               {modeUnavailable ? authText('loginServiceUnavailable') : authText('loginDisabled')}
@@ -224,25 +232,39 @@ function LoginPage() {
           <div className="mx-auto w-full max-w-[350px] space-y-6 px-4 sm:px-0">
             <div className="space-y-2 text-center">
               <h1 className="text-3xl font-bold">用户登录</h1>
-              <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-sm">
-                {selectedMode === AuthMode.LDAP ? (
-                  <>
-                    已接入 {ldapAlias || '统一身份'} 统一身份认证
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <HelpCircle className="text-muted-foreground/60 h-3.5 w-3.5 cursor-help" />
-                        </TooltipTrigger>
-                        <TooltipContent side="top" align="center" className="max-w-64">
-                          <p>{ldapHelp || '请使用统一身份账号登录'}</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </>
-                ) : (
-                  '请输入您的账号和密码'
-                )}
-              </p>
+              {ssoOnly ? (
+                <div aria-hidden="true" className="flex items-center justify-center py-8">
+                  <div className="bg-background text-primary border-border grid size-14 place-items-center rounded-2xl border shadow-sm dark:text-white">
+                    <CraterIcon className="size-9" />
+                  </div>
+                  <div className="border-primary/45 w-7 border-t border-dashed" />
+                  <span className="bg-primary ring-primary/15 size-1.5 rounded-full ring-4" />
+                  <div className="border-primary/45 w-7 border-t border-dashed" />
+                  <div className="bg-primary/10 border-primary/20 text-primary grid size-14 place-items-center rounded-2xl border dark:text-sky-400">
+                    <ShieldCheck className="size-8" strokeWidth={1.7} />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-sm">
+                  {selectedMode === AuthMode.LDAP ? (
+                    <>
+                      已接入 {ldapAlias || '统一身份'} 统一身份认证
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <HelpCircle className="text-muted-foreground/60 h-3.5 w-3.5 cursor-help" />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" align="center" className="max-w-64">
+                            <p>{ldapHelp || '请使用统一身份账号登录'}</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </>
+                  ) : (
+                    '请输入您的账号和密码'
+                  )}
+                </p>
+              )}
             </div>
 
             {showSwitcher && (
@@ -273,18 +295,22 @@ function LoginPage() {
             )}
             <LoginForm
               key={selectedMode}
+              sso={sso}
+              ssoOnly={ssoOnly}
               searchParams={searchParams}
               login={auth.login}
               authMode={selectedMode}
               ldapAlias={ldapAlias}
               onForgotPasswordClick={handleForgotPasswordClick}
             />
-            <div className="text-muted-foreground text-center text-sm">
-              还没有账号？
-              <button onClick={handleRegisterClick} className="underline">
-                立即注册
-              </button>
-            </div>
+            {(enableLdap || enableNormalLogin) && (
+              <div className="text-muted-foreground text-center text-sm">
+                还没有账号？
+                <button onClick={handleRegisterClick} className="underline">
+                  立即注册
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

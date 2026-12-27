@@ -35,6 +35,8 @@ func newUser(db *gorm.DB, opts ...gen.DOOption) user {
 	_user.ContainerSysAdminEnabled = field.NewBool(tableName, "container_sys_admin_enabled")
 	_user.Name = field.NewString(tableName, "name")
 	_user.Nickname = field.NewString(tableName, "nickname")
+	_user.EmployeeNumber = field.NewString(tableName, "employee_number")
+	_user.CASLoginName = field.NewString(tableName, "cas_login_name")
 	_user.Password = field.NewString(tableName, "password")
 	_user.Role = field.NewUint8(tableName, "role")
 	_user.Status = field.NewUint8(tableName, "status")
@@ -75,6 +77,8 @@ type user struct {
 	ContainerSysAdminEnabled field.Bool   // Container SYS_ADMIN grant
 	Name                     field.String // 用户名
 	Nickname                 field.String // 昵称
+	EmployeeNumber           field.String // 学工号
+	CASLoginName             field.String
 	Password                 field.String // 密码
 	Role                     field.Uint8  // 用户在平台的角色 (guest, user, admin)
 	Status                   field.Uint8  // 用户状态 (pending, active, inactive)
@@ -113,6 +117,8 @@ func (u *user) updateTableName(table string) *user {
 	u.ContainerSysAdminEnabled = field.NewBool(table, "container_sys_admin_enabled")
 	u.Name = field.NewString(table, "name")
 	u.Nickname = field.NewString(table, "nickname")
+	u.EmployeeNumber = field.NewString(table, "employee_number")
+	u.CASLoginName = field.NewString(table, "cas_login_name")
 	u.Password = field.NewString(table, "password")
 	u.Role = field.NewUint8(table, "role")
 	u.Status = field.NewUint8(table, "status")
@@ -149,7 +155,7 @@ func (u *user) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (u *user) fillFieldMap() {
-	u.fieldMap = make(map[string]field.Expr, 20)
+	u.fieldMap = make(map[string]field.Expr, 23)
 	u.fieldMap["id"] = u.ID
 	u.fieldMap["created_at"] = u.CreatedAt
 	u.fieldMap["updated_at"] = u.UpdatedAt
@@ -157,6 +163,8 @@ func (u *user) fillFieldMap() {
 	u.fieldMap["container_sys_admin_enabled"] = u.ContainerSysAdminEnabled
 	u.fieldMap["name"] = u.Name
 	u.fieldMap["nickname"] = u.Nickname
+	u.fieldMap["employee_number"] = u.EmployeeNumber
+	u.fieldMap["cas_login_name"] = u.CASLoginName
 	u.fieldMap["password"] = u.Password
 	u.fieldMap["role"] = u.Role
 	u.fieldMap["status"] = u.Status

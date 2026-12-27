@@ -250,6 +250,8 @@ smtp:
 
 # Authentication configuration
 auth:
+  # -- Empty matches usernames only. With employeeNumber, CAS requires a unique number and LDAP tries it after a username miss. Local login always uses usernames.
+  accountMatching: ""
   # Authentication token configuration for JWT-based authentication
   # Required: Both token secrets must be specified for secure authentication
   token:
@@ -259,6 +261,31 @@ auth:
     # Secret key used to sign JWT refresh tokens
     # Required: Must be a secure, randomly generated string
     refreshTokenSecret: <MASKED>
+  # -- Optional CAS browser login. Register the public frontend callback including its state query.
+  sso:
+    enable: false
+    alias: ""
+    provider: cas
+    cas:
+      serverURL: ""
+      # -- Public HTTPS URL of the Crater login page, e.g. https://crater.example.edu/auth/
+      serviceURL: ""
+      version: "3.0"
+    attributeMapping:
+      username: user
+      displayName: ""
+      employeeNumber: ""
+      email: ""
+      identity: ""
+      teacher: ""
+      group: ""
+      phone: ""
+    registration:
+      # -- Applies only to new CAS users. One of disabled, open, allowlist, denylist.
+      policy: disabled
+      # -- Exact, case-sensitive match identifiers before username normalization. Quote numeric IDs.
+      list: []
+
   # LDAP authentication settings
   ldap:
     # Enable LDAP authentication
@@ -296,6 +323,7 @@ auth:
       displayName: displayName
       # Email attribute (mapped to UserAttribute.email)
       email: mail
+      employeeNumber: ""
       # Optional identity/position attribute (mapped to UserAttribute.identity, not permission role)
       # Leave empty to disable synchronization; e.g. configure an AD extension attribute.
       identity: ""
@@ -345,7 +373,7 @@ auth:
     allowLogin: true
 
 # Enabled user profile fields. An empty map disables all optional fields.
-# See website/content/docs/admin/more/user-fields.mdx.
+# See website/content/docs/latest/admin/more/external-authentication.mdx.
 userFields:
   nickname: {}
   email: {}
@@ -353,6 +381,7 @@ userFields:
   group: {}
   phone: {}
   expiredAt: {}
+  # employeeNumber: {}
   # identity:
   #   showToAll: false
   #   labels:

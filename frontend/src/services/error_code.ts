@@ -43,6 +43,8 @@ export const ERROR_LOGIN_METHOD_DISABLED: ErrorCode = 40305
 export const ERROR_REGISTRATION_DISABLED: ErrorCode = 40306
 export const ERROR_NO_PROJECT_ACCESS: ErrorCode = 40307
 export const ERROR_USER_PENDING_APPROVAL: ErrorCode = 40308
+export const ERROR_SSO_REGISTRATION_DISABLED: ErrorCode = 40309
+export const ERROR_SSO_REGISTRATION_DENIED: ErrorCode = 40310
 
 // 404xx - Not Found
 export const ERROR_DATA_BASE_NOT_FOUND: ErrorCode = 40401
@@ -79,6 +81,7 @@ export const ERROR_INTERNAL_PANIC: ErrorCode = 50007
 export const ERROR_VOLCANO_SERVICE_ERROR: ErrorCode = 50008
 export const ERROR_ACCOUNT_INITIALIZATION_FAILED: ErrorCode = 50009
 export const ERROR_IDENTITY_MAPPING_FAILED: ErrorCode = 50010
+export const ERROR_INVALID_PLATFORM_USERNAME: ErrorCode = 50011
 
 // 502xx - Bad Gateway
 export const ERROR_BAD_GATEWAY: ErrorCode = 50201

@@ -2,6 +2,8 @@ package config
 
 import "fmt"
 
+const MatchEmployeeNumber = "employeeNumber"
+
 // UserFieldConfig enables a profile field. Disclosure to other users is opt-in.
 type UserFieldConfig struct {
 	ShowToAll bool              `json:"showToAll"`
@@ -11,12 +13,13 @@ type UserFieldConfig struct {
 type UserFieldPresentation struct {
 	UserFieldConfig
 	Editable    bool `json:"editable"`
+	SSOManaged  bool `json:"ssoManaged,omitempty"`
 	LDAPManaged bool `json:"ldapManaged"`
 }
 
 func UserFieldDefaults() map[string]UserFieldPresentation {
 	return map[string]UserFieldPresentation{
-		"nickname": {Editable: true}, "email": {Editable: true}, "identity": {Editable: true},
+		"employeeNumber": {Editable: true}, "nickname": {Editable: true}, "email": {Editable: true}, "identity": {Editable: true},
 		"teacher": {Editable: true}, "group": {Editable: true}, "phone": {Editable: true},
 		"expiredAt": {}, "createdAt": {}, "lastLoginAt": {},
 	}
@@ -25,7 +28,7 @@ func UserFieldDefaults() map[string]UserFieldPresentation {
 // LDAPProfileMappings excludes login identity and filesystem identifiers.
 func (c *Config) LDAPProfileMappings() map[string]string {
 	m := c.Auth.LDAP.AttributeMapping
-	return map[string]string{"email": m.Email, "identity": m.Identity, "teacher": m.Teacher,
+	return map[string]string{"employeeNumber": m.EmployeeNumber, "email": m.Email, "identity": m.Identity, "teacher": m.Teacher,
 		"group": m.Group, "phone": m.Phone, "expiredAt": m.ExpiredAt}
 }
 
@@ -39,6 +42,7 @@ func (c *Config) UserFieldPresentation() map[string]UserFieldPresentation {
 	fields := make(map[string]UserFieldPresentation)
 	defaults := UserFieldDefaults()
 	mappings := c.LDAPProfileMappings()
+	sso := c.Auth.SSO.AttributeMapping.profiles()
 	for key, override := range c.UserFields {
 		field, ok := defaults[key]
 		if !ok {
@@ -49,9 +53,32 @@ func (c *Config) UserFieldPresentation() map[string]UserFieldPresentation {
 		if key == "nickname" {
 			field.LDAPManaged = c.Auth.LDAP.Enable && c.Auth.LDAP.AttributeMapping.DisplayName != ""
 		}
+		field.SSOManaged = c.Auth.SSO.Enable && sso[key] != ""
 		fields[key] = field
 	}
 	return fields
+}
+
+// validateAccountMatching keeps opt-in identity matching independent of profile synchronization.
+func (c *Config) validateAccountMatching() []string {
+	switch c.Auth.AccountMatching {
+	case "":
+		return nil
+	case MatchEmployeeNumber:
+		var problems []string
+		if !c.UserFieldEnabled(MatchEmployeeNumber) {
+			problems = append(problems, "auth.accountMatching employeeNumber requires userFields.employeeNumber")
+		}
+		if c.Auth.LDAP.Enable && c.Auth.LDAP.AttributeMapping.EmployeeNumber == "" {
+			problems = append(problems, "auth.accountMatching employeeNumber requires auth.ldap.attributeMapping.employeeNumber")
+		}
+		if c.Auth.SSO.Enable && c.Auth.SSO.AttributeMapping.EmployeeNumber == "" {
+			problems = append(problems, "auth.accountMatching employeeNumber requires auth.sso.attributeMapping.employeeNumber")
+		}
+		return problems
+	default:
+		return []string{"auth.accountMatching must be empty or employeeNumber"}
+	}
 }
 
 func (c *Config) validateUserFields() []string {

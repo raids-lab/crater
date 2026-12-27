@@ -28,6 +28,13 @@ func patchUserProfile(ctx context.Context, username string, patch, columns map[s
 	if columns == nil {
 		columns = map[string]any{}
 	}
+	if number, ok := patch["employeeNumber"]; ok {
+		delete(patch, "employeeNumber")
+		if number == "" {
+			number = nil
+		}
+		columns["employee_number"] = number
+	}
 	postgres := db.Name() == profilePostgresDialect
 	base := any(gorm.Expr("COALESCE(NULLIF(attributes, 'null'), '{}')"))
 	changed := false
