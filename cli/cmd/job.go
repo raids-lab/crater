@@ -904,7 +904,8 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 		}
 		if !validMountPath(mount.MountPath) {
 			issues = append(issues, invalidIssue(field+".mountPath", i18n.T("err_invalid_mount_path", mount.MountPath)))
-		} else if dest := path.Clean(mount.MountPath); dest != "/" {
+		} else {
+			dest := path.Clean(mount.MountPath)
 			if first, exists := mountPaths[dest]; exists {
 				issues = append(issues, invalidIssue(field+".mountPath", i18n.T("err_duplicate_mount_path", first, i, dest)))
 			} else {
@@ -953,11 +954,11 @@ func validateCommonIssues(common api.JobCommonRequest) []usageIssue {
 	return issues
 }
 
-func validMountPath(path string) bool {
-	return strings.HasPrefix(path, "/") &&
-		path != "/" &&
-		!strings.Contains(path, "..") &&
-		!strings.Contains(path, "//")
+func validMountPath(mountPath string) bool {
+	return strings.HasPrefix(mountPath, "/") &&
+		path.Clean(mountPath) != "/" &&
+		!strings.Contains(mountPath, "..") &&
+		!strings.Contains(mountPath, "//")
 }
 
 func validateResourceIssues(field string, resources api.ResourceList) []usageIssue {
