@@ -34,12 +34,12 @@ import (
 	"github.com/raids-lab/crater/internal/reclaim"
 )
 
-func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission) error {
+func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.DB, row *model.Kaniko) error {
 	var payload buildSubmissionPayload
-	if err := json.Unmarshal(row.Payload, &payload); err != nil || !payload.valid() {
+	if err := json.Unmarshal(row.Submission, &payload); err != nil || !payload.valid() {
 		return bizerr.Internal.ServiceError.Wrap(err, "The stored image build submission is invalid.")
 	}
-	fresh := row.State == model.ImageBuildPrepared
+	fresh := !payload.Started
 	var reservation reclaim.Reservation
 	if fresh {
 		var err error
@@ -48,7 +48,12 @@ func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.D
 			return err
 		}
 	}
-	job, err := s.ensureBuildJob(ctx, payload.Job)
+	job, err := s.ensureBuildJob(ctx, payload.Job, row.Status == model.BuildJobInitial)
+	if apierrors.IsNotFound(err) && row.Status != model.BuildJobInitial {
+		return db.WithContext(ctx).Model(&model.Kaniko{}).
+			Where("id = ? AND status = ?", row.ID, row.Status).
+			Updates(map[string]any{"status": model.BuildJobCanceled, "submission": nil}).Error
+	}
 	if err != nil {
 		// A previous uncertain attempt is never released merely because a later retry
 		// was rejected. Its original API request may still have reached Kubernetes.
@@ -61,7 +66,15 @@ func (s *BuildSubmissionService) applySubmission(ctx context.Context, db *gorm.D
 		return bizerr.Internal.K8sServiceError.Wrap(err, "Image build submission failed; check its status before retrying.")
 	}
 	reservation.CompleteSubmission(nil)
-	return s.finishBuildConfiguration(ctx, payload.ConfigMap, job)
+	if err := s.finishBuildConfiguration(ctx, payload.ConfigMap, job); err != nil {
+		return err
+	}
+	if err := db.WithContext(ctx).Model(&model.Kaniko{}).
+		Where("id = ? AND status = ?", row.ID, model.BuildJobInitial).
+		Update("status", model.BuildJobPending).Error; err != nil {
+		return err
+	}
+	return s.clearSubmission(ctx, db, row, false)
 }
 
 func (s *BuildSubmissionService) finishBuildConfiguration(ctx context.Context, desired *corev1.ConfigMap, job *batchv1.Job) error {
@@ -100,11 +113,11 @@ func (s *BuildSubmissionService) ensureBuildConfigMap(ctx context.Context, desir
 	return current, nil
 }
 
-func (s *BuildSubmissionService) ensureBuildJob(ctx context.Context, desired *batchv1.Job) (*batchv1.Job, error) {
+func (s *BuildSubmissionService) ensureBuildJob(ctx context.Context, desired *batchv1.Job, allowCreate bool) (*batchv1.Job, error) {
 	current := &batchv1.Job{}
 	key := types.NamespacedName{Namespace: desired.Namespace, Name: desired.Name}
 	err := s.reader.Get(ctx, key, current)
-	if apierrors.IsNotFound(err) {
+	if apierrors.IsNotFound(err) && allowCreate {
 		current = desired.DeepCopy()
 		err = s.writer.Create(ctx, current)
 		if apierrors.IsAlreadyExists(err) {
@@ -132,33 +145,34 @@ func buildNameCollision(err error) bool {
 }
 
 // A rejected attempt cannot own a Job; remove only its own configuration.
-func (s *BuildSubmissionService) rejectSubmission(ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission) error {
+func (s *BuildSubmissionService) rejectSubmission(ctx context.Context, db *gorm.DB, row *model.Kaniko) error {
+	s.removeBuildConfiguration(ctx, row)
+	return s.clearSubmission(ctx, db, row, true)
+}
+
+func (s *BuildSubmissionService) removeBuildConfiguration(ctx context.Context, row *model.Kaniko) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildUnlockTimeout)
 	defer cancel()
 	cm := &corev1.ConfigMap{}
-	err := s.reader.Get(cleanup, types.NamespacedName{Namespace: row.Namespace, Name: row.JobName}, cm)
-	if err == nil && cm.Annotations[BuildSubmissionAnnotation] == row.ID {
+	err := s.reader.Get(cleanup, types.NamespacedName{Namespace: row.NameSpace, Name: row.ImagePackName}, cm)
+	if err == nil && cm.Annotations[BuildSubmissionAnnotation] == row.ImagePackName {
 		err = s.writer.Delete(cleanup, cm, &client.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &cm.UID}})
 	}
 	if err != nil && !apierrors.IsNotFound(err) {
-		klog.Warningf("Clean up rejected image build configuration %s: %v", row.ID, err)
+		klog.Warningf("Clean up image build configuration %s: %v", row.ImagePackName, err)
 	}
-	return s.release(cleanup, db, row)
 }
 
 func (s *BuildSubmissionService) prepareSubmission(
-	ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission, payload *buildSubmissionPayload,
+	ctx context.Context, db *gorm.DB, row *model.Kaniko, payload *buildSubmissionPayload,
 ) (reclaim.Reservation, error) {
 	var reservation reclaim.Reservation
-	if err := CheckBuildRecords(ctx, db, row.UserID, row.ImageLink); err != nil {
-		return reservation, errors.Join(err, s.release(ctx, db, row))
-	}
-	if err := CheckBuildJobs(ctx, s.reader, row.Namespace, row.ImageLink, row.JobName); err != nil {
-		return reservation, errors.Join(err, s.release(ctx, db, row))
+	if err := CheckBuildJobs(ctx, s.reader, row.NameSpace, row.ImageLink, row.ImagePackName); err != nil {
+		return reservation, errors.Join(err, s.clearSubmission(ctx, db, row, true))
 	}
 	if err := s.prepareHarborProject(ctx, db, payload.UserName); err != nil {
 		return reservation, errors.Join(
-			bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."), s.release(ctx, db, row))
+			bizerr.Internal.ThirdPartyApiError.Wrap(err, "Failed to prepare Harbor project."), s.clearSubmission(ctx, db, row, true))
 	}
 	if payload.ConfigMap != nil {
 		if _, err := s.ensureBuildConfigMap(ctx, payload.ConfigMap); err != nil {
@@ -175,10 +189,11 @@ func (s *BuildSubmissionService) prepareSubmission(
 		return reservation, errors.Join(err, s.rejectSubmission(ctx, db, row))
 	}
 	reservation.BindSubmission(payload.Job)
+	payload.Started = true
 	encoded, err := json.Marshal(payload)
 	if err == nil {
-		err = db.WithContext(ctx).Model(&model.ImageBuildSubmission{}).Where("id = ?", row.ID).
-			Updates(map[string]any{"state": model.ImageBuildSubmitting, "payload": datatypes.JSON(encoded)}).Error
+		err = db.WithContext(ctx).Model(&model.Kaniko{}).Where("id = ?", row.ID).
+			Update("submission", datatypes.JSON(encoded)).Error
 	}
 	if err != nil {
 		// A canceled database response can still have committed the submission marker.

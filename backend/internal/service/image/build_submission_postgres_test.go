@@ -106,7 +106,7 @@ func TestImageBuildPostgresReusesPinnedConnection(t *testing.T) {
 	if err := service.Submit(ctx, 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err != nil {
 		t.Fatal(err)
 	}
-	requireBuildReservations(t, db, 1)
+	requireUnconfirmedBuilds(t, db, 0)
 }
 
 func TestImageBuildPostgresConcurrentSubmissions(t *testing.T) {
@@ -161,7 +161,7 @@ func TestImageBuildPostgresConcurrentSubmissions(t *testing.T) {
 	if len(jobs.Items) != 2 || matches != 1 {
 		t.Fatalf("jobs=%d, shared target jobs=%d", len(jobs.Items), matches)
 	}
-	requireBuildReservations(t, first, 2)
+	requireUnconfirmedBuilds(t, first, 0)
 }
 
 func TestImageBuildPostgresReservationRollback(t *testing.T) {
@@ -169,7 +169,7 @@ func TestImageBuildPostgresReservationRollback(t *testing.T) {
 	kube := buildTestClient(t, &interceptor.Funcs{})
 	service := NewBuildSubmissionService(first, kube, kube, &buildTestRegistry{})
 	job, cm := buildTestObjects("first-attempt", "registry.example/alice/image:v1")
-	// Fail after inserting the reservation; the transaction must not leave its unique key occupied.
+	// Failed admission must not leave a build record occupying the target.
 	if err := first.Migrator().DropTable("images"); err != nil {
 		t.Fatal(err)
 	}
@@ -177,5 +177,5 @@ func TestImageBuildPostgresReservationRollback(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a failed conflict query")
 	}
-	requireBuildReservations(t, second, 0)
+	requireUnconfirmedBuilds(t, second, 0)
 }

@@ -31,18 +31,16 @@ import (
 	"gorm.io/gorm"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
-	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
 )
@@ -64,29 +62,6 @@ func (s *stubImageRegistry) DeleteImageFromProject(_ context.Context, fullImageU
 	return s.deleteImageCallError
 }
 
-type stubImagePacker struct {
-	dockerfileCalls int
-	envdCalls       int
-}
-
-func (s *stubImagePacker) CreateFromDockerfile(_ context.Context, _ *packer.BuildKitReq) error {
-	s.dockerfileCalls++
-	return nil
-}
-
-func (s *stubImagePacker) CreateFromSnapshot(_ context.Context, _ *packer.SnapshotReq) error {
-	return nil
-}
-
-func (s *stubImagePacker) CreateFromEnvd(_ context.Context, _ *packer.EnvdReq) error {
-	s.envdCalls++
-	return nil
-}
-
-func (s *stubImagePacker) DeleteJob(_ context.Context, _, _ string) error {
-	return nil
-}
-
 func setupImageConflictTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -95,11 +70,8 @@ func setupImageConflictTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageBuildSubmission{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)
-	}
-	if err := imagetarget.EnsureActiveIndex(db); err != nil {
-		t.Fatal(err)
 	}
 	query.SetDefault(db)
 
@@ -124,180 +96,6 @@ func newTestBatchScheme(t *testing.T) *runtime.Scheme {
 		t.Fatalf("add core scheme: %v", err)
 	}
 	return scheme
-}
-
-func TestCheckImageLinkConflictStates(t *testing.T) {
-	db := setupImageConflictTestDB(t)
-	ctx := context.Background()
-
-	const targetLink = "registry.example/user-alice/pytorch:v1"
-
-	cases := []struct {
-		name      string
-		status    model.BuildStatus
-		wantBlock bool
-	}{
-		{name: "initial blocks", status: model.BuildJobInitial, wantBlock: true},
-		{name: "pending blocks", status: model.BuildJobPending, wantBlock: true},
-		{name: "running blocks", status: model.BuildJobRunning, wantBlock: true},
-		{name: "finished blocks", status: model.BuildJobFinished, wantBlock: true},
-		{name: "failed allows retry", status: model.BuildJobFailed, wantBlock: false},
-		{name: "canceled allows retry", status: model.BuildJobCanceled, wantBlock: false},
-	}
-
-	mgr := &ImagePackMgr{}
-	for idx, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := db.Unscoped().Where("1 = 1").Delete(&model.Kaniko{}).Error; err != nil {
-				t.Fatalf("clean kaniko table: %v", err)
-			}
-			record := model.Kaniko{
-				UserID:        1,
-				ImagePackName: fmt.Sprintf("build-%d", idx+1),
-				ImageLink:     targetLink,
-				NameSpace:     UserNameSpace,
-				Status:        tc.status,
-				BuildSource:   model.Dockerfile,
-			}
-			if err := db.Create(&record).Error; err != nil {
-				t.Fatalf("create kaniko: %v", err)
-			}
-
-			err := mgr.checkImageLinkConflict(ctx, 1, targetLink)
-			if tc.wantBlock {
-				bizErr, ok := bizerr.FromError(err)
-				if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
-					t.Fatalf("expected conflict error 40901, got %v", err)
-				}
-			} else if err != nil {
-				t.Fatalf("expected no conflict for status %s, got %v", tc.status, err)
-			}
-		})
-	}
-}
-
-func TestCheckImageLinkConflictSoftDeletedAndActiveK8sJob(t *testing.T) {
-	db := setupImageConflictTestDB(t)
-	ctx := context.Background()
-	const targetLink = "registry.example/user-alice/pytorch:v2"
-
-	// Soft-deleted finished build should not block rebuild.
-	deletedBuild := model.Kaniko{
-		UserID:        1,
-		ImagePackName: "deleted-build",
-		ImageLink:     targetLink,
-		NameSpace:     UserNameSpace,
-		Status:        model.BuildJobFinished,
-		BuildSource:   model.Dockerfile,
-	}
-	if err := db.Create(&deletedBuild).Error; err != nil {
-		t.Fatalf("create kaniko: %v", err)
-	}
-	if err := db.Delete(&deletedBuild).Error; err != nil {
-		t.Fatalf("soft-delete kaniko: %v", err)
-	}
-
-	// Completed K8s job should not block rebuild once DB record is deleted.
-	completedJob := &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "completed-build",
-			Namespace: UserNameSpace,
-			Labels:    map[string]string{"app": "image-create"},
-			Annotations: map[string]string{
-				packer.AnnotationKeyImageLink: targetLink,
-			},
-		},
-		Status: batchv1.JobStatus{
-			Succeeded: 1,
-		},
-	}
-	mgr := &ImagePackMgr{
-		imagepackClient: &crclient.ImagePackController{
-			Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(completedJob).Build(),
-		},
-	}
-	if err := mgr.checkImageLinkConflict(ctx, 1, targetLink); err != nil {
-		t.Fatalf("expected no conflict for soft-deleted build and completed job, got %v", err)
-	}
-
-	// Active in-flight K8s job must block duplicate submission.
-	activeJob := &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "active-build",
-			Namespace: UserNameSpace,
-			Labels:    map[string]string{"app": "image-create"},
-			Annotations: map[string]string{
-				packer.AnnotationKeyImageLink: targetLink,
-			},
-		},
-		Status: batchv1.JobStatus{
-			Active: 1,
-		},
-	}
-	mgr.imagepackClient = &crclient.ImagePackController{
-		Client: fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).WithObjects(activeJob).Build(),
-	}
-	err := mgr.checkImageLinkConflict(ctx, 1, targetLink)
-	bizErr, ok := bizerr.FromError(err)
-	if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
-		t.Fatalf("expected conflict error 40901 for active K8s job, got %v", err)
-	}
-}
-
-func TestCheckImageLinkConflictImageTenantScope(t *testing.T) {
-	const targetLink = "registry.example/user-alice/pytorch:v1"
-	buildName := "legacy-build"
-	emptyBuildName := ""
-	cases := []struct {
-		name          string
-		userID        uint
-		source        model.ImageSourceType
-		imagePackName *string
-		deleted       bool
-		wantBlock     bool
-	}{
-		{name: "own upload blocks", userID: 1, source: model.ImageUploadType, wantBlock: true},
-		{name: "other user upload allows rebuild", userID: 2, source: model.ImageUploadType},
-		{name: "other user upload with empty build name allows rebuild", userID: 2,
-			source: model.ImageUploadType, imagePackName: &emptyBuildName},
-		{name: "own built image blocks", userID: 1, source: model.ImageCreateType, wantBlock: true},
-		{name: "other user built image blocks", userID: 2, source: model.ImageCreateType, wantBlock: true},
-		{name: "other user legacy build blocks", userID: 2, source: model.ImageUploadType,
-			imagePackName: &buildName, wantBlock: true},
-		{name: "soft-deleted own upload allows rebuild", userID: 1, source: model.ImageUploadType, deleted: true},
-		{name: "soft-deleted built image allows rebuild", userID: 2, source: model.ImageCreateType, deleted: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			db := setupImageConflictTestDB(t)
-			image := model.Image{
-				UserID:        tc.userID,
-				ImageLink:     targetLink,
-				ImageSource:   tc.source,
-				ImagePackName: tc.imagePackName,
-				TaskType:      model.JobTypeCustom,
-			}
-			if err := db.Create(&image).Error; err != nil {
-				t.Fatalf("create image: %v", err)
-			}
-			if tc.deleted {
-				if err := db.Delete(&image).Error; err != nil {
-					t.Fatalf("soft-delete image: %v", err)
-				}
-			}
-
-			mgr := &ImagePackMgr{}
-			err := mgr.checkImageLinkConflict(context.Background(), 1, targetLink)
-			if tc.wantBlock {
-				bizErr, ok := bizerr.FromError(err)
-				if !ok || bizErr.Code != bizerr.Conflict.ResourceAlreadyExists {
-					t.Fatalf("expected conflict error 40901, got %v", err)
-				}
-			} else if err != nil {
-				t.Fatalf("expected rebuild to be allowed, got %v", err)
-			}
-		})
-	}
 }
 
 func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
@@ -326,7 +124,8 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 			}
 
 			reg := &stubImageRegistry{}
-			pkr := &stubImagePacker{}
+			kube := fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).Build()
+			pkr := packer.GetImagePackerMgr(kube, imageservice.NewBuildSubmissionService(db, kube, kube, reg))
 			mgr := &ImagePackMgr{imageRegistry: reg, imagePacker: pkr}
 			imported := postUploadImageForTest(t, mgr, 2, "bob", &UploadImageRequest{ImageLink: targetLink})
 			if imported.Code != http.StatusOK {
@@ -361,9 +160,9 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("rebuild status=%d, want 200, body=%s", rec.Code, rec.Body.String())
 			}
-			if reg.checkOrCreateCalled != 0 || pkr.dockerfileCalls+pkr.envdCalls != 1 {
-				t.Fatalf("expected one build submission, got registry=%d dockerfile=%d envd=%d",
-					reg.checkOrCreateCalled, pkr.dockerfileCalls, pkr.envdCalls)
+			var jobs batchv1.JobList
+			if err := kube.List(context.Background(), &jobs); err != nil || len(jobs.Items) != 1 {
+				t.Fatalf("expected one submitted Job, got %d: %v", len(jobs.Items), err)
 			}
 		})
 	}
@@ -387,7 +186,8 @@ func TestBuildHandlersRejectDuplicateImageLink(t *testing.T) {
 	}
 
 	reg := &stubImageRegistry{}
-	pkr := &stubImagePacker{}
+	kube := fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).Build()
+	pkr := packer.GetImagePackerMgr(kube, imageservice.NewBuildSubmissionService(db, kube, kube, reg))
 	mgr := &ImagePackMgr{
 		imageRegistry: reg,
 		imagePacker:   pkr,
@@ -444,9 +244,12 @@ func TestBuildHandlersRejectDuplicateImageLink(t *testing.T) {
 	if rec2.Code != http.StatusConflict {
 		t.Fatalf("envd build status = %d, want %d, body=%s", rec2.Code, http.StatusConflict, rec2.Body.String())
 	}
-	if reg.checkOrCreateCalled != 0 || pkr.dockerfileCalls != 0 || pkr.envdCalls != 0 {
-		t.Fatalf("expected no registry or packer calls on conflict, got registry=%d dockerfile=%d envd=%d",
-			reg.checkOrCreateCalled, pkr.dockerfileCalls, pkr.envdCalls)
+	var jobs batchv1.JobList
+	if err := kube.List(context.Background(), &jobs); err != nil {
+		t.Fatal(err)
+	}
+	if reg.checkOrCreateCalled != 0 || len(jobs.Items) != 0 {
+		t.Fatal("duplicate admission caused external side effects")
 	}
 }
 
@@ -645,9 +448,6 @@ func TestUserUploadImageRejectsBuiltImageConflict(t *testing.T) {
 
 func TestDeleteKanikoSkipsHarborUntilLastFinishedReference(t *testing.T) {
 	db := setupImageConflictTestDB(t)
-	if err := imagetarget.DropActiveIndex(db); err != nil {
-		t.Fatal(err)
-	}
 	gin.SetMode(gin.TestMode)
 
 	const sharedLink = "registry.example/user-alice/legacy-dup:v1"

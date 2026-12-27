@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 	imageservice "github.com/raids-lab/crater/internal/service/image"
@@ -59,7 +58,7 @@ func TestImageBuildPackersShareReservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageBuildSubmission{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}); err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, _ := db.DB()
@@ -69,9 +68,6 @@ func TestImageBuildPackersShareReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := corev1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := imagetarget.EnsureActiveIndex(db); err != nil {
 		t.Fatal(err)
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).Build()

@@ -13,7 +13,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/pkg/monitor"
@@ -1831,8 +1830,7 @@ func main() {
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
 		buildDownloadClientInfoMigration(),
-		imageBuildSubmissionMigration(),
-		imageTargetMigration(),
+		imageBuildRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -1848,7 +1846,6 @@ func main() {
 			&model.Job{},
 			&model.AITask{},
 			&model.Kaniko{},
-			&model.ImageBuildSubmission{},
 			&model.Image{},
 			&model.Jobtemplate{},
 			&model.Alert{},
@@ -1881,9 +1878,6 @@ func main() {
 			return err
 		}
 
-		if err := imagetarget.EnsureActiveIndex(tx); err != nil {
-			return err
-		}
 		if err := createDatasetReclaimIndexes(tx); err != nil {
 			return err
 		}
@@ -2267,22 +2261,13 @@ func userLastLoginMigration() *gormigrate.Migration {
 	}
 }
 
-func imageBuildSubmissionMigration() *gormigrate.Migration {
-	return &gormigrate.Migration{
-		ID: "202612231200",
-		Migrate: func(tx *gorm.DB) error {
-			return createTableIfMissing(tx, &model.ImageBuildSubmission{})
-		},
-		Rollback: func(tx *gorm.DB) error {
-			return dropTableIfPresent(tx, &model.ImageBuildSubmission{})
-		},
+func imageBuildRecoveryMigration() *gormigrate.Migration {
+	type recoveryColumns struct {
+		Submission datatypes.JSON `gorm:"type:jsonb"`
 	}
-}
-
-func imageTargetMigration() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID:       "202612231800",
-		Migrate:  imagetarget.EnsureActiveIndex,
-		Rollback: imagetarget.DropActiveIndex,
+		ID:       "202612231200",
+		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
+		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
 	}
 }

@@ -263,10 +263,6 @@ func (mgr *ImagePackMgr) buildFromDockerfile(c *gin.Context, data *DockerfileBui
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
-	if err := mgr.checkImageLinkConflict(c, data.UserID, imageLink); err != nil {
-		resputil.HandleError(c, err)
-		return
-	}
 
 	// create ImagePack CRD
 	buildkitData := &packer.BuildKitReq{
@@ -305,10 +301,6 @@ func (mgr *ImagePackMgr) buildFromEnvd(c *gin.Context, data *EnvdBuildData) {
 	imageLink, err := utils.GenerateNewImageLinkForEnvdBuild(data.UserName, data.Python, data.Base, data.ImageName, data.ImageTag)
 	if err != nil {
 		resputil.Error(c, "generate new image link failed", resputil.NotSpecified)
-		return
-	}
-	if err := mgr.checkImageLinkConflict(c, data.UserID, imageLink); err != nil {
-		resputil.HandleError(c, err)
 		return
 	}
 

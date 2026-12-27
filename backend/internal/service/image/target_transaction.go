@@ -20,7 +20,9 @@ import (
 	"fmt"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 )
 
@@ -51,3 +53,16 @@ func imageAlreadyExists(link string) error {
 }
 
 func isMissing(err error) bool { return errors.Is(err, gorm.ErrRecordNotFound) }
+
+// createImageRecord runs inside the caller's target transaction. Historical rows
+// remain untouched; every new image writer must use the same transaction lock.
+func createImageRecord(tx *gorm.DB, image *model.Image) error {
+	var count int64
+	if err := tx.Model(&model.Image{}).Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return imageAlreadyExists(image.ImageLink)
+	}
+	return tx.Omit(clause.Associations).Create(image).Error
+}

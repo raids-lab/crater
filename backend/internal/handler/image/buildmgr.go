@@ -106,6 +106,9 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 	for _, build := range builds {
 		if req.Action == cancelImageBuild {
 			if err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace); err != nil {
+				if _, ok := bizerr.FromError(err); ok {
+					return err
+				}
 				return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
 			}
 			continue
@@ -177,6 +180,7 @@ func (mgr *ImagePackMgr) removeKanikoByID(c *gin.Context, isAdminMode bool, kani
 	// 删除对应的 Job
 	if err := mgr.imagePacker.DeleteJob(c, kaniko.ImagePackName, UserNameSpace); err != nil {
 		klog.Errorf("delete kaniko job failed! err:%v", err)
+		return false, "Unable to cancel image build."
 	}
 
 	return true, ""

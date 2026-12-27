@@ -20,10 +20,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/raids-lab/crater/dao/model"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/raids-lab/crater/dao/model"
 )
 
 func integrityDB(t *testing.T) *gorm.DB {
@@ -33,7 +34,7 @@ func integrityDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Image{}, &model.ImageUser{}, &model.ImageAccount{}, &model.Kaniko{}, &model.ImageBuildSubmission{}); err != nil {
+	if err := db.AutoMigrate(&model.Image{}, &model.ImageUser{}, &model.ImageAccount{}, &model.Kaniko{}); err != nil {
 		t.Fatal(err)
 	}
 	pool, _ := db.DB()
@@ -70,14 +71,8 @@ func TestInspectPreservesHistoricalMetadataAndSharing(t *testing.T) {
 		len(rows[1].SharedUsers) != 0 || rows[0].TaskType == rows[1].TaskType {
 		t.Fatal("report lost public/share/metadata distinctions or revived a revoked grant")
 	}
-	if err := EnsureActiveIndex(db); err == nil {
-		t.Fatal("migration accepted historical duplicates")
-	}
-	if db.Migrator().HasIndex(&model.Image{}, ActiveIndex) {
-		t.Fatal("failed migration retained the index")
-	}
 	if before != integritySnapshot(t, db) {
-		t.Fatal("preflight or failed migration changed historical data")
+		t.Fatal("inspection changed historical data")
 	}
 }
 
@@ -94,30 +89,6 @@ func integritySnapshot(t *testing.T, db *gorm.DB) string {
 	return string(data)
 }
 
-func TestActiveIndexSoftDeletionAndTenantIsolation(t *testing.T) {
-	db := integrityDB(t)
-	first := model.Image{UserID: 1, ImageLink: "registry.example/shared:v1", TaskType: model.JobTypeCustom}
-	check(t, db.Create(&first).Error)
-	check(t, EnsureActiveIndex(db))
-	check(t, EnsureActiveIndex(db))
-	duplicate := model.Image{UserID: 1, ImageLink: first.ImageLink, TaskType: model.JobTypeCustom}
-	if err := db.Create(&duplicate).Error; err == nil {
-		t.Fatal("index allowed a duplicate active target")
-	}
-	other := model.Image{UserID: 2, ImageLink: first.ImageLink, TaskType: model.JobTypeCustom}
-	check(t, db.Create(&other).Error)
-	check(t, db.Delete(&first).Error)
-	replacement := model.Image{UserID: 1, ImageLink: first.ImageLink, TaskType: model.JobTypeJupyter}
-	check(t, db.Create(&replacement).Error)
-	check(t, DropActiveIndex(db))
-	check(t, DropActiveIndex(db))
-	var deleted model.Image
-	check(t, db.Unscoped().First(&deleted, first.ID).Error)
-	if !deleted.DeletedAt.Valid {
-		t.Fatal("schema rollback restored a deleted image")
-	}
-}
-
 func TestPreflightDetectsBuildImportOverlap(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		t.Run(fmt.Sprint(pending), func(t *testing.T) {
@@ -125,8 +96,7 @@ func TestPreflightDetectsBuildImportOverlap(t *testing.T) {
 			image := model.Image{UserID: 1, ImageLink: "registry.example/alice/overlap:v1", TaskType: model.JobTypeCustom}
 			check(t, db.Create(&image).Error)
 			if pending {
-				check(t, db.Create(&model.ImageBuildSubmission{ID: "pending", UserID: 1, ImageLink: image.ImageLink,
-					JobName: "build", Namespace: "builds", State: model.ImageBuildPrepared, Payload: []byte(`{}`)}).Error)
+				check(t, db.Create(&model.Kaniko{UserID: 1, ImageLink: image.ImageLink, ImagePackName: "pending", NameSpace: "builds", Status: model.BuildJobInitial, Submission: []byte(`{}`)}).Error)
 			} else {
 				check(t, db.Create(&model.Kaniko{UserID: 1, ImageLink: image.ImageLink, ImagePackName: "build", NameSpace: "builds", Status: model.BuildJobRunning}).Error)
 			}
@@ -134,9 +104,6 @@ func TestPreflightDetectsBuildImportOverlap(t *testing.T) {
 			check(t, err)
 			if len(report.Overlaps) != 1 || report.Overlaps[0].ImageID != image.ID {
 				t.Fatalf("overlap missing: %+v", report)
-			}
-			if err := EnsureActiveIndex(db); err == nil {
-				t.Fatal("migration ignored a legacy build/import overlap")
 			}
 		})
 	}

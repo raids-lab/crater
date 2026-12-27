@@ -18,14 +18,10 @@ package image
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/raids-lab/crater/dao/imagetarget"
 
 	"gorm.io/gorm"
 	batchv1 "k8s.io/api/batch/v1"
@@ -112,39 +108,47 @@ func TestImageTargetPostgresImportAgainstBuild(t *testing.T) {
 			func(ctx context.Context) error { return service.Submit(ctx, 1, "alice", link, job, cm) },
 		)
 		requireOneTargetWinner(t, results)
-		var images, reservations int64
+		var images, builds int64
 		requireBuildNoError(t, first.Model(&model.Image{}).Where("image_link = ?", link).Count(&images).Error)
-		requireBuildNoError(t, first.Model(&model.ImageBuildSubmission{}).Where("image_link = ?", link).Count(&reservations).Error)
-		if images+reservations != 1 {
+		requireBuildNoError(t, first.Model(&model.Kaniko{}).Where("image_link = ?", link).Count(&builds).Error)
+		if images+builds != 1 {
 			t.Fatal("build/import race left overlapping durable targets")
 		}
 	}
 }
 
-func TestImageTargetPostgresIndexRejectsUncoordinatedWriter(t *testing.T) {
-	first, second := postgresBuildTestDBs(t)
-	targetTestUsers(t, first)
-	const link = "registry.example/alice/direct:v1"
-	results := targetRace(t,
-		func(ctx context.Context) error { return first.WithContext(ctx).Create(targetImport(1, link)).Error },
-		func(ctx context.Context) error { return second.WithContext(ctx).Create(targetImport(1, link)).Error },
-	)
-	winners := 0
-	for _, err := range results {
-		if err == nil {
-			winners++
-			continue
-		}
-		var violation *pgconn.PgError
-		if !errors.As(err, &violation) || violation.Code != "23505" || violation.ConstraintName != imagetarget.ActiveIndex {
-			t.Fatalf("expected the active-image unique constraint, got %v", err)
-		}
+func TestImageTargetPostgresConcurrentPublication(t *testing.T) {
+	for _, scenario := range []string{"two builds", "build replay", "build and import"} {
+		t.Run(scenario, func(t *testing.T) {
+			first, second := postgresBuildTestDBs(t)
+			targetTestUsers(t, first)
+			const link = "registry.example/alice/published:v1"
+			build := model.Kaniko{UserID: 1, ImageLink: link, ImagePackName: "first", Status: model.BuildJobFinished}
+			other := build
+			if scenario == "two builds" {
+				other.ImagePackName = "second"
+			}
+			secondWrite := func(ctx context.Context) error { return PublishBuild(ctx, second, &other) }
+			if scenario == "build and import" {
+				secondWrite = func(ctx context.Context) error { return ImportImage(ctx, second, nil, "builds", targetImport(1, link)) }
+			}
+			results := targetRace(t,
+				func(ctx context.Context) error { return PublishBuild(ctx, first, &build) }, secondWrite,
+			)
+			if scenario == "build replay" {
+				for _, err := range results {
+					requireBuildNoError(t, err)
+				}
+			} else {
+				requireOneTargetWinner(t, results)
+			}
+			var count int64
+			requireBuildNoError(t, first.Model(&model.Image{}).Count(&count).Error)
+			if count != 1 {
+				t.Fatalf("publication race left %d images", count)
+			}
+		})
 	}
-	if winners != 1 {
-		t.Fatalf("unique index did not reject one direct writer: %v", results)
-	}
-	requireBuildNoError(t, first.Where("user_id = ? AND image_link = ?", 1, link).Delete(&model.Image{}).Error)
-	requireBuildNoError(t, second.Create(targetImport(1, link)).Error)
 }
 
 func TestImageTargetPostgresLockRechecksAfterCommit(t *testing.T) {

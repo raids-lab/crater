@@ -15,44 +15,12 @@
 package imagetarget
 
 import (
-	"fmt"
 	"reflect"
 
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
 )
-
-const ActiveIndex = "idx_images_owner_link_active"
-
-// EnsureActiveIndex never edits historical images or sharing relationships.
-func EnsureActiveIndex(db *gorm.DB) error {
-	return db.Transaction(func(tx *gorm.DB) error {
-		if tx.Name() == "postgres" {
-			if err := tx.Exec("LOCK TABLE images IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
-				return err
-			}
-		}
-		report, err := Inspect(tx)
-		if err != nil {
-			return err
-		}
-		if len(report.Duplicates) > 0 || len(report.Overlaps) > 0 {
-			return fmt.Errorf(
-				"image target preflight found %d duplicate groups and %d build/import overlaps; "+
-					"run make check-image-targets before retrying; no historical data was changed",
-				len(report.Duplicates), len(report.Overlaps),
-			)
-		}
-		return tx.Exec(
-			"CREATE UNIQUE INDEX IF NOT EXISTS idx_images_owner_link_active ON images (user_id, image_link) WHERE deleted_at IS NULL",
-		).Error
-	})
-}
-
-func DropActiveIndex(db *gorm.DB) error {
-	return db.Exec("DROP INDEX IF EXISTS idx_images_owner_link_active").Error
-}
 
 // Report is read-only. IDs identify records for a separately reviewed cleanup plan.
 type Report struct {
@@ -83,11 +51,10 @@ type Record struct {
 }
 
 type BuildOverlap struct {
-	UserID       uint   `json:"user_id"`
-	ImageLink    string `json:"image_link"`
-	ImageID      uint   `json:"image_id"`
-	BuildName    string `json:"build_name,omitempty"`
-	SubmissionID string `json:"submission_id,omitempty"`
+	UserID    uint   `json:"user_id"`
+	ImageLink string `json:"image_link"`
+	ImageID   uint   `json:"image_id"`
+	BuildName string `json:"build_name,omitempty"`
 }
 
 func Inspect(db *gorm.DB) (*Report, error) {
@@ -112,16 +79,7 @@ func Inspect(db *gorm.DB) (*Report, error) {
 			return nil, err
 		}
 	}
-	if db.Migrator().HasTable(&model.ImageBuildSubmission{}) {
-		var pending []BuildOverlap
-		err = db.Table("images AS i").Select("i.user_id, i.image_link, i.id AS image_id, s.job_name AS build_name, s.id AS submission_id").
-			Joins("JOIN image_build_submissions AS s ON s.user_id = i.user_id AND s.image_link = i.image_link").
-			Where("i.deleted_at IS NULL AND s.job_name <> COALESCE(i.image_pack_name, '')").Order("i.id, s.id").Scan(&pending).Error
-		if err != nil {
-			return nil, err
-		}
-		report.Overlaps = append(report.Overlaps, pending...)
-	}
+
 	return report, nil
 }
 

@@ -27,6 +27,15 @@ import (
 // PublishBuild preserves user deletion and never replaces another image's metadata or ACL.
 func PublishBuild(ctx context.Context, db *gorm.DB, build *model.Kaniko) error {
 	return WithTargetTransaction(ctx, db, build.ImageLink, func(tx *gorm.DB) error {
+		if build.ID != 0 {
+			var current model.Kaniko
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, build.ID).Error; err != nil {
+				return err
+			}
+			if current.Status == model.BuildJobCanceled {
+				return nil
+			}
+		}
 		var existing model.Image
 		err := tx.Unscoped().Where("image_pack_name = ?", build.ImagePackName).First(&existing).Error
 		if err == nil {
@@ -46,19 +55,6 @@ func PublishBuild(ctx context.Context, db *gorm.DB, build *model.Kaniko) error {
 		image := model.Image{UserID: build.UserID, ImageLink: build.ImageLink, ImagePackName: &build.ImagePackName,
 			Description: build.Description, TaskType: taskType, ImageSource: model.ImageCreateType,
 			Size: build.Size, Tags: build.Tags, Archs: build.Archs}
-		result := tx.Omit(clause.Associations).Clauses(clause.OnConflict{
-			Columns:     []clause.Column{{Name: "user_id"}, {Name: "image_link"}},
-			TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "deleted_at IS NULL"}}},
-			DoNothing:   true,
-		}).Create(&image)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return bizerr.Conflict.ResourceAlreadyExists.New(
-				"Another active image occupies this build target. Review its metadata and sharing before resolving the conflict.",
-			)
-		}
-		return nil
+		return createImageRecord(tx, &image)
 	})
 }

@@ -18,16 +18,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strconv"
 	"time"
 
-	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,7 +43,7 @@ const (
 	buildRecoveryBatch     = 100
 )
 
-// BuildSubmissionService owns durable, cross-instance image target reservations.
+// BuildSubmissionService submits and recovers the existing Kaniko build record.
 type BuildSubmissionService struct {
 	db       *gorm.DB
 	writer   client.Client
@@ -53,9 +52,11 @@ type BuildSubmissionService struct {
 }
 
 type buildSubmissionPayload struct {
-	UserName  string            `json:"userName"`
-	Job       *batchv1.Job      `json:"job"`
-	ConfigMap *corev1.ConfigMap `json:"configMap"`
+	UserName        string            `json:"userName"`
+	Job             *batchv1.Job      `json:"job"`
+	ConfigMap       *corev1.ConfigMap `json:"configMap"`
+	Started         bool              `json:"started"`
+	CancelRequested bool              `json:"cancelRequested,omitempty"`
 }
 
 func NewBuildSubmissionService(db *gorm.DB, writer client.Client, reader client.Reader,
@@ -70,23 +71,25 @@ func (s *BuildSubmissionService) database() *gorm.DB {
 	return query.Q.DB()
 }
 
-// Submit persists the exact attempt before any external submission can start a build.
+// Submit commits the visible build record before making external requests.
 func (s *BuildSubmissionService) Submit(ctx context.Context, userID uint, userName, imageLink string,
 	job *batchv1.Job, configMap *corev1.ConfigMap) error {
 	ctx, cancel := context.WithTimeout(ctx, buildSubmissionTimeout)
 	defer cancel()
-	id := uuid.NewString()
+	if job == nil {
+		return bizerr.Internal.ServiceError.New("The image build Job is missing.")
+	}
 	job = job.DeepCopy()
 	configMap = configMap.DeepCopy()
 	if job.Annotations == nil {
 		job.Annotations = make(map[string]string)
 	}
-	if configMap != nil && configMap.Annotations == nil {
-		configMap.Annotations = make(map[string]string)
-	}
-	job.Annotations[BuildSubmissionAnnotation] = id
+	job.Annotations[BuildSubmissionAnnotation] = job.Name
 	if configMap != nil {
-		configMap.Annotations[BuildSubmissionAnnotation] = id
+		if configMap.Annotations == nil {
+			configMap.Annotations = make(map[string]string)
+		}
+		configMap.Annotations[BuildSubmissionAnnotation] = job.Name
 	}
 	stored := buildSubmissionPayload{UserName: userName, Job: job, ConfigMap: configMap}
 	if !stored.valid() {
@@ -94,22 +97,25 @@ func (s *BuildSubmissionService) Submit(ctx context.Context, userID uint, userNa
 	}
 	payload, err := json.Marshal(stored)
 	if err != nil {
-		return bizerr.Internal.ServiceError.Wrap(err, "Failed to prepare image build submission.")
+		return err
 	}
-	row := model.ImageBuildSubmission{
-		ID: id, ImageLink: imageLink, UserID: userID, Namespace: job.Namespace, JobName: job.Name,
-		State: model.ImageBuildPrepared, Payload: datatypes.JSON(payload),
+	row := BuildRecordFromJob(job)
+	row.UserID, row.ImageLink, row.Submission = userID, imageLink, payload
+	if err := refreshBuildRecords(ctx, s.database(), s.reader, job.Namespace, imageLink); err != nil {
+		return err
 	}
 	err = WithTargetTransaction(ctx, s.database(), imageLink, func(tx *gorm.DB) error {
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "image_link"}}, DoNothing: true}).Create(&row)
-		if result.Error != nil {
-			return bizerr.Internal.DatabaseError.Wrap(result.Error, "Failed to reserve the image build target.")
+		var count int64
+		if err := tx.Unscoped().Model(&model.Kaniko{}).Where("image_pack_name = ?", job.Name).Count(&count).Error; err != nil {
+			return err
 		}
-		if result.RowsAffected == 0 {
-			return bizerr.Conflict.ResourceAlreadyExists.New(fmt.Sprintf(
-				"An image build for %q is already being submitted. Wait for its status before retrying.", imageLink))
+		if count != 0 {
+			return bizerr.Conflict.ResourceAlreadyExists.New("The generated build name is already used. Submit the build again.")
 		}
-		return CheckBuildRecords(ctx, tx, userID, imageLink)
+		if err := CheckBuildRecords(ctx, tx, userID, imageLink); err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
 	})
 	if err != nil {
 		return err
@@ -117,41 +123,38 @@ func (s *BuildSubmissionService) Submit(ctx context.Context, userID uint, userNa
 	return s.execute(ctx, &row)
 }
 
-func (s *BuildSubmissionService) release(ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission) error {
+func (s *BuildSubmissionService) clearSubmission(ctx context.Context, db *gorm.DB, row *model.Kaniko, failed bool) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildUnlockTimeout)
 	defer cancel()
-	if err := db.WithContext(ctx).Where("id = ? AND image_link = ?", row.ID, row.ImageLink).
-		Delete(&model.ImageBuildSubmission{}).Error; err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "Failed to release the image build reservation.")
+	updates := map[string]any{"submission": nil}
+	q := db.WithContext(ctx).Model(&model.Kaniko{}).Where("id = ?", row.ID)
+	if failed {
+		updates["status"] = model.BuildJobFailed
+		q = q.Where("status = ?", model.BuildJobInitial)
 	}
-	return nil
+	return q.Updates(updates).Error
 }
 
-// Recover replays the same persisted attempt, never a new random Job name.
+// Recover scans only attempts whose external outcome or configuration is unfinished.
 func (s *BuildSubmissionService) Recover(ctx context.Context) error {
-	var rows []model.ImageBuildSubmission
-	err := s.database().WithContext(ctx).Order("id").FindInBatches(&rows, buildRecoveryBatch, func(_ *gorm.DB, _ int) error {
+	var rows []model.Kaniko
+	pending := s.database().WithContext(ctx).Where("submission IS NOT NULL").Order("id")
+	return pending.FindInBatches(&rows, buildRecoveryBatch, func(_ *gorm.DB, _ int) error {
 		for i := range rows {
-			row := &rows[i]
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			attemptCtx, cancel := context.WithTimeout(ctx, buildSubmissionTimeout)
-			err := s.execute(attemptCtx, row)
+			attempt, cancel := context.WithTimeout(ctx, buildSubmissionTimeout)
+			err := s.execute(attempt, &rows[i])
 			cancel()
 			if err != nil {
-				klog.Warningf("Recover image build submission %s: %v", row.ID, err)
+				klog.Warningf("Recover image build %s: %v", rows[i].ImagePackName, err)
 			}
 		}
 		return nil
 	}).Error
-	if err != nil {
-		return bizerr.Internal.DatabaseError.Wrap(err, "Failed to recover image build submissions.")
-	}
-	return nil
 }
 
-// Start is registered with the manager so recovery also runs after process restarts.
 func (s *BuildSubmissionService) Start(ctx context.Context) error {
 	ticker := time.NewTicker(buildRecoveryInterval)
 	defer ticker.Stop()
@@ -166,56 +169,140 @@ func (s *BuildSubmissionService) Start(ctx context.Context) error {
 		}
 	}
 }
-
 func (*BuildSubmissionService) NeedLeaderElection() bool { return true }
 
-func (s *BuildSubmissionService) execute(ctx context.Context, row *model.ImageBuildSubmission) error {
+func (s *BuildSubmissionService) execute(ctx context.Context, row *model.Kaniko) error {
 	return s.withSubmissionLock(ctx, row.ImageLink, func(db *gorm.DB) error {
-		var current model.ImageBuildSubmission
-		err := db.WithContext(ctx).Where("id = ?", row.ID).First(&current).Error
+		var current model.Kaniko
+		err := db.Unscoped().WithContext(ctx).Where("id = ?", row.ID).First(&current).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
 		if err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Failed to read the image build reservation.")
+			return err
 		}
-		// A durable record, including a soft-deleted one, proves this attempt was submitted.
-		var build model.Kaniko
-		err = db.WithContext(ctx).Unscoped().Where("image_pack_name = ?", current.JobName).First(&build).Error
-		if err == nil {
-			if current.State != model.ImageBuildSubmitting || build.UserID != current.UserID || build.ImageLink != current.ImageLink {
-				return errors.Join(bizerr.Conflict.ResourceAlreadyExists.New(
-					"The generated build name is already used. Submit the build again."), s.rejectSubmission(ctx, db, &current))
-			}
-			return s.finishHandoff(ctx, db, &current)
+		if current.DeletedAt.Valid || terminalBuild(current.Status) {
+			return s.clearSubmission(ctx, db, &current, false)
 		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Failed to check the submitted image build.")
+		if len(current.Submission) == 0 {
+			return nil
+		}
+		var payload buildSubmissionPayload
+		if err := json.Unmarshal(current.Submission, &payload); err != nil {
+			return err
+		}
+		if payload.CancelRequested {
+			return s.cancelBuildLocked(ctx, db, &current)
 		}
 		return s.applySubmission(ctx, db, &current)
 	})
 }
 
-func (s *BuildSubmissionService) finishHandoff(ctx context.Context, db *gorm.DB, row *model.ImageBuildSubmission) error {
-	job := &batchv1.Job{}
-	err := s.reader.Get(ctx, types.NamespacedName{Namespace: row.Namespace, Name: row.JobName}, job)
-	if apierrors.IsNotFound(err) {
-		return s.release(ctx, db, row)
-	}
-	if err != nil {
-		return bizerr.Internal.K8sServiceError.Wrap(err, "Failed to confirm the submitted image build.")
-	}
-	if job.Annotations[BuildSubmissionAnnotation] != row.ID {
-		return bizerr.Conflict.ResourceAlreadyExists.New("The image build Job belongs to a different submission.")
-	}
-	var payload buildSubmissionPayload
-	if err := json.Unmarshal(row.Payload, &payload); err != nil || !payload.valid() {
-		return bizerr.Internal.ServiceError.Wrap(err, "The stored image build submission is invalid.")
-	}
-	if err := s.finishBuildConfiguration(ctx, payload.ConfigMap, job); err != nil {
+func terminalBuild(status model.BuildStatus) bool {
+	return status == model.BuildJobFinished || status == model.BuildJobFailed || status == model.BuildJobCanceled
+}
+
+// Cancel serializes against submission and recovery. Foreground deletion keeps
+// terminating Jobs visible to admission until their dependants have stopped.
+func (s *BuildSubmissionService) Cancel(ctx context.Context, name, namespace string) error {
+	var row model.Kaniko
+	if err := s.database().WithContext(ctx).Where("image_pack_name = ? AND name_space = ?", name, namespace).First(&row).Error; err != nil {
 		return err
 	}
-	return s.release(ctx, db, row)
+	return s.withSubmissionLock(ctx, row.ImageLink, func(db *gorm.DB) error {
+		if err := db.WithContext(ctx).First(&row, row.ID).Error; err != nil {
+			return err
+		}
+		return s.cancelBuildLocked(ctx, db, &row)
+	})
+}
+
+func (s *BuildSubmissionService) cancelBuildLocked(ctx context.Context, db *gorm.DB, row *model.Kaniko) error {
+	if terminalBuild(row.Status) {
+		return nil
+	}
+	job := &batchv1.Job{}
+	lookupErr := s.reader.Get(ctx, types.NamespacedName{Namespace: row.NameSpace, Name: row.ImagePackName}, job)
+	if err := validateBuildCancellation(row, job, lookupErr); err != nil {
+		return err
+	}
+	var payload buildSubmissionPayload
+	if len(row.Submission) > 0 {
+		if err := json.Unmarshal(row.Submission, &payload); err != nil {
+			return err
+		}
+	}
+	// Persist the intent before deletion so a crash cannot make recovery recreate the Job.
+	payload.CancelRequested = true
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if err := db.WithContext(ctx).Model(&model.Kaniko{}).
+		Where("id = ?", row.ID).Update("submission", datatypes.JSON(encoded)).Error; err != nil {
+		return err
+	}
+	if lookupErr == nil {
+		policy := metav1.DeletePropagationForeground
+		options := &client.DeleteOptions{PropagationPolicy: &policy, Preconditions: &metav1.Preconditions{UID: &job.UID}}
+		if err := s.writer.Delete(ctx, job, options); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	if err := db.WithContext(ctx).Model(&model.Kaniko{}).Where("id = ?", row.ID).
+		Where("status NOT IN ?", []model.BuildStatus{model.BuildJobFinished, model.BuildJobFailed, model.BuildJobCanceled}).
+		Updates(map[string]any{"status": model.BuildJobCanceled, "submission": nil}).Error; err != nil {
+		return err
+	}
+	if apierrors.IsNotFound(lookupErr) {
+		s.removeBuildConfiguration(ctx, row)
+	}
+	return nil
+}
+
+func validateBuildCancellation(row *model.Kaniko, job *batchv1.Job, lookupErr error) error {
+	if apierrors.IsNotFound(lookupErr) {
+		if row.Status == model.BuildJobInitial && len(row.Submission) > 0 {
+			var payload buildSubmissionPayload
+			if err := json.Unmarshal(row.Submission, &payload); err != nil {
+				return err
+			}
+			if payload.Started && !payload.CancelRequested {
+				return bizerr.Conflict.ResourceStatusError.New(
+					"The submission outcome is not confirmed. Retry cancellation after its status is confirmed.")
+			}
+		}
+		return nil
+	}
+	if lookupErr != nil {
+		return lookupErr
+	}
+	if err := validateBuildOwnership(row, job); err != nil {
+		return err
+	}
+	for _, condition := range job.Status.Conditions {
+		if condition.Type == batchv1.JobComplete && condition.Status == corev1.ConditionTrue {
+			return bizerr.Conflict.ResourceStatusError.New("The image build has already completed.")
+		}
+	}
+	return nil
+}
+
+func validateBuildOwnership(row *model.Kaniko, job *batchv1.Job) error {
+	if job.Annotations[BuildLinkAnnotation] != row.ImageLink ||
+		job.Annotations[BuildUserAnnotation] != strconv.FormatUint(uint64(row.UserID), 10) {
+		return bizerr.Conflict.ResourceStatusError.New("The Job does not belong to this image build.")
+	}
+	if len(row.Submission) > 0 {
+		var payload buildSubmissionPayload
+		if err := json.Unmarshal(row.Submission, &payload); err != nil {
+			return err
+		}
+		if payload.Job != nil && job.Annotations[BuildSubmissionAnnotation] != payload.Job.Annotations[BuildSubmissionAnnotation] {
+			return bizerr.Conflict.ResourceStatusError.New("The Job belongs to another submission.")
+		}
+	}
+	return nil
 }
 
 func (p *buildSubmissionPayload) valid() bool {

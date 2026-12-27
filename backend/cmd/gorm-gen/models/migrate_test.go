@@ -15,7 +15,10 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
+
+	"github.com/go-gormigrate/gormigrate/v2"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -294,55 +297,50 @@ func TestBuildDownloadClientInfoMigrationAndRollback(t *testing.T) {
 	}
 }
 
-//nolint:gocyclo // Verify upgrade, uniqueness, rollback, and preserved build history together.
-func TestImageBuildSubmissionMigrationAndRollback(t *testing.T) {
+func TestImageBuildRecoveryMigrationAndRollback(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlDB, err := db.DB()
+	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.Kaniko{}); err != nil {
+	t.Cleanup(func() { _ = pool.Close() })
+	assertImageBuildRecoveryMigration(t, db)
+}
+
+func assertImageBuildRecoveryMigration(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.Exec("CREATE TABLE kanikos (id integer primary key, image_pack_name text, status text)").Error; err != nil {
 		t.Fatal(err)
 	}
-	legacy := []model.Kaniko{
-		{ImagePackName: "old-first", ImageLink: "registry.example/alice/image:v1", Status: model.BuildJobFailed},
-		{ImagePackName: "old-second", ImageLink: "registry.example/alice/image:v1", Status: model.BuildJobFinished},
-	}
-	if err := db.Create(&legacy).Error; err != nil {
+	if err := db.Exec("INSERT INTO kanikos (id,image_pack_name,status) VALUES (1,?,?)", "legacy", model.BuildJobFailed).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Delete(&legacy[1]).Error; err != nil {
-		t.Fatal(err)
-	}
-	migration := imageBuildSubmissionMigration()
-	for attempt := 0; attempt < 2; attempt++ {
+	migration := imageBuildRecoveryMigration()
+	for range 2 {
 		if err := migration.Migrate(db); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []string{"first", "duplicate"} {
-		row := model.ImageBuildSubmission{ID: id, ImageLink: legacy[0].ImageLink, UserID: 1,
-			Namespace: "builds", JobName: id, State: model.ImageBuildPrepared, Payload: []byte(`{}`)}
-		err := db.Create(&row).Error
-		if (id == "first" && err != nil) || (id == "duplicate" && err == nil) {
-			t.Fatalf("reservation %s: %v", id, err)
-		}
+	if !db.Migrator().HasColumn(&model.Kaniko{}, "Submission") {
+		t.Fatal("recovery column missing")
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		if err := migration.Rollback(db); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if db.Migrator().HasTable(&model.ImageBuildSubmission{}) {
-		t.Fatal("rollback retained image build submissions")
+	if db.Migrator().HasColumn(&model.Kaniko{}, "Submission") {
+		t.Fatal("rollback retained recovery column")
 	}
-	var count int64
-	if err := db.Unscoped().Model(&model.Kaniko{}).Count(&count).Error; err != nil || count != 2 {
-		t.Fatalf("migration changed historical builds: count=%d, error=%v", count, err)
+	var status string
+	if err := db.Table("kanikos").Select("status").Where("id = ?", 1).Scan(&status).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status != string(model.BuildJobFailed) {
+		t.Fatal("migration changed historical build")
 	}
 }
 
@@ -351,21 +349,73 @@ func TestImageTargetMigrationAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Image{}); err != nil {
+	pool, err := db.DB()
+	if err != nil {
 		t.Fatal(err)
 	}
-	migration := imageTargetMigration()
-	for attempt := 0; attempt < 2; attempt++ {
-		if err := migration.Migrate(db); err != nil {
+	t.Cleanup(func() { _ = pool.Close() })
+	assertImageHistorySurvivesMigration(t, db)
+}
+
+// assertImageHistorySurvivesMigration exercises the upgrade with duplicate imports,
+// an overlapping active build, and deleted records and grants from older releases.
+func assertImageHistorySurvivesMigration(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, statement := range []string{
+		"CREATE TABLE images (id integer primary key, user_id integer, image_link text, task_type text, description text, is_public boolean, deleted_at timestamp)",
+		"CREATE TABLE image_users (id integer primary key, image_id integer, user_id integer, deleted_at timestamp)",
+		"CREATE TABLE image_accounts (id integer primary key, image_id integer, account_id integer, deleted_at timestamp)",
+		"CREATE TABLE kanikos (id integer primary key, user_id integer, image_link text, image_pack_name text, status text)",
+		"INSERT INTO images VALUES (1,1,'registry.example/alice/history:v1','jupyter','first',false,NULL), (2,1,'registry.example/alice/history:v1','custom','second',true,NULL), (3,1,'registry.example/alice/history:v1','custom','archived',false,'2026-01-01 00:00:00')",
+		"INSERT INTO image_users VALUES (1,1,2,NULL), (2,2,3,'2026-01-01 00:00:00')",
+		"INSERT INTO image_accounts VALUES (1,1,1,NULL), (2,2,2,'2026-01-01 00:00:00')",
+		"INSERT INTO kanikos VALUES (1,1,'registry.example/alice/history:v1','legacy-build','Running')",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		if err := migration.Rollback(db); err != nil {
-			t.Fatal(err)
+	before := imageMigrationSnapshot(t, db)
+	migration := gormigrate.New(db, gormigrate.DefaultOptions, []*gormigrate.Migration{imageBuildRecoveryMigration()})
+	for range 2 {
+		if err := migration.Migrate(); err != nil {
+			t.Fatalf("upgrade with historical conflicts: %v", err)
 		}
+	}
+	if !db.Migrator().HasColumn(&model.Kaniko{}, "Submission") {
+		t.Fatal("upgrade did not add recovery data column")
 	}
 	if db.Migrator().HasIndex(&model.Image{}, "idx_images_owner_link_active") {
-		t.Fatal("rollback retained the index")
+		t.Fatal("upgrade created a historical-data constraint")
 	}
+	if before != imageMigrationSnapshot(t, db) {
+		t.Fatal("upgrade changed historical records or grants")
+	}
+	if err := migration.RollbackLast(); err != nil {
+		t.Fatal(err)
+	}
+	if before != imageMigrationSnapshot(t, db) {
+		t.Fatal("rollback changed historical records or grants")
+	}
+}
+
+func imageMigrationSnapshot(t *testing.T, db *gorm.DB) string {
+	t.Helper()
+	snapshot := make(map[string][]map[string]any)
+	for _, table := range []string{"images", "image_users", "image_accounts", "kanikos"} {
+		columns := "*"
+		if table == "kanikos" {
+			columns = "id, user_id, image_link, image_pack_name, status"
+		}
+		var rows []map[string]any
+		if err := db.Table(table).Select(columns).Order("id").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		snapshot[table] = rows
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

@@ -18,13 +18,11 @@ package reconciler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
+	"time"
 
 	"github.com/go-logr/logr"
-	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
@@ -39,10 +37,8 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	imageservice "github.com/raids-lab/crater/internal/service/image"
-	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/imageregistry"
-	"github.com/raids-lab/crater/pkg/packer"
 )
 
 // VcJobReconciler reconciles a AIJob object
@@ -133,6 +129,10 @@ func (r *BuildKitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{Requeue: true}, err
 	}
 
+	// Cancellation is durable even while foreground deletion is still pending.
+	if kaniko.Status == model.BuildJobCanceled {
+		return ctrl.Result{}, nil
+	}
 	// 6. get the job status from k8s job
 	oldStatus := kaniko.Status
 	jobStatus := r.getJobBuildStatus(ctx, &job)
@@ -182,6 +182,10 @@ func (r *BuildKitReconciler) handleJobNotFound(ctx context.Context, jobName stri
 		return ctrl.Result{Requeue: true}, err
 	}
 
+	// A synchronous placeholder may exist before its Kubernetes Job is created.
+	if kaniko.Status == model.BuildJobInitial && len(kaniko.Submission) > 0 {
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
 	// 如果数据库记录中，任务已经处于终止态，则无需更新状态
 	if kaniko.Status == model.BuildJobFinished ||
 		kaniko.Status == model.BuildJobFailed ||
@@ -203,35 +207,13 @@ func (r *BuildKitReconciler) handleJobNotFound(ctx context.Context, jobName stri
 func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batchv1.Job) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 	k := query.Kaniko
-	uID, _ := strconv.Atoi(job.Annotations[packer.AnnotationKeyUserID])
-	//nolint:gosec // userID is very small, integer overflow conversion won't happen
-	userID := uint(uID)
-	description := job.Annotations[packer.AnnotationKeyDescription]
-	script := job.Annotations[packer.AnnotationKeyScript]
-	source := job.Annotations[packer.AnnotationKeySource]
-	var tags []string
-	_ = json.Unmarshal([]byte(job.Annotations[packer.AnnotationKeyTags]), &tags)
-	var archs []string
-	_ = json.Unmarshal([]byte(job.Annotations[packer.AnnotationKeyArchs]), &archs)
+	kanikoRecord := imageservice.BuildRecordFromJob(job)
+	userID := kanikoRecord.UserID
 	u := query.User
 	_, err := u.WithContext(ctx).Where(u.ID.Eq(userID)).First()
 	if err != nil {
 		klog.Errorf("get user failed, userID: %d, err: %v", userID, err)
 		return ctrl.Result{}, err
-	}
-	kanikoRecord := model.Kaniko{
-		UserID:        userID,
-		ImagePackName: job.Name,
-		ImageLink:     job.Annotations[packer.AnnotationKeyImageLink],
-		NameSpace:     job.Namespace,
-		Status:        model.BuildJobInitial,
-		Dockerfile:    &script,
-		Description:   &description,
-		BuildSource:   model.BuildSource(source),
-		ClientInfo:    resolveBuildClientInfo(job.Annotations),
-		Tags:          datatypes.NewJSONType(tags),
-		Template:      job.Annotations[packer.AnnotationKeyTemplate],
-		Archs:         datatypes.NewJSONType(archs),
 	}
 	if err := k.WithContext(ctx).Create(&kanikoRecord); err != nil {
 		klog.Errorf("create imagepack record failed, params: %+v, %+v", kanikoRecord, err)
@@ -242,21 +224,15 @@ func (r *BuildKitReconciler) handleRecordNotFound(ctx context.Context, job *batc
 	return ctrl.Result{}, nil
 }
 
-// resolveBuildClientInfo validates the build Job's display-only client
-// metadata. Missing or malformed annotations stay NULL for historical Jobs.
-func resolveBuildClientInfo(annotations map[string]string) datatypes.JSON {
-	info := util.DecodeClientInfo([]byte(annotations[packer.AnnotationKeyClientInfo]))
-	if info == nil {
-		return nil
-	}
-	return datatypes.JSON(util.EncodeClientInfo(*info))
-}
-
 func (r *BuildKitReconciler) updateKanikoStatus(ctx context.Context, kaniko *model.Kaniko, status model.BuildStatus) error {
 	k := query.Kaniko
-	_, err := k.WithContext(ctx).
+	result, err := k.WithContext(ctx).
 		Where(k.ImagePackName.Eq(kaniko.ImagePackName)).
+		Where(k.Status.Eq(string(kaniko.Status))).
 		Update(k.Status, status)
+	if err == nil && result.RowsAffected == 0 {
+		return fmt.Errorf("image build state changed during reconciliation")
+	}
 	return err
 }
 
@@ -273,15 +249,20 @@ func (r *BuildKitReconciler) createImageRecord(ctx context.Context, kaniko *mode
 }
 
 func (r *BuildKitReconciler) getJobBuildStatus(ctx context.Context, job *batchv1.Job) model.BuildStatus {
-	// Check if the job has succeeded or failed
-	if job.Status.Succeeded == 1 {
+	for _, condition := range job.Status.Conditions {
+		if condition.Type == batchv1.JobFailed && condition.Status == v1.ConditionTrue {
+			return model.BuildJobFailed
+		}
+		if condition.Type == batchv1.JobComplete && condition.Status == v1.ConditionTrue {
+			return model.BuildJobFinished
+		}
+	}
+	if job.Status.Succeeded > 0 {
 		return model.BuildJobFinished
-	} else if job.Status.Failed == 1 {
-		return model.BuildJobFailed
 	}
 
 	// If job is terminating, return canceled status
-	if job.Status.Terminating != nil && *job.Status.Terminating > 0 {
+	if job.DeletionTimestamp != nil {
 		return model.BuildJobCanceled
 	}
 

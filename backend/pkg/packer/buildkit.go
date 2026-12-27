@@ -173,6 +173,9 @@ func (b *imagePacker) generateBuildKitContainer(
 }
 
 func (b *imagePacker) DeleteJob(c context.Context, jobName, ns string) error {
+	if b.submissions != nil {
+		return b.submissions.Cancel(c, jobName, ns)
+	}
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      jobName,

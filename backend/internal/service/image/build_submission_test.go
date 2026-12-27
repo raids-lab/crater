@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -36,7 +35,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/raids-lab/crater/dao/imagetarget"
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/pkg/imageregistry"
@@ -80,8 +78,8 @@ func buildTestDB(t *testing.T) *gorm.DB {
 
 func prepareBuildTestDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	requireBuildNoError(t, db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageBuildSubmission{}))
-	requireBuildNoError(t, imagetarget.EnsureActiveIndex(db))
+	requireBuildNoError(t, db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}))
+	targetTestUsers(t, db)
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
@@ -107,10 +105,10 @@ func buildTestObjects(name, link string) (*batchv1.Job, *corev1.ConfigMap) {
 	}, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "builds"}, Data: map[string]string{"Dockerfile": "FROM scratch"}}
 }
 
-func requireBuildReservations(t *testing.T, db *gorm.DB, expected int64) {
+func requireUnconfirmedBuilds(t *testing.T, db *gorm.DB, expected int64) {
 	t.Helper()
 	var count int64
-	if err := db.Model(&model.ImageBuildSubmission{}).Count(&count).Error; err != nil || count != expected {
+	if err := db.Model(&model.Kaniko{}).Where("submission IS NOT NULL").Count(&count).Error; err != nil || count != expected {
 		t.Fatalf("reservations=%d, want %d, error=%v", count, expected, err)
 	}
 }
@@ -129,7 +127,7 @@ func TestBuildSubmissionRejectsHistoricalJobName(t *testing.T) {
 	if !ok || business.Code != bizerr.Conflict.ResourceAlreadyExists {
 		t.Fatalf("expected a build-name conflict, got %v", err)
 	}
-	requireBuildReservations(t, db, 0)
+	requireUnconfirmedBuilds(t, db, 0)
 	var jobs batchv1.JobList
 	requireBuildNoError(t, kube.List(context.Background(), &jobs))
 	if len(jobs.Items) != 0 {
@@ -148,30 +146,31 @@ func TestBuildSubmissionKnownFailureAllowsRetry(t *testing.T) {
 	}})
 	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
 	job, cm := buildTestObjects("first-attempt", "registry.example/alice/image:v1")
-	if err := service.Submit(context.Background(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
-		t.Fatal("expected a submission failure")
+	if err := service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
+		t.Fatal("expected rejection")
 	}
-	requireBuildReservations(t, db, 0)
-	var configurations corev1.ConfigMapList
-	if err := kube.List(context.Background(), &configurations); err != nil || len(configurations.Items) != 0 {
-		t.Fatalf("rejected attempt left configurations: count=%d, error=%v", len(configurations.Items), err)
+	requireUnconfirmedBuilds(t, db, 0)
+	var old model.Kaniko
+	requireBuildNoError(t, db.First(&old).Error)
+	if old.Status != model.BuildJobFailed {
+		t.Fatalf("rejected build status: %s", old.Status)
 	}
 	reject = false
-	job, cm = buildTestObjects("retry-attempt", "registry.example/alice/image:v1")
-	requireBuildNoError(t, service.Submit(context.Background(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm))
-	requireBuildReservations(t, db, 1)
+	job, cm = buildTestObjects("retry-attempt", old.ImageLink)
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", old.ImageLink, job, cm))
+	requireUnconfirmedBuilds(t, db, 0)
 }
 
 func TestBuildSubmissionRecoversLostResponse(t *testing.T) {
 	for _, accepted := range []bool{false, true} {
-		t.Run(fmt.Sprintf("accepted-%t", accepted), func(t *testing.T) {
+		t.Run(fmt.Sprint(accepted), func(t *testing.T) {
 			db := buildTestDB(t)
 			fail := true
 			rejectRecovery := false
-			jobCreates := 0
+			creates := 0
 			kube := buildTestClient(t, &interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 				if _, ok := obj.(*batchv1.Job); ok {
-					jobCreates++
+					creates++
 					if rejectRecovery {
 						return apierrors.NewForbidden(schema.GroupResource{Group: "batch", Resource: "jobs"}, obj.GetName(), nil)
 					}
@@ -189,119 +188,288 @@ func TestBuildSubmissionRecoversLostResponse(t *testing.T) {
 			service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
 			job, cm := buildTestObjects("fixed-attempt", "registry.example/alice/image:v1")
 			link := job.Annotations[BuildLinkAnnotation]
-			if err := service.Submit(context.Background(), 1, "alice", link, job, cm); err == nil {
-				t.Fatal("expected timeout")
+			if err := service.Submit(t.Context(), 1, "alice", link, job, cm); err == nil {
+				t.Fatal("expected uncertain outcome")
 			}
-			requireBuildReservations(t, db, 1)
-			duplicate, duplicateCM := buildTestObjects("different-attempt", link)
-			err := service.Submit(context.Background(), 1, "alice", link, duplicate, duplicateCM)
-			business, ok := bizerr.FromError(err)
-			if !ok || business.Code != bizerr.Conflict.ResourceAlreadyExists {
-				t.Fatalf("expected 40901, got %v", err)
+			requireUnconfirmedBuilds(t, db, 1)
+			duplicate, duplicateCM := buildTestObjects("duplicate", link)
+			requireTargetConflict(t, service.Submit(t.Context(), 1, "alice", link, duplicate, duplicateCM))
+			if !accepted {
+				rejectRecovery = true
+				requireBuildNoError(t, service.Recover(t.Context()))
+				requireUnconfirmedBuilds(t, db, 1)
 			}
-			restarted := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
-			rejectRecovery = true
-			requireBuildNoError(t, db.Model(&model.ImageBuildSubmission{}).Where("image_link = ?", link).
-				Update("created_at", time.Unix(1, 0)).Error)
-			requireBuildNoError(t, restarted.Recover(context.Background()))
-			requireBuildReservations(t, db, 1)
 			rejectRecovery = false
 			fail = false
-			requireBuildNoError(t, restarted.Recover(context.Background()))
+			requireBuildNoError(t, service.Recover(t.Context()))
+			requireUnconfirmedBuilds(t, db, 0)
 			var jobs batchv1.JobList
-			requireBuildNoError(t, kube.List(context.Background(), &jobs))
-			if len(jobs.Items) != 1 || jobs.Items[0].Name != "fixed-attempt" {
+			requireBuildNoError(t, kube.List(t.Context(), &jobs))
+			if len(jobs.Items) != 1 || jobs.Items[0].Name != job.Name {
 				t.Fatalf("unexpected jobs: %+v", jobs.Items)
 			}
-			expectedCreates := 1
+			expected := 1
 			if !accepted {
-				expectedCreates = 3
+				expected = 3
 			}
-			if jobCreates != expectedCreates {
-				t.Fatalf("Job creates=%d, want %d", jobCreates, expectedCreates)
+			if creates != expected {
+				t.Fatalf("creates %d, expected %d", creates, expected)
 			}
-			requireBuildNoError(t, db.Create(&model.Kaniko{UserID: 1, ImagePackName: job.Name, ImageLink: link,
-				NameSpace: job.Namespace, Status: model.BuildJobRunning}).Error)
-			requireBuildNoError(t, restarted.Recover(context.Background()))
-			requireBuildReservations(t, db, 0)
 		})
 	}
 }
 
-func TestBuildSubmissionHandoffRepairsConfiguration(t *testing.T) {
+func TestBuildSubmissionRepairsConfiguration(t *testing.T) {
+	db := buildTestDB(t)
+	fail := true
+	kube := buildTestClient(t, &interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+		if fail {
+			return context.DeadlineExceeded
+		}
+		return c.Patch(ctx, obj, p, opts...)
+	}})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("config-attempt", "registry.example/alice/image:v1")
+	if err := service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
+		t.Fatal("expected configuration error")
+	}
+	fail = false
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireUnconfirmedBuilds(t, db, 0)
+	current := &corev1.ConfigMap{}
+	requireBuildNoError(t, kube.Get(t.Context(), client.ObjectKeyFromObject(cm), current))
+	if len(current.OwnerReferences) != 1 || current.OwnerReferences[0].Name != job.Name {
+		t.Fatal("configuration owner missing")
+	}
+}
+
+func TestBuildRecordVisibleBeforeJobCreation(t *testing.T) {
+	db := buildTestDB(t)
+	kube := buildTestClient(t, &interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		if _, ok := obj.(*batchv1.Job); ok {
+			var row model.Kaniko
+			requireBuildNoError(t, db.Where("image_pack_name = ?", obj.GetName()).First(&row).Error)
+			if row.Status != model.BuildJobInitial || len(row.Submission) == 0 {
+				t.Fatal("missing synchronous placeholder")
+			}
+		}
+		return c.Create(ctx, obj, opts...)
+	}})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("visible", "registry.example/alice/visible:v1")
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm))
+	var count int64
+	requireBuildNoError(t, db.Model(&model.Kaniko{}).Count(&count).Error)
+	if count != 1 {
+		t.Fatal("build record duplicated")
+	}
+}
+
+func TestBuildCancelAndRetryWithoutRecovery(t *testing.T) {
 	db := buildTestDB(t)
 	kube := buildTestClient(t, &interceptor.Funcs{})
-	failPatch := true
-	writer := interceptor.NewClient(kube, interceptor.Funcs{
-		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-			t.Error("submission reads must use the direct API reader")
-			return context.DeadlineExceeded
-		},
-		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-			if failPatch {
-				return context.DeadlineExceeded
-			}
-			return c.Patch(ctx, obj, patch, opts...)
-		},
-	})
-	service := NewBuildSubmissionService(db, writer, kube, &buildTestRegistry{})
-	job, cm := buildTestObjects("handoff-attempt", "registry.example/alice/image:v1")
-	if err := service.Submit(context.Background(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
-		t.Fatal("expected configuration update failure")
-	}
-	var original model.ImageBuildSubmission
-	requireBuildNoError(t, db.First(&original).Error)
-	build := model.Kaniko{UserID: 1, ImagePackName: job.Name, ImageLink: original.ImageLink,
-		NameSpace: job.Namespace, Status: model.BuildJobRunning}
-	requireBuildNoError(t, db.Create(&build).Error)
-	failPatch = false
-	requireBuildNoError(t, service.Recover(context.Background()))
-	requireBuildReservations(t, db, 0)
-	configured := &corev1.ConfigMap{}
-	key := types.NamespacedName{Namespace: job.Namespace, Name: job.Name}
-	requireBuildNoError(t, kube.Get(context.Background(), key, configured))
-	if len(configured.OwnerReferences) != 1 || configured.OwnerReferences[0].Name != job.Name {
-		t.Fatalf("configuration owner was not repaired: %+v", configured.OwnerReferences)
-	}
-	requireBuildNoError(t, kube.Delete(context.Background(), job))
-	requireBuildNoError(t, db.Delete(&build).Error)
-	retry, retryCM := buildTestObjects("new-attempt", original.ImageLink)
-	requireBuildNoError(t, service.Submit(context.Background(), 1, "alice", original.ImageLink, retry, retryCM))
-	requireBuildNoError(t, service.execute(context.Background(), &original))
-	requireBuildReservations(t, db, 1)
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("canceled", "registry.example/alice/retry:v1")
+	link := job.Annotations[BuildLinkAnnotation]
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", link, job, cm))
+	var stale model.Kaniko
+	requireBuildNoError(t, db.First(&stale).Error)
+	requireBuildNoError(t, service.Cancel(t.Context(), job.Name, job.Namespace))
+	requireBuildNoError(t, db.Delete(&stale).Error)
+	retry, retryCM := buildTestObjects("retry", link)
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", link, retry, retryCM))
+	requireBuildNoError(t, service.execute(t.Context(), &stale))
 	var jobs batchv1.JobList
-	if err := kube.List(context.Background(), &jobs); err != nil || len(jobs.Items) != 1 || jobs.Items[0].Name != retry.Name {
-		t.Fatalf("stale recovery changed Jobs: jobs=%+v, error=%v", jobs.Items, err)
+	requireBuildNoError(t, kube.List(t.Context(), &jobs))
+	if len(jobs.Items) != 1 || jobs.Items[0].Name != retry.Name {
+		t.Fatal("stale recovery recreated canceled Job")
 	}
+}
+
+func TestBuildCancelThenImportWithoutRecovery(t *testing.T) {
+	db := buildTestDB(t)
+	targetTestUsers(t, db)
+	kube := buildTestClient(t, &interceptor.Funcs{})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("cancel-import", "registry.example/alice/import:v1")
+	link := job.Annotations[BuildLinkAnnotation]
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", link, job, cm))
+	requireBuildNoError(t, service.Cancel(t.Context(), job.Name, job.Namespace))
+	requireBuildNoError(t, ImportImage(t.Context(), db, kube, job.Namespace, targetImport(1, link)))
 }
 
 func TestBuildSubmissionRestartsBeforeJobCreation(t *testing.T) {
 	db := buildTestDB(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
 	kube := buildTestClient(t, &interceptor.Funcs{})
 	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
-	job, cm := buildTestObjects("persisted-attempt", "registry.example/alice/image:v1")
-	id := "persisted-submission"
-	job.Annotations[BuildSubmissionAnnotation] = id
-	cm.Annotations = map[string]string{BuildSubmissionAnnotation: id}
+	job, cm := buildTestObjects("persisted", "registry.example/alice/persisted:v1")
+	job.Annotations[BuildSubmissionAnnotation] = job.Name
+	cm.Annotations = map[string]string{BuildSubmissionAnnotation: job.Name}
 	payload, err := json.Marshal(buildSubmissionPayload{UserName: "alice", Job: job, ConfigMap: cm})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row := model.ImageBuildSubmission{ID: id, ImageLink: job.Annotations[BuildLinkAnnotation], UserID: 1,
-		Namespace: job.Namespace, JobName: job.Name, State: model.ImageBuildPrepared, Payload: payload}
+	requireBuildNoError(t, err)
+	row := BuildRecordFromJob(job)
+	row.Submission = payload
 	requireBuildNoError(t, db.Create(&row).Error)
-	if err := service.Recover(ctx); err == nil {
-		t.Fatal("canceled recovery should fail")
-	}
-	requireBuildNoError(t, service.Recover(context.Background()))
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireUnconfirmedBuilds(t, db, 0)
 	created := &batchv1.Job{}
-	requireBuildNoError(t, kube.Get(context.Background(), types.NamespacedName{Namespace: job.Namespace, Name: job.Name}, created))
-	if created.Annotations[BuildSubmissionAnnotation] != id {
-		t.Fatal("recovery changed attempt identity")
+	requireBuildNoError(t, kube.Get(t.Context(), types.NamespacedName{Namespace: job.Namespace, Name: job.Name}, created))
+	if created.Annotations[BuildSubmissionAnnotation] != job.Name {
+		t.Fatal("recovery changed identity")
 	}
-	requireBuildReservations(t, db, 1)
+}
+
+func TestBuildFastFailureAllowsRetryBeforeReconcile(t *testing.T) {
+	db := buildTestDB(t)
+	kube := buildTestClient(t, &interceptor.Funcs{})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("fast-failure", "registry.example/alice/fast:v1")
+	link := job.Annotations[BuildLinkAnnotation]
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", link, job, cm))
+	current := &batchv1.Job{}
+	requireBuildNoError(t, kube.Get(t.Context(), client.ObjectKeyFromObject(job), current))
+	current.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
+	requireBuildNoError(t, kube.Status().Update(t.Context(), current))
+	retry, retryCM := buildTestObjects("fast-retry", link)
+	requireBuildNoError(t, service.Submit(t.Context(), 1, "alice", link, retry, retryCM))
+	requireUnconfirmedBuilds(t, db, 0)
+}
+
+func TestBuildUncertainCancellationPreservesAttempt(t *testing.T) {
+	db := buildTestDB(t)
+	fail := true
+	kube := buildTestClient(t, &interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		if _, ok := obj.(*batchv1.Job); ok && fail {
+			return context.DeadlineExceeded
+		}
+		return c.Create(ctx, obj, opts...)
+	}})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("uncertain-cancel", "registry.example/alice/uncertain:v1")
+	if err := service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
+		t.Fatal("expected an uncertain submission")
+	}
+	if err := service.Cancel(t.Context(), job.Name, job.Namespace); err == nil {
+		t.Fatal("uncertain cancellation released the target")
+	}
+	requireUnconfirmedBuilds(t, db, 1)
+	fail = false
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireBuildNoError(t, service.Cancel(t.Context(), job.Name, job.Namespace))
+	requireUnconfirmedBuilds(t, db, 0)
+}
+
+func TestBuildRecoveryDoesNotRecreateObservedDeletedJob(t *testing.T) {
+	db := buildTestDB(t)
+	kube := buildTestClient(t, &interceptor.Funcs{Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+		return context.DeadlineExceeded
+	}})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("observed-deleted", "registry.example/alice/deleted:v1")
+	if err := service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
+		t.Fatal("expected unfinished configuration")
+	}
+	requireBuildNoError(t, db.Model(&model.Kaniko{}).Where("image_pack_name = ?", job.Name).Update("status", model.BuildJobRunning).Error)
+	requireBuildNoError(t, kube.Delete(t.Context(), job))
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireUnconfirmedBuilds(t, db, 0)
+	var jobs batchv1.JobList
+	requireBuildNoError(t, kube.List(t.Context(), &jobs))
+	if len(jobs.Items) != 0 {
+		t.Fatal("configuration recovery recreated a deleted Job")
+	}
+}
+
+func TestBuildCancelBeforeCreationCleansConfiguration(t *testing.T) {
+	db := buildTestDB(t)
+	kube := buildTestClient(t, &interceptor.Funcs{})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("prepared-cancel", "registry.example/alice/prepared:v1")
+	job.Annotations[BuildSubmissionAnnotation] = job.Name
+	cm.Annotations = map[string]string{BuildSubmissionAnnotation: job.Name}
+	payload, err := json.Marshal(buildSubmissionPayload{UserName: "alice", Job: job, ConfigMap: cm})
+	requireBuildNoError(t, err)
+	row := BuildRecordFromJob(job)
+	row.Submission = payload
+	requireBuildNoError(t, db.Create(&row).Error)
+	requireBuildNoError(t, kube.Create(t.Context(), cm))
+	requireBuildNoError(t, service.Cancel(t.Context(), job.Name, job.Namespace))
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireUnconfirmedBuilds(t, db, 0)
+	var maps corev1.ConfigMapList
+	requireBuildNoError(t, kube.List(t.Context(), &maps))
+	if len(maps.Items) != 0 {
+		t.Fatal("canceled preparation left an orphan configuration")
+	}
+}
+
+func TestBuildCancellationSurvivesFinalDatabaseFailure(t *testing.T) {
+	db := buildTestDB(t)
+	failFinalUpdate := false
+	kube := buildTestClient(t, &interceptor.Funcs{
+		Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+			return context.DeadlineExceeded
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			err := c.Delete(ctx, obj, opts...)
+			if _, ok := obj.(*batchv1.Job); ok && err == nil {
+				failFinalUpdate = true
+			}
+			return err
+		},
+	})
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	job, cm := buildTestObjects("cancel-db-failure", "registry.example/alice/cancel-db:v1")
+	if err := service.Submit(t.Context(), 1, "alice", job.Annotations[BuildLinkAnnotation], job, cm); err == nil {
+		t.Fatal("expected unfinished configuration")
+	}
+	const callback = "test:cancel-final-update"
+	requireBuildNoError(t, db.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+		if failFinalUpdate && tx.Statement.Table == "kanikos" {
+			_ = tx.AddError(bizerr.Internal.DatabaseError.New("Test database failure."))
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(callback) })
+	if err := service.Cancel(t.Context(), job.Name, job.Namespace); err == nil {
+		t.Fatal("expected final database update failure")
+	}
+	failFinalUpdate = false
+	requireBuildNoError(t, service.Recover(t.Context()))
+	requireUnconfirmedBuilds(t, db, 0)
+	var jobs batchv1.JobList
+	requireBuildNoError(t, kube.List(t.Context(), &jobs))
+	if len(jobs.Items) != 0 {
+		t.Fatal("recovery recreated a Job after cancellation")
+	}
+}
+
+func TestBuildCancellationDoesNotDeleteForeignJob(t *testing.T) {
+	db := buildTestDB(t)
+	kube := buildTestClient(t, &interceptor.Funcs{})
+	job, _ := buildTestObjects("foreign-job", "registry.example/bob/image:v1")
+	job.Annotations[BuildUserAnnotation] = "2"
+	requireBuildNoError(t, kube.Create(t.Context(), job))
+	row := model.Kaniko{UserID: 1, ImagePackName: job.Name, NameSpace: job.Namespace,
+		ImageLink: "registry.example/alice/image:v1", Status: model.BuildJobInitial}
+	requireBuildNoError(t, db.Create(&row).Error)
+	service := NewBuildSubmissionService(db, kube, kube, &buildTestRegistry{})
+	if err := service.Cancel(t.Context(), job.Name, job.Namespace); err == nil {
+		t.Fatal("foreign Job was accepted for cancellation")
+	}
+	requireBuildNoError(t, kube.Get(t.Context(), client.ObjectKeyFromObject(job), &batchv1.Job{}))
+}
+
+func TestBuildRecoveryPayloadIsPrivate(t *testing.T) {
+	row := model.Kaniko{Submission: []byte(`{"private":"configuration"}`)}
+	encoded, err := json.Marshal(row)
+	requireBuildNoError(t, err)
+	var object map[string]json.RawMessage
+	requireBuildNoError(t, json.Unmarshal(encoded, &object))
+	for _, key := range []string{"Submission", "submission"} {
+		if _, found := object[key]; found {
+			t.Fatal("internal recovery data appeared in the API representation")
+		}
+	}
 }
 
 func requireBuildNoError(t *testing.T, err error) {

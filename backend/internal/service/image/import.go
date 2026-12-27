@@ -18,7 +18,6 @@ import (
 	"context"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -29,28 +28,16 @@ import (
 func ImportImage(ctx context.Context, db *gorm.DB, reader client.Reader, namespace string, image *model.Image) error {
 	ctx, cancel := context.WithTimeout(ctx, buildSubmissionTimeout)
 	defer cancel()
+	if err := refreshBuildRecords(ctx, db, reader, namespace, image.ImageLink); err != nil {
+		return err
+	}
 	// Legacy Jobs may predate reservation tracking. Do not hold a SQL transaction
 	// during the API request; new admissions are rechecked under the target lock.
 	if err := CheckImportJobs(ctx, reader, namespace, image.UserID, image.ImageLink); err != nil {
 		return err
 	}
 	return WithTargetTransaction(ctx, db, image.ImageLink, func(tx *gorm.DB) error {
-		var existing model.Image
-		err := tx.Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).First(&existing).Error
-		if err == nil {
-			return imageAlreadyExists(image.ImageLink)
-		}
-		if !isMissing(err) {
-			return err
-		}
 		var count int64
-		if err := tx.Model(&model.ImageBuildSubmission{}).
-			Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).Count(&count).Error; err != nil {
-			return err
-		}
-		if count > 0 {
-			return importBuildConflict()
-		}
 		if err := tx.Model(&model.Kaniko{}).Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).
 			Where("status NOT IN ?", []model.BuildStatus{model.BuildJobFinished, model.BuildJobFailed, model.BuildJobCanceled}).
 			Count(&count).Error; err != nil {
@@ -59,19 +46,7 @@ func ImportImage(ctx context.Context, db *gorm.DB, reader client.Reader, namespa
 		if count > 0 {
 			return importBuildConflict()
 		}
-		// Target only the active-link constraint. Other constraint failures remain errors.
-		result := tx.Omit(clause.Associations).Clauses(clause.OnConflict{
-			Columns:     []clause.Column{{Name: "user_id"}, {Name: "image_link"}},
-			TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "deleted_at IS NULL"}}},
-			DoNothing:   true,
-		}).Create(image)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return imageAlreadyExists(image.ImageLink)
-		}
-		return nil
+		return createImageRecord(tx, image)
 	})
 }
 

@@ -135,10 +135,10 @@ func checkTargetJobs(ctx context.Context, reader client.Reader, namespace, image
 }
 
 func isActiveBuildJob(job *batchv1.Job) bool {
-	if job == nil || job.DeletionTimestamp != nil {
+	if job == nil {
 		return false
 	}
-	if job.Status.Succeeded > 0 || job.Status.Failed > 0 {
+	if job.Status.Succeeded > 0 {
 		return false
 	}
 	for _, cond := range job.Status.Conditions {
