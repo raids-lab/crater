@@ -73,7 +73,7 @@ interface CloneOptions {
   form: () => AgentFormRuntime | undefined
   pathname: () => string
   navigate: ReturnType<typeof useNavigate>
-  ensureNavigationOrder: (messageId: string, part: AgentToolPart) => void
+  canNavigate: (messageId: string, part: AgentToolPart, path: string) => Promise<boolean>
   save: (
     messageId: string,
     part: AgentToolPart,
@@ -166,7 +166,6 @@ export function useAgentJobClone(options: CloneOptions) {
     edit = target.edit
   ) {
     return options.runAction(async () => {
-      options.ensureNavigationOrder(messageId, part)
       const scope = options.scope()
       if (
         !scope ||
@@ -176,6 +175,7 @@ export function useAgentJobClone(options: CloneOptions) {
       ) {
         throw new Error(t('craterAgent.navigationNotAllowed'))
       }
+      if (!(await options.canNavigate(messageId, part, target.path))) return false
       const { data: job } = await apiJobGetDetail(target.source)
       const destination = getNewJobLink(job.jobType)
       if (
@@ -204,8 +204,9 @@ export function useAgentJobClone(options: CloneOptions) {
         if (saved?.status !== 'accepted' || !sameAgentScope(scope, options.scope())) throw stale()
       }
       await options.navigate({ ...destination, search: { fromJob: target.source } })
-      if (!sameAgentScope(scope, options.scope())) return
+      if (!sameAgentScope(scope, options.scope())) return false
       if (edit) options.queueEdits(messageId, part.toolCallId)
+      return true
     })
   }
 
@@ -355,7 +356,10 @@ export function useAgentJobClone(options: CloneOptions) {
       readiness,
       draft: current,
       prepare: async (keepCurrent = false) => {
-        if (!form) return openForm(messageId, part, target)
+        if (!form) {
+          await openForm(messageId, part, target)
+          return
+        }
         if (status === 'error') {
           form.submission.retryLoad()
           return
@@ -364,7 +368,6 @@ export function useAgentJobClone(options: CloneOptions) {
       },
       retryEdits: async () => {
         const isLatest = options.messages.at(-1)?.id === messageId
-        if (!form && isLatest) return openForm(messageId, part, target)
         const scope = options.scope()
         if (!scope) throw stale()
         if (form) {
@@ -378,9 +381,7 @@ export function useAgentJobClone(options: CloneOptions) {
             }
             if (isLatest) options.queueEdits(messageId, part.toolCallId)
           })
-        } else {
-          await openForm(messageId, part, target, false)
-        }
+        } else if (!(await openForm(messageId, part, target, isLatest && target.edit))) return
         if (isLatest) return
 
         // Only the latest assistant message can continue a tool action.
@@ -399,7 +400,7 @@ export function useAgentJobClone(options: CloneOptions) {
       },
       submit: () => (current ? confirm(messageId, part, target, current) : Promise.reject(stale())),
       edit: async () => {
-        if (!form) await openForm(messageId, part, target, false)
+        if (!form && !(await openForm(messageId, part, target, false))) return
         options.hidePanel()
       },
       reconcile: () =>
@@ -420,16 +421,14 @@ export function useAgentJobClone(options: CloneOptions) {
     }
   }
 
-  function cancel(messageId: string, part: AgentToolPart) {
-    return options.runAction(async () => {
-      const saved = await options.save(messageId, part, {
-        status: 'accepted',
-        submission: { phase: 'canceled', revision: readAgentSubmission(part.output)?.revision },
-      })
-      if (readAgentSubmission(saved)?.phase !== 'canceled') throw stale()
-      options.clearPending(part.toolCallId)
-      setDraft(undefined)
+  async function cancel(messageId: string, part: AgentToolPart) {
+    const saved = await options.save(messageId, part, {
+      status: 'accepted',
+      submission: { phase: 'canceled', revision: readAgentSubmission(part.output)?.revision },
     })
+    if (readAgentSubmission(saved)?.phase !== 'canceled') throw stale()
+    options.clearPending(part.toolCallId)
+    setDraft(undefined)
   }
 
   function advance(

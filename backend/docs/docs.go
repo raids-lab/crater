@@ -5133,6 +5133,41 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/system-config/job-creation-restrictions": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "更新自行创建 Ingress 和创建 WebIDE 作业的限制",
+                "parameters": [
+                    {
+                        "description": "至少提供一项开关，true 表示禁止创建",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/system-config/large-file-upload-limits": {
             "get": {
                 "security": [
@@ -9499,7 +9534,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "传入int64参数，查找用户的project，并更新镜像存储的配额",
+                "description": "用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -9509,10 +9544,10 @@ const docTemplate = `{
                 "tags": [
                     "ImagePack"
                 ],
-                "summary": "更新project的配额",
+                "summary": "更新 Harbor 项目存储配额（已停用）",
                 "parameters": [
                     {
-                        "description": "更新镜像的ID和存储大小",
+                        "description": "项目存储配额（字节）",
                         "name": "req",
                         "in": "body",
                         "required": true,
@@ -9521,7 +9556,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/remove": {
@@ -10684,6 +10726,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "请求参数错误或规则冲突",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "403": {
+                        "description": "管理员已禁止自行创建 Ingress",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -12540,6 +12588,27 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/system-config/job-creation-restrictions": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "获取自行创建 Ingress 和创建 WebIDE 作业的限制",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions"
                         }
                     }
                 }
@@ -17060,6 +17129,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictions"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult": {
             "type": "object",
             "properties": {
@@ -18608,6 +18692,28 @@ const docTemplate = `{
                 },
                 "run": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.JobCreationRestrictions": {
+            "type": "object",
+            "properties": {
+                "disableCustomIngress": {
+                    "type": "boolean"
+                },
+                "disableWebIDE": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate": {
+            "type": "object",
+            "properties": {
+                "disableCustomIngress": {
+                    "type": "boolean"
+                },
+                "disableWebIDE": {
+                    "type": "boolean"
                 }
             }
         },
