@@ -72,12 +72,8 @@ func ResolvePlatforms(ctx context.Context, image string) (ResolvedImage, error) 
 			return ResolvedImage{}, ErrInvalidImageReference
 		}
 	}
-	trustedRegistry := ""
-	registry := config.GetConfig().Registry
-	if registry.Enable && strings.EqualFold(registry.Harbor.Server, ref.Context().RegistryStr()) {
-		trustedRegistry = ref.Context().RegistryStr()
-	}
-	return resolveReference(ctx, ref, newMetadataTransport(ref.Context().RegistryStr(), trustedRegistry))
+	host := ref.Context().RegistryStr()
+	return resolveReference(ctx, ref, newMetadataTransport(host, config.GetConfig()))
 }
 
 type imageInspection struct {

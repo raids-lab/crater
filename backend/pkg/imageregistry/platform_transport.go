@@ -26,6 +26,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 // Apply the address check to the actual socket destination, after DNS
@@ -44,8 +46,9 @@ var (
 		netip.MustParsePrefix("2001::/23"), netip.MustParsePrefix("2001:db8::/32"),
 		netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("3fff::/20"),
 	}
-	publicRegistryTransport = registryHTTPTransport(false)
-	harborRegistryTransport = registryHTTPTransport(true)
+	publicRegistryTransport   = registryHTTPTransport(publicRegistryAddress)
+	harborRegistryTransport   = registryHTTPTransport(nil)
+	internalRegistryTransport = registryHTTPTransport(internalRegistryAddress)
 )
 
 func publicRegistryAddress(ip netip.Addr) bool {
@@ -68,18 +71,22 @@ func publicRegistryAddress(ip netip.Addr) bool {
 	return true
 }
 
-func registryHTTPTransport(allowInternal bool) *http.Transport {
+func internalRegistryAddress(ip netip.Addr) bool {
+	return publicRegistryAddress(ip) || (ip.Zone() == "" && ip.Unmap().IsPrivate())
+}
+
+func registryHTTPTransport(allowed func(netip.Addr) bool) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	// A user-controlled destination must not be resolved by an unchecked
 	// forwarding proxy. Harbor can itself be the configured image proxy.
 	t.Proxy = nil
 	t.MaxResponseHeaderBytes = 64 << 10
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	if !allowInternal {
+	if allowed != nil {
 		dialer.ControlContext = func(_ context.Context, _, address string, _ syscall.RawConn) error {
 			host, _, err := net.SplitHostPort(address)
 			ip, parseErr := netip.ParseAddr(host)
-			if err != nil || parseErr != nil || !publicRegistryAddress(ip) {
+			if err != nil || parseErr != nil || !allowed(ip) {
 				return ErrInvalidImageReference
 			}
 			return nil
@@ -90,14 +97,25 @@ func registryHTTPTransport(allowInternal bool) *http.Transport {
 }
 
 type metadataTransport struct {
-	registry        string
-	trustedRegistry string
-	requests        atomic.Int32
-	bytes           atomic.Int64
+	registry          string
+	registryTransport *http.Transport
+	requests          atomic.Int32
+	bytes             atomic.Int64
 }
 
-func newMetadataTransport(registry, trustedRegistry string) *metadataTransport {
-	return &metadataTransport{registry: registry, trustedRegistry: trustedRegistry}
+func newMetadataTransport(registry string, cfg *config.Config) *metadataTransport {
+	t := &metadataTransport{registry: registry, registryTransport: publicRegistryTransport}
+	if cfg.Registry.Enable && strings.EqualFold(registry, cfg.Registry.Harbor.Server) {
+		t.registryTransport = harborRegistryTransport
+		return t
+	}
+	for _, host := range cfg.Registry.InternalRegistries {
+		if strings.EqualFold(registry, host) {
+			t.registryTransport = internalRegistryTransport
+			break
+		}
+	}
+	return t
 }
 
 func (t *metadataTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -108,10 +126,10 @@ func (t *metadataTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, ErrAmbiguousPlatforms
 	}
 	base := publicRegistryTransport
-	if t.trustedRegistry != "" && strings.EqualFold(r.URL.Host, t.trustedRegistry) {
-		base = harborRegistryTransport
-	}
-	if !strings.EqualFold(r.URL.Host, t.registry) && r.Header.Get("Authorization") != "" {
+	// A redirect or token realm cannot borrow another registry's exception.
+	if strings.EqualFold(r.URL.Host, t.registry) {
+		base = t.registryTransport
+	} else if r.Header.Get("Authorization") != "" {
 		r = r.Clone(r.Context())
 		r.Header.Del("Authorization")
 	}

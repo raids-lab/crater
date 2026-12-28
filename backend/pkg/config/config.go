@@ -2,13 +2,17 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 )
@@ -282,11 +286,15 @@ type Config struct {
 	} `json:"modelMetadata"`
 
 	// Registry contains container registry configuration for image storage and building.
-	// Optional: If Enable is false, registry functionality will be disabled.
+	// Optional: Disabling Harbor does not disable platform checks.
 	Registry struct {
 		// Enable toggles container registry integration.
 		// Optional: Defaults to false if not specified.
 		Enable bool `json:"enable"`
+
+		// InternalRegistries permits private addresses for anonymous HTTPS platform checks.
+		// Entries are exact registry authorities, independent of Harbor integration.
+		InternalRegistries []string `json:"internalRegistries,omitempty"`
 
 		// Harbor contains configuration for Harbor container registry integration.
 		// Required if Registry.Enable is true: All Harbor fields must be specified.
@@ -582,27 +590,7 @@ func (c *Config) ValidateConfig() error {
 		errors = append(errors, "secrets.tlsForwardSecretName is required")
 	}
 
-	// Validate conditional configurations
-	if c.Registry.Enable {
-		if c.Registry.Harbor.Server == "" {
-			errors = append(errors, "registry.harbor.server is required when registry is enabled")
-		}
-		if c.Registry.Harbor.User == "" {
-			errors = append(errors, "registry.harbor.user is required when registry is enabled")
-		}
-		if c.Registry.Harbor.Password == "" {
-			errors = append(errors, "registry.harbor.password is required when registry is enabled")
-		}
-		if c.Registry.BuildTools.Images.Buildx == "" {
-			errors = append(errors, "registry.buildTools.images.buildx is required when registry is enabled")
-		}
-		if c.Registry.BuildTools.Images.Nerdctl == "" {
-			errors = append(errors, "registry.buildTools.images.nerdctl is required when registry is enabled")
-		}
-		if c.Registry.BuildTools.Images.Envd == "" {
-			errors = append(errors, "registry.buildTools.images.envd is required when registry is enabled")
-		}
-	}
+	errors = append(errors, c.validateRegistry()...)
 
 	if c.SMTP.Enable {
 		if c.SMTP.Host == "" {
@@ -689,6 +677,54 @@ func (c *Config) ValidateConfig() error {
 	}
 
 	return nil
+}
+
+func (c *Config) validateRegistry() []string {
+	var errors []string
+	for i, host := range c.Registry.InternalRegistries {
+		if !validRegistryHost(host) {
+			errors = append(errors, fmt.Sprintf("registry.internalRegistries[%d] must be a host with an optional port (1-65535)", i))
+		}
+	}
+
+	if c.Registry.Enable {
+		if c.Registry.Harbor.Server == "" {
+			errors = append(errors, "registry.harbor.server is required when registry is enabled")
+		}
+		if c.Registry.Harbor.User == "" {
+			errors = append(errors, "registry.harbor.user is required when registry is enabled")
+		}
+		if c.Registry.Harbor.Password == "" {
+			errors = append(errors, "registry.harbor.password is required when registry is enabled")
+		}
+		if c.Registry.BuildTools.Images.Buildx == "" {
+			errors = append(errors, "registry.buildTools.images.buildx is required when registry is enabled")
+		}
+		if c.Registry.BuildTools.Images.Nerdctl == "" {
+			errors = append(errors, "registry.buildTools.images.nerdctl is required when registry is enabled")
+		}
+		if c.Registry.BuildTools.Images.Envd == "" {
+			errors = append(errors, "registry.buildTools.images.envd is required when registry is enabled")
+		}
+	}
+
+	return errors
+}
+
+func validRegistryHost(host string) bool {
+	u, err := url.Parse("https://" + host)
+	if err != nil || u.Host != host || u.Hostname() == "" || strings.HasSuffix(host, ":") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return false
+		}
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return ip.Zone() == "" && ip.Is6() == strings.HasPrefix(host, "[")
+	}
+	return !strings.HasPrefix(host, "[") && len(validation.IsDNS1123Subdomain(strings.ToLower(u.Hostname()))) == 0
 }
 
 func isStorageQuotaProviderValid(provider string) bool {

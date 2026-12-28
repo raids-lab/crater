@@ -21,6 +21,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -29,6 +30,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 type metadataFixture struct {
@@ -341,11 +344,11 @@ func TestImageLayerIsNotDownloaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := f.put(t, "blobs", types.OCIConfigJSON, v1.ConfigFile{
+	descriptor := f.put(t, "blobs", types.OCIConfigJSON, v1.ConfigFile{
 		OS: "linux", Architecture: "amd64", RootFS: v1.RootFS{Type: "layers", DiffIDs: []v1.Hash{layerHash}},
 	})
 	image := f.put(t, "manifests", types.OCIManifestSchema1, v1.Manifest{
-		SchemaVersion: 2, MediaType: types.OCIManifestSchema1, Config: config,
+		SchemaVersion: 2, MediaType: types.OCIManifestSchema1, Config: descriptor,
 		Layers: []v1.Descriptor{{MediaType: types.OCIUncompressedLayer, Digest: layerHash, Size: size}},
 	})
 	f.tag(image.Digest)
@@ -360,7 +363,7 @@ func TestImageLayerIsNotDownloaded(t *testing.T) {
 		{"mediaType": types.OCIUncompressedLayer, "digest": layerHash, "size": -1},
 	} {
 		invalid := f.put(t, "manifests", types.OCIManifestSchema1, map[string]any{
-			"schemaVersion": 2, "mediaType": types.OCIManifestSchema1, "config": config, "layers": []map[string]any{layer},
+			"schemaVersion": 2, "mediaType": types.OCIManifestSchema1, "config": descriptor, "layers": []map[string]any{layer},
 		})
 		f.tag(invalid.Digest)
 		if _, err := f.resolve(t, ":latest"); !errors.Is(err, ErrAmbiguousPlatforms) {
@@ -380,5 +383,77 @@ func TestNestedConflictingHints(t *testing.T) {
 	f.tag(f.index(t, nested, arm).Digest)
 	if _, err := f.resolve(t, ":latest"); !errors.Is(err, ErrAmbiguousPlatforms) {
 		t.Fatalf("nested parent arm64/child amd64 plus healthy ARM: %v", err)
+	}
+}
+
+func TestInternalRegistryPolicy(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Registry.Harbor.Server = "harbor.lab"
+	cfg.Registry.InternalRegistries = []string{"one.lab", "two.lab:5000"}
+	for host, want := range map[string]*http.Transport{
+		"one.lab": internalRegistryTransport, "TWO.lab:5000": internalRegistryTransport,
+		"one.lab:443": publicRegistryTransport, "two.lab": publicRegistryTransport,
+		"two.lab:5001": publicRegistryTransport, "sub.one.lab": publicRegistryTransport,
+		"one.lab.example": publicRegistryTransport, "harbor.lab": publicRegistryTransport,
+	} {
+		if newMetadataTransport(host, cfg).registryTransport != want {
+			t.Errorf("unexpected policy for %s", host)
+		}
+	}
+	cfg.Registry.Enable = true
+	if newMetadataTransport("harbor.lab", cfg).registryTransport != harborRegistryTransport ||
+		newMetadataTransport("one.lab", cfg).registryTransport != internalRegistryTransport {
+		t.Fatal("enabled Harbor should coexist with additional registries")
+	}
+	for addr, want := range map[string]bool{
+		"10.1.2.3": true, "172.16.1.1": true, "::ffff:192.168.0.1": true, "fd00::1": true,
+		"127.0.0.1": false, "::1": false, "169.254.169.254": false, "fe80::1": false, "0.0.0.0": false,
+	} {
+		if internalRegistryAddress(netip.MustParseAddr(addr)) != want {
+			t.Errorf("unexpected internal registry policy for %s", addr)
+		}
+	}
+}
+
+func TestInternalRegistryHTTPS(t *testing.T) {
+	f := newFixture()
+	f.tag(f.image(t, "arm64", types.OCIManifestSchema1).Digest)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp, _ := f.RoundTrip(r)
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer srv.Close()
+	host := srv.Listener.Addr().String()
+	cfg := &config.Config{}
+	cfg.Registry.InternalRegistries = []string{host, "other.lab"}
+	// A token endpoint or redirect cannot use another registry's exception.
+	for _, target := range []string{srv.URL, "http://other.lab"} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp, err := newMetadataTransport("other.lab", cfg).RoundTrip(req); !errors.Is(err, ErrInvalidImageReference) {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			t.Fatalf("unexpected result for %s: %v", target, err)
+		}
+	}
+	ref, err := name.ParseReference(host + "/demo/image:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := newMetadataTransport(host, cfg)
+	if rt.registryTransport != internalRegistryTransport {
+		t.Fatal("registry not selected")
+	}
+	// Trust only the test server certificate and allow its loopback socket in this fixture.
+	rt.registryTransport = srv.Client().Transport.(*http.Transport)
+	got, err := resolveReference(t.Context(), ref, rt)
+	if err != nil || !reflect.DeepEqual(got.Archs, []string{"linux/arm64"}) {
+		t.Fatalf("resolved %+v, error %v", got, err)
 	}
 }

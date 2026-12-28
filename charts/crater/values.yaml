@@ -483,11 +483,15 @@ backendConfig:
     imagePullSecretName: ""
 
   # -- Container registry configuration for image storage and building
-  # If Enable is false, registry functionality will be disabled
+  # Disabling Harbor does not disable platform checks
   registry:
     # -- Enable container registry integration
     # Defaults to false if not specified
     enable: false
+    # -- Additional HTTPS registries allowed to resolve to private IPs for platform checks.
+    # Exact host or host:port, independent of Harbor. No wildcards, paths or credentials.
+    # Example: ["images.lab.example", "registry.cluster.local:5000"]
+    internalRegistries: []
     # -- Configuration for Harbor container registry integration
     # Required if Registry.Enable is true: All Harbor fields must be specified
     harbor:
