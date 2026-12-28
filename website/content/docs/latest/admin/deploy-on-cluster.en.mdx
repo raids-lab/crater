@@ -12,7 +12,7 @@ description: This guide outlines the standardized deployment process of the Crat
 | Container Runtime | containerd (see [containerd Kubernetes Support](https://containerd.io/releases/#kubernetes-support) for a supported version matching your Kubernetes release) |
 | Helm | v3.x |
 | Node Configuration | 1 control node, ≥ 2 worker nodes |
-| Network Requirements | Nodes must be 互通 via internal network; at least one node must have external network access or proxy configuration |
+| Network Requirements | Nodes must be able to communicate via internal network; at least one node must have external network access or proxy configuration |
 
 <Callout title="Kubernetes Security Advisory" type="warn">
 For [CVE-2026-124275](https://github.com/kubernetes/kubernetes/issues/144789) (affecting `kube-apiserver`, see the official advisory), ensure the cluster control plane is updated to at least the minimum fixed patch version for your release branch: `v1.35.12`, `v1.36.8`, or `v1.37.4`.
