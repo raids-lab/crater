@@ -21580,7 +21580,8 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "content",
-                "title"
+                "title",
+                "updatedAt"
             ],
             "properties": {
                 "category": {
@@ -21593,6 +21594,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                },
+                "updatedAt": {
                     "type": "string"
                 }
             }

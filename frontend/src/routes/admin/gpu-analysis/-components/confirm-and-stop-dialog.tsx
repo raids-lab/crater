@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Checkbox } from '@/components/ui/checkbox'
@@ -22,8 +22,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui-custom/alert-dialog'
 
-import type { IGpuAnalysis } from '@/services/api/gpu-analysis'
-import type { IConfirmStopAnnouncement } from '@/services/api/gpu-analysis'
+import type { IConfirmStopAnnouncement, IGpuAnalysis } from '@/services/api/gpu-analysis'
+import { NOTICE_CONTENT_MAX, NOTICE_TITLE_MAX } from '@/services/api/notice'
 import { JobPhase } from '@/services/api/vcjob'
 
 interface ConfirmAndStopDialogProps {
@@ -31,56 +31,65 @@ interface ConfirmAndStopDialogProps {
   onConfirm: (announcement?: IConfirmStopAnnouncement) => void
 }
 
+const NON_STOPPABLE_PHASES = [
+  JobPhase.Completed,
+  JobPhase.Failed,
+  JobPhase.Aborted,
+  JobPhase.Terminated,
+  JobPhase.Freed,
+  JobPhase.Deleted,
+]
+
 export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndStopDialogProps) {
   const { t } = useTranslation()
   const defaultTitle = t('gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementTitle')
   const defaultContent = t('gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementContent')
-  const jobEnded = [
-    JobPhase.Completed,
-    JobPhase.Failed,
-    JobPhase.Aborted,
-    JobPhase.Terminated,
-    JobPhase.Freed,
-  ].includes(record.status)
-  const jobAlreadyStopped = record.status === JobPhase.Deleted
+  const canStop = !NON_STOPPABLE_PHASES.includes(record.status)
   const [publishAnnouncement, setPublishAnnouncement] = useState(false)
   const [title, setTitle] = useState(defaultTitle)
   const [content, setContent] = useState(defaultContent)
   const [severity, setSeverity] = useState('important')
-
-  useEffect(() => {
-    setPublishAnnouncement(false)
-    setTitle(defaultTitle)
-    setContent(defaultContent)
-    setSeverity('important')
-  }, [defaultContent, defaultTitle, record.ID])
+  const trimmedTitle = title.trim()
+  const trimmedContent = content.trim()
+  const titleError =
+    canStop && publishAnnouncement
+      ? !trimmedTitle
+        ? t('notice.form.titleRequired')
+        : trimmedTitle.length > NOTICE_TITLE_MAX
+          ? t('notice.form.titleTooLong')
+          : null
+      : null
+  const contentError =
+    canStop && publishAnnouncement
+      ? !trimmedContent
+        ? t('notice.form.contentRequired')
+        : trimmedContent.length > NOTICE_CONTENT_MAX
+          ? t('notice.form.contentTooLong')
+          : null
+      : null
+  const announcementInvalid = Boolean(titleError || contentError)
 
   return (
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {t('gpuAnalysis.dialog.confirmAndStop.title') || 'Confirm and Stop Job'}
+          {canStop
+            ? t('gpuAnalysis.dialog.confirmAndStop.title') || 'Confirm and Stop Job'
+            : t('gpuAnalysis.actions.confirm')}
         </AlertDialogTitle>
         <AlertDialogDescription>
-          {t('gpuAnalysis.dialog.confirmAndStop.description', {
-            name: record.JobName,
-          }) ||
-            `Are you sure you want to stop job ${record.Name} and mark it as confirmed violation?`}
+          {canStop
+            ? t('gpuAnalysis.dialog.confirmAndStop.description', {
+                name: record.JobName,
+              }) ||
+              `Are you sure you want to stop job ${record.Name} and mark it as confirmed violation?`
+            : t('gpuAnalysis.dialog.confirmAndStop.jobEndedHint')}
         </AlertDialogDescription>
       </AlertDialogHeader>
 
       <div className="space-y-3">
-        {jobEnded ? (
-          <p className="text-muted-foreground text-sm">
-            {t('gpuAnalysis.dialog.confirmAndStop.jobEndedHint')}
-          </p>
-        ) : (
+        {canStop ? (
           <>
-            {jobAlreadyStopped ? (
-              <p className="text-muted-foreground text-sm">
-                {t('gpuAnalysis.dialog.confirmAndStop.alreadyStoppedHint')}
-              </p>
-            ) : null}
             <label className="flex items-center gap-2 text-sm font-medium">
               <Checkbox
                 checked={publishAnnouncement}
@@ -93,14 +102,20 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
                 <Input
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
+                  maxLength={NOTICE_TITLE_MAX}
                   placeholder={t('notice.form.titlePlaceholder')}
+                  aria-invalid={Boolean(titleError)}
                 />
+                {titleError ? <p className="text-destructive text-xs">{titleError}</p> : null}
                 <Textarea
                   value={content}
                   onChange={(event) => setContent(event.target.value)}
+                  maxLength={NOTICE_CONTENT_MAX}
                   rows={3}
                   placeholder={t('notice.form.contentPlaceholder')}
+                  aria-invalid={Boolean(contentError)}
                 />
+                {contentError ? <p className="text-destructive text-xs">{contentError}</p> : null}
                 <Select value={severity} onValueChange={setSeverity}>
                   <SelectTrigger>
                     <SelectValue />
@@ -117,19 +132,20 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
               </div>
             ) : null}
           </>
-        )}
+        ) : null}
       </div>
 
       <AlertDialogFooter>
         <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
         <AlertDialogAction
           variant="destructive"
+          disabled={announcementInvalid}
           onClick={() => {
             onConfirm(
-              !jobEnded && publishAnnouncement
+              canStop && publishAnnouncement
                 ? {
-                    title,
-                    content,
+                    title: trimmedTitle,
+                    content: trimmedContent,
                     severity,
                     category: t('gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementCategory'),
                   }
@@ -137,7 +153,7 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
             )
           }}
         >
-          {t('gpuAnalysis.actions.confirmAndStop')}
+          {canStop ? t('gpuAnalysis.actions.confirmAndStop') : t('gpuAnalysis.actions.confirm')}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>

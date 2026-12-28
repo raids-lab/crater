@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
@@ -145,6 +146,64 @@ func TestNoticePlatformPublishUpdateWithdraw(t *testing.T) {
 	assertNoticeAuditLogs(t, env, &created)
 }
 
+func TestNoticeUpdateRequiresVersion(t *testing.T) {
+	env := newNoticeTestEnv(t)
+	created := publishPlatformNotice(t, env)
+	response := requestNotice(t, env.router, http.MethodPut,
+		fmt.Sprintf("/api/v1/admin/notices/%d", created.ID),
+		`{"title":"缺少版本","content":"不应写入","severity":"normal"}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("update without version returned HTTP %d: %s", response.Code, response.Body)
+	}
+	var stored model.Notice
+	if err := env.db.First(&stored, created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != created.Title {
+		t.Fatalf("update without version changed title to %q", stored.Title)
+	}
+	var logs int64
+	if err := env.db.Model(&model.OperationLog{}).
+		Where("operation_type = ?", constants.OpTypeUpdateNotice).
+		Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if logs != 0 {
+		t.Fatalf("update without version wrote %d UpdateNotice logs", logs)
+	}
+}
+
+func TestNoticeUpdateRejectsStaleVersion(t *testing.T) {
+	env := newNoticeTestEnv(t)
+	created := publishPlatformNotice(t, env)
+	updated := updatePlatformNotice(t, env, &created)
+	response := requestNotice(t, env.router, http.MethodPut,
+		fmt.Sprintf("/api/v1/admin/notices/%d", created.ID),
+		fmt.Sprintf(
+			`{"title":"旧表单覆盖","content":"不应写入","severity":"normal","updatedAt":%q}`,
+			created.UpdatedAt.Format(time.RFC3339Nano),
+		))
+	if response.Code != http.StatusConflict {
+		t.Fatalf("stale update returned HTTP %d: %s", response.Code, response.Body)
+	}
+	var stored model.Notice
+	if err := env.db.First(&stored, created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != updated.Title {
+		t.Fatalf("stale update changed title to %q, want %q", stored.Title, updated.Title)
+	}
+	var logs int64
+	if err := env.db.Model(&model.OperationLog{}).
+		Where("operation_type = ?", constants.OpTypeUpdateNotice).
+		Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if logs != 1 {
+		t.Fatalf("update logs = %d, want 1 after rejected stale update", logs)
+	}
+}
+
 func publishPlatformNotice(t *testing.T, env *noticeTestEnv) NoticeResp {
 	t.Helper()
 	publish := requestNotice(t, env.router, http.MethodPost, "/api/v1/admin/notices",
@@ -172,7 +231,10 @@ func assertPlatformNoticeVisible(t *testing.T, env *noticeTestEnv) {
 func updatePlatformNotice(t *testing.T, env *noticeTestEnv, created *NoticeResp) NoticeResp {
 	t.Helper()
 	update := requestNotice(t, env.router, http.MethodPut, fmt.Sprintf("/api/v1/admin/notices/%d", created.ID),
-		`{"title":"机房停电通知（更新）","content":"停电时间调整为 23:00-24:00","category":"运维","severity":"important"}`)
+		fmt.Sprintf(
+			`{"title":"机房停电通知（更新）","content":"停电时间调整为 23:00-24:00","category":"运维","severity":"important","updatedAt":%q}`,
+			created.UpdatedAt.Format(time.RFC3339Nano),
+		))
 	if update.Code != http.StatusOK {
 		t.Fatalf("update returned HTTP %d: %s", update.Code, update.Body)
 	}
@@ -367,8 +429,12 @@ func TestNoticePersonalCannotBeUpdatedAndCanBeWithdrawn(t *testing.T) {
 		fmt.Sprintf(`{"title":"个人通知","content":"正文","severity":"normal","audience":"user","userId":%d}`, target.ID))
 	created := decodeNoticeResponse(t, publish)
 	path := fmt.Sprintf("/api/v1/admin/notices/%d", created.ID)
+	updateBody := fmt.Sprintf(
+		`{"title":"修改","content":"修改正文","severity":"urgent","updatedAt":%q}`,
+		created.UpdatedAt.Format(time.RFC3339Nano),
+	)
 	if update := requestNotice(t, env.router, http.MethodPut, path,
-		`{"title":"修改","content":"修改正文","severity":"urgent"}`); update.Code != http.StatusConflict {
+		updateBody); update.Code != http.StatusConflict {
 		t.Fatalf("personal update returned HTTP %d: %s", update.Code, update.Body)
 	}
 	if withdraw := requestNotice(t, env.router, http.MethodDelete, path, ""); withdraw.Code != http.StatusOK {
@@ -378,7 +444,7 @@ func TestNoticePersonalCannotBeUpdatedAndCanBeWithdrawn(t *testing.T) {
 		t.Fatalf("duplicate withdraw returned HTTP %d: %s", duplicate.Code, duplicate.Body)
 	}
 	if update := requestNotice(t, env.router, http.MethodPut, path,
-		`{"title":"修改","content":"修改正文","severity":"urgent"}`); update.Code != http.StatusConflict {
+		updateBody); update.Code != http.StatusConflict {
 		t.Fatalf("update withdrawn personal notice returned HTTP %d: %s", update.Code, update.Body)
 	}
 }
@@ -456,7 +522,7 @@ func TestNoticeAuditFailureRollsBack(t *testing.T) {
 		{
 			name:   "update",
 			method: http.MethodPut,
-			body:   `{"title":"修改后的标题","content":"修改后的正文","severity":"normal"}`,
+			body:   `{"title":"修改后的标题","content":"修改后的正文","severity":"normal","updatedAt":%q}`,
 			check: func(t *testing.T, db *gorm.DB, notice model.Notice) {
 				var stored model.Notice
 				if err := db.First(&stored, notice.ID).Error; err != nil {
@@ -493,8 +559,12 @@ func TestNoticeAuditFailureRollsBack(t *testing.T) {
 			if err := env.db.Migrator().DropTable(&model.OperationLog{}); err != nil {
 				t.Fatal(err)
 			}
+			body := tc.body
+			if tc.method == http.MethodPut {
+				body = fmt.Sprintf(body, notice.UpdatedAt.Format(time.RFC3339Nano))
+			}
 			response := requestNotice(t, env.router, tc.method,
-				fmt.Sprintf("/api/v1/admin/notices/%d", notice.ID), tc.body)
+				fmt.Sprintf("/api/v1/admin/notices/%d", notice.ID), body)
 			if response.Code != http.StatusInternalServerError {
 				t.Fatalf("%s returned HTTP %d: %s", tc.name, response.Code, response.Body)
 			}

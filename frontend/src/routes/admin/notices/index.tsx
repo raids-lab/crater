@@ -39,11 +39,14 @@ import {
 import {
   ICreateNoticeReq,
   INotice,
+  NoticeAudience,
   apiAdminCreateNotice,
   apiAdminListNotices,
   apiAdminUpdateNotice,
   apiAdminWithdrawNotice,
 } from '@/services/api/notice'
+import { getApiErrorData, markApiErrorHandled } from '@/services/client'
+import { CONFLICT_ERROR_GROUP } from '@/services/error_code'
 
 import { matchesSelectedValues } from '@/utils/notice-filters'
 import { showErrorToast } from '@/utils/toast'
@@ -54,6 +57,11 @@ export const Route = createFileRoute('/admin/notices/')({
   component: NoticeAdminPage,
   loader: () => ({ crumb: t('navigation.notices') }),
 })
+
+function isNoticeConflict(error: unknown): boolean {
+  const code = getApiErrorData(error)?.code
+  return typeof code === 'number' && Math.floor(code / 100) === CONFLICT_ERROR_GROUP
+}
 
 function severityCell(notice: INotice, translate: TFunction) {
   const meta = SEVERITY_META[notice.severity]
@@ -127,7 +135,7 @@ function toolbarConfig(
 function NoticeAdminPage() {
   const { t: translate } = useTranslation()
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState<'platform' | 'personal'>('platform')
+  const [tab, setTab] = useState<NoticeAudience>('platform')
   const [formOpen, setFormOpen] = useState(false)
   const [editingNotice, setEditingNotice] = useState<INotice | null>(null)
   const [withdrawTarget, setWithdrawTarget] = useState<INotice | null>(null)
@@ -176,6 +184,15 @@ function NoticeAdminPage() {
     void queryClient.invalidateQueries({ queryKey: ['notices'] })
   }
 
+  const handleConflict = (error: unknown, close: () => void) => {
+    if (!isNoticeConflict(error)) return false
+    markApiErrorHandled(error)
+    close()
+    invalidateNotices()
+    toast.error(translate('notice.errors.conflict'))
+    return true
+  }
+
   const saveMutation = useMutation({
     mutationFn: async (values: ICreateNoticeReq) => {
       if (editingNotice) {
@@ -184,19 +201,30 @@ function NoticeAdminPage() {
           content: values.content,
           category: values.category,
           severity: values.severity,
+          updatedAt: editingNotice.updatedAt,
         })
       }
       return apiAdminCreateNotice(values)
     },
-    onSuccess: () => {
+    onSuccess: (response) => {
       toast.success(
         editingNotice ? translate('notice.toast.updated') : translate('notice.toast.published')
       )
       setFormOpen(false)
       setEditingNotice(null)
+      setTab(response.data.audience)
       invalidateNotices()
     },
-    onError: showErrorToast,
+    onError: (error) => {
+      if (
+        !handleConflict(error, () => {
+          setFormOpen(false)
+          setEditingNotice(null)
+        })
+      ) {
+        showErrorToast(error)
+      }
+    },
   })
 
   const withdrawMutation = useMutation({
@@ -206,7 +234,11 @@ function NoticeAdminPage() {
       setWithdrawTarget(null)
       invalidateNotices()
     },
-    onError: showErrorToast,
+    onError: (error) => {
+      if (!handleConflict(error, () => setWithdrawTarget(null))) {
+        showErrorToast(error)
+      }
+    },
   })
 
   const openDetail = (notice: INotice) => {
@@ -215,6 +247,7 @@ function NoticeAdminPage() {
   }
 
   const rowActions = (notice: INotice) => {
+    if (!notice.active) return null
     const editable = notice.audience === 'platform' && notice.source === 'admin' && notice.active
     return (
       <DropdownMenu>
@@ -240,18 +273,14 @@ function NoticeAdminPage() {
               {translate('notice.admin.edit')}
             </DropdownMenuItem>
           ) : null}
-          {notice.active ? (
-            <>
-              {editable ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setWithdrawTarget(notice)}
-              >
-                <Trash2Icon />
-                {translate('notice.admin.withdraw')}
-              </DropdownMenuItem>
-            </>
-          ) : null}
+          {editable ? <DropdownMenuSeparator /> : null}
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onClick={() => setWithdrawTarget(notice)}
+          >
+            <Trash2Icon />
+            {translate('notice.admin.withdraw')}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     )
@@ -419,10 +448,10 @@ function NoticeAdminPage() {
         </Badge>
       </div>
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'platform' | 'personal')}>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as NoticeAudience)}>
         <TabsList>
           <TabsTrigger value="platform">{translate('notice.admin.tabs.platform')}</TabsTrigger>
-          <TabsTrigger value="personal">{translate('notice.admin.tabs.personal')}</TabsTrigger>
+          <TabsTrigger value="user">{translate('notice.admin.tabs.personal')}</TabsTrigger>
         </TabsList>
         <TabsContent value="platform">
           <LocalDataTable
@@ -432,7 +461,7 @@ function NoticeAdminPage() {
             toolbarConfig={toolbarConfig(translate, 'platform')}
           />
         </TabsContent>
-        <TabsContent value="personal">
+        <TabsContent value="user">
           <LocalDataTable
             storageKey="admin_notices_personal"
             query={personalQuery}
@@ -449,6 +478,7 @@ function NoticeAdminPage() {
           if (!open) setEditingNotice(null)
         }}
         notice={editingNotice}
+        defaultAudience={tab}
         isPending={saveMutation.isPending}
         onSubmit={async (values) => {
           try {
@@ -472,8 +502,25 @@ function NoticeAdminPage() {
             <AlertDialogTitle>{translate('notice.admin.withdrawTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {translate('notice.admin.withdrawDescription', {
-                title: withdrawTarget?.title ?? '',
+                title: withdrawTarget ? noticeTitle(withdrawTarget, translate) : '',
               })}
+              {withdrawTarget ? (
+                <span className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant="outline">
+                    {translate(`notice.audience.${withdrawTarget.audience}`)}
+                  </Badge>
+                  <Badge variant="outline">
+                    {translate(`notice.source.${withdrawTarget.source}`)}
+                  </Badge>
+                  {withdrawTarget.audience === 'user' ? (
+                    <span>
+                      {translate('notice.admin.recipientColumn')}:{' '}
+                      {withdrawTarget.userNickname || withdrawTarget.userName || '-'}
+                    </span>
+                  ) : null}
+                  <TimeDistance date={withdrawTarget.createdAt} />
+                </span>
+              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

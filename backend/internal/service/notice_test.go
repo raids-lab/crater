@@ -136,13 +136,13 @@ func TestNoticeUpdateRejectsConcurrentEditWithoutAuditLog(t *testing.T) {
 	svc := NewNoticeService(db)
 	operator := util.JWTMessage{Username: "admin", RolePlatform: model.RoleAdmin}
 	_, err := svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
-		Title: "C", Content: "body", Severity: string(model.NoticeSeverityNormal),
+		Title: "C", Content: "body", Severity: string(model.NoticeSeverityNormal), UpdatedAt: notice.UpdatedAt,
 	})
 	assertNoticeConflict(t, db, err, &notice)
 
 	// A fresh read/update must still work after the conflict.
 	updated, err := svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
-		Title: "D", Content: "body", Severity: string(model.NoticeSeverityNormal),
+		Title: "D", Content: "body", Severity: string(model.NoticeSeverityNormal), UpdatedAt: notice.UpdatedAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -156,6 +156,48 @@ func TestNoticeUpdateRejectsConcurrentEditWithoutAuditLog(t *testing.T) {
 	}
 	if updatedLogs != 1 {
 		t.Fatalf("fresh update wrote %d audit logs, want 1", updatedLogs)
+	}
+}
+
+func TestNoticeUpdateRejectsStaleVersion(t *testing.T) {
+	db := newNoticeServiceTestDB(t)
+	notice := createNoticeServiceTestNotice(t, db, "A")
+	svc := NewNoticeService(db)
+	operator := util.JWTMessage{Username: "admin", RolePlatform: model.RoleAdmin}
+
+	updated, err := svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
+		Title: "B", Content: "body", Severity: string(model.NoticeSeverityNormal), UpdatedAt: notice.UpdatedAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != "B" {
+		t.Fatalf("first update title = %q", updated.Title)
+	}
+
+	_, err = svc.Update(context.Background(), operator, notice.ID, &UpdateNoticeInput{
+		Title: "C", Content: "body", Severity: string(model.NoticeSeverityNormal), UpdatedAt: notice.UpdatedAt,
+	})
+	if err == nil {
+		t.Fatal("stale update unexpectedly succeeded")
+	}
+	be, ok := bizerr.FromError(err)
+	if !ok || be.Code.Group() != 409 {
+		t.Fatalf("stale update error = %v, want conflict", err)
+	}
+	var stored model.Notice
+	if err := db.First(&stored, notice.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != "B" {
+		t.Fatalf("stale update overwrote title with %q", stored.Title)
+	}
+	var logs int64
+	if err := db.Model(&model.OperationLog{}).Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if logs != 1 {
+		t.Fatalf("stale update wrote %d audit logs, want 1", logs)
 	}
 }
 

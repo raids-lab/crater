@@ -59,10 +59,11 @@ type CreateNoticeReq struct {
 }
 
 type UpdateNoticeReq struct {
-	Title    string `json:"title" binding:"required"`
-	Content  string `json:"content" binding:"required"`
-	Category string `json:"category"`
-	Severity string `json:"severity"`
+	Title     string    `json:"title" binding:"required"`
+	Content   string    `json:"content" binding:"required"`
+	Category  string    `json:"category"`
+	Severity  string    `json:"severity"`
+	UpdatedAt time.Time `json:"updatedAt" binding:"required"`
 }
 
 type NoticeResp struct {
@@ -197,10 +198,11 @@ func (mgr *NoticeMgr) UpdateNotice(c *gin.Context) {
 		return
 	}
 	notice, err := mgr.service.Update(c.Request.Context(), util.GetToken(c), id, &service.UpdateNoticeInput{
-		Title:    req.Title,
-		Content:  req.Content,
-		Category: req.Category,
-		Severity: req.Severity,
+		Title:     req.Title,
+		Content:   req.Content,
+		Category:  req.Category,
+		Severity:  req.Severity,
+		UpdatedAt: req.UpdatedAt,
 	})
 	if err != nil {
 		resputil.HandleError(c, err)

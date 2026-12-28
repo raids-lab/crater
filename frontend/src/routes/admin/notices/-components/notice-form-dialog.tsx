@@ -94,6 +94,7 @@ interface NoticeFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   notice: INotice | null
+  defaultAudience: NoticeAudience
   isPending: boolean
   onSubmit: (values: ICreateNoticeReq) => Promise<void>
 }
@@ -102,6 +103,7 @@ export function NoticeFormDialog({
   open,
   onOpenChange,
   notice,
+  defaultAudience,
   isPending,
   onSubmit,
 }: NoticeFormDialogProps) {
@@ -114,7 +116,7 @@ export function NoticeFormDialog({
       content: '',
       category: '',
       severity: 'normal',
-      audience: 'platform',
+      audience: defaultAudience,
       userId: '',
     },
   })
@@ -134,13 +136,13 @@ export function NoticeFormDialog({
         content: notice?.content ?? '',
         category: notice?.category ?? '',
         severity: notice?.severity ?? 'normal',
-        audience: notice?.audience ?? 'platform',
+        audience: notice?.audience ?? defaultAudience,
         userId: notice?.userId ? String(notice.userId) : '',
       })
     } else {
       setPendingValues(null)
     }
-  }, [form, notice, open])
+  }, [defaultAudience, form, notice, open])
 
   const submitForm = (values: FormValues) => {
     setPendingValues({

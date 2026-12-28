@@ -46,6 +46,7 @@ export interface IUpdateNoticeReq {
   content: string
   category?: string
   severity: NoticeSeverity
+  updatedAt: string
 }
 
 export const NOTICE_TITLE_MAX = 200

@@ -4449,9 +4449,12 @@ definitions:
         type: string
       title:
         type: string
+      updatedAt:
+        type: string
     required:
     - content
     - title
+    - updatedAt
     type: object
   internal_handler.UpdatePodBandwidthConfigReq:
     properties:
