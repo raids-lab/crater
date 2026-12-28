@@ -324,6 +324,7 @@ func (mgr *GpuAnalysisMgr) ConfirmAndStopJob(c *gin.Context) {
 		if allowed {
 			mgr.createRequestedAnnouncement(c, analysis, req.Announcement, &resp)
 		} else {
+			resp.AnnouncementSkipped = true
 			appendWarning(&resp, warning)
 		}
 	}
@@ -430,7 +431,7 @@ func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 		appendWarning(resp, "platform announcement service is unavailable")
 		return
 	}
-	_, _, err := mgr.noticeService.CreatePlatformAnnouncement(
+	notice, _, err := mgr.noticeService.CreatePlatformAnnouncement(
 		c.Request.Context(),
 		util.GetToken(c),
 		stopAnnouncementSourceKey(analysis.ID),
@@ -444,7 +445,9 @@ func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 	)
 	if err != nil {
 		appendWarning(resp, "platform announcement was not created: "+err.Error())
+		return
 	}
+	resp.AnnouncementID = &notice.ID
 }
 
 // ConfirmAndStopReq is the optional body for confirm-stop.
@@ -460,11 +463,13 @@ type ConfirmAndStopAnnouncement struct {
 }
 
 type ConfirmAndStopResp struct {
-	JobName        string `json:"jobName"`
-	Stopped        bool   `json:"stopped"`
-	AlreadyStopped bool   `json:"alreadyStopped"`
-	NoticeID       *uint  `json:"noticeId,omitempty"`
-	Warning        string `json:"warning,omitempty"`
+	JobName             string `json:"jobName"`
+	Stopped             bool   `json:"stopped"`
+	AlreadyStopped      bool   `json:"alreadyStopped"`
+	NoticeID            *uint  `json:"noticeId,omitempty"`
+	AnnouncementID      *uint  `json:"announcementId,omitempty"`
+	AnnouncementSkipped bool   `json:"announcementSkipped,omitempty"`
+	Warning             string `json:"warning,omitempty"`
 }
 
 func appendWarning(resp *ConfirmAndStopResp, warning string) {

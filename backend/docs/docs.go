@@ -19741,6 +19741,12 @@ const docTemplate = `{
                 "alreadyStopped": {
                     "type": "boolean"
                 },
+                "announcementId": {
+                    "type": "integer"
+                },
+                "announcementSkipped": {
+                    "type": "boolean"
+                },
                 "jobName": {
                     "type": "string"
                 },

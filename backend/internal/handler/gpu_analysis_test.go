@@ -150,8 +150,9 @@ func TestConfirmAndStopJobPreservesFreedJob(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
-	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "ended") {
+	body := `{"announcement":{"title":"Freed 不应发布","content":"终态作业不应发布","severity":"normal"}}`
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
+	if response.Stopped || !response.AlreadyStopped || !response.AnnouncementSkipped || response.AnnouncementID != nil || !strings.Contains(response.Warning, "ended") {
 		t.Fatalf("freed-job response = %+v", response)
 	}
 	var updatedAnalysis model.GpuAnalysis
@@ -190,7 +191,7 @@ func TestConfirmAndStopJobDoesNotPublishAnnouncementForEndedJob(t *testing.T) {
 	body := `{"announcement":{"title":"不能发布的公告","content":"终态作业不应发布","severity":"normal"}}`
 	recorder := requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body))
 	response := decodeConfirmAndStopResponse(t, recorder)
-	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "announcement") {
+	if response.Stopped || !response.AlreadyStopped || !response.AnnouncementSkipped || response.AnnouncementID != nil || !strings.Contains(response.Warning, "announcement") {
 		t.Fatalf("ended-job announcement response = %+v", response)
 	}
 	var platformCount int64
@@ -237,7 +238,7 @@ func TestConfirmAndStopJobCleansUpKubernetesWhenDBAlreadyDeleted(t *testing.T) {
 	}
 	body := `{"announcement":{"title":"不能发布的公告","content":"用户已自行停止，不应发布","severity":"normal"}}`
 	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
-	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "announcement") {
+	if response.Stopped || !response.AlreadyStopped || !response.AnnouncementSkipped || response.AnnouncementID != nil || !strings.Contains(response.Warning, "announcement") {
 		t.Fatalf("already-deleted DB response = %+v", response)
 	}
 	var noticeCount int64
@@ -399,6 +400,13 @@ func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName string) {
 	}
 }
 
+func assertAnnouncementPublished(t *testing.T, response ConfirmAndStopResp) {
+	t.Helper()
+	if response.AnnouncementSkipped || response.AnnouncementID == nil {
+		t.Fatalf("announcement was not published: %+v", response)
+	}
+}
+
 func TestConfirmAndStopJobCreatesNoticeWhenMarkConfirmedFails(t *testing.T) {
 	db, target, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_mark_failure", "mark-failure-owner", "mark-failure-job", true)
 	trigger := fmt.Sprintf(`CREATE TRIGGER fail_confirm BEFORE UPDATE ON gpu_analyses
@@ -460,7 +468,7 @@ func TestConfirmAndStopJobAllowsAnnouncementOnRetryAfterMarkFailure(t *testing.T
 
 	body := `{"announcement":{"title":"重试公告","content":"管理员已停止作业。","severity":"important"}}`
 	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
-	if !response.AlreadyStopped {
+	if !response.AlreadyStopped || response.AnnouncementSkipped || response.AnnouncementID == nil {
 		t.Fatalf("retry response = %+v", response)
 	}
 	var platformCount int64
@@ -480,6 +488,8 @@ func TestConfirmAndStopJobOptionalPlatformAnnouncement(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("confirm-stop returned HTTP %d: %s", recorder.Code, recorder.Body.String())
 	}
+	firstResponse := decodeConfirmAndStopResponse(t, recorder)
+	assertAnnouncementPublished(t, firstResponse)
 	var platform model.Notice
 	if err := db.Where("audience = ?", model.NoticeAudiencePlatform).First(&platform).Error; err != nil {
 		t.Fatal(err)
@@ -498,6 +508,7 @@ func TestConfirmAndStopJobOptionalPlatformAnnouncement(t *testing.T) {
 	if !repeat.AlreadyStopped || repeat.NoticeID != nil {
 		t.Fatalf("repeated announcement request = %+v", repeat)
 	}
+	assertAnnouncementPublished(t, repeat)
 	var platformCount int64
 	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudiencePlatform).Count(&platformCount).Error; err != nil || platformCount != 1 {
 		t.Fatalf("platform announcement count = %d, err=%v", platformCount, err)
