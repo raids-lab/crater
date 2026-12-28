@@ -42,6 +42,7 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
     JobPhase.Terminated,
     JobPhase.Freed,
   ].includes(record.status)
+  const jobAlreadyStopped = record.status === JobPhase.Deleted
   const [publishAnnouncement, setPublishAnnouncement] = useState(false)
   const [title, setTitle] = useState(defaultTitle)
   const [content, setContent] = useState(defaultContent)
@@ -75,6 +76,11 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
           </p>
         ) : (
           <>
+            {jobAlreadyStopped ? (
+              <p className="text-muted-foreground text-sm">
+                {t('gpuAnalysis.dialog.confirmAndStop.alreadyStoppedHint')}
+              </p>
+            ) : null}
             <label className="flex items-center gap-2 text-sm font-medium">
               <Checkbox
                 checked={publishAnnouncement}

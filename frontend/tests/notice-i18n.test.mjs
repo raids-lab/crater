@@ -33,6 +33,9 @@ const requiredKeys = [
   'notice.system.gpuStopped.body',
   'gpuAnalysis.dialog.confirmAndStop.publishAnnouncement',
   'gpuAnalysis.dialog.confirmAndStop.jobEndedHint',
+  'gpuAnalysis.dialog.confirmAndStop.alreadyStoppedHint',
+  'gpuAnalysis.toast.announcementSkipped',
+  'gpuAnalysis.toast.announcementNotPublished',
   'gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementTitle',
   'gpuAnalysis.dialog.confirmAndStop.defaultAnnouncementContent',
 ]

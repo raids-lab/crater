@@ -152,6 +152,8 @@ export interface IConfirmStopResp {
   stopped: boolean
   alreadyStopped: boolean
   noticeId?: number
+  announcementId?: number
+  announcementSkipped?: boolean
   warning?: string
 }
 

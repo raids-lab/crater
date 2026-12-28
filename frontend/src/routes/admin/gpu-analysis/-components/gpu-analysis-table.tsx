@@ -540,6 +540,13 @@ const GpuAnalysisOverview = () => {
                         await queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
                         if (response.data.alreadyStopped) {
                           toast.info(t('gpuAnalysis.toast.alreadyStopped'))
+                          if (announcement) {
+                            if (response.data.announcementSkipped) {
+                              toast.warning(t('gpuAnalysis.toast.announcementSkipped'))
+                            } else if (!response.data.announcementId) {
+                              toast.warning(t('gpuAnalysis.toast.announcementNotPublished'))
+                            }
+                          }
                           return
                         }
                         toast.success(t('gpuAnalysis.toast.confirmAndStopSuccess'))
