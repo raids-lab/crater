@@ -687,7 +687,7 @@ crater job create pytorch --file request.json --preview
   - `--cpu` (int64, default `1`): CPU 核数，非负整数。
   - `--memory` (int64, required without `--file` or a template source): 内存大小，单位 GiB，非负整数。
   - `--gpu` (int, default `0`): GPU 数量，必须大于等于 0。
-  - `--gpu-resource` (string, default `nvidia.com/gpu`): GPU 资源名；`--gpu > 0` 时必填。
+  - `--gpu-resource` (string, default `nvidia.com/gpu`): GPU 资源名。纯 CPU 作业不会自动保存默认型号。用 `--gpu` 或 `--set` 将单机作业的 GPU 数量设为正数时，只有覆盖后的配置中没有型号字段，才使用默认值。按型号注册 GPU 的集群请指定实际资源名。
   - `--env` (stringArray): `KEY=VALUE`，可重复，值不能为空。
   - `--volume` (stringArray): `subPath:mountPath`，可重复；转换为后端 `volumeMounts` 的工作区类型（`type=1`）。
   - `--dataset` (stringArray): `datasetID:mountPath`，可重复；转换为后端实际消费的 `volumeMounts` 数据集类型（`type=2`），`datasetID` 必须大于 0。

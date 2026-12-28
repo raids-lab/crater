@@ -216,6 +216,9 @@ func TestOrdinaryFlagsSaveRestorableForm(t *testing.T) {
 					if cloned.Version != jobtemplate.CurrentVersion || cloned.Data["tensorboardLogDir"] != "" || cloned.Data["sysAdminEnabled"] != false {
 						t.Fatal("incorrect snapshot metadata or defaults")
 					}
+					if gpu := templateField(cloned.Data, "task.resource.gpu"); !reflect.DeepEqual(gpu, map[string]any{"count": float64(0)}) {
+						t.Fatalf("CPU-only template should have no GPU model: %v", gpu)
+					}
 					restored, err := buildAndValidateTemplate(cloned, "alice")
 					if err != nil || !reflect.DeepEqual(built, restored) {
 						t.Fatalf("clone changed the request: %v", err)
@@ -223,6 +226,45 @@ func TestOrdinaryFlagsSaveRestorableForm(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestGPUModelAfterOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"add GPU", []string{"--gpu", "1"}, "nvidia.com/gpu"},
+		{"set count", []string{"--set", "task.resource.gpu.count=1"}, "nvidia.com/gpu"},
+		{"override model", []string{"--gpu", "1", "--gpu-resource", "vendor.example/a100"}, "vendor.example/a100"},
+		{"cancel GPU", []string{"--gpu", "1", "--set", "task.resource.gpu.count=0"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := loadTemplateFixture(t)
+			if err := source.SetJSON(`task.resource={"cpu":4,"memory":8,"gpu":{"count":0}}`); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyFormOverrides(customTemplateCommand(t, tc.args...), source, true); err != nil {
+				t.Fatal(err)
+			}
+			built, err := buildAndValidateTemplate(source, "alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := jobtemplate.Parse([]byte(built.Training.Template), "custom")
+			if err != nil {
+				t.Fatal(err)
+			}
+			model := templateField(saved.Data, "task.resource.gpu.model")
+			if tc.want == "" {
+				if model != nil || len(built.Training.Resource) != 2 {
+					t.Fatalf("unexpected GPU after reset: %v, %v", model, built.Training.Resource)
+				}
+			} else if model != tc.want || built.Training.Resource[tc.want] != "1" {
+				t.Fatalf("saved model=%v, resources=%v, want %q", model, built.Training.Resource, tc.want)
+			}
+		})
 	}
 }
 
@@ -303,6 +345,7 @@ func TestOrdinaryFlagsRejectUnrepresentableFields(t *testing.T) {
 		{"--selector", "custom.example/label=In:value"},
 		{"--selector", "kubernetes.io/hostname=In:a", "--selector", "kubernetes.io/hostname=NotIn:b"},
 		{"--selector", "kubernetes.io/hostname=In:"},
+		{"--gpu", "1", "--gpu-resource", ""},
 		{"--env", "EMPTY="},
 		{"--volume", "user:/data", "--dataset", "7:/data"},
 		{"--env", "TENSORBOARD_LOGDIR=/logs"},
@@ -474,6 +517,7 @@ func TestTemplateOverrideDependencies(t *testing.T) {
 		{"set image needs arch", []string{"--set", `task.image.imageLink="example/new:v2"`}, true},
 		{"whole image", []string{"--set", `task.image={"imageLink":"example/new:v2","archs":[]}`}, false},
 		{"replaced arch is not explicit", []string{"--set", `task.image.archs=[]`, "--set", `task.image={"imageLink":"example/new:v2"}`}, true},
+		{"gpu count inherits the model", []string{"--gpu", "1"}, false},
 		{"gpu inherited dependencies", []string{"--gpu-resource", "vendor.example/new"}, true},
 		{"gpu explicitly disabled dependencies", []string{"--gpu-resource", "vendor.example/new", "--set", "task.resource.network.enabled=false", "--set", "task.resource.vgpu.enabled=false"}, false},
 		{"gpu explicit selection", []string{"--set", `task.resource.network.model="rdma/new"`, "--set", `task.resource.vgpu.models=[{"label":"vendor.example/new-memory","value":30}]`, "--set", `task.resource.gpu.model="vendor.example/new"`}, false},

@@ -349,7 +349,7 @@ Flags:
       --from-job string        Create from the saved template of an existing job
       --from-template string   Create from an exported job template file
       --gpu int                GPU count
-      --gpu-resource string    GPU resource name (default "nvidia.com/gpu")
+      --gpu-resource string    GPU resource name. The default applies only when requesting GPUs without a model (default "nvidia.com/gpu")
       --image string           Image link
       --memory int             Memory in GiB, non-negative integer (for example 8)
       --name string            Job display name

@@ -244,7 +244,7 @@ func newFlagTemplate(cmd *cobra.Command) *jobtemplate.Template {
 		"taskName": "training", "replicas": 1, "ports": []any{},
 		"image": map[string]any{"imageLink": "", "archs": []any{}},
 		"resource": map[string]any{"cpu": 1, "memory": 0,
-			"gpu": map[string]any{"count": 0, "model": "nvidia.com/gpu"}},
+			"gpu": map[string]any{"count": 0}},
 	}
 	if cmd.Name() == "webide" {
 		task["taskName"] = "webide"
@@ -416,6 +416,15 @@ func applyFormOverrides(cmd *cobra.Command, t *jobtemplate.Template, imported bo
 		} else {
 			path, _, _ := strings.Cut(expression, "=")
 			record(path, templateField(t.Data, path))
+		}
+	}
+	// Apply the single-task flag default after all overrides, before checking
+	// model-dependent settings. An explicit empty model must still fail validation.
+	if flag := cmd.Flags().Lookup("gpu-resource"); flag != nil && supplied["task.resource.gpu.count"] {
+		gpu, _ := templateField(t.Data, "task.resource.gpu").(map[string]any)
+		count, _ := gpu["count"].(float64)
+		if _, specified := gpu["model"]; !specified && count > 0 {
+			gpu["model"] = flag.DefValue
 		}
 	}
 	for _, task := range t.TaskKeys() {

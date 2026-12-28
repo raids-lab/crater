@@ -80,6 +80,7 @@ All source/override restrictions still apply: `--file` cannot take field overrid
 
 ## Related Fields and Portability
 
+- CPU-only jobs do not acquire a default GPU model. When you request GPUs for a single-task job with `--gpu` or `--set`, the CLI uses `nvidia.com/gpu` only if the final configuration has no model field. If the cluster uses model-specific names, specify the actual resource with `--gpu-resource`.
 - Changing an imported image link requires explicit architecture metadata (`--arch` for single-task jobs or the corresponding `image.archs` through `--set`). An explicit empty list leaves the architecture unspecified; the backend currently defaults to amd64. Ordinary creation also leaves it unspecified unless `--arch` is supplied. The CLI does not inspect the new image or infer its architecture.
 - Changing a GPU model does not silently clear RDMA/vGPU. If either remains enabled, explicitly provide its `network.model` / `vgpu.models`, or set its `enabled=false`. These checks use the final overrides, independent of the order of related fields. Requested resource names must not collide with CPU, memory, or one another.
 - PyTorch roles must remain `master` / `worker`; TensorFlow roles must remain `ps` / `worker`. Both roles must agree on RDMA enablement and, when enabled, its model.

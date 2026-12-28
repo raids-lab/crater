@@ -349,7 +349,7 @@ Flags:
       --from-job string        从已有作业保存的模板创建
       --from-template string   从导出的作业模板文件创建
       --gpu int                GPU 数量
-      --gpu-resource string    GPU 资源名称 (default "nvidia.com/gpu")
+      --gpu-resource string    GPU 资源名。仅在申请 GPU 且未指定或继承型号时使用默认值 (default "nvidia.com/gpu")
       --image string           镜像地址
       --memory int             内存大小，单位 GiB，非负整数（例如 8）
       --name string            作业显示名称

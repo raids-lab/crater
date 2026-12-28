@@ -1,6 +1,6 @@
 ---
 name: crater-cli-job
-version: 0.7.0
+version: 0.7.1
 description: "Use Crater CLI to inspect jobs, diagnose scheduling waits, create and clone jobs with template overrides, connect to, execute commands in, stop, and snapshot jobs."
 metadata:
   requires:
