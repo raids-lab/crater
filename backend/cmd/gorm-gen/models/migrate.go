@@ -1830,6 +1830,7 @@ func main() {
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
 		buildDownloadClientInfoMigration(),
+		imageBuildRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2257,5 +2258,16 @@ func userLastLoginMigration() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "users", &User{}, "LastLoginAt")
 		},
+	}
+}
+
+func imageBuildRecoveryMigration() *gormigrate.Migration {
+	type recoveryColumns struct {
+		Submission datatypes.JSON `gorm:"type:jsonb"`
+	}
+	return &gormigrate.Migration{
+		ID:       "202612231200",
+		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
+		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
 	}
 }
