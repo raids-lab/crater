@@ -319,12 +319,13 @@ func (mgr *GpuAnalysisMgr) ConfirmAndStopJob(c *gin.Context) {
 		resputil.Error(c, fmt.Sprintf("failed to update review status: %v", err), resputil.NotSpecified)
 		return
 	}
-	if stopResult.JobEnded {
-		if req.Announcement != nil {
-			appendWarning(&resp, "platform announcement was not published because the job had already ended")
+	if req.Announcement != nil {
+		allowed, warning := mgr.platformAnnouncementAllowed(ctx, analysis.ID, stopResult)
+		if allowed {
+			mgr.createRequestedAnnouncement(c, analysis, req.Announcement, &resp)
+		} else {
+			appendWarning(&resp, warning)
 		}
-	} else {
-		mgr.createRequestedAnnouncement(c, analysis, req.Announcement, &resp)
 	}
 	resputil.Success(c, resp)
 }
@@ -384,6 +385,38 @@ func (mgr *GpuAnalysisMgr) attachStopNotice(
 	}
 }
 
+func (mgr *GpuAnalysisMgr) platformAnnouncementAllowed(
+	ctx context.Context,
+	analysisID uint,
+	stopResult jobStopResult,
+) (allowed bool, warning string) {
+	if stopResult.JobEnded {
+		return false, "platform announcement was not published because the job had already ended"
+	}
+	if stopResult.Transitioned {
+		return true, ""
+	}
+	if mgr.noticeService == nil {
+		return false, "platform announcement was not published because this confirmation did not stop the job"
+	}
+	hasStopNotice, err := mgr.noticeService.HasNoticeBySourceKey(ctx, stopNoticeSourceKey(analysisID))
+	if err != nil {
+		return false, "platform announcement was not published: " + err.Error()
+	}
+	if !hasStopNotice {
+		return false, "platform announcement was not published because this confirmation did not stop the job"
+	}
+	return true, ""
+}
+
+func stopNoticeSourceKey(analysisID uint) string {
+	return fmt.Sprintf("gpu-analysis:%d:confirm-stop", analysisID)
+}
+
+func stopAnnouncementSourceKey(analysisID uint) string {
+	return fmt.Sprintf("gpu-analysis:%d:confirm-stop:announcement", analysisID)
+}
+
 func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 	c *gin.Context,
 	analysis *model.GpuAnalysis,
@@ -400,7 +433,7 @@ func (mgr *GpuAnalysisMgr) createRequestedAnnouncement(
 	_, _, err := mgr.noticeService.CreatePlatformAnnouncement(
 		c.Request.Context(),
 		util.GetToken(c),
-		fmt.Sprintf("gpu-analysis:%d:confirm-stop:announcement", analysis.ID),
+		stopAnnouncementSourceKey(analysis.ID),
 		&service.UpsertNoticeInput{
 			Title:    announcement.Title,
 			Content:  announcement.Content,
@@ -476,7 +509,7 @@ func (mgr *GpuAnalysisMgr) createStopNotice(
 		Content:        fmt.Sprintf("经管理员核实，作业 %s 因违规占用 GPU 资源已被停止。涉及 GPU：%d 张；节点：%s。如有异议，请联系平台管理员。", analysis.JobName, gpuCount, nodeNames),
 		Severity:       model.NoticeSeverityImportant,
 		UserID:         userID,
-		SourceKey:      fmt.Sprintf("gpu-analysis:%d:confirm-stop", analysis.ID),
+		SourceKey:      stopNoticeSourceKey(analysis.ID),
 		TemplateKey:    "notice.system.gpuStopped",
 		TemplateParams: datatypes.JSON(params),
 		RelatedType:    model.NoticeRelatedTypeJob,

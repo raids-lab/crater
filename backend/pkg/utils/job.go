@@ -202,9 +202,11 @@ func IsPodGroupWaitingForNodes(phase scheduling.PodGroupPhase) bool {
 	return phase == scheduling.PodGroupInqueue || phase == scheduling.PodGroupUnknown
 }
 
-// TerminalJobPhases returns the vcjob phases that never transition again.
+// TerminalJobPhases returns the vcjob/platform phases that never transition again.
 func TerminalJobPhases() []batch.JobPhase {
-	return []batch.JobPhase{batch.Completed, batch.Failed, batch.Aborted, batch.Terminated}
+	return []batch.JobPhase{
+		batch.Completed, batch.Failed, batch.Aborted, batch.Terminated, model.Freed,
+	}
 }
 
 // IsJobPhaseTerminal reports whether the vcjob reached a phase it never leaves.

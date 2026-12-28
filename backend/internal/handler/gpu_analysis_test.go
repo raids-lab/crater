@@ -140,6 +140,46 @@ func TestConfirmAndStopJobPreservesCompletedJob(t *testing.T) {
 	}
 }
 
+func TestConfirmAndStopJobPreservesFreedJob(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_freed_job", "freed-owner", "freed-job", true)
+	completedAt := time.Date(2026, 12, 28, 9, 15, 0, 0, time.UTC)
+	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Updates(map[string]any{
+		"status":              model.Freed,
+		"completed_timestamp": completedAt,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "ended") {
+		t.Fatalf("freed-job response = %+v", response)
+	}
+	var updatedAnalysis model.GpuAnalysis
+	if err := db.First(&updatedAnalysis, analysis.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updatedAnalysis.ReviewStatus != model.ReviewStatusConfirmed {
+		t.Fatalf("review status = %d, want confirmed", updatedAnalysis.ReviewStatus)
+	}
+	var job model.Job
+	if err := db.Where("job_name = ?", analysis.JobName).First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != model.Freed || !job.CompletedTimestamp.Equal(completedAt) {
+		t.Fatalf("freed job changed: status=%s completedAt=%v", job.Status, job.CompletedTimestamp)
+	}
+	var noticeCount int64
+	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
+		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+	k8sJob := &batch.Job{}
+	if err := mgr.client.Get(context.Background(), client.ObjectKey{
+		Name: analysis.JobName, Namespace: config.GetConfig().Namespaces.Job,
+	}, k8sJob); err != nil {
+		t.Fatalf("freed Kubernetes job was deleted: %v", err)
+	}
+}
+
 func TestConfirmAndStopJobDoesNotPublishAnnouncementForEndedJob(t *testing.T) {
 	db, _, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_ended_announcement", "ended-owner", "ended-job", false)
 	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Updates(map[string]any{
@@ -195,13 +235,18 @@ func TestConfirmAndStopJobCleansUpKubernetesWhenDBAlreadyDeleted(t *testing.T) {
 	if err := db.Model(&model.Job{}).Where("job_name = ?", analysis.JobName).Update("status", model.Deleted).Error; err != nil {
 		t.Fatal(err)
 	}
-	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
-	if response.Stopped || !response.AlreadyStopped {
+	body := `{"announcement":{"title":"不能发布的公告","content":"用户已自行停止，不应发布","severity":"normal"}}`
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
+	if response.Stopped || !response.AlreadyStopped || !strings.Contains(response.Warning, "announcement") {
 		t.Fatalf("already-deleted DB response = %+v", response)
 	}
 	var noticeCount int64
 	if err := db.Model(&model.Notice{}).Count(&noticeCount).Error; err != nil || noticeCount != 0 {
 		t.Fatalf("notice count = %d, err=%v", noticeCount, err)
+	}
+	var logCount int64
+	if err := db.Model(&model.OperationLog{}).Count(&logCount).Error; err != nil || logCount != 0 {
+		t.Fatalf("audit log count = %d, err=%v", logCount, err)
 	}
 	job := &batch.Job{}
 	if err := mgr.client.Get(context.Background(), client.ObjectKey{
@@ -393,6 +438,38 @@ func TestConfirmAndStopJobCreatesNoticeWhenMarkConfirmedFails(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.Notice{}).Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("notice count = %d, err = %v", count, err)
+	}
+}
+
+func TestConfirmAndStopJobAllowsAnnouncementOnRetryAfterMarkFailure(t *testing.T) {
+	db, target, analysis, mgr := newGpuNoticeFixture(t, "confirm_stop_retry_announcement", "retry-announcement-owner", "retry-announcement-job", true)
+	trigger := fmt.Sprintf(`CREATE TRIGGER fail_retry_confirm BEFORE UPDATE ON gpu_analyses
+		WHEN NEW.review_status = %d
+		BEGIN SELECT RAISE(ABORT, 'forced confirmation failure'); END`, model.ReviewStatusConfirmed)
+	if err := db.Exec(trigger).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody)
+	if first.Code != http.StatusInternalServerError {
+		t.Fatalf("first confirm-stop returned HTTP %d: %s", first.Code, first.Body.String())
+	}
+	assertStopNotice(t, db, target.ID, "retry-announcement-job")
+	if err := db.Exec("DROP TRIGGER fail_retry_confirm").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"announcement":{"title":"重试公告","content":"管理员已停止作业。","severity":"important"}}`
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, strings.NewReader(body)))
+	if !response.AlreadyStopped {
+		t.Fatalf("retry response = %+v", response)
+	}
+	var platformCount int64
+	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudiencePlatform).Count(&platformCount).Error; err != nil || platformCount != 1 {
+		t.Fatalf("platform announcement count = %d, err=%v", platformCount, err)
+	}
+	var userCount int64
+	if err := db.Model(&model.Notice{}).Where("audience = ?", model.NoticeAudienceUser).Count(&userCount).Error; err != nil || userCount != 1 {
+		t.Fatalf("personal notice count = %d, err=%v", userCount, err)
 	}
 }
 

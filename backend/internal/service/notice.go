@@ -218,6 +218,21 @@ func (s *NoticeService) CreatePlatformAnnouncement(
 	return notice, true, nil
 }
 
+// HasNoticeBySourceKey reports whether a notice with the given idempotency key
+// exists, including withdrawn notices.
+func (s *NoticeService) HasNoticeBySourceKey(ctx context.Context, sourceKey string) (bool, error) {
+	sourceKey = strings.TrimSpace(sourceKey)
+	if sourceKey == "" {
+		return false, bizerr.BadRequest.ParameterError.New("notice source key is required")
+	}
+	var count int64
+	if err := s.db.WithContext(ctx).Model(&model.Notice{}).
+		Where("source_key = ?", sourceKey).Count(&count).Error; err != nil {
+		return false, wrapNoticeError(err, "check notice source key failed")
+	}
+	return count > 0, nil
+}
+
 // CreateSystem creates an idempotent notification for a business event. It is
 // intentionally separate from Create so system notices do not create an
 // administrator operation-log entry.

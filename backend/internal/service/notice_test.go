@@ -183,3 +183,20 @@ func assertNoticeConflict(t *testing.T, db *gorm.DB, err error, notice *model.No
 		t.Fatalf("rolled-back transaction left title %q", stored.Title)
 	}
 }
+func TestHasNoticeBySourceKey(t *testing.T) {
+	db := newNoticeServiceTestDB(t)
+	svc := NewNoticeService(db)
+	key := "gpu-analysis:42:confirm-stop"
+	notice := createNoticeServiceTestNotice(t, db, "personal stop")
+	if err := db.Model(&model.Notice{}).Where("id = ?", notice.ID).Update("source_key", &key).Error; err != nil {
+		t.Fatal(err)
+	}
+	exists, err := svc.HasNoticeBySourceKey(context.Background(), key)
+	if err != nil || !exists {
+		t.Fatalf("existing source key: exists=%v err=%v", exists, err)
+	}
+	missing, err := svc.HasNoticeBySourceKey(context.Background(), "missing-key")
+	if err != nil || missing {
+		t.Fatalf("missing source key: exists=%v err=%v", missing, err)
+	}
+}
