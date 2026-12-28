@@ -28,10 +28,10 @@ func (mgr *VolcanojobMgr) GetAccountQueue(c *gin.Context) {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.Wrap(err, "invalid queue filter"))
 		return
 	}
-	token := util.GetToken(c)
-	scope := jobListScope{AccountID: &token.AccountID}
+	scope := accountJobScope(c)
 	if req.Mine {
-		scope.UserID = &token.UserID
+		userID := util.GetToken(c).UserID
+		scope.UserID = &userID
 	}
 	mgr.serveQueue(c, scope)
 }

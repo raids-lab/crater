@@ -2,8 +2,8 @@
 // Usage: node website/scripts/snapshot-docs.mjs vX.Y.Z [--docs-ref <commit-or-ref>].
 import { execFileSync } from 'node:child_process';
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  renameSync, rmSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,7 +145,11 @@ export function snapshotDocs(tag, directory = websiteRoot, docsRef = tag) {
   return { tag, commit, docsRef, docsCommit, chartVersion, appVersion, docsFiles: docs.length, assetFiles: assets.length };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1]
+  && existsSync(resolve(process.argv[1]))
+  && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
+) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { 'docs-ref': { type: 'string' } },

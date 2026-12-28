@@ -77,7 +77,7 @@ func (b *imagePacker) CreateFromSnapshot(c context.Context, data *SnapshotReq) e
 		Spec:       jobSpec,
 	}
 
-	return b.client.Create(c, job)
+	return b.submissions.Submit(c, data.UserID, data.UserName, data.ImageLink, job, nil)
 }
 
 func (b *imagePacker) generateSnapshotContainer(data *SnapshotReq) corev1.Container {
