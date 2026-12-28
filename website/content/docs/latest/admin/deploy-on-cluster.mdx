@@ -478,13 +478,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 集成配置示例：
 
-旧版已启用代理时，正常执行 Helm 升级即可。留空 `grafanaProxy.existingSecretName` 时，升级钩子会将现有凭据转存到 `<release>-grafana-auth`，后续升级沿用该 Secret。不要禁用钩子。旧 values 和 Helm 历史记录可能仍含明文，回退旧版本也可能恢复明文。新装或首次启用代理时，请提前创建下方示例引用的 Secret。 自动迁移需要在线执行 Helm 升级。重装、重建代理 ConfigMap 或更换 Grafana 地址时，请明确指定适用于该地址的 Secret，避免沿用旧凭据。
+安装或升级时，Chart 将 `grafanaProxy.token` 中的完整请求头值（例如 `Bearer <token>`）写入 Secret。请保留有效的原配置，避免将凭据提交到仓库。values 和 Helm 历史记录可能含有明文。也可以只指定 `grafanaProxy.existingSecretName`，将完整值存入该 Secret 的 `token` 键，末尾不加换行。更新外部 Secret 后请重启代理。
 
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana Service 名称
-  existingSecretName: grafana-proxy-auth         # 同命名空间的 Secret 名称
+  token: "Bearer <token>"                        # Grafana 只读 API Token
   host: gpu-grafana.example.com                  # 外部访问域名
 ```
 

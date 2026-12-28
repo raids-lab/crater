@@ -63,14 +63,13 @@ The Crater Chart itself does not deploy Prometheus or Grafana; install them sepa
 | `grafanaProxy.enable` | bool | `false` | Deploy an Nginx reverse proxy and Ingress in front of an existing Grafana instance |
 | `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | In-cluster URL of the existing Grafana Service; active when `grafanaProxy.enable=true` |
 | `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | Ingress hostname for Grafana proxy; also used to build frontend dashboard URLs even when `enable=false` |
-| `grafanaProxy.existingSecretName` | string | `""` | Secret name in the release namespace |
+| `grafanaProxy.existingSecretName` | string | `""` | Optional existing Secret in the same namespace; takes precedence |
+| `grafanaProxy.token` | string | `"<MASKED>"` | Placeholder for a read-only Grafana API token injected as the Nginx `Authorization` header |
 | `frontendConfig.version` | string | `"1.0.0"` | Frontend display version |
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL in frontend |
 | `frontendConfig.grafana.*` | string | Relative paths | Combined with `grafanaProxy.host` to form embedded Grafana dashboard URLs |
 
-When upgrading an enabled legacy proxy with Helm, leave `grafanaProxy.existingSecretName` empty. The pre-upgrade hook migrates the live credential to `<release>-grafana-auth` once. Keep hooks enabled. Old values and Helm history may retain plaintext and rollback may restore it. For new proxies, create the referenced Secret first. Automatic migration requires an online Helm upgrade. After reinstalling, recreating the proxy ConfigMap or changing the Grafana address, explicitly select a Secret for the destination.
-
-**New proxy or external Secret**  Create a Secret in the release namespace with the full read-only Authorization value (e.g. `Bearer <token>`, no trailing newline) in key `token`. Remove `grafanaProxy.token`, set `grafanaProxy.existingSecretName`, rotate old credentials and restart the proxy. Route `grafanaProxy.host` to the Ingress controller.
+On install or upgrade, the chart creates a Secret from the full Authorization value in `grafanaProxy.token` (e.g. `Bearer <token>`). Keep supplying the existing value. Values and Helm history can contain credentials. Alternatively, set only `grafanaProxy.existingSecretName` and store the full value without a trailing newline in key `token`. Restart the proxy after rotating the external Secret. Route `grafanaProxy.host` to the cluster Ingress controller.
 
 ## 3. Storage, CephFS Quota, and Data Reclaim
 
