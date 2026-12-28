@@ -98,11 +98,7 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		Archs:       datatypes.NewJSONType(archs),
 		ImageSource: model.ImageUploadType,
 	}
-	reader := mgr.imageReader
-	if reader == nil && mgr.imagepackClient != nil {
-		reader = mgr.imagepackClient.Client
-	}
-	if err := imageservice.ImportImage(ctx, query.Q.DB(), reader, UserNameSpace, imageEntity); err != nil {
+	if err := imageservice.ImportImage(ctx, query.Q.DB(), mgr.importReader(), UserNameSpace, imageEntity); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}

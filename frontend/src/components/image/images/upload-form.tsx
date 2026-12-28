@@ -41,6 +41,7 @@ import {
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import { handleImageUploadSubmitError } from '@/components/image/image-conflict-error'
+import { imageImportSchema } from '@/components/image/image-link'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -51,7 +52,7 @@ import { apiUserUploadImage } from '@/services/api/imagepack'
 import { invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
-  imageLink: z.string().trim().min(1, { message: '镜像链接不能为空' }),
+  imageLink: imageImportSchema,
   description: z.string().min(1, { message: '镜像描述不能为空' }),
   tags: z
     .array(

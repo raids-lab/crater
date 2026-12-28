@@ -33,6 +33,13 @@ type ImagePackMgr struct {
 	imageReader      client.Reader
 }
 
+func (mgr *ImagePackMgr) importReader() client.Reader {
+	if mgr.imageReader == nil && mgr.imagepackClient != nil {
+		return mgr.imagepackClient.Client
+	}
+	return mgr.imageReader
+}
+
 func (mgr *ImagePackMgr) GetName() string { return mgr.name }
 
 func (mgr *ImagePackMgr) RegisterPublic(_ *gin.RouterGroup) {}
