@@ -8297,7 +8297,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateKanikoRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 创建ImagePack CRD和数据库kaniko entity
@@ -12402,7 +12406,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateByDockerfileRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 接受用户传入的Dockerfile和描述，创建镜像
@@ -12422,7 +12430,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateByEnvdRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 接受用户传入的Envd内容和描述，创建镜像
@@ -12561,7 +12573,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.UploadImageRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 用户上传镜像链接
@@ -12637,7 +12653,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateKanikoRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 创建ImagePack CRD和数据库Kaniko entity

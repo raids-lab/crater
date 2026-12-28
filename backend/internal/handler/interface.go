@@ -46,6 +46,9 @@ type RegisterConfig struct {
 	// ImagePacker is the image packer.
 	ImagePacker packer.ImagePackerInterface
 
+	// ImageReader bypasses the cache for legacy image submission checks.
+	ImageReader client.Reader
+
 	// ImageRegistry is the image registry.
 	ImageRegistry imageregistry.ImageRegistryInterface
 

@@ -40,6 +40,7 @@ import { FormExportButton, FormImportButton } from '@/components/form/form-confi
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageSettingsFormCard } from '@/components/form/image-settings-form-card'
 import { MetadataFormEnvdAdvanced } from '@/components/form/types'
+import { handleImageBuildSubmitError } from '@/components/image/image-conflict-error'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -207,6 +208,9 @@ function EnvdSheetContent({ closeSheet, imagePackName, setImagePackName }: EnvdS
       await invalidateImageBuildLists(queryClient)
       closeSheet()
       toast.success(`镜像开始制作，请在下方列表中查看制作状态`)
+    },
+    onError: (error) => {
+      handleImageBuildSubmitError(error, form, 'imageTag')
     },
   })
 
