@@ -323,7 +323,7 @@ func TestConfirmAndStopJobCreatesOnePersonalNotice(t *testing.T) {
 	if !response.Stopped || response.AlreadyStopped || response.NoticeID == nil {
 		t.Fatalf("unexpected confirm response: %+v", response)
 	}
-	assertStopNotice(t, db, target.ID, "hogging-job")
+	assertStopNotice(t, db, target.ID, "hogging-job", "2")
 
 	repeated := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
 	if !repeated.AlreadyStopped || repeated.NoticeID != nil {
@@ -332,6 +332,134 @@ func TestConfirmAndStopJobCreatesOnePersonalNotice(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.Notice{}).Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("notice count = %d, err = %v", count, err)
+	}
+}
+
+func TestJobResourceSummaryUsesConfiguredGPUTypes(t *testing.T) {
+	db := newGpuAnalysisHandlerTestDB(t, "job_resource_summary_gpu_types")
+	for name, kind := range map[string]model.CraterResourceType{
+		"nvidia.com/gpu":          model.ResourceTypeGPU,
+		"nvidia.com/a100":         model.ResourceTypeGPU,
+		"nvidia.com/gpucores":     model.ResourceTypeVGPU,
+		"nvidia.com/gpumem":       model.ResourceTypeVGPU,
+		"vendor.example/gpu-rdma": model.ResourceTypeRDMA,
+	} {
+		seedConfiguredResource(t, db, name, kind)
+	}
+
+	nodes := datatypes.NewJSONType([]string{"node-a", "node-b"})
+	tests := []struct {
+		name      string
+		resources v1.ResourceList
+		want      int64
+	}{
+		{
+			name: "vGPU components do not add to GPU cards",
+			resources: v1.ResourceList{
+				"nvidia.com/gpu":      resource.MustParse("1"),
+				"nvidia.com/gpucores": resource.MustParse("50"),
+				"nvidia.com/gpumem":   resource.MustParse("50"),
+			},
+			want: 1,
+		},
+		{
+			name: "custom GPU resource name is counted by type",
+			resources: v1.ResourceList{
+				"nvidia.com/a100":     resource.MustParse("2"),
+				"nvidia.com/gpucores": resource.MustParse("50"),
+			},
+			want: 2,
+		},
+		{
+			name: "GPU-like names of other types or unconfigured resources are ignored",
+			resources: v1.ResourceList{
+				"vendor.example/gpu-rdma":  resource.MustParse("7"),
+				"unconfigured.example/gpu": resource.MustParse("3"),
+			},
+			want: 0,
+		},
+		{
+			name: "configured GPU resources are summed",
+			resources: v1.ResourceList{
+				"nvidia.com/gpu":  resource.MustParse("1"),
+				"nvidia.com/a100": resource.MustParse("2"),
+			},
+			want: 3,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			job := &model.Job{
+				Resources: datatypes.NewJSONType(tc.resources),
+				Nodes:     nodes,
+			}
+			got, gotNodes, err := jobResourceSummary(context.Background(), job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("gpu count = %d, want %d", got, tc.want)
+			}
+			if gotNodes != "node-a, node-b" {
+				t.Fatalf("node names = %q", gotNodes)
+			}
+		})
+	}
+
+	got, gotNodes, err := jobResourceSummary(context.Background(), nil)
+	if err != nil || got != 0 || gotNodes != "" {
+		t.Fatalf("nil job summary = (%d, %q, %v)", got, gotNodes, err)
+	}
+}
+
+func TestConfirmAndStopJobNotificationCountsOnlyGPUResources(t *testing.T) {
+	db, target, analysis, mgr := newGpuNoticeFixture(
+		t, "confirm_stop_configured_gpu_types", "configured-gpu-owner", "configured-gpu-job", true,
+	)
+	seedConfiguredResource(t, db, "nvidia.com/gpucores", model.ResourceTypeVGPU)
+	seedConfiguredResource(t, db, "nvidia.com/gpumem", model.ResourceTypeVGPU)
+	var job model.Job
+	if err := db.Where("job_name = ?", analysis.JobName).First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	job.Resources = datatypes.NewJSONType(v1.ResourceList{
+		"nvidia.com/gpu":      resource.MustParse("1"),
+		"nvidia.com/gpucores": resource.MustParse("50"),
+		"nvidia.com/gpumem":   resource.MustParse("50"),
+	})
+	if err := db.Model(&job).Update("resources", job.Resources).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if !response.Stopped || response.NoticeID == nil {
+		t.Fatalf("unexpected confirm response: %+v", response)
+	}
+	assertStopNotice(t, db, target.ID, "configured-gpu-job", "1")
+}
+
+func TestConfirmAndStopJobSkipsNoticeWhenResourceTypesUnavailable(t *testing.T) {
+	db, _, analysis, mgr := newGpuNoticeFixture(
+		t, "confirm_stop_resource_types_unavailable", "type-owner", "type-job", true,
+	)
+	if err := db.Migrator().DropTable(&model.Resource{}); err != nil {
+		t.Fatal(err)
+	}
+
+	response := decodeConfirmAndStopResponse(t, requestConfirmAndStopJobBody(t, mgr, analysis.ID, http.NoBody))
+	if !response.Stopped || response.NoticeID != nil || !strings.Contains(response.Warning, "resource types") {
+		t.Fatalf("resource type failure response = %+v", response)
+	}
+	var count int64
+	if err := db.Model(&model.Notice{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("notice count = %d, err=%v", count, err)
+	}
+}
+
+func seedConfiguredResource(t *testing.T, db *gorm.DB, name string, kind model.CraterResourceType) {
+	t.Helper()
+	if err := db.Create(&model.Resource{ResourceName: name, Type: &kind}).Error; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -353,6 +481,7 @@ func newGpuNoticeFixture(
 			"nvidia.com/gpu": resource.MustParse("2"),
 		})
 		job.Nodes = datatypes.NewJSONType([]string{"node-a"})
+		seedConfiguredResource(t, db, "nvidia.com/gpu", model.ResourceTypeGPU)
 	}
 	if err := db.Create(&job).Error; err != nil {
 		t.Fatal(err)
@@ -380,7 +509,7 @@ func decodeConfirmAndStopResponse(t *testing.T, recorder *httptest.ResponseRecor
 	return response.Data
 }
 
-func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName string) {
+func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName, wantGPU string) {
 	t.Helper()
 	var notice model.Notice
 	if err := db.First(&notice).Error; err != nil {
@@ -395,8 +524,11 @@ func assertStopNotice(t *testing.T, db *gorm.DB, userID uint, jobName string) {
 	if err := json.Unmarshal(notice.TemplateParams, &params); err != nil {
 		t.Fatal(err)
 	}
-	if params["jobName"] != jobName || params["gpu"] != "2" || params["nodes"] != "node-a" {
+	if params["jobName"] != jobName || params["gpu"] != wantGPU || params["nodes"] != "node-a" {
 		t.Fatalf("unexpected template params: %+v", params)
+	}
+	if !strings.Contains(notice.Content, "涉及 GPU："+wantGPU+" 张") {
+		t.Fatalf("unexpected notice content: %q", notice.Content)
 	}
 }
 
@@ -420,7 +552,7 @@ func TestConfirmAndStopJobCreatesNoticeWhenMarkConfirmedFails(t *testing.T) {
 	if first.Code != http.StatusInternalServerError {
 		t.Fatalf("first confirm-stop returned HTTP %d: %s", first.Code, first.Body.String())
 	}
-	assertStopNotice(t, db, target.ID, "mark-failure-job")
+	assertStopNotice(t, db, target.ID, "mark-failure-job", "2")
 	var pending model.GpuAnalysis
 	if err := db.First(&pending, analysis.ID).Error; err != nil {
 		t.Fatal(err)
@@ -461,7 +593,7 @@ func TestConfirmAndStopJobAllowsAnnouncementOnRetryAfterMarkFailure(t *testing.T
 	if first.Code != http.StatusInternalServerError {
 		t.Fatalf("first confirm-stop returned HTTP %d: %s", first.Code, first.Body.String())
 	}
-	assertStopNotice(t, db, target.ID, "retry-announcement-job")
+	assertStopNotice(t, db, target.ID, "retry-announcement-job", "2")
 	if err := db.Exec("DROP TRIGGER fail_retry_confirm").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +696,7 @@ func newGpuAnalysisHandlerTestDB(t *testing.T, name string) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.GpuAnalysis{}, &model.Notice{}, &model.NoticeRead{}, &model.OperationLog{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.GpuAnalysis{}, &model.Notice{}, &model.NoticeRead{}, &model.OperationLog{}, &model.Resource{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`CREATE TABLE jobs (

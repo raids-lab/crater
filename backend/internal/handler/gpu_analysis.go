@@ -499,7 +499,10 @@ func (mgr *GpuAnalysisMgr) createStopNotice(
 		return nil, "job owner is unavailable; notification was not created"
 	}
 
-	gpuCount, nodeNames := jobResourceSummary(job)
+	gpuCount, nodeNames, err := jobResourceSummary(ctx, job)
+	if err != nil {
+		return nil, "GPU resource types could not be read; personal notification was not created: " + err.Error()
+	}
 	params, err := json.Marshal(map[string]string{
 		"jobName": analysis.JobName,
 		"gpu":     fmt.Sprint(gpuCount),
@@ -526,18 +529,36 @@ func (mgr *GpuAnalysisMgr) createStopNotice(
 	return createdNotice, ""
 }
 
-func jobResourceSummary(job *model.Job) (gpuCount int64, nodeNames string) {
+func jobResourceSummary(ctx context.Context, job *model.Job) (gpuCount int64, nodeNames string, err error) {
 	if job == nil {
-		return 0, ""
-	}
-	for name, quantity := range job.Resources.Data() {
-		if strings.Contains(strings.ToLower(name.String()), "gpu") {
-			gpuCount += quantity.Value()
-		}
+		return 0, "", nil
 	}
 	nodes := job.Nodes.Data()
 	nodeNames = strings.Join(nodes, ", ")
-	return gpuCount, nodeNames
+	jobResources := job.Resources.Data()
+	if len(jobResources) == 0 {
+		return 0, nodeNames, nil
+	}
+	// Resolve GPU resources by configured type, not by name: VGPU components must
+	// not count as cards, and GPU resource names are configurable. Match statistics
+	// by including soft-deleted definitions for historical jobs.
+	var gpuResourceNames []string
+	err = query.Resource.WithContext(ctx).Unscoped().
+		Where(query.Resource.Type.Eq(string(model.ResourceTypeGPU))).
+		Pluck(query.Resource.ResourceName, &gpuResourceNames)
+	if err != nil {
+		return 0, nodeNames, err
+	}
+	configuredGPUs := make(map[string]struct{}, len(gpuResourceNames))
+	for _, name := range gpuResourceNames {
+		configuredGPUs[name] = struct{}{}
+	}
+	for name, quantity := range jobResources {
+		if _, ok := configuredGPUs[name.String()]; ok {
+			gpuCount += quantity.Value()
+		}
+	}
+	return gpuCount, nodeNames, nil
 }
 
 type jobStopResult struct {
