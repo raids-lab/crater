@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -15,22 +14,12 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 )
 
-const (
-	operation            = "reclaim_info->'operation'"
-	batchEntry           = "batch_entries.entry"
-	reclaimBatchPageSize = 5
-)
+const operation = "reclaim_info->'operation'"
 
 type BatchHeader struct {
-	ID        string          `json:"id"`
-	UserID    uint            `json:"userId"`
-	CreatedAt time.Time       `json:"createdAt"`
-	Operator  *model.UserInfo `gorm:"-" json:"operator"`
-}
-
-type BatchPage struct {
-	Items      []BatchHeader `json:"items"`
-	NextCursor string        `json:"nextCursor,omitempty"`
+	ID        string    `json:"id"`
+	UserID    uint      `json:"userId"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type Batch struct {
@@ -43,6 +32,8 @@ type BatchItem struct {
 	DetailDatasetID uint                   `json:"detailDatasetId,omitempty"`
 	ID              uint                   `json:"id"`
 	Name            string                 `json:"name"`
+	Category        model.DataType         `json:"category"`
+	CreatedAt       time.Time              `json:"createdAt"`
 	SizeBytes       int64                  `json:"sizeBytes"`
 	OwnerID         uint                   `json:"ownerId,omitempty"`
 	Owner           *model.UserInfo        `json:"owner"`
@@ -56,7 +47,8 @@ type BatchItem struct {
 func batchItem(dataset *model.Dataset) BatchItem {
 	op := dataset.ReclaimInfo.Data().Operation
 	item := BatchItem{
-		ID: dataset.ID, Name: dataset.Name, SizeBytes: op.SizeBytes, OwnerID: dataset.UserID,
+		ID: dataset.ID, Name: dataset.Name, Category: dataset.Type, CreatedAt: dataset.CreatedAt,
+		SizeBytes: op.SizeBytes, OwnerID: dataset.UserID,
 		Path: op.Path, State: op.State, Reason: op.Reason, Attempts: op.Attempts,
 	}
 	if item.SizeBytes == 0 {
@@ -88,9 +80,34 @@ func saveOperation(tx *gorm.DB, dataset *model.Dataset) error {
 }
 
 type Selection struct {
-	DatasetID uint   `json:"datasetId" binding:"required"`
-	Path      string `json:"path" binding:"required"`
-	Version   string `json:"version" binding:"required"`
+	DatasetID  uint   `json:"datasetId"`
+	DownloadID uint   `json:"downloadId,omitempty"`
+	Identity   string `json:"identity,omitempty" binding:"max=128"`
+	Path       string `json:"path" binding:"required"`
+	Version    string `json:"version" binding:"required"`
+}
+
+func splitSelections(selections []Selection) (confirmed map[uint]Selection, failed []Selection, err error) {
+	if len(selections) == 0 || len(selections) > MaxBatchSize {
+		return nil, nil, bizerr.BadRequest.ParameterError.New("Select between 1 and 5000 confirmed resources.")
+	}
+	confirmed = make(map[uint]Selection, len(selections))
+	seen := make(map[string]bool)
+	for _, selection := range selections {
+		if (selection.DatasetID == 0) == (selection.DownloadID == 0) || seen[selection.Path] || !SafeResourceDirectory(selection.Path) {
+			return nil, nil, bizerr.BadRequest.ParameterError.New("Select each resource only once using its current path.")
+		}
+		seen[selection.Path] = true
+		if selection.DownloadID != 0 {
+			failed = append(failed, selection)
+			continue
+		}
+		if _, duplicate := confirmed[selection.DatasetID]; duplicate {
+			return nil, nil, bizerr.BadRequest.ParameterError.New("Select each resource only once.")
+		}
+		confirmed[selection.DatasetID] = selection
+	}
+	return confirmed, failed, nil
 }
 
 func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, selections []Selection) (*Batch, error) {
@@ -100,15 +117,9 @@ func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, s
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
-	if len(selections) == 0 || len(selections) > MaxBatchSize {
-		return nil, bizerr.BadRequest.ParameterError.New("Select between 1 and 5000 confirmed resources.")
-	}
-	confirmed := make(map[uint]Selection, len(selections))
-	for _, selection := range selections {
-		if _, duplicate := confirmed[selection.DatasetID]; duplicate {
-			return nil, bizerr.BadRequest.ParameterError.New("Select each resource only once.")
-		}
-		confirmed[selection.DatasetID] = selection
+	confirmed, failed, err := splitSelections(selections)
+	if err != nil {
+		return nil, err
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -117,16 +128,33 @@ func (service *Service) Queue(ctx context.Context, userID uint, filter Filter, s
 	now := time.Now().UTC()
 	batch := Batch{BatchHeader: BatchHeader{ID: id.String(), UserID: userID, CreatedAt: now}}
 	err = query.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return queueConfirmedDatasets(tx, &batch, filter, confirmed)
+		if err := includeFailedDownloads(tx, failed, confirmed); err != nil {
+			return err
+		}
+		if err := queueConfirmedDatasets(tx, &batch, filter, confirmed); err != nil {
+			return err
+		}
+		// Do not leave a placeholder behind for a skipped download in a mixed batch.
+		for id, sel := range confirmed {
+			if sel.DownloadID == 0 {
+				continue
+			}
+			if !slices.ContainsFunc(batch.Items, func(item BatchItem) bool { return item.ID == id }) {
+				if err := tx.Unscoped().Where("id = ? AND deleted_at IS NOT NULL", id).Delete(&model.Dataset{}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if len(batch.Items) == 0 {
+			return bizerr.Conflict.NoEligibleReclaimResources.New(
+				"The selected resources are no longer eligible. Refresh the candidates and try again.")
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(batch.Items) == 0 {
-		return nil, bizerr.Conflict.NoEligibleReclaimResources.New(
-			"The selected resources are no longer eligible. Refresh the candidates and try again.")
-	}
-	batch.SkippedCount = len(confirmed) - len(batch.Items)
+	batch.SkippedCount = len(selections) - len(batch.Items)
 	service.signalWorker()
 	return &batch, nil
 }
@@ -174,7 +202,11 @@ func queueConfirmedDatasets(tx *gorm.DB, batch *Batch, filter Filter, confirmed 
 			!filter.matchesCandidate(candidate, cutoff) || data.blocked.overlaps(selection.Path) {
 			continue
 		}
+		if candidate.needsIdentity && selection.Identity == "" {
+			continue
+		}
 		if queueDataset(row, candidate, &batch.BatchHeader, filter.Days) {
+			row.ReclaimInfo.Data().Operation.ExpectedIdentity = selection.Identity
 			changed = append(changed, *row)
 			batch.Items = append(batch.Items, batchItem(row))
 		}
@@ -203,114 +235,10 @@ func queueDataset(row *model.Dataset, candidate *Candidate, batch *BatchHeader, 
 		RevisionTime: candidate.revision, ResourceVersion: candidate.Version, IdleDays: idleDays, SizeBytes: candidate.SizeBytes,
 		State: model.DataReclaimQueued, CreatedAt: batch.CreatedAt, NextAttemptAt: batch.CreatedAt,
 	}
-	if previous != nil {
-		info.History = append(info.History, *previous)
-		if previous.StorageKey == op.StorageKey && previous.Path == op.Path {
-			op.ReclaimedAt = previous.ReclaimedAt
-		}
+	if previous != nil && previous.StorageKey == op.StorageKey && previous.Path == op.Path {
+		op.ReclaimedAt = previous.ReclaimedAt
 	}
 	info.Operation = op
 	setReclaimInfo(row, &info)
 	return true
-}
-
-func recordedReclaimOperations(db *gorm.DB, key, batchID string) *gorm.DB {
-	match := map[string]string{"storageKey": key}
-	if batchID != "" {
-		match["batchId"] = batchID
-	}
-	current := datatypes.NewJSONType(map[string]any{"operation": match})
-	history := datatypes.NewJSONType(map[string]any{"history": []map[string]string{match}})
-	// Use JSONB containment to narrow the rows before reading individual batch entries.
-	records := db.Unscoped().Model(&model.Dataset{}).
-		Where("(reclaim_info @> CAST(? AS jsonb) OR reclaim_info @> CAST(? AS jsonb))", current, history).
-		Joins("CROSS JOIN LATERAL jsonb_array_elements("+
-			"COALESCE(reclaim_info->'history', '[]'::jsonb) || jsonb_build_array("+operation+")) AS batch_entries(entry)").
-		Where(batchEntry+"->>'storageKey' = ?", key)
-	if batchID != "" {
-		records = records.Where(batchEntry+"->>'batchId' = ?", batchID)
-	}
-	return records
-}
-
-func Batches(ctx context.Context, before string) (BatchPage, error) {
-	page := BatchPage{Items: make([]BatchHeader, 0)}
-	if storageKey() == "" {
-		return page, nil
-	}
-	db := query.GetDB().WithContext(ctx)
-	records := recordedReclaimOperations(db, storageKey(), "")
-	batchID := batchEntry + "->>'batchId'"
-	if before != "" {
-		records = records.Where(batchID+" < ?", before)
-	}
-	err := records.Select("DISTINCT " + batchID + " AS id, CAST(" + batchEntry + "->>'userId' AS bigint) AS user_id, " +
-		"CAST(" + batchEntry + "->>'createdAt' AS timestamptz) AS created_at").
-		Order("id DESC").Limit(reclaimBatchPageSize + 1).Scan(&page.Items).Error
-	if err != nil || len(page.Items) == 0 {
-		return page, err
-	}
-	if len(page.Items) > reclaimBatchPageSize {
-		page.Items = page.Items[:reclaimBatchPageSize]
-		page.NextCursor = page.Items[reclaimBatchPageSize-1].ID
-	}
-	userIDs := make([]uint, 0, len(page.Items))
-	for _, batch := range page.Items {
-		userIDs = append(userIDs, batch.UserID)
-	}
-	users, err := reclaimUsers(db, userIDs)
-	if err != nil {
-		return BatchPage{}, err
-	}
-	for i := range page.Items {
-		page.Items[i].Operator = users[page.Items[i].UserID]
-	}
-	return page, nil
-}
-
-func BatchByID(ctx context.Context, id string) (*Batch, error) {
-	db := query.GetDB().WithContext(ctx)
-	var datasets []model.Dataset
-	// Project the requested batch entry into the operation field read by batchItem.
-	err := recordedReclaimOperations(db, storageKey(), id).
-		Select("id", "name", "size_bytes", "user_id", "deleted_at", "jsonb_build_object('operation', "+batchEntry+") AS reclaim_info").
-		Order("id").Find(&datasets).Error
-	if err != nil {
-		return nil, err
-	}
-	if len(datasets) == 0 {
-		return nil, gorm.ErrRecordNotFound
-	}
-	first := datasets[0].ReclaimInfo.Data().Operation
-	userIDs := make([]uint, 0, len(datasets)+1)
-	userIDs = append(userIDs, first.UserID)
-	for i := range datasets {
-		userIDs = append(userIDs, datasets[i].UserID)
-	}
-	users, err := reclaimUsers(db, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	batch := Batch{BatchHeader: BatchHeader{
-		ID: id, UserID: first.UserID, CreatedAt: first.CreatedAt, Operator: users[first.UserID],
-	}}
-	for i := range datasets {
-		item := batchItem(&datasets[i])
-		item.Owner = users[item.OwnerID]
-		batch.Items = append(batch.Items, item)
-	}
-	return &batch, nil
-}
-
-func reclaimUsers(db *gorm.DB, ids []uint) (map[uint]*model.UserInfo, error) {
-	var users []model.User
-	if err := db.Select("id", "name", "nickname").Where("id IN ?", ids).Find(&users).Error; err != nil {
-		return nil, err
-	}
-	index := make(map[uint]*model.UserInfo, len(users))
-	for i := range users {
-		user := &users[i]
-		index[user.ID] = &model.UserInfo{Username: user.Name, Nickname: user.Nickname}
-	}
-	return index, nil
 }

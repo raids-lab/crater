@@ -1829,7 +1829,9 @@ func main() {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
+		buildDownloadClientInfoMigration(),
 		imageLinkLengthMigration(),
+		imageBuildRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2218,6 +2220,32 @@ func jobClientInfoMigration() *gormigrate.Migration {
 	}
 }
 
+// buildDownloadClientInfoMigration records the UA-derived source of image
+// builds and downloads. Existing rows stay NULL and are shown as unknown.
+func buildDownloadClientInfoMigration() *gormigrate.Migration {
+	type Kaniko struct {
+		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:镜像构建创建客户端元数据"`
+	}
+	type ModelDownload struct {
+		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:下载任务创建客户端元数据"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612070001",
+		Migrate: func(tx *gorm.DB) error {
+			if err := addColumnIfMissing(tx, "kanikos", &Kaniko{}, "ClientInfo"); err != nil {
+				return err
+			}
+			return addColumnIfMissing(tx, "model_downloads", &ModelDownload{}, "ClientInfo")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropColumnIfPresent(tx, "model_downloads", &ModelDownload{}, "ClientInfo"); err != nil {
+				return err
+			}
+			return dropColumnIfPresent(tx, "kanikos", &Kaniko{}, "ClientInfo")
+		},
+	}
+}
+
 // A dedicated nullable column keeps historical users unknown until their next login.
 func userLastLoginMigration() *gormigrate.Migration {
 	type User struct {
@@ -2252,5 +2280,16 @@ func imageLinkLengthMigration() *gormigrate.Migration {
 		},
 		// Old binaries accept the wider column. Shrinking would risk losing saved digests.
 		Rollback: func(_ *gorm.DB) error { return nil },
+	}
+}
+
+func imageBuildRecoveryMigration() *gormigrate.Migration {
+	type recoveryColumns struct {
+		Submission datatypes.JSON `gorm:"type:jsonb"`
+	}
+	return &gormigrate.Migration{
+		ID:       "202612231200",
+		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
+		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
 	}
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"gorm.io/datatypes"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
@@ -141,9 +142,13 @@ func TestImportAndCloneMovingTag(t *testing.T) {
 	create(tagTemplate, arm, "arm64")
 	create(digestTemplate, amd, "amd64")
 
-	// Reimporting a moving tag leaves two different catalog entries.
-	// The form sends no stale hint; the registry still determines the Pod.
-	requestImageWorkflow(t, images, http.MethodPost, "/images/image", gin.H{"imageLink": tag}, nil)
+	// Simulate a legacy duplicate. New imports reject duplicate links.
+	if err := fixture.db.Create(&model.Image{
+		UserID: fixture.userID, ImageSource: model.ImageUploadType, ImageLink: tag,
+		Archs: datatypes.NewJSONType([]string{"linux/arm64"}),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	requestImageWorkflow(t, images, http.MethodGet, "/images/available", nil, &catalog)
 	entries = catalog.Data.Images
 	if len(entries) != 2 || !slices.Equal(entries[0].Archs, []string{"linux/arm64"}) ||

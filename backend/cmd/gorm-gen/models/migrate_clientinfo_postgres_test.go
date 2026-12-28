@@ -33,8 +33,12 @@ import (
 	"github.com/raids-lab/crater/internal/util"
 )
 
-// TestJobClientInfoMigrationPostgres exercises the upgrade path against a real
-// PostgreSQL database. Set CRATER_TEST_POSTGRES_DSN to enable it.
+// TestImageBuildRecoveryMigrationPostgres verifies the nullable recovery column and rollback.
+func TestImageBuildRecoveryMigrationPostgres(t *testing.T) {
+	db, _ := openMigrationPostgresDB(t)
+	assertImageBuildRecoveryMigration(t, db)
+}
+
 func TestJobClientInfoMigrationPostgres(t *testing.T) {
 	db, schema := openMigrationPostgresDB(t)
 	createClientInfoLegacyJobs(t, db)
@@ -224,4 +228,9 @@ func assertClientInfoColumn(t *testing.T, db *gorm.DB, schema string, want int64
 	if count != want {
 		t.Fatalf("jobs.client_info count = %d, want %d", count, want)
 	}
+}
+
+func TestImageTargetMigrationPostgres(t *testing.T) {
+	db, _ := openMigrationPostgresDB(t)
+	assertImageHistorySurvivesMigration(t, db)
 }

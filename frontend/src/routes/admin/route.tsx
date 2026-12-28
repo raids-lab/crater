@@ -30,7 +30,7 @@ import { apiAdminGetGpuAnalysisStatus } from '@/services/api/system-config'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ context, location }) => {
-    if (!context.auth.isAuthenticated || context.auth.context?.rolePlatform !== Role.Admin) {
+    if (!context.auth.isAuthenticated) {
       throw redirect({
         to: '/auth',
         search: {
@@ -39,6 +39,9 @@ export const Route = createFileRoute('/admin')({
           token: '',
         },
       })
+    }
+    if (context.auth.context?.rolePlatform !== Role.Admin) {
+      throw redirect({ to: '/portal', replace: true })
     }
   },
   component: RouteComponent,

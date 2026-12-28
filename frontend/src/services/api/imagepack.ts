@@ -23,7 +23,7 @@ import { apiV1Delete, apiV1Get, apiV1Post } from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
-import { IUserInfo, JobType } from './vcjob'
+import { IUserInfo, JobClientInfo, JobType } from './vcjob'
 
 export type KanikoInfoResponse = {
   ID: number
@@ -41,6 +41,7 @@ export type KanikoInfoResponse = {
   tags: string[]
   imagepackName: string
   archs: string[]
+  clientInfo?: JobClientInfo | null
 }
 
 export type KanikoDetailResponse = Pick<
@@ -376,12 +377,6 @@ export const imageTagRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$
 // imageLabel 用作镜像tag的一部分，遵循Docker tag规范
 // 允许字母数字、点、下划线、连字符，长度1-128字符，不能以点或连字符开头/结尾
 export const cudaImageLabelRegex = /^(?=.{1,128}$)(?![-.])([a-zA-Z0-9_.+-]*)(?<![-.])$/
-
-// value 是完整的镜像链接，包含registry地址、镜像名称和标签
-// 格式: [registry_host[:port]/]namespace/repository:tag
-// 例如: crater-harbor.act.buaa.edu.cn/nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04
-export const cudaImageValueRegex =
-  /^[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]+)+:[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/
 
 export const dockerfileImageLinkRegex = /^FROM\s+(?:--platform=[^\s]+\s+)?([^\s#]+)/gim
 

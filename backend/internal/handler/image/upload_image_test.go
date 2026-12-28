@@ -138,7 +138,7 @@ func TestImageUploadReturnsWriteErrors(t *testing.T) {
 		return imageregistry.ResolvedImage{Archs: []string{"linux/arm64"}}, nil
 	}})
 	response := postImageUpload(t, router, map[string]any{"imageLink": "registry.example.test/team/image:v1"})
-	if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "Could not register the image") {
+	if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "Failed to coordinate the image target") {
 		t.Fatalf("write failure returned %d %s", response.Code, response.Body)
 	}
 	if images := listUploadTestAvailableImages(t, router); len(images) != 0 {
@@ -263,13 +263,14 @@ func TestImageUploadLongDigestPostgres(t *testing.T) {
 	if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.AutoMigrate(&model.User{}, &model.Image{}, &model.ImageAccount{}, &model.ImageUser{}); err != nil {
+	if err := tx.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageAccount{}, &model.ImageUser{}); err != nil {
 		t.Fatal(err)
 	}
 	q := query.Use(tx)
-	oldUser, oldImage := query.User, query.Image
+	oldUser, oldImage, oldQ := query.User, query.Image, query.Q
+	query.Q = q
 	query.User, query.Image = &q.User, &q.Image
-	defer func() { query.User, query.Image = oldUser, oldImage }()
+	defer func() { query.User, query.Image, query.Q = oldUser, oldImage, oldQ }()
 	createKanikoListTestUsers(t, tx, "alice")
 	link := "registry.example/team/" + strings.Repeat("notebook-", 9) + "v1@sha256:" + strings.Repeat("a", 64)
 	router := imageUploadRouter(&ImagePackMgr{resolvePlatforms: func(_ context.Context, ref string) (imageregistry.ResolvedImage, error) {

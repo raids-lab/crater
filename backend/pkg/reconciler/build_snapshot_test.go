@@ -30,6 +30,7 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
 )
@@ -39,6 +40,8 @@ type snapshotRegistry struct {
 }
 
 func (snapshotRegistry) GetImageSize(context.Context, string) (int64, error) { return 123, nil }
+
+func (snapshotRegistry) CheckOrCreateProjectForUser(context.Context, string) error { return nil }
 
 func TestSnapshotBuildPlatforms(t *testing.T) {
 	for _, tc := range []struct {
@@ -65,7 +68,8 @@ func TestSnapshotBuildPlatforms(t *testing.T) {
 			}
 			cli := builder.Build()
 			const link = "registry.example/lab/notebook:snapshot"
-			if err := packer.GetImagePackerMgr(cli).CreateFromSnapshot(ctx, &packer.SnapshotReq{
+			submissions := imageservice.NewBuildSubmissionService(db, cli, cli, snapshotRegistry{})
+			if err := packer.GetImagePackerMgr(cli, submissions).CreateFromSnapshot(ctx, &packer.SnapshotReq{
 				UserID: userID, NodeName: "source", PodName: "notebook", ImageLink: link, BuildSource: model.Snapshot,
 			}); err != nil {
 				t.Fatal(err)
@@ -122,6 +126,9 @@ func snapshotBuildDB(t *testing.T) (db *gorm.DB, userID uint) {
 		t.Fatal(err)
 	}
 	queries := query.Use(db)
+	oldQ := query.Q
+	query.Q = queries
+	t.Cleanup(func() { query.Q = oldQ })
 	oldUser, oldBuild, oldImage := query.User, query.Kaniko, query.Image
 	query.User, query.Kaniko, query.Image = &queries.User, &queries.Kaniko, &queries.Image
 	t.Cleanup(func() { query.User, query.Kaniko, query.Image = oldUser, oldBuild, oldImage })

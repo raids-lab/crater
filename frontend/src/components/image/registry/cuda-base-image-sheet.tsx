@@ -37,6 +37,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 
 import LoadableButton from '@/components/button/loadable-button'
+import { imageLinkSchema } from '@/components/image/image-link'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
@@ -59,7 +60,6 @@ import {
   apiDeleteCudaBaseImage,
   apiGetCudaBaseImages,
   cudaImageLabelRegex,
-  cudaImageValueRegex,
 } from '@/services/api/imagepack'
 
 interface CudaBaseImageSheetContentProps {
@@ -88,13 +88,7 @@ function CudaBaseImageSheetContent({ closeSheet }: CudaBaseImageSheetContentProp
         (value) => !cudaBaseImages.some((image) => image.imageLabel === value),
         '该镜像版本标签已存在，请使用不同的标签'
       ),
-    value: z
-      .string()
-      .min(1, '镜像完整链接不能为空')
-      .regex(
-        cudaImageValueRegex,
-        '镜像链接格式不正确, 请输入完整的镜像地址, 如: registry.example.com/namespace/image:tag'
-      ),
+    value: imageLinkSchema,
   })
 
   type CudaBaseImageFormValues = z.infer<typeof cudaBaseImageSchema>

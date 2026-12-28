@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/datatypes"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -257,5 +258,28 @@ func TestListKanikoPageUsesStableSortAndReturnsEmptyOutOfRange(t *testing.T) {
 	}
 	if outOfRange.Total != 3 || len(outOfRange.Items) != 0 {
 		t.Fatalf("out-of-range page = total %d, items %v; want total 3, empty items", outOfRange.Total, kanikoInfoIDs(outOfRange.Items))
+	}
+}
+
+func TestKanikoListIncludesClientInfo(t *testing.T) {
+	db := setupKanikoListTestDB(t)
+	createKanikoListTestUsers(t, db, "alice")
+	older := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Minute)
+	createKanikoListTestRecords(t, db, model.Kaniko{
+		Model:      gorm.Model{ID: 1, CreatedAt: older},
+		UserID:     1,
+		ClientInfo: datatypes.JSON(`{"type":"cli","version":"1.2.3"}`),
+	}, model.Kaniko{
+		Model:  gorm.Model{ID: 2, CreatedAt: newer},
+		UserID: 1,
+	})
+
+	page := requestKanikoListPage(t, db, nil, "page=1&page_size=10&sort=-createdAt")
+	if len(page.Items) != 2 || page.Items[0].ID != 2 || page.Items[0].ClientInfo != nil {
+		t.Fatalf("historical build client info = %+v, want nil", page.Items[0].ClientInfo)
+	}
+	if got := page.Items[1].ClientInfo; got == nil || got.Type != model.ClientTypeCLI || got.Version != "1.2.3" {
+		t.Fatalf("CLI build client info = %+v", got)
 	}
 }

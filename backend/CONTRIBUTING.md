@@ -77,8 +77,9 @@ Common targets:
 | `make migrate` | Run database migration |
 | `make curd` | Generate GORM CRUD code |
 | `make docs` | Generate swag docs |
-| `make pre-commit-check` | Run pre-commit checks manually |
-| `make test-job-sessions` | Run isolated SSH/exec and browser request compatibility tests with the race detector |
+| `make pre-commit-check` | Run pre-commit checks (`lint`, `docs`, and `test`) |
+| `make test` | Run all offline Go unit/race tests and TensorBoard launcher tests (excluding optional Agent tests) |
+| `make test-postgres` | Run PostgreSQL 16 integration tests (`CRATER_TEST_POSTGRES_DSN` required) |
 | `make build` / `make build-migrate` | Build main / migration binary |
 | `make run-storage` | Run the storage server locally, default port `7320` |
 | `make build-storage` | Build the storage server binary without starting it |
@@ -91,6 +92,26 @@ Common targets:
 - **Decide CLI compatibility versions**: for every API consumed by the CLI, apply the root [CLI / Backend API Compatibility Versions](../CONTRIBUTING.md#cli--backend-api-compatibility-versions) rules. Update `internal/version/api.go` and the CLI constants together when the shared contract counter changes; raise `MinSupportedCLIAPIVersion` only when this backend can no longer serve the older CLI without a fallback. Never gate a request on the diagnostic version header.
 - **Preserve complete-list callers without duplicating APIs**: database list routes converted to optional pagination return the legacy complete array or wrapper when neither `page` nor `page_size` is supplied. Explicit pagination uses the same permission-scoped query and returns page metadata. Resource-definition lists and Kubernetes node and Pod lists retain their existing complete-list paths and metadata handling; do not add cursor pagination to these lists as part of the database pagination change. Existing paginated endpoints retain their historical parameter aliases and response shapes. Keep compatibility tests for both database response modes; never route responses by the diagnostic version header.
 - **Keep handlers thin**: handlers dispatch requests and responses. Move complex business logic to the Service layer.
+
+## Image Build Submissions
+
+Dockerfile, Pip/Apt, Envd, snapshots, and administrator builds synchronously create an Initial Kaniko record under a short transaction keyed by the complete target image link. Imported image records are scoped to their owner; built images and active builds reserve the target across users.
+
+Kubernetes requests run after the transaction commits. The controller updates the same build record. Successful submission clears its private recovery payload immediately; confirmed failures and cancellation allow retries without waiting for a recovery scan. Cancellation intent is persisted before Job deletion so recovery cannot recreate a canceled attempt after a database failure. Terminating Jobs still block admission until foreground deletion completes. Recovery scans only unfinished submissions every 15 seconds and reuses their fixed Job name after a timeout or restart. An uncertain submission cannot be canceled until its external outcome is confirmed; a single missing Job or elapsed time does not prove rejection.
+
+Run `make test-image-build` for offline lifecycle, tenant isolation, and migration rollback tests. Set `CRATER_TEST_POSTGRES_DSN` to an isolated PostgreSQL 16 database and run `make test-image-build-postgres` for cross-connection concurrency checks. Both targets are exercised by backend CI.
+
+The nullable `kanikos.submission` JSONB column requires `make migrate` before running the updated backend. It is internal recovery data and is excluded from API JSON responses. During deployment, pause build submissions until all backend replicas use synchronous build records.
+
+### Import Consistency And Historical Data
+
+Imports, build admission (including snapshots), and build publication use the same short PostgreSQL target transaction. Import conflicts are scoped to the current owner; Initial and active builds block that owner's import. Import and publication share one check-and-create function under the target lock. Harbor and Kubernetes calls run outside this transaction.
+
+Historical duplicate images and build/import overlaps do not block migration or backend startup. Upgrades and fresh installations do not create an active-image unique index. Existing metadata, build relationships, public flags, shared access, and soft-deleted records remain unchanged. New coordinated writes reject occupied targets without merging or deleting old rows. Soft-deleted images and revoked grants stay deleted. Reimport creates a new private record and does not inherit old grants; publication retries recognize previously deleted records and do not recreate them.
+
+Administrators may run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH=/path/to/config.yaml make check-image-targets` to inspect historical conflicts. This optional command is read-only and exits nonzero for duplicate active records or build/import overlaps; its result is never a prerequisite for migration or startup. The JSON report includes metadata, effective public visibility, active grants, and build identities. Suggested survivor IDs are limited to identical pure imports. Any cleanup requires a separately reviewed data-maintenance plan; do not union sharing lists or implicitly grant access to build configuration.
+
+The nullable recovery column still requires `make migrate`. During deployment, pause image mutations and controller publication, update every backend replica, then resume writes. Old writers and direct SQL bypass the target lock, so do not mix them with coordinated writers. Existing build Jobs may continue running while database writers are paused. No additional runtime configuration is required.
 
 ## Dataset Pagination Tests
 
@@ -159,7 +180,7 @@ The repo root `.vscode/launch.json` provides a "Backend Debug Server" configurat
 
 ## Job Phase Query Tests
 
-Run `make test-job-phases` for the isolated SQLite phase assertions. They cover the shared display-phase fixtures, legacy status queries, intersecting status/phase filters, facet scopes, stable ordering and pagination.
+`make test` includes the isolated SQLite phase and queue assertions (`CRATER_PHASE_TEST_DATABASE=sqlite`). They cover the shared display-phase fixtures, legacy status queries, intersecting status/phase filters, facet scopes, stable ordering and pagination.
 
 For the real PostgreSQL dialect, provide `CRATER_TEST_POSTGRES_DSN` through the environment, pointing to a dedicated PostgreSQL 16 test database, then run the following targets.
 
@@ -174,8 +195,9 @@ The performance target creates 10,000, 100,000 and 1,000,000 synthetic jobs in t
 
 ## Before Submitting Backend Changes
 
-- Run the relevant `make` target, usually `make pre-commit-check` for final checks.
-- `make test-job-sessions` covers SSH/exec access, container selection, user environment and streaming, plus browser query-token/native Header parsing. Request parsing is tested from its source files to avoid the unrelated service initialization database migration. It runs in pre-commit and backend PR checks without a database or cluster.
+- Run `make test` for unified offline tests, or `make pre-commit-check` for final lint, docs, and test checks; set `CRATER_TEST_POSTGRES_DSN` and run `make test-postgres` when testing PostgreSQL 16 changes.
+- `make test` covers the offline Go packages (including SQLite dataset pagination, job phases, SSH/exec access, container selection, user environment, streaming, and browser query-token/native Header parsing with `-race`) plus the TensorBoard launcher Python suite, without requiring a database or cluster.
+- Backend Agent/LLM test files must declare `//go:build agent` on line 1 so they stay excluded from default `make test`, `make pre-commit-check`, and backend PR CI regardless of test function naming; run them explicitly with `-tags=agent` (such as `make test-agent-tools`, `make test-agent-job-submission`, `make test-llm-config-audit`, or `make test-agent-audit-postgres`).
 - If API behavior changed, confirm `swag` annotations, frontend usage, CLI behavior, and error presentation are aligned.
 - If an API used by the CLI changed, record whether `APIVersion` and `MinSupportedCLIAPIVersion` changed and why.
 - If job template payloads changed, confirm the versioning / compatibility decision.

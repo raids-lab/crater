@@ -106,6 +106,9 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 	for _, build := range builds {
 		if req.Action == cancelImageBuild {
 			if err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace); err != nil {
+				if _, ok := bizerr.FromError(err); ok {
+					return err
+				}
 				return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
 			}
 			continue
@@ -177,6 +180,7 @@ func (mgr *ImagePackMgr) removeKanikoByID(c *gin.Context, isAdminMode bool, kani
 	// 删除对应的 Job
 	if err := mgr.imagePacker.DeleteJob(c, kaniko.ImagePackName, UserNameSpace); err != nil {
 		klog.Errorf("delete kaniko job failed! err:%v", err)
+		return false, "Unable to cancel image build."
 	}
 
 	return true, ""
@@ -208,11 +212,28 @@ func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, kaniko *model.Kaniko) (isS
 		klog.Error(errorMsg)
 		return false, errorMsg
 	}
-	// 4. if buildkit finished, then delete image from harbor
+	// 4. if buildkit finished, delete image from harbor only when no other finished build references the same link
 	if kaniko.Status == model.BuildJobFinished {
-		if err := mgr.imageRegistry.DeleteImageFromProject(c, kaniko.ImageLink); err != nil {
-			errorMsg = fmt.Sprintf("delete imagepack artifact failed! err:%+v", err)
+		remainingCount, err := k.WithContext(c).
+			Where(
+				k.ImageLink.Eq(kaniko.ImageLink),
+				k.Status.Eq(string(model.BuildJobFinished)),
+			).
+			Count()
+		if err != nil {
+			errorMsg = fmt.Sprintf("check remaining finished builds failed! err:%+v", err)
 			klog.Error(errorMsg)
+		} else if remainingCount == 0 {
+			if err := mgr.imageRegistry.DeleteImageFromProject(c, kaniko.ImageLink); err != nil {
+				errorMsg = fmt.Sprintf("delete imagepack artifact failed! err:%+v", err)
+				klog.Error(errorMsg)
+			}
+		} else {
+			klog.Infof(
+				"skip harbor artifact deletion for %s because %d finished build record(s) still reference it",
+				kaniko.ImageLink,
+				remainingCount,
+			)
 		}
 	}
 	return true, errorMsg
@@ -412,6 +433,7 @@ func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoIn
 			Archs:         archs,
 			ImagePackName: kaniko.ImagePackName,
 			BuildSource:   kaniko.BuildSource,
+			ClientInfo:    util.DecodeClientInfo(kaniko.ClientInfo),
 		}
 		kanikoInfos = append(kanikoInfos, kanikoInfo)
 	}

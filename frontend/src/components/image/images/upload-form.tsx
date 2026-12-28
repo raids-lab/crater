@@ -40,6 +40,7 @@ import {
 } from '@/components/agent/use-agent-form-capability'
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
+import { handleImageUploadSubmitError } from '@/components/image/image-conflict-error'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -98,6 +99,9 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       await invalidateImageLists(queryClient)
       toast.success(t('imageImport.success', { imageLink }))
       closeSheet()
+    },
+    onError: (error) => {
+      handleImageUploadSubmitError(error, form, 'imageLink')
     },
   })
 

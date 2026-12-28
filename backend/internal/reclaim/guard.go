@@ -80,12 +80,79 @@ func DownloadPath(raw string) (string, error) {
 }
 
 func inManagedTree(relative string) bool {
-	models, err := StoragePath(PublicPath("Models"))
-	if err != nil || models == "Models" {
+	cfg := settings.Load()
+	if cfg == nil {
 		return false
 	}
-	datasets := path.Join(path.Dir(models), "Datasets")
-	return overlaps(relative, models) || overlaps(relative, datasets)
+	prefixes := cfg.Storage.Prefix
+	for _, raw := range []string{prefixes.Public, prefixes.User, prefixes.Account} {
+		if root, err := StoragePath(raw); err == nil && root != "" && overlaps(relative, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// SafeResourceDirectory excludes storage roots, personal/account home directories,
+// public collections, repository namespaces and configured protected directories.
+func SafeResourceDirectory(relative string) bool {
+	cfg := settings.Load()
+	if cfg == nil || strings.TrimSpace(relative) != relative {
+		return false
+	}
+	canonical, err := StoragePath(relative)
+	if err != nil || canonical != relative || relative == "" {
+		return false
+	}
+	prefixes := cfg.Storage.Prefix
+	private, valid := privateResourceDirectory(relative, prefixes.User, prefixes.Account)
+	if !valid {
+		return false
+	}
+	public, err := StoragePath(prefixes.Public)
+	if err != nil || public == "" {
+		return private
+	}
+	if relative == public {
+		return false
+	}
+	sub, ok := strings.CutPrefix(relative, public+"/")
+	if !ok {
+		return private
+	}
+	return publicResourceDirectory(relative, sub, cfg.Storage.BlockedPublicPaths)
+}
+
+// A private path must be below a home directory, even when storage prefixes overlap.
+func privateResourceDirectory(relative, userRoot, accountRoot string) (allowed, valid bool) {
+	for _, raw := range []string{userRoot, accountRoot} {
+		root, err := StoragePath(raw)
+		if err != nil || root == "" {
+			continue
+		}
+		if overlaps(relative, root) {
+			sub, ok := strings.CutPrefix(relative, root+"/")
+			if !ok || !strings.Contains(sub, "/") {
+				return false, false
+			}
+			allowed = true
+		}
+	}
+	return allowed, true
+}
+
+func publicResourceDirectory(relative, sub string, blockedPaths []string) bool {
+	for _, section := range []string{"Models", "Datasets"} {
+		if sub == section || (strings.HasPrefix(sub, section+"/") && strings.Count(sub, "/") < 2) {
+			return false
+		}
+	}
+	for _, blocked := range blockedPaths {
+		if p, err := DownloadPath(blocked); err == nil && (p == relative || strings.HasPrefix(p, relative+"/")) {
+			return false
+		}
+	}
+	return true
 }
 
 type Reference struct {
@@ -114,6 +181,20 @@ func BeginUse(ctx context.Context, ref Reference, rawPaths ...string) (Reservati
 	return BeginUseWithDB(ctx, nil, ref, rawPaths...)
 }
 
+func managedMounts(rawPaths []string) (*pathIndex, error) {
+	var mounts pathIndex
+	for _, raw := range rawPaths {
+		relative, err := DownloadPath(raw)
+		if err != nil {
+			return nil, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
+		}
+		if inManagedTree(relative) {
+			mounts.add(relative)
+		}
+	}
+	return &mounts, nil
+}
+
 // BeginUseWithDB acquires and releases the reservation in the caller's database.
 // A nil db uses the application's default database connection.
 func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ...string) (Reservation, error) {
@@ -121,15 +202,9 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 	if key == "" || (ref.Kind != "" && !trackedWorkloadKind(ref.Kind)) {
 		return Reservation{}, nil
 	}
-	var mounts pathIndex
-	for _, raw := range rawPaths {
-		relative, err := DownloadPath(raw)
-		if err != nil {
-			return Reservation{}, bizerr.BadRequest.ParameterError.Wrap(err, "invalid managed storage path")
-		}
-		if inManagedTree(relative) {
-			mounts.add(relative)
-		}
+	mounts, err := managedMounts(rawPaths)
+	if err != nil {
+		return Reservation{}, err
 	}
 	paths := mounts.roots("")
 	if len(paths) == 0 {
@@ -143,7 +218,7 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 	if reservation.temporary {
 		registration.RequestOwner = currentRequestOwner()
 	}
-	err := reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = reservation.database().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := lockDatasets(tx, paths)
 		if err != nil {
 			return err
@@ -153,7 +228,11 @@ func BeginUseWithDB(ctx context.Context, db *gorm.DB, ref Reference, rawPaths ..
 			row := &rows[i]
 			info := row.ReclaimInfo.Data()
 			if op := info.Operation; op != nil && mounts.overlaps(op.Path) {
+				before := op.State
 				if err := checkOperationBeforeUse(tx, op, &registration, paths); err != nil {
+					return err
+				}
+				if err := logReclaimResult(tx, row, before); err != nil {
 					return err
 				}
 			}
@@ -176,8 +255,7 @@ func checkOperationBeforeUse(tx *gorm.DB, op *model.DataReclaimOperation, use *m
 		return bizerr.Conflict.ResourceStatusError.New("Resource cleanup is in progress or awaiting retry. Try again after cleanup completes.")
 	case model.DataReclaimQueued:
 		if !use.ReadOnly {
-			op.State = model.DataReclaimSkipped
-			op.Reason = "resource used again after confirmation"
+			markCancelled(op, "resource used again after confirmation")
 		}
 	}
 	if use.Kind != "" && op.StorageKey == use.StorageKey && op.ReclaimedAt != nil {
@@ -190,6 +268,16 @@ func checkReclaimedPath(tx *gorm.DB, op *model.DataReclaimOperation, paths []str
 	for _, mounted := range paths {
 		if mounted != op.Path && !strings.HasPrefix(mounted, op.Path+"/") {
 			continue
+		}
+		var registered []model.Dataset
+		if err := matchingPaths(tx.Model(&model.Dataset{}), "url", []string{op.Path}).
+			Where("created_at > ?", *op.ReclaimedAt).Select("url").Find(&registered).Error; err != nil {
+			return err
+		}
+		for i := range registered {
+			if p, err := datasetStoragePath(registered[i].URL); err == nil && p == op.Path {
+				return nil
+			}
 		}
 		var updated []model.ModelDownload
 		err := matchingDownloads(tx, []string{op.Path}).Where("status = ? AND updated_at > ? AND deleted_at IS NULL",
