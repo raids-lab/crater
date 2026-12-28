@@ -33,7 +33,9 @@ export default function NotFound() {
             返回上一页
           </Button>
           <Button variant="outline" asChild>
-            <Link to="/">返回首页</Link>
+            <Link to="/" target={window.self !== window.top ? '_top' : undefined}>
+              返回首页
+            </Link>
           </Button>
         </div>
       </div>

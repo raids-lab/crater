@@ -93,6 +93,26 @@ Common targets:
 - **Preserve complete-list callers without duplicating APIs**: database list routes converted to optional pagination return the legacy complete array or wrapper when neither `page` nor `page_size` is supplied. Explicit pagination uses the same permission-scoped query and returns page metadata. Resource-definition lists and Kubernetes node and Pod lists retain their existing complete-list paths and metadata handling; do not add cursor pagination to these lists as part of the database pagination change. Existing paginated endpoints retain their historical parameter aliases and response shapes. Keep compatibility tests for both database response modes; never route responses by the diagnostic version header.
 - **Keep handlers thin**: handlers dispatch requests and responses. Move complex business logic to the Service layer.
 
+## Image Build Submissions
+
+Dockerfile, Pip/Apt, Envd, snapshots, and administrator builds synchronously create an Initial Kaniko record under a short transaction keyed by the complete target image link. Imported image records are scoped to their owner; built images and active builds reserve the target across users.
+
+Kubernetes requests run after the transaction commits. The controller updates the same build record. Successful submission clears its private recovery payload immediately; confirmed failures and cancellation allow retries without waiting for a recovery scan. Cancellation intent is persisted before Job deletion so recovery cannot recreate a canceled attempt after a database failure. Terminating Jobs still block admission until foreground deletion completes. Recovery scans only unfinished submissions every 15 seconds and reuses their fixed Job name after a timeout or restart. An uncertain submission cannot be canceled until its external outcome is confirmed; a single missing Job or elapsed time does not prove rejection.
+
+Run `make test-image-build` for offline lifecycle, tenant isolation, and migration rollback tests. Set `CRATER_TEST_POSTGRES_DSN` to an isolated PostgreSQL 16 database and run `make test-image-build-postgres` for cross-connection concurrency checks. Both targets are exercised by backend CI.
+
+The nullable `kanikos.submission` JSONB column requires `make migrate` before running the updated backend. It is internal recovery data and is excluded from API JSON responses. During deployment, pause build submissions until all backend replicas use synchronous build records.
+
+### Import Consistency And Historical Data
+
+Imports, build admission (including snapshots), and build publication use the same short PostgreSQL target transaction. Import conflicts are scoped to the current owner; Initial and active builds block that owner's import. Import and publication share one check-and-create function under the target lock. Harbor and Kubernetes calls run outside this transaction.
+
+Historical duplicate images and build/import overlaps do not block migration or backend startup. Upgrades and fresh installations do not create an active-image unique index. Existing metadata, build relationships, public flags, shared access, and soft-deleted records remain unchanged. New coordinated writes reject occupied targets without merging or deleting old rows. Soft-deleted images and revoked grants stay deleted. Reimport creates a new private record and does not inherit old grants; publication retries recognize previously deleted records and do not recreate them.
+
+Administrators may run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH=/path/to/config.yaml make check-image-targets` to inspect historical conflicts. This optional command is read-only and exits nonzero for duplicate active records or build/import overlaps; its result is never a prerequisite for migration or startup. The JSON report includes metadata, effective public visibility, active grants, and build identities. Suggested survivor IDs are limited to identical pure imports. Any cleanup requires a separately reviewed data-maintenance plan; do not union sharing lists or implicitly grant access to build configuration.
+
+The nullable recovery column still requires `make migrate`. During deployment, pause image mutations and controller publication, update every backend replica, then resume writes. Old writers and direct SQL bypass the target lock, so do not mix them with coordinated writers. Existing build Jobs may continue running while database writers are paused. No additional runtime configuration is required.
+
 ## Dataset Pagination Tests
 
 Run `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$PWD/etc/example-config.yaml" go test ./internal/service/dataset -count=1` for SQLite coverage. To execute the same list regressions against PostgreSQL 16, set `CRATER_TEST_POSTGRES_DSN` to a dedicated test database and run `make test-dataset-postgres`. The test role needs permission to create schemas. Each test creates and removes its own schema. CI runs both database modes in separate steps.

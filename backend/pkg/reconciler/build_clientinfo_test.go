@@ -17,6 +17,10 @@ package reconciler
 import (
 	"testing"
 
+	batchv1 "k8s.io/api/batch/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/pkg/packer"
 )
 
@@ -56,8 +60,8 @@ func TestResolveBuildClientInfo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := string(resolveBuildClientInfo(tt.annotations)); got != tt.want {
-				t.Fatalf("resolveBuildClientInfo() = %q, want %q", got, tt.want)
+			if got := string(imageservice.BuildRecordFromJob(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Annotations: tt.annotations}}).ClientInfo); got != tt.want {
+				t.Fatalf("BuildRecordFromJob().ClientInfo = %q, want %q", got, tt.want)
 			}
 		})
 	}
