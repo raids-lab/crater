@@ -45,6 +45,7 @@ import {
   apiAdminWithdrawNotice,
 } from '@/services/api/notice'
 
+import { matchesSelectedValues } from '@/utils/notice-filters'
 import { showErrorToast } from '@/utils/toast'
 
 import { NoticeFormDialog } from './-components/notice-form-dialog'
@@ -290,6 +291,7 @@ function NoticeAdminPage() {
         <DataTableColumnHeader column={column} title={translate('notice.form.severityLabel')} />
       ),
       cell: ({ row }) => severityCell(row.original, translate),
+      filterFn: (row, id, value) => matchesSelectedValues(row.getValue(id), value),
     },
     {
       id: 'active',
@@ -298,6 +300,7 @@ function NoticeAdminPage() {
         <DataTableColumnHeader column={column} title={translate('notice.admin.statusColumn')} />
       ),
       cell: ({ row }) => statusCell(row.original, translate),
+      filterFn: (row, id, value) => matchesSelectedValues(row.getValue(id), value),
     },
     {
       accessorKey: 'createdBy',
@@ -349,6 +352,7 @@ function NoticeAdminPage() {
       cell: ({ row }) => (
         <Badge variant="outline">{translate(`notice.source.${row.original.source}`)}</Badge>
       ),
+      filterFn: (row, id, value) => matchesSelectedValues(row.getValue(id), value),
     },
     {
       accessorKey: 'severity',
@@ -356,6 +360,7 @@ function NoticeAdminPage() {
         <DataTableColumnHeader column={column} title={translate('notice.form.severityLabel')} />
       ),
       cell: ({ row }) => severityCell(row.original, translate),
+      filterFn: (row, id, value) => matchesSelectedValues(row.getValue(id), value),
     },
     {
       id: 'active',
@@ -364,6 +369,7 @@ function NoticeAdminPage() {
         <DataTableColumnHeader column={column} title={translate('notice.admin.statusColumn')} />
       ),
       cell: ({ row }) => statusCell(row.original, translate),
+      filterFn: (row, id, value) => matchesSelectedValues(row.getValue(id), value),
     },
     {
       accessorKey: 'createdAt',

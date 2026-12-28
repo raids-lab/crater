@@ -40,6 +40,7 @@ export function ConfirmAndStopDialogContent({ record, onConfirm }: ConfirmAndSto
     JobPhase.Failed,
     JobPhase.Aborted,
     JobPhase.Terminated,
+    JobPhase.Freed,
   ].includes(record.status)
   const [publishAnnouncement, setPublishAnnouncement] = useState(false)
   const [title, setTitle] = useState(defaultTitle)
