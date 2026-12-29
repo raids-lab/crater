@@ -16,7 +16,7 @@ const source = readFileSync(
 const expectedGroups = [
   [
     'operationLog.typeGroups.users',
-    ['ApproveUser', 'AutoActivateUser', 'UpdateUserApprovalConfig'],
+    ['ApproveUser', 'AutoActivateUser', 'UpdateUserApprovalConfig', 'restore_user'],
   ],
   ['operationLog.typeGroups.jobs', ['AdminJobExec', 'DeleteJob', 'UpdateVPA']],
   [

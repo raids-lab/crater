@@ -17,6 +17,8 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 
 import { apiAdminUserRestore } from '@/services/api/admin/user'
+import { getApiErrorData, markApiErrorHandled } from '@/services/client'
+import { ERROR_DIRECTORY_IDENTITY_MISMATCH } from '@/services/error_code'
 
 import { showErrorToast } from '@/utils/toast'
 
@@ -56,7 +58,13 @@ export function UserRestoreDialog({
       toast.success(t('userRestore.success'))
       onClose()
     },
-    onError: showErrorToast,
+    onError: (error) => {
+      if (getApiErrorData(error)?.code === ERROR_DIRECTORY_IDENTITY_MISMATCH) {
+        markApiErrorHandled(error)
+        return
+      }
+      showErrorToast(error)
+    },
   })
   return (
     <Dialog
@@ -97,6 +105,11 @@ export function UserRestoreDialog({
           disabled={restore.isPending}
           onChange={(event) => setReason(event.target.value)}
         />
+        {getApiErrorData(restore.error)?.code === ERROR_DIRECTORY_IDENTITY_MISMATCH && (
+          <p role="alert" className="text-destructive text-sm">
+            {t('userRestore.identityMismatch')}
+          </p>
+        )}
         <DialogFooter>
           <Button variant="outline" disabled={restore.isPending} onClick={onClose}>
             {t('common.cancel')}

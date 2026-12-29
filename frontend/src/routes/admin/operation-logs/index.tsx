@@ -806,6 +806,7 @@ function OperationLogsPage() {
   const operationTypeLabelMap = useMemo<Record<string, string>>(
     () => ({
       ApproveUser: t('operationLog.type.ApproveUser'),
+      restore_user: t('operationLog.type.restore_user'),
       AutoActivateUser: t('operationLog.type.AutoActivateUser'),
       UpdateUserApprovalConfig: t('operationLog.type.UpdateUserApprovalConfig'),
       DeleteJob: t('operationLog.type.DeleteJob', { defaultValue: '删除作业' }),

@@ -18,7 +18,7 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import { apiClient, apiRequest, apiV1Delete, apiV1Get, apiV1Put } from '@/services/client'
 import { IResponse } from '@/services/types'
 import type { IPage } from '@/services/types'
 
@@ -142,4 +142,11 @@ export interface IRestoreUserReq {
   projectsVerified: boolean
 }
 export const apiAdminUserRestore = (name: string, data: IRestoreUserReq) =>
-  apiV1Post<IResponse<string>>(`admin/users/${encodeURIComponent(name)}/restore`, data)
+  apiRequest(
+    () =>
+      apiClient
+        .post(`v1/admin/users/${encodeURIComponent(name)}/restore`, { json: data })
+        .json<IResponse<string>>(),
+    undefined,
+    'caller'
+  )
