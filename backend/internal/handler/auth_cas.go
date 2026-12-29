@@ -6,7 +6,6 @@ package handler
 import (
 	"context"
 	"encoding/xml"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,11 +13,9 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 	"k8s.io/utils/ptr"
 
 	"github.com/raids-lab/crater/dao/model"
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	"github.com/raids-lab/crater/pkg/config"
@@ -140,9 +137,6 @@ func casProfile(m *config.SSOAttributes, values map[string][]string) (model.User
 		}
 	}
 	a.Nickname = ptr.Deref(nickname, "")
-	if a.EmployeeNumber != nil && cleanEmployeeNumber(*a.EmployeeNumber) == "" {
-		a.EmployeeNumber = nil
-	}
 	return a, nil
 }
 
@@ -158,56 +152,38 @@ func casRegistrationError(s *config.SSOConfig) error {
 func (mgr *AuthMgr) resolveCASUser(ctx context.Context, s *config.SSOConfig,
 	values map[string][]string, a *model.UserAttribute,
 ) (*model.User, error) {
-	byNumber := matchByEmployeeNumber()
-	key := ptr.Deref(a.EmployeeNumber, "")
-	if byNumber {
-		if key == "" {
-			return nil, invalidCASIdentity()
-		}
-		user, err := findByEmployeeNumber(ctx, key)
-		if user != nil || err != nil {
-			return user, err
-		}
-	}
-	if byNumber && !s.AllowsRegistration(key) {
-		return nil, casRegistrationError(s)
-	}
-	return mgr.resolveCASName(ctx, s, values[s.AttributeMapping.Username], a)
-}
-
-func (mgr *AuthMgr) resolveCASName(ctx context.Context, s *config.SSOConfig, names []string, a *model.UserAttribute) (*model.User, error) {
-	byNumber := matchByEmployeeNumber()
-
-	if len(names) != 1 {
+	names := values[s.AttributeMapping.Username]
+	if len(names) != 1 || strings.TrimSpace(names[0]) == "" {
 		return nil, invalidCASIdentity()
 	}
 	raw := names[0]
+	number := cleanEmployeeNumber(ptr.Deref(a.EmployeeNumber, ""))
+	a.EmployeeNumber = nil
+	if number != "" {
+		a.EmployeeNumber = &number
+	}
+
+	byNumber := matchByEmployeeNumber()
+	if byNumber && number == "" {
+		return nil, invalidCASIdentity()
+	}
+	user, err := findCASAccount(ctx, raw, number, byNumber)
+	if err != nil || user != nil {
+		return user, err
+	}
+
+	if byNumber && !s.AllowsEmployeeNumberRegistration(number) || !byNumber && !s.AllowsRegistration(raw) {
+		return nil, casRegistrationError(s)
+	}
+	// Only new accounts need a Kubernetes-compatible platform username.
 	name, err := normalizeCASName(raw)
 	if err != nil {
 		return nil, err
 	}
-	u := query.User
-	user, err := u.WithContext(ctx).Where(u.Name.Eq(name)).First()
-	if err == nil {
-		if byNumber || ptr.Deref(user.CASLoginName, user.Name) != raw {
-			return nil, identityConflict()
-		}
-		return user, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, bizerr.Internal.DatabaseError.Wrap(err, "Account lookup failed.")
-	}
-	var original *string
-	if !byNumber && raw != name {
-		original = &raw
-	}
-	if !byNumber && !s.AllowsRegistration(raw) {
-		return nil, casRegistrationError(s)
-	}
 	profile := *a
 	profile.Name = name
 	profile.UID, profile.GID = ptr.To("1001"), ptr.To("1001")
-	return mgr.persistNewUser(ctx, name, nil, &profile, original)
+	return mgr.persistNewUser(ctx, name, nil, &profile, &raw)
 }
 
 func (mgr *AuthMgr) loginCAS(c *gin.Context, login *LoginReq) {

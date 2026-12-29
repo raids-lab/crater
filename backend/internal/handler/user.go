@@ -702,11 +702,11 @@ func validateAdminProfilePatch(req, columns map[string]any) error {
 		}
 		if key == config.MatchEmployeeNumber {
 			number, _ := value.(string)
-			number = strings.TrimSpace(number)
-			if number != "" && cleanEmployeeNumber(number) == "" {
+			normalized := cleanEmployeeNumber(number)
+			if strings.TrimSpace(number) != "" && normalized == "" {
 				return bizerr.BadRequest.InvalidRequest.New("Invalid employee number")
 			}
-			req[key] = number
+			req[key] = normalized
 		}
 		if key == "nickname" && value == nil {
 			req[key] = ""
@@ -732,6 +732,7 @@ func validateAdminProfilePatch(req, columns map[string]any) error {
 // @Failure 400 {object} resputil.Response[any] "Invalid request"
 // @Failure 403 {object} resputil.Response[any] "Administrator permission required"
 // @Failure 404 {object} resputil.Response[any] "User not found"
+// @Failure 409 {object} resputil.Response[any] "Employee number already in use"
 // @Failure 500 {object} resputil.Response[any] "Database unavailable"
 // @Router /v1/admin/users/{name}/attributes [put]
 func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {

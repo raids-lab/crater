@@ -21,6 +21,7 @@ import (
 
 const testLDAPNumberAttribute = "cn"
 const testLDAPPerson = "First LDAP User"
+const testLDAPNumber = "first ldap user"
 const casTestState = "12345678123456781234567812345678"
 const casTestService = "https://crater.example.org/auth/"
 const casTestUser = "user"
@@ -61,7 +62,7 @@ func TestCASLoginAndLDAPFallback(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := login.Data.User
-			if a.Name != "u123456" || a.Nickname != "CAS Name" || ptr.Deref(a.EmployeeNumber, "") != testLDAPPerson || login.Data.RefreshToken == "" {
+			if a.Name != "u123456" || a.Nickname != "CAS Name" || ptr.Deref(a.EmployeeNumber, "") != testLDAPNumber || login.Data.RefreshToken == "" {
 				t.Fatal("missing CAS profile or session")
 			}
 			ldap := firstSession(t, mgr)
@@ -91,13 +92,15 @@ func TestCASUsernameAndConflicts(t *testing.T) {
 	resolve := func(raw string) (*model.User, error) {
 		return mgr.resolveCASUser(t.Context(), &s, map[string][]string{"user": {raw}}, &model.UserAttribute{})
 	}
-	for range 2 {
-		user, err := resolve("Liu.Zhou")
-		if err != nil || user.Name != "liu-zhou" {
-			t.Fatalf("username login: %v", err)
+	for _, tc := range []struct{ raw, want string }{
+		{"Liu.Zhou", "liu-zhou"}, {"Liu_Zhou", "liu-zhou2"}, {"liu-zhou", "liu-zhou3"}, {"Liu_Zhou", "liu-zhou2"},
+	} {
+		user, err := resolve(tc.raw)
+		if err != nil || user.Name != tc.want {
+			t.Fatalf("CAS login for %q: expected %q, got %v, %v", tc.raw, tc.want, user, err)
 		}
 	}
-	for _, raw := range []string{"Liu_Zhou", "liu-zhou", "", "-name", strings.Repeat("x", 21)} {
+	for _, raw := range []string{"", "-name", strings.Repeat("x", 21)} {
 		if _, err := resolve(raw); err == nil {
 			t.Errorf("unexpected success for %q", raw)
 		}
@@ -106,7 +109,7 @@ func TestCASUsernameAndConflicts(t *testing.T) {
 	if _, err := resolve("missing"); err == nil {
 		t.Fatal("missing number accepted")
 	}
-	assertFirstLoginRowCounts(t, db, 1, 1)
+	assertFirstLoginRowCounts(t, db, 3, 3)
 }
 
 func TestCASInvalidResponses(t *testing.T) {
@@ -154,7 +157,7 @@ func TestUsernameMatchingAllowsSharedProfileNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	ldap := firstSession(t, mgr)
-	if ldap.User.ID == first.ID || ptr.Deref(ldap.User.EmployeeNumber, "") != testLDAPPerson {
+	if ldap.User.ID == first.ID || ptr.Deref(ldap.User.EmployeeNumber, "") != testLDAPNumber {
 		t.Fatal("LDAP must sync the number without matching it")
 	}
 	second, err := resolve("cas-second")

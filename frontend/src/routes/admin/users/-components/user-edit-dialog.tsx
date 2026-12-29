@@ -165,7 +165,18 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
                       <FormItem>
                         <FormLabel>{fieldLabel(name)}</FormLabel>
                         <FormControl>
-                          <Input placeholder={fieldLabel(name)} {...field} />
+                          <Input
+                            placeholder={fieldLabel(name)}
+                            {...field}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              field.onChange(
+                                name === 'employeeNumber'
+                                  ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+                                  : value
+                              )
+                            }}
+                          />
                         </FormControl>
                         {fields[name]?.ssoManaged && (
                           <p className="text-muted-foreground text-xs">

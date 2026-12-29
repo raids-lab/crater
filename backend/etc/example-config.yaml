@@ -250,7 +250,7 @@ smtp:
 
 # Authentication configuration
 auth:
-  # -- Empty matches usernames only. With employeeNumber, CAS requires a unique number and LDAP tries it after a username miss. Local login always uses usernames.
+  # -- Empty disables matching by employee number. CAS uses its own login identifier and LDAP uses the Crater username. With employeeNumber, CAS also requires a matching number and can link an unbound account. LDAP tries the number after a username miss. Numbers must be unique after ASCII lowercasing.
   accountMatching: ""
   # Authentication token configuration for JWT-based authentication
   # Required: Both token secrets must be specified for secure authentication
@@ -272,6 +272,7 @@ auth:
       serviceURL: ""
       version: "3.0"
     attributeMapping:
+      # -- Stable, unique, case-sensitive CAS identifier. New Crater usernames are derived from it and get a numeric suffix on collision.
       username: user
       displayName: ""
       employeeNumber: ""
@@ -283,7 +284,7 @@ auth:
     registration:
       # -- Applies only to new CAS users. One of disabled, open, allowlist, denylist.
       policy: disabled
-      # -- Exact, case-sensitive match identifiers before username normalization. Quote numeric IDs.
+      # -- Match the exact CAS identifier, or the employee number ignoring ASCII letter case when accountMatching is employeeNumber. Quote numeric IDs.
       list: []
 
   # LDAP authentication settings
@@ -323,6 +324,7 @@ auth:
       displayName: displayName
       # Email attribute (mapped to UserAttribute.email)
       email: mail
+      # Missing or invalid LDAP numbers preserve the stored value. With employeeNumber matching, multiple values block login and conflicting updates are skipped.
       employeeNumber: ""
       # Optional identity/position attribute (mapped to UserAttribute.identity, not permission role)
       # Leave empty to disable synchronization; e.g. configure an AD extension attribute.

@@ -39,7 +39,13 @@ backendConfig:
 
 All four `server` settings, `attributeMapping.username` and `displayName` are required. This example searches by `uid`. Active Directory often uses `sAMAccountName`. The directory must return a single username value. Map `displayName` to the same attribute if necessary. Use `alias` and `help` for the sign-in label and hint.
 
-LDAP creates an account when no match is found, even without an employee number. The directory username must meet the rules for new accounts. Use 2–20 lowercase ASCII letters, digits or hyphens, starting with a letter and ending with a letter or digit. Crater uses the directory value unchanged and rejects registration if the format is invalid. Check the attribute selected by `attributeMapping.username`.
+The Crater sign-in page converts the LDAP username to lowercase before checking its format. Usernames must contain 2–20 lowercase ASCII letters, digits or hyphens, start with a letter and end with a letter or digit. Make sure the directory can find each user by their lowercase username and that usernames remain unique after conversion.
+
+<Callout type="warn">
+  The sign-in page checks the username before contacting LDAP. For example, it submits `Lin-01` as `lin-01`. It blocks numeric usernames such as `001024` and names containing a dot such as `lin.z`, even for existing Crater accounts with employee number matching enabled.
+</Callout>
+
+Crater reads LDAP attribute names case-insensitively. After authentication, Crater lowercases the username returned by the directory before looking up the account. If the directory returns no valid employee number, Crater skips the number lookup. If no account matches, Crater creates one using the lowercase username. It rejects new usernames that do not meet the format requirements above.
 
 ### CAS single sign-on
 
@@ -65,6 +71,8 @@ backendConfig:
 
 Set `serverURL` to the CAS base URL including any path prefix. Version `"3.0"` (default) uses `/p3/serviceValidate` and `"2.0"` uses `/serviceValidate`. Map the fields your provider releases in `cas:attributes` or directly under `authenticationSuccess`. Use `alias` for the sign-in button label.
 
+`attributeMapping.username` selects the case-sensitive CAS login identifier, which defaults to `cas:user`. CAS must return one nonempty value on every sign-in. Choose a stable, unique attribute that will never be reassigned. If the employee number serves as the CAS identifier, an LDAP update to the number leaves the original CAS identifier in place. Crater will not automatically replace the link.
+
 When CAS is enabled and `serviceURL` is empty, Helm builds the callback URL from the top-level `protocol` and `host` settings. The example above produces `https://crater.example.org/auth/`. Set `protocol` to `https` and use the public Crater hostname for `host`.
 
 If the sign-in page uses a different URL or you configure the backend without Helm, set `serviceURL` explicitly. Use a same-origin HTTPS URL without a query or fragment. Some CAS providers require you to register this URL. If so, make sure the registration allows a `state` parameter with 32 lowercase hexadecimal characters. Preserve query parameters without logging `ticket`. Complete sign-in in the original tab within ten minutes.
@@ -73,11 +81,13 @@ If the sign-in page uses a different URL or you configure the backend without He
 
 Crater checks `backendConfig.auth.sso.registration.policy` only when no account matches. The default, `disabled`, rejects sign-in without creating an account.
 
-`registration.policy` controls only new CAS registrations. `disabled` blocks creation, `open` allows it, `allowlist` admits listed identifiers and `denylist` excludes them. Use exact, case-sensitive values before normalization in `list`, quoting numeric strings. These lists do not restrict LDAP registration or prevent existing users from signing in. To revoke access, block the user in Crater.
+`open` allows registration, `allowlist` admits only listed identifiers and `denylist` excludes them. These policies do not restrict LDAP registration or prevent existing users from signing in. To revoke access, block the user in Crater.
 
-Use the original CAS username in `registration.list` when matching by username, or the employee number when matching by number.
+With `accountMatching` empty, `registration.list` matches the exact CAS identifier, including case. With `employeeNumber` matching, the list contains employee numbers and ignores ASCII letter case. Quote numeric IDs to preserve leading zeros.
 
-CAS lowercases usernames, replaces dots and underscores with hyphens, and prefixes names starting with a digit with `u`. Invalid or conflicting names are rejected. Usernames derived from employee numbers may expose those numbers to other users. Choose a `username` attribute that stays unique after conversion and omits any private identifiers.
+Crater derives a platform username from the CAS identifier only when creating an account. It lowercases letters, replaces dots and underscores with hyphens and prefixes names starting with a digit with `u`. If the result fails the username format check, registration fails. Choose an attribute without private information because other users can see the platform username.
+
+If the name is taken, Crater tries suffixes `2` through `100`, shortening the base as needed to fit 20 characters. Registration fails if all names are taken. For example, `Liu.Zhou` and `Liu_Zhou` can register as `liu-zhou` and `liu-zhou2`. Subsequent sign-ins use each person’s original CAS identifier.
 
 ### Check file permissions before registration
 
@@ -91,21 +101,27 @@ Choose `uid.source` before registration. `default` and `none` use `1001:1001`. `
 
 ## Match accounts across sign-in methods
 
-All sign-in methods share the same Crater accounts. Project memberships and permissions follow the account. Local sign-in always uses the Crater username. Set `backendConfig.auth.accountMatching` in Helm values for external sign-in.
+All sign-in methods share the same Crater accounts. Project memberships and permissions follow the account. Local sign-in uses the Crater username. CAS looks up the linked CAS identifier. A matching platform username alone never grants CAS access. Set `backendConfig.auth.accountMatching` in Helm values to control additional matching by employee number.
 
 | Matching rule | LDAP | CAS |
 | --- | --- | --- |
-| Username (default `""`) | Use the directory username | Use the mapped username, defaulting to `cas:user` |
-| Employee number (`employeeNumber`) | Try the username first, then a valid number if no username matches | Require a valid number and look up only that number |
+| No number matching (default `""`) | Use the directory username | Use only the CAS identifier |
+| Employee number (`employeeNumber`) | Try the username first, then a valid number if no username matches | Check the CAS identifier and employee number together. Reject a missing or invalid number |
 
-When `accountMatching` is empty, Crater looks up accounts by username. Mapping an employee number only updates the user profile. To match by number, enable `userFields.employeeNumber` and set `attributeMapping.employeeNumber` for each enabled external provider. The backend fails to start if any of these settings are missing.
+With `accountMatching` empty, employee number mappings only update profiles. To match by number, enable `userFields.employeeNumber` and set `attributeMapping.employeeNumber` for each enabled external provider. The backend fails to start if any of these settings are missing.
 
-With `accountMatching` set to `employeeNumber`, CAS sign-in uses only the employee number. For example, if CAS returns username `u1024` and employee number `001024`, and `lin` is the only Crater account with that number, the user signs in to `lin`.
+Suppose `lin` has no CAS link and is the only account with employee number `001024`. With number matching enabled, a first CAS sign-in with identifier `u1024` and number `001024` links `u1024` to `lin`. The user can still sign in to `lin` through CAS after number matching is turned off.
 
-Reassigning a number could give its new holder access to the previous holder’s account. Employee number matching is case-sensitive and preserves leading zeros. Crater rejects sign-in if multiple accounts match. When enabling this option, make sure numbers come from a trusted source, identify only one person each, and are never reassigned.
+With number matching enabled, Crater fills a missing number on a linked account if the number from CAS is available. If the identifiers point to different accounts, contradict an existing value or match multiple accounts, Crater rejects sign-in without replacing a link or registering another account.
+
+Crater lowercases ASCII letters in employee numbers for storage, display and matching. Leading zeros are preserved. For example, `AB001` from LDAP, CAS or an administrator is stored as `ab001`. The numbers `AB1`, `AB-001` and `AB_001` remain distinct.
 
 <Callout type="warn">
-  Regardless of how you configure account matching across sign-in methods, Crater always looks up the username first during LDAP sign-in. If an account created through CAS single sign-on has the same username, Crater signs the LDAP user in to that account. When using LDAP alongside local sign-in or CAS, make sure identical usernames belong to the same person across sign-in methods.
+  Numbers differing only by case can link a user to the wrong account. Use a trusted source and ensure numbers are unique regardless of case and never reassigned. Otherwise leave `accountMatching` empty.
+</Callout>
+
+<Callout type="warn">
+  LDAP always looks up the Crater username first. If a CAS-created account has the same name, the LDAP user signs in to it. Make sure identical usernames belong to the same person across sign-in methods, including usernames with automatically added suffixes.
 </Callout>
 
 ## User fields and sign-in times
@@ -149,8 +165,12 @@ If both providers map a field, a later sign-in can overwrite the earlier value. 
 
 An empty LDAP `department` clears the group. If CAS omits `mail`, Crater retains the email. Sign-in never overwrites verified email.
 
+If LDAP returns no valid employee number, Crater keeps the stored value. Multiple values block LDAP sign-in when number matching is enabled. Otherwise Crater skips number synchronization. A sign-in with the same LDAP username updates the account when the number changes.
+
+Only administrators can edit employee numbers. Both the editor and the backend lowercase ASCII letters. With number matching enabled, saving a number assigned to another account rejects the entire edit. Administrators can keep the current number or clear it.
+
 <Callout type="warn">
-  An empty or invalid mapped LDAP number clears the stored number. CAS can no longer find that account by its previous number. Ensure the directory returns valid numbers. If a number changes, an administrator must verify ownership and update the original account.
+  With employee number matching enabled, if another account already uses the new number, Crater skips the number update and logs a warning. LDAP sign-in and other profile updates continue. LDAP and CAS may now lead to separate accounts. Crater does not merge them. Verify ownership and correct the numbers as an administrator.
 </Callout>
 
 ### Who can see each field
@@ -175,6 +195,6 @@ For browser authorization, see the [CLI guide](../../user/toolbox/cli#cli-login-
 
 ## Upgrading an existing cluster
 
-Run migrations for sign-in times (`202611150001`), employee numbers (`202612230001`) and CLI device authorization (`202612230002`). Helm runs them before backend startup. Update both frontend and backend.
+Run migrations for sign-in times (`202611150001`), employee numbers and CAS identifiers (`202612230001`), CLI device authorization (`202612230002`) and the unique CAS identifier index (`202612290001`). Helm runs them before backend startup. Update both frontend and backend.
 
-When matching by number, CAS cannot find an account without a stored number. Depending on the registration policy, Crater may reject sign-in or try to create a second account. List every field you want to keep when upgrading. Populate existing accounts manually or through LDAP before enabling number matching. Verify ownership before opening CAS registration. Confirm administrator access before disabling previous methods.
+List the fields you want to keep in `userFields`. Migrations preserve existing CAS links and leave missing links empty. To link existing accounts on first CAS sign-in, enable employee number matching and populate numbers manually or through LDAP with matching usernames. Keep automatic CAS registration disabled until you verify the links to avoid creating duplicate accounts. Confirm administrator access before disabling previous methods.

@@ -36,10 +36,12 @@ func init() {
 	Registers = append(Registers, NewAuthMgr)
 }
 
-var platformUsername = regexp.MustCompile(`^[a-z][a-z0-9-]{0,18}[a-z0-9]$`)
+const maxPlatformUsernameLength = 20
+
+var platformUsername = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
 
 func validatePlatformUsername(name string) error {
-	if !platformUsername.MatchString(name) {
+	if len(name) > maxPlatformUsernameLength || !platformUsername.MatchString(name) {
 		return bizerr.Internal.InvalidPlatformUsername.New("Invalid platform username. Use 2 to 20 lowercase ASCII letters, " +
 			"digits or hyphens, starting with a letter and ending with a letter or digit. Contact an administrator.")
 	}
@@ -559,8 +561,8 @@ func loginProfilePatch(user *model.User, newAttr *model.UserAttribute) map[strin
 	if newAttr.Nickname != "" && newAttr.Nickname != user.Nickname {
 		patch["nickname"] = newAttr.Nickname
 	}
-	if newAttr.EmployeeNumber != nil && !ptr.Equal(user.EmployeeNumber, newAttr.EmployeeNumber) {
-		patch[config.MatchEmployeeNumber] = *newAttr.EmployeeNumber
+	if number := ptr.Deref(newAttr.EmployeeNumber, ""); number != "" && number != ptr.Deref(user.EmployeeNumber, "") {
+		patch[config.MatchEmployeeNumber] = number
 	}
 	return patch
 }
@@ -685,7 +687,7 @@ func (mgr *AuthMgr) persistNewUser(c context.Context, name string, password *str
 		if required {
 			user.Status = model.StatusPending
 		}
-		if err := tx.User.WithContext(c).Create(&user); err != nil {
+		if err := insertPlatformUser(tx.DB().WithContext(c), &user); err != nil {
 			return err
 		}
 
@@ -717,10 +719,14 @@ func (mgr *AuthMgr) persistNewUser(c context.Context, name string, password *str
 	return &user, nil
 }
 
-func accountCreationError(err error) error {
+func duplicateAccountKey(err error) bool {
 	var sqlStateError interface{ SQLState() string }
-	if errors.Is(err, gorm.ErrDuplicatedKey) ||
-		(errors.As(err, &sqlStateError) && sqlStateError.SQLState() == "23505") {
+	return errors.Is(err, gorm.ErrDuplicatedKey) ||
+		(errors.As(err, &sqlStateError) && sqlStateError.SQLState() == "23505")
+}
+
+func accountCreationError(err error) error {
+	if duplicateAccountKey(err) {
 		return bizerr.Conflict.ResourceAlreadyExists.Wrap(err, "This username is already registered. Sign in or retry login.")
 	}
 	if _, ok := bizerr.FromError(err); ok {
@@ -830,8 +836,8 @@ func (mgr *AuthMgr) authenticateLDAP(l ldapAuthenticator, cfg *config.Config, us
 	uidConf := conf.UID
 	switch UIDSource(uidConf.Source) {
 	case UIDSourceLDAP:
-		uid := entry.GetAttributeValue(uidConf.LDAPAttribute.UID)
-		gid := entry.GetAttributeValue(uidConf.LDAPAttribute.GID)
+		uid := entry.GetEqualFoldAttributeValue(uidConf.LDAPAttribute.UID)
+		gid := entry.GetEqualFoldAttributeValue(uidConf.LDAPAttribute.GID)
 		if !validUnixID(uid) || !validUnixID(gid) {
 			return bizerr.Internal.IdentityMappingFailed.New("LDAP authentication succeeded, but UID or GID attributes are missing or " +
 				"invalid. Contact the platform administrator.")
@@ -861,7 +867,25 @@ func (mgr *AuthMgr) authenticateLDAP(l ldapAuthenticator, cfg *config.Config, us
 		return err
 	}
 	mgr.populateUserAttributes(cfg, name, entry, attr)
-	return nil
+	attr.EmployeeNumber, err = ldapEmployeeNumber(cfg, entry)
+	return err
+}
+
+func ldapEmployeeNumber(cfg *config.Config, entry *ldap.Entry) (*string, error) {
+	key := cfg.Auth.LDAP.AttributeMapping.EmployeeNumber
+	if key == "" {
+		return nil, nil
+	}
+	values := entry.GetEqualFoldAttributeValues(key)
+	if len(values) > 1 && cfg.Auth.AccountMatching == config.MatchEmployeeNumber {
+		return nil, bizerr.Internal.IdentityMappingFailed.New("LDAP returned multiple employee numbers for this account.")
+	}
+	if len(values) == 1 {
+		if number := cleanEmployeeNumber(values[0]); number != "" {
+			return &number, nil
+		}
+	}
+	return nil, nil
 }
 
 // The directory may accept several spellings of the same login name.
@@ -870,7 +894,7 @@ func ldapUsername(entry *ldap.Entry, attribute string) (string, error) {
 	if len(names) != 1 || strings.TrimSpace(names[0]) == "" || names[0] != strings.TrimSpace(names[0]) {
 		return "", bizerr.Internal.IdentityMappingFailed.New("LDAP must return a single valid username for this account.")
 	}
-	return names[0], nil
+	return strings.ToLower(names[0]), nil
 }
 
 func (mgr *AuthMgr) fetchExternalUID(ctx context.Context, username, url string) (*ActUIDServerSuccessResp, error) {
@@ -913,7 +937,7 @@ func calculateUIDFromRID(entry *ldap.Entry, sidAttr string, offset int, username
 		sidAttr = "objectSid"
 	}
 
-	sidBytes := entry.GetRawAttributeValue(sidAttr)
+	sidBytes := entry.GetEqualFoldRawAttributeValue(sidAttr)
 	if len(sidBytes) == 0 {
 		return 0, fmt.Errorf("SID attribute %s not found for user %s in RID mode", sidAttr, username)
 	}
@@ -932,7 +956,7 @@ func calculateGIDFromPrimaryGroup(entry *ldap.Entry, pgidAttr string, offset int
 		pgidAttr = "primaryGroupID"
 	}
 
-	pgidStr := entry.GetAttributeValue(pgidAttr)
+	pgidStr := entry.GetEqualFoldAttributeValue(pgidAttr)
 	if pgidStr == "" {
 		return 0, fmt.Errorf("primary group attribute %s not found for user %s in RID mode", pgidAttr, username)
 	}
@@ -1025,33 +1049,28 @@ func (mgr *AuthMgr) prepareLDAPAttributes(cfg *config.Config) []string {
 }
 
 func (mgr *AuthMgr) populateUserAttributes(cfg *config.Config, username string, entry *ldap.Entry, attr *model.UserAttribute) {
-	conf := cfg.Auth.LDAP
-	mapping := conf.AttributeMapping
-
+	mapping := cfg.Auth.LDAP.AttributeMapping
 	attr.Name = username
-	if mapping.EmployeeNumber != "" {
-		attr.EmployeeNumber = ptr.To(cleanEmployeeNumber(entry.GetAttributeValue(mapping.EmployeeNumber)))
-	}
 	if mapping.DisplayName != "" {
-		attr.Nickname = entry.GetAttributeValue(mapping.DisplayName)
+		attr.Nickname = entry.GetEqualFoldAttributeValue(mapping.DisplayName)
 	}
 	if mapping.Email != "" {
-		attr.Email = ptr.To(entry.GetAttributeValue(mapping.Email))
+		attr.Email = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Email))
 	}
 	if mapping.Identity != "" {
-		attr.Identity = ptr.To(entry.GetAttributeValue(mapping.Identity))
+		attr.Identity = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Identity))
 	}
 	if mapping.Teacher != "" {
-		attr.Teacher = ptr.To(entry.GetAttributeValue(mapping.Teacher))
+		attr.Teacher = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Teacher))
 	}
 	if mapping.Group != "" {
-		attr.Group = ptr.To(entry.GetAttributeValue(mapping.Group))
+		attr.Group = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Group))
 	}
 	if mapping.Phone != "" {
-		attr.Phone = ptr.To(entry.GetAttributeValue(mapping.Phone))
+		attr.Phone = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Phone))
 	}
 	if mapping.ExpiredAt != "" {
-		val := entry.GetAttributeValue(mapping.ExpiredAt)
+		val := entry.GetEqualFoldAttributeValue(mapping.ExpiredAt)
 		if val != "" && val != "0" && val != "9223372036854775807" {
 			attr.ExpiredAt = convertFileTimeToRFC3339(val)
 		}
@@ -1092,7 +1111,7 @@ func (mgr *AuthMgr) Signup(c *gin.Context) {
 		return
 	}
 
-	if !platformUsername.MatchString(req.Username) {
+	if validatePlatformUsername(req.Username) != nil {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Local usernames must contain 2 to 20 lowercase ASCII letters, "+
 			"digits or hyphens, starting with a letter and ending with a letter or digit."))
 		return

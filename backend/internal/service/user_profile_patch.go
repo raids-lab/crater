@@ -5,26 +5,72 @@ import (
 	"encoding/json"
 
 	"gorm.io/gorm"
+	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 const profilePostgresDialect = "postgres"
 
+// LockEmployeeNumber serializes account creation, linking and profile updates
+// for the same normalized number. Call inside the transaction that writes it.
+func LockEmployeeNumber(tx *gorm.DB, number string) error {
+	if tx.Name() == profilePostgresDialect {
+		return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", number).Error
+	}
+	return nil
+}
+
+func EmployeeNumberTaken(tx *gorm.DB, number, exceptUsername string) (bool, error) {
+	if err := LockEmployeeNumber(tx, number); err != nil {
+		return false, err
+	}
+	users := tx.Model(&model.User{}).Where("employee_number = ?", number)
+	if exceptUsername != "" {
+		users = users.Where("name <> ?", exceptUsername)
+	}
+	var count int64
+	err := users.Count(&count).Error
+	return count != 0, err
+}
+
 // PatchUserProfile atomically merges submitted keys and preserves unrelated edits.
 func PatchUserProfile(ctx context.Context, username string, patch, columns map[string]any) error {
-	return patchUserProfile(ctx, username, patch, columns, false)
+	return updateUserProfile(ctx, username, patch, columns, false)
 }
 
-// PatchLDAPUserProfile protects email using its current database verification state.
+// PatchLDAPUserProfile preserves verified email and skips conflicting LDAP number changes.
 func PatchLDAPUserProfile(ctx context.Context, username string, patch map[string]any) error {
-	return patchUserProfile(ctx, username, patch, nil, true)
+	return updateUserProfile(ctx, username, patch, nil, true)
 }
 
-func patchUserProfile(ctx context.Context, username string, patch, columns map[string]any, protectEmail bool) error {
-	db := query.User.WithContext(ctx).UnderlyingDB().Model(&model.User{}).Where("name = ?", username)
+func updateUserProfile(ctx context.Context, username string, patch, columns map[string]any, login bool) error {
+	db := query.User.WithContext(ctx).UnderlyingDB()
+	number, _ := patch[config.MatchEmployeeNumber].(string)
+	if number == "" || config.GetConfig().Auth.AccountMatching != config.MatchEmployeeNumber {
+		return patchUserProfile(db, username, patch, columns, login)
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		taken, err := EmployeeNumberTaken(tx, number, username)
+		if err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "Employee number lookup failed.")
+		}
+		if taken {
+			if !login {
+				return bizerr.Conflict.ResourceAlreadyExists.New("This employee number is already assigned to another account.")
+			}
+			delete(patch, config.MatchEmployeeNumber)
+			klog.Warningf("Skipping employee number sync for %q: another account already uses the number", username)
+		}
+		return patchUserProfile(tx, username, patch, columns, login)
+	})
+}
+
+func patchUserProfile(db *gorm.DB, username string, patch, columns map[string]any, protectEmail bool) error {
+	db = db.Model(&model.User{}).Where("name = ?", username)
 	if columns == nil {
 		columns = map[string]any{}
 	}

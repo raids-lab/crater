@@ -39,13 +39,21 @@ func (m *SSOAttributes) profiles() map[string]string {
 }
 
 func (s *SSOConfig) AllowsRegistration(key string) bool {
+	return s.allowsRegistration(key, func(v string) string { return v })
+}
+
+func (s *SSOConfig) AllowsEmployeeNumberRegistration(number string) bool {
+	return s.allowsRegistration(number, NormalizeEmployeeNumber)
+}
+
+func (s *SSOConfig) allowsRegistration(key string, normalize func(string) string) bool {
 	switch s.Registration.Policy {
 	case "open":
 		return true
-	case "allowlist":
-		return slices.Contains(s.Registration.List, key)
-	case "denylist":
-		return !slices.Contains(s.Registration.List, key)
+	case "allowlist", "denylist":
+		key = normalize(key)
+		listed := slices.ContainsFunc(s.Registration.List, func(entry string) bool { return normalize(entry) == key })
+		return listed == (s.Registration.Policy == "allowlist")
 	default:
 		return false
 	}

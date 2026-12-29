@@ -1,8 +1,21 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const MatchEmployeeNumber = "employeeNumber"
+
+// NormalizeEmployeeNumber lowercases ASCII letters without changing other characters or leading zeros.
+func NormalizeEmployeeNumber(number string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, number)
+}
 
 // UserFieldConfig enables a profile field. Disclosure to other users is opt-in.
 type UserFieldConfig struct {

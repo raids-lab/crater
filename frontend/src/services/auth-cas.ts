@@ -8,10 +8,11 @@ export function beginCAS(
   redirect?: string
 ) {
   const state = crypto.randomUUID().replace(/-/g, '')
-  const service = new URL(sso.serviceURL)
-  service.searchParams.set('state', state)
+  // CAS compares the service string with the one used for ticket validation.
+  // Preserve the configured URL verbatim, including host case and explicit ports.
+  const service = `${sso.serviceURL}?state=${state}`
   const loginURL = new URL(sso.loginURL)
-  loginURL.searchParams.set('service', service.toString())
+  loginURL.searchParams.set('service', service)
   storage.setItem(flowKey, JSON.stringify({ state, redirect, time: Date.now() }))
   return loginURL.toString()
 }

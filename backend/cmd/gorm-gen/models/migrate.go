@@ -1839,6 +1839,16 @@ func main() {
 			Migrate:  func(tx *gorm.DB) error { return tx.AutoMigrate(&model.DeviceLogin{}) },
 			Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.DeviceLogin{}) },
 		},
+		{
+			ID: "202612290001",
+			Migrate: func(tx *gorm.DB) error {
+				// A platform username alone cannot prove ownership of a CAS identity.
+				return createIndexIfMissing(tx, "users", &model.User{}, "CASLoginName")
+			},
+			Rollback: func(tx *gorm.DB) error {
+				return dropIndexIfPresent(tx, "users", &model.User{}, "CASLoginName")
+			},
+		},
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(

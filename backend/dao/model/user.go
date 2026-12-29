@@ -66,8 +66,8 @@ type User struct {
 	Name           string  `gorm:"uniqueIndex;type:varchar(64);not null;comment:用户名"`
 	Nickname       string  `gorm:"type:varchar(64);comment:昵称"`
 	EmployeeNumber *string `gorm:"index;type:varchar(64);comment:学工号" json:"-"`
-	// Preserve the exact CAS login name when a lossy username conversion was necessary.
-	CASLoginName        *string                                 `gorm:"type:text" json:"-"`
+	// The original, case-sensitive CAS identity is independent of the platform username.
+	CASLoginName        *string                                 `gorm:"uniqueIndex;type:text" json:"-"`
 	Password            *string                                 `gorm:"type:varchar(256);comment:密码"`
 	Role                Role                                    `gorm:"index:role;not null;comment:用户在平台的角色 (guest, user, admin)"`
 	Status              Status                                  `gorm:"index:status;not null;comment:用户状态 (pending, active, inactive)"`
