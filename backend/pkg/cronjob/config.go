@@ -2,6 +2,7 @@ package cronjob
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/robfig/cron/v3"
@@ -16,6 +17,8 @@ import (
 	"github.com/raids-lab/crater/pkg/cleaner"
 	"github.com/raids-lab/crater/pkg/patrol"
 )
+
+const cronStopTimeout = 10 * time.Second
 
 // buildEntry validates the spec and builds the callback without touching the scheduler
 func (cm *CronJobManager) buildEntry(
@@ -67,7 +70,7 @@ func (cm *CronJobManager) newCronJobFunc(jobName string, jobType model.CronJobTy
 			klog.Error(err)
 			return nil, err
 		}
-		return WrapFunc(jobName, f), nil
+		return func() { cm.runScheduledPatrol(jobName, f) }, nil
 	default:
 		return nil, fmt.Errorf("unsupported cron job type: %s", jobType)
 	}
@@ -187,11 +190,12 @@ func (cm *CronJobManager) saveJobConfig(tx *gorm.DB, cur, update *model.CronJobC
 
 // SyncCronJob synchronizes cron jobs from database and starts the scheduler
 func (cm *CronJobManager) SyncCronJob() {
-	db := query.GetDB()
 	cm.cronMutex.Lock()
 	defer cm.cronMutex.Unlock()
+	db := query.Q.DB().WithContext(cm.runContext)
 	cm.scheduling = true
-	// Started last so that nothing fires before the statuses below are reset
+	// Start only after all saved schedules have been registered. Execution status
+	// belongs to the worker holding the task lock, including during handoff.
 	defer cm.cron.Start()
 
 	var configs []*model.CronJobConfig
@@ -201,7 +205,15 @@ func (cm *CronJobManager) SyncCronJob() {
 	}
 	klog.Infof("CronJobManager.SyncCronJob: loaded %d non-suspended cron jobs from database", len(configs))
 
-	scheduled := make([]string, 0, len(configs))
+	// Cleanup uses execution locks instead of this legacy execution status.
+	// Preserve its startup normalization without resetting an active patrol.
+	if err := db.Model(&model.CronJobConfig{}).
+		Where("type = ? AND status = ?", model.CronJobTypeCleanerFunc, model.CronJobConfigStatusRunning).
+		Update("status", model.CronJobConfigStatusIdle).Error; err != nil {
+		klog.ErrorS(err, "Could not normalize legacy cleanup status")
+	}
+
+	scheduled := 0
 	for _, conf := range configs {
 		schedule, f, err := cm.buildEntry(conf.Name, conf.Spec, conf.Type, conf.Config)
 		if err != nil {
@@ -209,24 +221,29 @@ func (cm *CronJobManager) SyncCronJob() {
 			continue
 		}
 		cm.replaceEntry(conf.Name, schedule, f)
-		scheduled = append(scheduled, conf.Name)
+		scheduled++
 	}
 
-	if len(scheduled) > 0 {
-		if err := db.Model(&model.CronJobConfig{}).
-			Where(query.CronJobConfig.Name.In(scheduled...)).
-			Where(query.CronJobConfig.Status.Neq(string(model.CronJobConfigStatusSuspended))).
-			Update(query.CronJobConfig.Status.ColumnName().String(), model.CronJobConfigStatusIdle).Error; err != nil {
-			klog.Errorf("CronJobManager.SyncCronJob: failed to reset job status: %v", err)
-		}
-	}
-	klog.Infof("CronJobManager.SyncCronJob: scheduled %d cron jobs", len(scheduled))
+	klog.Infof("CronJobManager.SyncCronJob: scheduled %d cron jobs", scheduled)
 }
 
 // StopCron stops the cron scheduler
 func (cm *CronJobManager) StopCron() {
+	cm.stopCron(cronStopTimeout)
+}
+
+func (cm *CronJobManager) stopCron(timeout time.Duration) {
 	cm.cronMutex.Lock()
-	defer cm.cronMutex.Unlock()
 	cm.scheduling = false
-	cm.cron.Stop()
+	cm.runCancel()
+	stopped := cm.cron.Stop()
+	cm.cronMutex.Unlock()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-stopped.Done():
+		klog.Info("cron scheduler and running callbacks stopped")
+	case <-timer.C:
+		klog.Warning("timed out waiting for cron callbacks to stop; backend shutdown will continue")
+	}
 }

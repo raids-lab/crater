@@ -7,6 +7,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
@@ -24,22 +25,34 @@ type CronJobManager struct {
 	cron           *cron.Cron
 	cronMutex      sync.RWMutex
 	// robfig entry ids are process-local, so they are tracked here by job name and never taken from the database
-	entries map[string]cron.EntryID
+	entries    map[string]cron.EntryID
+	runContext context.Context
+	runCancel  context.CancelFunc
 	// scheduling is true only on the replica that won leader election and runs the scheduler
 	scheduling bool
 }
 
 var _ manager.LeaderElectionRunnable = (*CronJobManager)(nil)
 
-// NeedLeaderElection keeps the scheduler on the elected replica, so each job fires once per tick across replicas.
+// NeedLeaderElection allows only the elected replica to dispatch scheduled jobs.
 func (cm *CronJobManager) NeedLeaderElection() bool {
 	return true
 }
 
 // Start runs the scheduler until the manager stops; losing leadership makes the manager exit the process.
 func (cm *CronJobManager) Start(ctx context.Context) error {
+	if ctx.Err() != nil {
+		cm.StopCron()
+		return nil
+	}
+	cm.cronMutex.Lock()
+	cm.runCancel()
+	cm.runContext, cm.runCancel = context.WithCancel(ctx)
+	cm.cronMutex.Unlock()
+	klog.Info("starting cron scheduler")
 	cm.SyncCronJob()
 	<-ctx.Done()
+	klog.Info("stopping cron scheduler")
 	cm.StopCron()
 	return nil
 }
@@ -59,6 +72,7 @@ func NewCronJobManager(
 	billingService patrol.BillingServiceInterface,
 	statisticsService patrol.StatisticsServiceInterface,
 ) *CronJobManager {
+	runContext, runCancel := context.WithCancel(context.Background())
 	return &CronJobManager{
 		Client:     cli,
 		KubeClient: kubeClient,
@@ -76,9 +90,17 @@ func NewCronJobManager(
 			BillingService:     billingService,
 			StatisticsService:  statisticsService,
 		},
-		cron:    cron.New(cron.WithLocation(time.Local)),
-		entries: make(map[string]cron.EntryID),
+		cron:       cron.New(cron.WithLocation(time.Local)),
+		entries:    make(map[string]cron.EntryID),
+		runContext: runContext,
+		runCancel:  runCancel,
 	}
+}
+
+func (cm *CronJobManager) executionContext() context.Context {
+	cm.cronMutex.RLock()
+	defer cm.cronMutex.RUnlock()
+	return cm.runContext
 }
 
 // ScheduleStates reads every job from a single scheduler snapshot, because each Entries call copies the whole table.

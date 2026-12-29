@@ -72,7 +72,11 @@ func (cm *CronJobManager) RunAdHocCleanup(
 }
 
 func (cm *CronJobManager) runScheduledCleanup(name string) {
-	_, err := cm.runCleanup(context.Background(), name, &cleanupRecordData{Trigger: triggerScheduled})
+	ctx := cm.executionContext()
+	if ctx.Err() != nil {
+		return
+	}
+	_, err := cm.runCleanup(ctx, name, &cleanupRecordData{Trigger: triggerScheduled})
 	if err != nil && !errors.Is(err, ErrCleanupRunning) && !errors.Is(err, errJobSuspended) && !errors.Is(err, gorm.ErrRecordNotFound) {
 		klog.ErrorS(err, "Could not execute cleanup policy", "policy", name)
 	}

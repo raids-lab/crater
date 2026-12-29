@@ -53,6 +53,24 @@ Crater 是面向 Kubernetes 的 AI 开发与调度平台。本页按配置场景
 | `tls.forward.create` | bool | `false` | 为 `true` 时在发布命名空间与 `namespaces.job` 创建子域名转发 TLS Secret |
 | `tls.forward.cert` / `key` | string | `"<MASKED>"` | `tls.forward.create=true` 时填写明文 PEM 证书与私钥 |
 
+### 领导选举与后端退出
+
+`backendConfig.enableLeaderElection` 默认关闭，Chart 默认部署一个后端副本。开启后，同一部署中的后端通过发布命名空间内的 Lease 竞争控制器和定时任务执行权；API 仍由所有健康副本提供服务。选举 Role、RoleBinding 和后端 ServiceAccount 的命名空间应与 Helm release 一致。
+
+检查当前 Leader 和续约时间：
+
+```bash
+kubectl -n <namespace> get lease 0566f233.crater.raids-lab.github.io -o yaml
+kubectl auth can-i update leases.coordination.k8s.io \
+  --as=system:serviceaccount:<namespace>:crater-backend -n <namespace>
+```
+
+`holderIdentity` 标识持有者，持续更新的 `renewTime` 表示续约仍在进行。健康 Follower 的 `/healthz` 也会成功；后台任务没有运行时，应同时检查 Lease、权限和后端日志。旧 Chart 若将选举权限固定在 `crater`，在其他命名空间开启选举前，需要更新 Chart 或修正对应的 Role／RoleBinding。
+
+正常退出时后端会取消定时任务并有限等待收尾；失去领导权时快速退出，由其他实例在租约过期后接管。首次启用选举时，应先停止未参与选举的后台实例，再以一致配置启动，避免两种模式同时派发任务。EMIAS、GPU 分析队列和调度扩展器仍有独立的多副本限制，开启此开关不改变这些限制。
+
+巡检与清理按任务使用数据库执行锁：旧回调未结束时，新副本跳过该任务本轮执行；退出等待超时不会提前释放任务锁。该保护要求数据库持锁连接有效，并且所有执行副本使用支持此协议的版本；不覆盖已提交的外部操作或 GPU 分析入队后的异步处理。
+
 ## 2. 监控与既有 Grafana 代理
 
 Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在集群中独立安装（参见 [Prometheus 部署指南](./deployment/prometheus)）。Chart 中用于接入既有监控系统的配置如下：

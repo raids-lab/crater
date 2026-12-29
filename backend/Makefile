@@ -170,7 +170,7 @@ run: prepare show-kubeconfig fmt docs imports ## Run a controller from your host
 BACKEND_TEST_ENV := GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH="$(CURDIR)/etc/example-config.yaml"
 
 .PHONY: test
-test: test-go test-tensorboard-launcher ## Run all offline backend unit and regression tests (excludes optional Agent tests tagged with //go:build agent).
+test: test-go test-tensorboard-launcher test-manager-lifecycle ## Run all offline backend unit and regression tests (excludes optional Agent tests tagged with //go:build agent).
 
 .PHONY: test-go
 test-go: ## Run offline Go unit tests across backend packages (excludes optional Agent tests tagged with //go:build agent).
@@ -178,11 +178,26 @@ test-go: ## Run offline Go unit tests across backend packages (excludes optional
 		go test -gcflags="all=-N -l" -count=1 ./...
 	$(BACKEND_TEST_ENV) go test -race -count=1 ./pkg/jobsession ./pkg/jobexec ./internal/service/vcjob ./internal/middleware
 
+.PHONY: test-manager-lifecycle
+test-manager-lifecycle: ## Verify manager/API shutdown and scheduled-task cancellation with the race detector.
+	$(BACKEND_TEST_ENV) go test -gcflags="all=-N -l" -race -count=1 ./cmd/crater/helper ./pkg/cronjob \
+		-run '^Test(StartManager|HTTP|ScheduledPatrolCancellation|CronManagerCancellation|CronStopBounds|CronSyncPreserves|CanceledPatrol)'
+
+.PHONY: test-patrol-locks
+test-patrol-locks: ## Test patrol execution locks against CRATER_TEST_POSTGRES_DSN, including paused and crashed workers.
+	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL test database" >&2; exit 1)
+	$(BACKEND_TEST_ENV) go test -gcflags="all=-N -l" -race -count=1 ./pkg/cronjob -run '^Test(Patrol|ExecutionLock)'
+
+.PHONY: test-leader-election
+test-leader-election: ## Run real Lease handoff tests in an isolated Kubernetes test Pod (requires CRATER_TEST_KUBECONFIG).
+	bash hack/test-leader-election.sh
+
 .PHONY: test-postgres
 test-postgres: ## Run PostgreSQL 16 integration tests (requires CRATER_TEST_POSTGRES_DSN).
 	@test -n "$$CRATER_TEST_POSTGRES_DSN" || (echo "Set CRATER_TEST_POSTGRES_DSN to an isolated PostgreSQL 16 test database" >&2; exit 1)
 	$(MAKE) test-job-phases-postgres
 	$(MAKE) test-cron-cleanup
+	$(MAKE) test-patrol-locks
 	$(MAKE) test-dataset-postgres
 	go test -count=1 ./cmd/gorm-gen/models -run 'TestJobClientInfo(Migration|Persistence)Postgres'
 

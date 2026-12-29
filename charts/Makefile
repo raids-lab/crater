@@ -13,8 +13,9 @@ lint: ## Validate chart versions and lint the chart.
 	helm lint crater/
 
 .PHONY: test
-test: ## Run version tests, render templates, and test packaging.
+test: ## Run version and RBAC tests, render templates, and test packaging.
 	@bash hack/check-chart-version_test.sh
+	@bash hack/test-leader-election-rbac.sh
 	helm template crater crater/ --dry-run > /dev/null
 	@set -eu; \
 	package_dir=$$(mktemp -d); \
