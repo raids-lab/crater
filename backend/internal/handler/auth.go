@@ -213,7 +213,7 @@ func (mgr *AuthMgr) Check(c *gin.Context) {
 		resputil.HandleError(c, util.TokenValidationError(err))
 		return
 	}
-	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID)
+	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID, claims)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return
@@ -279,7 +279,7 @@ func (mgr *AuthMgr) requireLoginUser(c context.Context, user *model.User) error 
 	return nil
 }
 
-func (mgr *AuthMgr) loadSessionUser(c context.Context, userID uint) (*model.User, error) {
+func (mgr *AuthMgr) loadSessionUser(c context.Context, userID uint, tokens ...util.JWTMessage) (*model.User, error) {
 	u := query.User
 	user, err := u.WithContext(c).Where(u.ID.Eq(userID)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -287,6 +287,11 @@ func (mgr *AuthMgr) loadSessionUser(c context.Context, userID uint) (*model.User
 	}
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "Account lookup is unavailable. Retry or contact the platform administrator.")
+	}
+	if len(tokens) > 0 {
+		if err := util.ValidateSessionVersion(user, tokens[0]); err != nil {
+			return nil, err
+		}
 	}
 	if err := mgr.requireLoginUser(c, user); err != nil {
 		return nil, err
@@ -329,7 +334,8 @@ func loadLoginContext(c context.Context, user *model.User, projectID uint) (Acco
 	}
 	accountContext = AccountContext{Queue: project.Name, RoleQueue: association.Role, RolePlatform: user.Role,
 		AccessQueue: association.AccessMode, AccessPublic: publicAccess, Space: user.Space}
-	claims = util.JWTMessage{UserID: user.ID, Username: user.Name, AccountID: project.ID, AccountName: project.Name,
+	claims = util.JWTMessage{SessionVersion: user.SessionVersion,
+		UserID: user.ID, Username: user.Name, AccountID: project.ID, AccountName: project.Name,
 		RoleAccount: association.Role, RolePlatform: user.Role, AccountAccessMode: association.AccessMode, PublicAccessMode: publicAccess}
 	return accountContext, claims, nil
 }
@@ -426,6 +432,12 @@ func (mgr *AuthMgr) Login(c *gin.Context) {
 		resputil.HandleError(c, err)
 		return
 	}
+	if allowRegister {
+		if err := bindDirectoryIdentity(c.Request.Context(), user, attributes.DirectoryIdentity); err != nil {
+			resputil.HandleError(c, err)
+			return
+		}
+	}
 	if err = mgr.updateUserIfNeeded(c.Request.Context(), user, &attributes, req.AuthMethod); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "User profile synchronization could not be completed. Retry "+
 			"or contact the "+
@@ -460,6 +472,9 @@ func (mgr *AuthMgr) getOrCreateUser(
 	u := query.User
 	user, err := u.WithContext(c).Where(u.Name.Eq(attr.Name)).First()
 	if err == nil {
+		if allowCreate && user.LDAPIdentity != "" && user.LDAPIdentity != attr.DirectoryIdentity {
+			return nil, bizerr.Forbidden.DirectoryIdentityMismatch.New("Directory identity does not match this account. Contact the administrator.")
+		}
 		return user, nil
 	}
 
@@ -469,7 +484,9 @@ func (mgr *AuthMgr) getOrCreateUser(
 
 	// User not found in the database
 	if allowCreate {
-		// User exists in the auth method but not in the database, create a new user
+		if err := checkDeletedAccount(c, attr.Name); err != nil {
+			return nil, err
+		}
 		return mgr.createUser(c, attr.Name, nil, attr)
 	}
 
@@ -590,13 +607,14 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 	}
 
 	user := model.User{
-		Name:       name,
-		Nickname:   name,
-		Password:   hashedPassword,
-		Role:       model.RoleUser,
-		Status:     model.StatusActive,
-		Space:      name,
-		Attributes: datatypes.NewJSONType(userAttribute),
+		LDAPIdentity: userAttribute.DirectoryIdentity,
+		Name:         name,
+		Nickname:     name,
+		Password:     hashedPassword,
+		Role:         model.RoleUser,
+		Status:       model.StatusActive,
+		Space:        name,
+		Attributes:   datatypes.NewJSONType(userAttribute),
 	}
 	if userAttribute.Nickname != "" {
 		user.Nickname = userAttribute.Nickname
@@ -758,6 +776,7 @@ func (mgr *AuthMgr) authenticateLDAP(l ldapAuthenticator, cfg *config.Config, us
 		}
 		return ldapServiceError(err, "The LDAP server could not verify this account. Retry or contact the directory administrator.")
 	}
+	attr.DirectoryIdentity = directoryIdentity(cfg, entry)
 	mgr.populateUserAttributes(cfg, username, entry, attr)
 	uidConf := conf.UID
 	switch UIDSource(uidConf.Source) {
@@ -910,7 +929,7 @@ func parseRIDFromSID(sidBytes []byte) (uint32, error) {
 
 func (mgr *AuthMgr) prepareLDAPAttributes(cfg *config.Config) []string {
 	conf := cfg.Auth.LDAP
-	attributes := []string{"dn"}
+	attributes := []string{"dn", "entryUUID", "objectGUID", "objectSid"}
 	mapping := conf.AttributeMapping
 	if mapping.Username != "" {
 		attributes = append(attributes, mapping.Username)
@@ -1093,7 +1112,7 @@ func (mgr *AuthMgr) RefreshToken(c *gin.Context) {
 		resputil.HandleError(c, util.TokenValidationError(err))
 		return
 	}
-	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID)
+	user, err := mgr.loadSessionUser(c.Request.Context(), claims.UserID, claims)
 	if err != nil {
 		resputil.HandleError(c, err)
 		return

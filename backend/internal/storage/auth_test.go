@@ -137,3 +137,29 @@ func TestStorageHandlersRejectDemotedPendingAdminToken(t *testing.T) {
 		})
 	}
 }
+
+func TestStorageAuthenticationRejectsRestoredAccountOldToken(t *testing.T) {
+	db, user, access := storageAuthFixture(t)
+	if err := db.Delete(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Unscoped().Model(&model.User{}).Where("id = ?", user.ID).Updates(map[string]any{
+		"deleted_at": nil, "session_version": 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	c, _ := storageAuthContext(access)
+	if _, err := CheckJWTToken(c); err == nil {
+		t.Fatal("restoration revived the old storage token")
+	}
+	next, _, err := util.GetTokenMgr().CreateTokens(&util.JWTMessage{
+		UserID: user.ID, Username: user.Name, AccountID: model.DefaultAccountID, SessionVersion: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ = storageAuthContext(next)
+	if _, err := CheckJWTToken(c); err != nil {
+		t.Fatal("fresh storage session was rejected", err)
+	}
+}

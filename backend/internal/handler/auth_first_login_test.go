@@ -124,8 +124,7 @@ func newFirstLoginHarness(t *testing.T, billing, missingSID bool) (*AuthMgr, *go
 	return newFirstLoginHarnessForUser(t, billing, missingSID, firstLoginUsername)
 }
 
-func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, username string) (*AuthMgr, *gorm.DB) {
-	t.Helper()
+func firstLoginEntry(username string, missingSID bool) *ldap.Entry {
 	attributes := map[string][]string{
 		authTestUsernameAttribute: {username}, "cn": {"First LDAP User"},
 		"mail": {"first-login@example.invalid"}, "primaryGroupID": {"513"},
@@ -133,7 +132,12 @@ func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, usernam
 	if !missingSID {
 		attributes["objectSid"] = []string{string([]byte{1, 1, 0, 0, 0, 0, 0, 5, 42, 0, 0, 0})}
 	}
-	address := startFirstLoginLDAP(t, ldap.NewEntry("cn=test-user,dc=test", attributes))
+	return ldap.NewEntry("cn=test-user,dc=test", attributes)
+}
+
+func newFirstLoginHarnessForUser(t *testing.T, billing, missingSID bool, username string) (*AuthMgr, *gorm.DB) {
+	t.Helper()
+	address := startFirstLoginLDAP(t, firstLoginEntry(username, missingSID))
 	cfg := config.GetConfig()
 	previousConfig := *cfg
 	*cfg = config.Config{}

@@ -12,7 +12,7 @@ import (
 )
 
 // LoadPlatformUser checks the current database status and role for API and storage requests.
-func LoadPlatformUser(ctx context.Context, q *query.Query, userID uint) (*model.User, error) {
+func LoadPlatformUser(ctx context.Context, q *query.Query, userID uint, tokens ...JWTMessage) (*model.User, error) {
 	u := q.User
 	user, err := u.WithContext(ctx).Where(u.ID.Eq(userID)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -20,6 +20,11 @@ func LoadPlatformUser(ctx context.Context, q *query.Query, userID uint) (*model.
 	}
 	if err != nil {
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "Account lookup is unavailable. Retry later.")
+	}
+	if len(tokens) > 0 {
+		if err := ValidateSessionVersion(user, tokens[0]); err != nil {
+			return nil, err
+		}
 	}
 	if err := ValidatePlatformUser(user); err != nil {
 		return nil, err

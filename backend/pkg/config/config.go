@@ -402,6 +402,8 @@ type Config struct {
 			Server struct {
 				// Address is the LDAP server address (host:port).
 				Address string `json:"address"`
+				// DirectoryID distinguishes independent directories sharing a BaseDN.
+				DirectoryID string `json:"directoryID"`
 				// BaseDN is the search base.
 				BaseDN string `json:"baseDN"`
 				// BindDN is the account for initial bind.

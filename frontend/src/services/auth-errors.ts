@@ -3,10 +3,12 @@ import { HTTPError, TimeoutError } from 'ky'
 import { AuthStorageUnavailable } from './auth-storage-lock.ts'
 import { authText } from './auth-text.ts'
 import {
+  ERROR_ACCOUNT_DELETED,
   ERROR_ACCOUNT_DISABLED,
   ERROR_ACCOUNT_INITIALIZATION_FAILED,
   ERROR_ACCOUNT_LOCKED,
   ERROR_ACCOUNT_NOT_ACTIVATED,
+  ERROR_DIRECTORY_IDENTITY_MISMATCH,
   ERROR_IDENTITY_MAPPING_FAILED,
   ERROR_INVALID_CREDENTIALS,
   ERROR_LOGIN_METHOD_DISABLED,
@@ -72,6 +74,10 @@ export function getAuthErrorMessage(error: unknown): string {
         return authText('locked')
       case ERROR_ACCOUNT_NOT_ACTIVATED:
         return authText('pending')
+      case ERROR_ACCOUNT_DELETED:
+        return authText('deleted')
+      case ERROR_DIRECTORY_IDENTITY_MISMATCH:
+        return authText('directoryIdentityMismatch')
       case ERROR_ACCOUNT_DISABLED:
         return authText('disabled')
       case ERROR_USER_BANNED:

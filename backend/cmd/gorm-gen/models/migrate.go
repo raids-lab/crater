@@ -1833,6 +1833,7 @@ func main() {
 		noticeMigration(),
 		noticeCapabilityMigration(),
 		imageBuildRecoveryMigration(),
+		userRecoveryMigration(),
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
@@ -2389,4 +2390,22 @@ func imageBuildRecoveryMigration() *gormigrate.Migration {
 		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
 		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
 	}
+}
+
+func userRecoveryMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "202612080001", Migrate: func(tx *gorm.DB) error {
+		for _, field := range []string{"SessionVersion", "LDAPIdentity"} {
+			if err := addColumnIfMissing(tx, "users", &model.User{}, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, Rollback: func(tx *gorm.DB) error {
+		for _, field := range []string{"LDAPIdentity", "SessionVersion"} {
+			if err := dropColumnIfPresent(tx, "users", &model.User{}, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}
 }

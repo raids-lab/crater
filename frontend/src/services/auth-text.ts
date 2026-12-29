@@ -15,6 +15,8 @@ const fallback = {
   locked: '账号已锁定，请联系管理员',
   pending: '账号未激活，请联系管理员',
   pendingApproval: '账号已创建，等待管理员审核',
+  deleted: '该平台账号已删除，请联系管理员恢复',
+  directoryIdentityMismatch: '目录身份与原账号不一致，请联系管理员核验',
   disabled: '账号已停用，请联系管理员',
   banned: '账号已封禁，请联系管理员',
   alreadyRegistered: '该账号已注册，请直接登录',

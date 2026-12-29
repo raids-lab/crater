@@ -18,7 +18,7 @@ import {
 const operationTypeGroups = [
   {
     labelKey: 'operationLog.typeGroups.users',
-    types: ['ApproveUser', 'AutoActivateUser', 'UpdateUserApprovalConfig'],
+    types: ['ApproveUser', 'AutoActivateUser', 'UpdateUserApprovalConfig', 'restore_user'],
   },
   {
     labelKey: 'operationLog.typeGroups.jobs',

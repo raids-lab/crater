@@ -18,6 +18,7 @@ import (
 
 type (
 	JWTClaims struct {
+		SessionVersion   uint             `json:"sv"`
 		Purpose          string           `json:"purpose"`
 		UserID           uint             `json:"ui"`
 		QueueID          uint             `json:"qi"`
@@ -30,6 +31,7 @@ type (
 		jwt.RegisteredClaims
 	}
 	JWTMessage struct {
+		SessionVersion    uint             `json:"sessionVersion"`
 		UserID            uint             `json:"userID"`           // User ID
 		AccountID         uint             `json:"queueID"`          // Queue ID
 		Username          string           `json:"username"`         // Username
@@ -77,6 +79,7 @@ func (tm *TokenManager) createToken(msg *JWTMessage, ttl int, purpose, secret st
 	expiresAt := time.Now().Add(time.Hour * time.Duration(ttl))
 
 	claims := &JWTClaims{
+		SessionVersion:   msg.SessionVersion,
 		Purpose:          purpose,
 		UserID:           msg.UserID,
 		QueueID:          msg.AccountID,
@@ -131,6 +134,7 @@ func (tm *TokenManager) checkToken(requestToken, purpose, secret string) (JWTMes
 		return JWTMessage{}, err
 	}
 	return JWTMessage{
+		SessionVersion:    claims.SessionVersion,
 		UserID:            claims.UserID,
 		AccountID:         claims.QueueID,
 		Username:          claims.Username,
@@ -170,4 +174,11 @@ func ValidatePlatformUser(user *model.User) error {
 	default:
 		return bizerr.Internal.ServiceError.New("Account status is invalid. Contact the platform administrator.")
 	}
+}
+
+func ValidateSessionVersion(user *model.User, token JWTMessage) error {
+	if user.SessionVersion != token.SessionVersion {
+		return bizerr.Auth.TokenInvalid.New("Session revoked. Sign in again.")
+	}
+	return nil
 }

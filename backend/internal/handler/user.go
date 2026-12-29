@@ -63,6 +63,7 @@ func (mgr *UserMgr) RegisterAdmin(g *gin.RouterGroup) {
 	g.GET("/billing/summary", mgr.ListUserBillingSummary)
 	g.GET("/baseinfo", mgr.ListUserBaseInfo)
 	g.DELETE("/:name", mgr.DeleteUser)
+	g.POST("/:name/restore", mgr.AdminRestoreUser)
 	g.PUT("/:name/role", mgr.UpdateRole)
 	g.PUT("/:name/attributes", mgr.AdminUpdateUserAttributes)
 	g.POST("/:name/billing/extra-balance", mgr.AdjustUserExtraBalance)
@@ -84,6 +85,9 @@ type AdminUpdateUserAttributesReq struct {
 }
 
 type UserResp struct {
+	DeletedAt                *time.Time                              `json:"deletedAt"`
+	LDAPIdentity             string                                  `json:"ldapIdentity"`
+	Space                    string                                  `json:"space"`
 	CreatedAt                time.Time                               `json:"createdAt"`
 	LastLoginAt              *time.Time                              `json:"lastLoginAt"`
 	ContainerSysAdminEnabled bool                                    `json:"containerSysAdminEnabled"`
@@ -204,10 +208,11 @@ const (
 )
 
 type adminUserPageQuery struct {
-	Page     int    `form:"page,default=1" binding:"min=1"`
-	PageSize int    `form:"page_size,default=10" binding:"min=1,max=200"`
-	Search   string `form:"search"`
-	Sort     string `form:"sort"`
+	IncludeDeleted bool   `form:"includeDeleted"`
+	Page           int    `form:"page,default=1" binding:"min=1"`
+	PageSize       int    `form:"page_size,default=10" binding:"min=1,max=200"`
+	Search         string `form:"search"`
+	Sort           string `form:"sort"`
 
 	roles    []uint8
 	statuses []uint8
@@ -294,6 +299,7 @@ func parseAdminUserBannedFilters(c *gin.Context) ([]bool, error) {
 //	@Param		status	query	int	false	"Filter by status; repeatable"
 //	@Param		banned	query	bool	false	"Filter by current ban status; repeatable"
 //	@Param		sort	query	string	false	"Sort fields"
+//	@Param		includeDeleted query bool false "Include soft-deleted platform accounts"
 //	@Success	200	{object}	resputil.Response[resputil.Page[UserResp]]
 //	@Router		/v1/admin/users [get]
 func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
@@ -306,8 +312,11 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	u := query.User
 	db := u.WithContext(c.Request.Context()).Select(
 		u.ID, u.Name, u.Nickname, u.Role, u.Status, u.ExtraBalance, u.Attributes, u.CreatedAt, u.LastLoginAt,
-		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
+		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions, u.DeletedAt, u.LDAPIdentity, u.Space,
 	)
+	if request.IncludeDeleted {
+		db = db.Unscoped()
+	}
 	if request.Search != "" {
 		db = db.Where(adminUserSearch(&u.Name, &u.Nickname, request.Search, db.UnderlyingDB().Name() == "sqlite"))
 	}
@@ -398,7 +407,12 @@ func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
 	if billingEnabled {
 		extraBalance = service.ToDisplayPoints(user.ExtraBalance)
 	}
+	var deletedAt *time.Time
+	if user.DeletedAt.Valid {
+		deletedAt = &user.DeletedAt.Time
+	}
 	return UserResp{
+		DeletedAt: deletedAt, LDAPIdentity: user.LDAPIdentity, Space: user.Space,
 		ContainerSysAdminEnabled: user.ContainerSysAdminEnabled,
 		ID:                       user.ID,
 		Name:                     user.Name,

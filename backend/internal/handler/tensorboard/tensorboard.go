@@ -130,7 +130,7 @@ func (mgr *TensorboardMgr) AuthorizeIngress(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	user, err := interutil.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID)
+	user, err := interutil.LoadPlatformUser(c.Request.Context(), query.Q, token.UserID, token)
 	if err != nil {
 		resputil.HandleError(c, err)
 		c.Abort()

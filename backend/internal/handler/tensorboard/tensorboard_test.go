@@ -154,12 +154,13 @@ func TestAuthorizeIngress(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		originalURL string
-		cookie      string
-		wantStatus  int
-		status      model.Status
-		role        model.Role
+		name           string
+		originalURL    string
+		cookie         string
+		wantStatus     int
+		sessionVersion uint
+		status         model.Status
+		role           model.Role
 	}{
 		{
 			name:        "owned panel",
@@ -190,6 +191,10 @@ func TestAuthorizeIngress(t *testing.T) {
 			wantStatus: http.StatusForbidden, status: model.StatusPending, role: model.RoleUser,
 		},
 		{
+			name: "restored account old cookie", originalURL: "/ingress/alice-12ab34cd/", cookie: accessToken,
+			wantStatus: http.StatusUnauthorized, status: model.StatusActive, role: model.RoleUser, sessionVersion: 1,
+		},
+		{
 			name: "disabled user", originalURL: "/ingress/alice-12ab34cd/", cookie: accessToken,
 			wantStatus: http.StatusForbidden, status: model.StatusInactive, role: model.RoleUser,
 		},
@@ -216,7 +221,7 @@ func TestAuthorizeIngress(t *testing.T) {
 	mgr := &TensorboardMgr{service: tensorboardservice.NewTensorboardService(client, nil)}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := db.Model(&user).Updates(map[string]any{"status": tt.status, "role": tt.role}).Error; err != nil {
+			if err := db.Model(&user).Updates(map[string]any{"status": tt.status, "role": tt.role, "session_version": tt.sessionVersion}).Error; err != nil {
 				t.Fatal(err)
 			}
 			recorder := httptest.NewRecorder()
