@@ -3,6 +3,7 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/internal/handler"
@@ -59,12 +61,8 @@ type (
 	}
 )
 
-const (
-	// WriteTimeout specifies the maximum duration for completing a write operation.
-	WriteTimeout = 10 * time.Second
-	// EndOfTransmission represents the signal for ending the transmission (Ctrl+D).
-	EndOfTransmission = "\u0004"
-)
+// WriteTimeout specifies the maximum duration for completing a write operation.
+const WriteTimeout = 10 * time.Second
 
 // 首先定义终端大小消息的结构
 type TerminalMessage struct {
@@ -77,10 +75,10 @@ type TerminalMessage struct {
 type streamHandler struct {
 	ws       *websocket.Conn
 	sizeChan chan remotecommand.TerminalSize
-	doneChan chan struct{}
+	doneChan <-chan struct{}
+	cancel   context.CancelFunc
 }
 
-// 实现TerminalSizeQueue接口的Next方法
 func (h *streamHandler) Next() *remotecommand.TerminalSize {
 	select {
 	case size := <-h.sizeChan:
@@ -92,37 +90,41 @@ func (h *streamHandler) Next() *remotecommand.TerminalSize {
 
 func (h *streamHandler) Write(p []byte) (int, error) {
 	if err := h.ws.SetWriteDeadline(time.Now().Add(WriteTimeout)); err != nil {
-		// If setting the write deadline fails, return the error immediately.
+		h.cancel()
 		return 0, err
 	}
-	err := h.ws.WriteMessage(websocket.TextMessage, p)
-	return len(p), err
+	if err := h.ws.WriteMessage(websocket.TextMessage, p); err != nil {
+		h.cancel()
+		return 0, err
+	}
+	return len(p), nil
 }
 
-// References:
-// - https://github.com/kubernetes/client-go/issues/554
-// - https://github.com/juicedata/juicefs-csi-driver/pull/1053
 func (h *streamHandler) Read(p []byte) (int, error) {
 	_, message, err := h.ws.ReadMessage()
 	if err != nil {
-		// Returns "0x04" on error
-		return copy(p, EndOfTransmission), err
+		// Stdin EOF alone leaves client-go waiting for remote stdout.
+		h.cancel()
+		return 0, io.EOF
 	}
 
-	// 尝试解析为终端消息
 	var msg TerminalMessage
 	if err := json.Unmarshal(message, &msg); err == nil {
-		// 如果是resize操作
-		if msg.Op == "resize" {
-			h.sizeChan <- remotecommand.TerminalSize{
-				Width:  msg.Cols,
-				Height: msg.Rows,
+		switch msg.Op {
+		case "resize":
+			// Keep only the latest size so a slow or absent resize consumer
+			// cannot prevent the WebSocket reader from noticing a disconnect.
+			select {
+			case <-h.sizeChan:
+			default:
 			}
-			return 0, nil
-		}
-
-		// 如果是stdin操作，使用Data字段
-		if msg.Op == "stdin" {
+			select {
+			case h.sizeChan <- remotecommand.TerminalSize{Width: msg.Cols, Height: msg.Rows}:
+				return 0, nil
+			case <-h.doneChan:
+				return 0, io.EOF
+			}
+		case "stdin":
 			return copy(p, msg.Data), nil
 		}
 	}
@@ -149,20 +151,19 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 	}
 	ws, err := upgrade.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		resputil.BadRequestError(c, err.Error())
 		return
 	}
 	defer ws.Close()
 
-	ctx, cancel := context.WithCancel(c)
+	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 
 	stream := &streamHandler{
 		ws:       ws,
-		sizeChan: make(chan remotecommand.TerminalSize),
-		doneChan: make(chan struct{}),
+		sizeChan: make(chan remotecommand.TerminalSize, 1),
+		doneChan: ctx.Done(),
+		cancel:   cancel,
 	}
-	defer close(stream.doneChan)
 
 	// Reference: https://github.com/juicedata/juicefs-csi-driver/pull/1053
 	request := mgr.kubeClient.CoreV1().RESTClient().Post().
@@ -179,20 +180,24 @@ func (mgr *WebsocketMgr) GetPodContainerTerminal(c *gin.Context) {
 		TTY:       true,
 	}, scheme.ParameterCodec)
 
-	executor, err := remotecommand.NewSPDYExecutor(mgr.config, "POST", request.URL())
-	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
+	executor, err := remotecommand.NewSPDYExecutor(mgr.config, http.MethodPost, request.URL())
+	if err == nil {
+		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
+			Stdin:             stream,
+			Stdout:            stream,
+			Stderr:            stream,
+			Tty:               true,
+			TerminalSizeQueue: stream,
+		})
+	}
+	if ctx.Err() != nil {
 		return
 	}
-	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
-		Stdin:             stream,
-		Stdout:            stream,
-		Stderr:            stream,
-		Tty:               true,
-		TerminalSizeQueue: stream,
-	})
+
+	code, reason := websocket.CloseNormalClosure, ""
 	if err != nil {
-		resputil.Error(c, err.Error(), resputil.NotSpecified)
-		return
+		klog.ErrorS(err, "Pod terminal exec failed")
+		code, reason = websocket.CloseInternalServerErr, "Could not run container terminal"
 	}
+	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(WriteTimeout))
 }
