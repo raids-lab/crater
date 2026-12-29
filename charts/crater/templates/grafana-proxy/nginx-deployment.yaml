@@ -1,5 +1,4 @@
 {{- if .Values.grafanaProxy.enable -}}
-{{- $external := .Values.grafanaProxy.existingSecretName | default "" | trim -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,9 +13,7 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/grafana-proxy/nginx-configmap.yaml") . | sha256sum }}
-        {{- if not $external }}
         checksum/secret: {{ include (print $.Template.BasePath "/grafana-proxy/secret.yaml") . | sha256sum }}
-        {{- end }}
       labels:
         app: nginx
     spec:
@@ -34,7 +31,7 @@ spec:
         - name: GRAFANA_TOKEN
           valueFrom:
             secretKeyRef:
-              name: {{ $external | default (printf "%s-grafana-proxy-auth" .Release.Name) | quote }}
+              name: {{ printf "%s-grafana-proxy-auth" .Release.Name | quote }}
               key: token
         - name: NGINX_ENVSUBST_FILTER
           value: "^GRAFANA_TOKEN$"

@@ -18,9 +18,7 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 ## Grafana proxy credentials
 
-When the proxy is enabled, supply the full Authorization value in `grafanaProxy.token` on install and upgrade. Helm renders a Secret and rolls the proxy when the token changes. The Nginx entrypoint substitutes the value at startup. Values files and Helm release history can contain credentials. Rotate previously exposed tokens.
-
-Alternatively set `grafanaProxy.existingSecretName` and omit the token from values. Store the full header without a trailing newline in key `token`. Restart the proxy after rotating the external Secret.
+When the proxy is enabled, supply the full Authorization value in `grafanaProxy.token` without a trailing newline on install and upgrade. Helm renders a Secret and rolls the proxy when the token changes. The Nginx entrypoint substitutes the value at startup. Values files and Helm release history can contain credentials. Rotate previously exposed tokens.
 
 ## Values
 
@@ -202,10 +200,9 @@ Alternatively set `grafanaProxy.existingSecretName` and omit the token from valu
 | frontendConfig.url.apiPrefix | string | `"/api/v1"` | Backend API prefix (not modifiable currently) |
 | frontendConfig.url.document | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL |
 | frontendConfig.version | string | `"1.0.0"` | Frontend version |
-| grafanaProxy | object | `{"address":"http://prometheus-grafana.monitoring","enable":false,"existingSecretName":"","host":"gpu-grafana.example.com","token":"<MASKED>"}` | Grafana proxy configuration Only Grafana Pro has password-free login feature. We use Nginx proxy to support password-free login for Iframe |
+| grafanaProxy | object | `{"address":"http://prometheus-grafana.monitoring","enable":false,"host":"gpu-grafana.example.com","token":"<MASKED>"}` | Grafana proxy configuration Only Grafana Pro has password-free login feature. We use Nginx proxy to support password-free login for Iframe |
 | grafanaProxy.address | string | `"http://prometheus-grafana.monitoring"` | Grafana service address in cluster |
 | grafanaProxy.enable | bool | `false` | Whether to enable Grafana proxy |
-| grafanaProxy.existingSecretName | string | `""` | Optional Secret in the release namespace with the full Authorization header in key token. Takes precedence over grafanaProxy.token. |
 | grafanaProxy.host | string | `"gpu-grafana.example.com"` | Domain name for exposing Grafana via Ingress Also used in frontend config even if grafanaProxy.enable is false |
 | grafanaProxy.token | string | `"<MASKED>"` | Full read-only Grafana Authorization header (e.g. Bearer <token>) for the chart-managed Secret. |
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |

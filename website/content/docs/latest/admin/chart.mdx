@@ -63,13 +63,12 @@ Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在�
 | `grafanaProxy.enable` | bool | `false` | 为 `true` 时部署 Nginx 反向代理与 Ingress，代理集群内既有的 Grafana 实例 |
 | `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | 集群内既有 Grafana Service 地址；`grafanaProxy.enable=true` 时生效 |
 | `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | Grafana 代理 Ingress 域名；即使 `enable=false` 也会用于拼接前端仪表盘地址 |
-| `grafanaProxy.existingSecretName` | string | `""` | 可选，优先使用同命名空间的已有 Secret |
 | `grafanaProxy.token` | string | `"<MASKED>"` | 代理注入 `Authorization` 请求头的只读 Grafana API Token 占位符 |
 | `frontendConfig.version` | string | `"1.0.0"` | 前端展示版本号 |
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | 前端文档链接前缀 |
 | `frontendConfig.grafana.*` | string | 各面板相对路径 | 与 `grafanaProxy.host` 拼接生成前端内嵌面板 URL，详见 `values.yaml` |
 
-安装或升级时，Chart 将 `grafanaProxy.token` 中的完整请求头值（例如 `Bearer <token>`）写入 Secret。请保留有效的原配置，避免将凭据提交到仓库。values 和 Helm 历史记录可能含有明文。也可以只指定 `grafanaProxy.existingSecretName`，将完整值存入该 Secret 的 `token` 键，末尾不加换行。更新外部 Secret 后请重启代理。 请确保 `grafanaProxy.host` 解析到集群 Ingress 入口。
+启用代理时，请在 `grafanaProxy.token` 中填写完整的只读认证头值（例如 `Bearer <token>`），末尾不要加换行。Chart 会生成 Secret，更换 Token 并执行 Helm 升级后，代理会滚动更新。values 文件和 Helm 发布历史可能包含凭据。 请确保 `grafanaProxy.host` 解析到集群 Ingress 入口。
 
 ## 3. 存储、CephFS 配额与数据回收
 

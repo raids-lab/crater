@@ -278,8 +278,6 @@ grafanaProxy:
   address: http://prometheus-grafana.monitoring
   # -- Full read-only Grafana Authorization header (e.g. Bearer <token>) for the chart-managed Secret.
   token: "<MASKED>"
-  # -- Optional Secret in the release namespace with the full Authorization header in key token. Takes precedence over grafanaProxy.token.
-  existingSecretName: ""
   # -- Domain name for exposing Grafana via Ingress
   # Also used in frontend config even if grafanaProxy.enable is false
   host: gpu-grafana.example.com

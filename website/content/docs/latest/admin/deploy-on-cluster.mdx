@@ -478,7 +478,7 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 集成配置示例：
 
-安装或升级时，Chart 将 `grafanaProxy.token` 中的完整请求头值（例如 `Bearer <token>`）写入 Secret。请保留有效的原配置，避免将凭据提交到仓库。values 和 Helm 历史记录可能含有明文。也可以只指定 `grafanaProxy.existingSecretName`，将完整值存入该 Secret 的 `token` 键，末尾不加换行。更新外部 Secret 后请重启代理。
+启用代理时，请在 `grafanaProxy.token` 中填写完整的只读认证头值（例如 `Bearer <token>`），末尾不要加换行。Chart 会生成 Secret，更换 Token 并执行 Helm 升级后，代理会滚动更新。values 文件和 Helm 发布历史可能包含凭据。
 
 ```yaml
 grafanaProxy:

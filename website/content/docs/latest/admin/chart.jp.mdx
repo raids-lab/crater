@@ -63,13 +63,12 @@ Crater Chart 自体は Prometheus や Grafana をデプロイしません。事�
 | `grafanaProxy.enable` | bool | `false` | `true` のとき既存 Grafana インスタンス向けの Nginx リバースプロキシと Ingress をデプロイ |
 | `grafanaProxy.address` | string | `"http://prometheus-grafana.monitoring"` | クラスタ内の既存 Grafana Service アドレス。`grafanaProxy.enable=true` 時に有効 |
 | `grafanaProxy.host` | string | `"gpu-grafana.example.com"` | プロキシ Ingress 用ドメイン名。`enable=false` でもフロントエンドのパネル URL 生成に使用 |
-| `grafanaProxy.existingSecretName` | string | `""` | 同じ名前空間の既存 Secret を優先（任意） |
 | `grafanaProxy.token` | string | `"<MASKED>"` | Nginx が `Authorization` ヘッダーに付与する読み取り専用 Grafana API Token のプレースホルダ |
 | `frontendConfig.version` | string | `"1.0.0"` | フロントエンド表示バージョン |
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | フロントエンド内ドキュメントリンクのベース URL |
 | `frontendConfig.grafana.*` | string | 各ダッシュボードの相対パス | `grafanaProxy.host` と結合してフロントエンド埋め込み URL を生成 |
 
-インストール時と更新時に、Chart は `grafanaProxy.token` の完全なヘッダー値（例：`Bearer <token>`）から Secret を作成します。values と Helm 履歴に認証情報が残る場合があります。代わりに `grafanaProxy.existingSecretName` のみを指定し、Secret の `token` キーに末尾の改行なしで値を保存できます。外部 Secret の更新後はプロキシを再起動してください。 `grafanaProxy.host` をクラスタの Ingress に向けてください。
+プロキシを有効にする場合は、`grafanaProxy.token` に読み取り専用の認証ヘッダー値（例：`Bearer <token>`）を末尾の改行なしで設定します。Chart は Secret を作成し、Helm のアップグレードでトークンが変わるとプロキシをローリング更新します。values ファイルと Helm のリリース履歴に認証情報が残る場合があります。 `grafanaProxy.host` をクラスタの Ingress に向けてください。
 
 ## 3. ストレージ・CephFS クオータ・データ回収
 

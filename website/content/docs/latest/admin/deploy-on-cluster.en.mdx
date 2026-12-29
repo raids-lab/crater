@@ -477,7 +477,7 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana integration example:
 
-On install or upgrade, the chart creates a Secret from the full Authorization value in `grafanaProxy.token` (e.g. `Bearer <token>`). Keep supplying the existing value. Values and Helm history can contain credentials. Alternatively, set only `grafanaProxy.existingSecretName` and store the full value without a trailing newline in key `token`. Restart the proxy after rotating the external Secret.
+When enabling the proxy, set `grafanaProxy.token` to the full read-only Authorization value (e.g. `Bearer <token>`) without a trailing newline. The chart creates a Secret and rolls out the proxy when a Helm upgrade changes the token. Values files and Helm release history may contain credentials.
 
 ```yaml
 grafanaProxy:

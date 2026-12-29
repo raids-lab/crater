@@ -19,26 +19,20 @@ for mode in install upgrade; do
     grep -Fq "token: \"$encoded\"" <<< "$managed"
     grep -Fq 'checksum/secret:' <<< "$managed"
 
-    external=$(render "${flags[@]}" --set grafanaProxy.existingSecretName=monitor-auth)
-    grep -Fq 'name: "monitor-auth"' <<< "$external"
-    override=$(render "${flags[@]}" --set grafanaProxy.existingSecretName=monitor-auth --set-string grafanaProxy.token="$token")
-    [[ "$override" == "$external" ]]
-    if grep -Fq 'crater-grafana-proxy-auth' <<< "$external"; then
+    grep -Fq 'key: token' <<< "$managed"
+    grep -Fq 'value: "^GRAFANA_TOKEN$"' <<< "$managed"
+    grep -Fq 'proxy_set_header Authorization "${GRAFANA_TOKEN}";' <<< "$managed"
+    if grep -Fq -e "$token" -e 'grafana-migrate-' <<< "$managed"; then
         exit 1
     fi
 
-    for rendered in "$managed" "$external"; do
-        grep -Fq 'key: token' <<< "$rendered"
-        grep -Fq 'value: "^GRAFANA_TOKEN$"' <<< "$rendered"
-        grep -Fq 'proxy_set_header Authorization "${GRAFANA_TOKEN}";' <<< "$rendered"
-        if grep -Fq -e "$token" -e 'grafana-migrate-' <<< "$rendered"; then
+    for invalid in "" "<MASKED>" $'Bearer test-token\n' $'Bearer test\r\ntoken'; do
+        if output=$(render "${flags[@]}" --set-string grafanaProxy.token="$invalid" 2>&1); then
+            echo "Expected invalid Grafana credentials to be rejected on $mode" >&2
             exit 1
         fi
+        grep -Fq 'Set grafanaProxy.token' <<< "$output"
     done
-    if render "${flags[@]}" > /dev/null 2>&1; then
-        echo "Expected placeholder credentials to be rejected" >&2
-        exit 1
-    fi
 done
 
 rotated=$(render --is-upgrade --set-string grafanaProxy.token="Bearer replacement")

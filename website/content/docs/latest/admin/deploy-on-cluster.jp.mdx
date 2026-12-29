@@ -477,7 +477,7 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 統合の設定例：
 
-インストール時と更新時に、Chart は `grafanaProxy.token` の完全なヘッダー値（例：`Bearer <token>`）から Secret を作成します。values と Helm 履歴に認証情報が残る場合があります。代わりに `grafanaProxy.existingSecretName` のみを指定し、Secret の `token` キーに末尾の改行なしで値を保存できます。外部 Secret の更新後はプロキシを再起動してください。
+プロキシを有効にする場合は、`grafanaProxy.token` に読み取り専用の認証ヘッダー値（例：`Bearer <token>`）を末尾の改行なしで設定します。Chart は Secret を作成し、Helm のアップグレードでトークンが変わるとプロキシをローリング更新します。values ファイルと Helm のリリース履歴に認証情報が残る場合があります。
 
 ```yaml
 grafanaProxy:
