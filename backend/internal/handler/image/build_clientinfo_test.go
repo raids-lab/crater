@@ -84,6 +84,7 @@ func TestImageBuildHandlersCaptureClientInfo(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			setupImageConflictTestDB(t)
 			gin.SetMode(gin.TestMode)
 			capture := &capturingImagePacker{}
 			manager := &ImagePackMgr{imagePacker: capture, imageRegistry: noopImageRegistry{}}
