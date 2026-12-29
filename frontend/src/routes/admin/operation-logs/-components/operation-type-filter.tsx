@@ -43,6 +43,10 @@ const operationTypeGroups = [
     types: ['SubmitApprovalOrder', 'EditApprovalOrder', 'WithdrawApprovalOrder'],
   },
   {
+    labelKey: 'operationLog.typeGroups.notices',
+    types: ['PublishNotice', 'UpdateNotice', 'WithdrawNotice'],
+  },
+  {
     labelKey: 'idleData.title',
     types: ['DataReclaim'],
   },

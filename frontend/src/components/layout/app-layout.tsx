@@ -23,6 +23,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 
 import { CraterAgentPanel } from '@/components/agent/crater-agent-panel'
 import { NavBreadcrumb } from '@/components/layout/app-breadcrumb'
+import { NotificationBell } from '@/components/notice/notification-bell'
 import { AppSidebar } from '@/components/sidebar/app-sidebar'
 
 import useIsAdmin from '@/hooks/use-admin'
@@ -72,12 +73,15 @@ const AppLayout = ({ groups, rawPath, children }: AppLayoutProps) => {
             <SidebarTrigger className="-ml-1" />
             <NavBreadcrumb className="hidden md:flex" />
           </div>
-          {scheduler !== 'volcano' && (
-            <Badge variant="secondary" className="uppercase">
-              <CogIcon />
-              {scheduler}
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            {scheduler !== 'volcano' && (
+              <Badge variant="secondary" className="uppercase">
+                <CogIcon />
+                {scheduler}
+              </Badge>
+            )}
+          </div>
         </header>
         <motion.div
           key={motionKey}
