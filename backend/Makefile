@@ -123,20 +123,26 @@ import-check: goimports ## Check if goimports is needed.
 lint: lint-full lint-diff
 	@echo "$(BLUE)Lint finished.$(RESET)"
 
+# Allow cold CI dependency analysis to finish; callers may override this budget.
+GOLANGCI_LINT_TIMEOUT ?= 10m
+
 .PHONY: lint-full
 lint-full: golangci-lint
 	@echo "$(BLUE)Linting full codebase (ignore deprecated)...$(RESET)"
 	$(GOLANGCI_LINT) run \
 		-c .golangci-full.yml\
-		--timeout 5m
+		--timeout $(GOLANGCI_LINT_TIMEOUT)
+
+LINT_BASE_REF ?=
 
 .PHONY: lint-diff
 lint-diff: golangci-lint
-	@echo "$(BLUE)Linting changed code (ignore deprecated)...$(RESET)"
+	@base_ref="$$(bash hack/resolve-lint-base.sh $(if $(LINT_BASE_REF),--base "$(LINT_BASE_REF)"))" || exit 1; \
+	echo "$(BLUE)Linting changed code against $$base_ref (ignore deprecated)...$(RESET)"; \
 	$(GOLANGCI_LINT) run \
-		-c .golangci-diff.yml\
-		--new-from-rev=upstream/main \
-		--timeout 5m
+		-c .golangci-diff.yml \
+		--new-from-rev="$$base_ref" \
+		--timeout $(GOLANGCI_LINT_TIMEOUT)
 
 .PHONY: curd
 curd: ## Generate Gorm CURD code.
