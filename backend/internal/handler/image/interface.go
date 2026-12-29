@@ -71,6 +71,8 @@ func (mgr *ImagePackMgr) RegisterProtected(g *gin.RouterGroup) {
 }
 
 func (mgr *ImagePackMgr) RegisterAdmin(g *gin.RouterGroup) {
+	g.GET("/quota/:username", mgr.AdminGetProjectQuota)
+	g.PUT("/quota/:username", mgr.AdminUpdateProjectQuota)
 	g.GET("/getbyname", mgr.AdminGetKanikoByImagePackName)
 	g.GET("/kaniko", mgr.AdminListKaniko)
 	g.GET("/image", mgr.AdminListImage)
