@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/datatypes"
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -30,6 +31,7 @@ import (
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/testpostgres"
+	"github.com/raids-lab/crater/pkg/cleaner"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/cronjob"
 	"github.com/raids-lab/crater/pkg/patrol"
@@ -67,6 +69,10 @@ func TestLeaderElectionPatrolIntegration(t *testing.T) {
 	query.SetDefault(db)
 	job := &model.CronJobConfig{Name: patrol.TRIGGER_RESOURCE_USAGE_DAILY, Type: model.CronJobTypePatrolFunc, Spec: "@every 1s", Status: model.CronJobConfigStatusIdle}
 	if err := db.Create(job).Error; err != nil {
+		t.Fatal(err)
+	}
+	policy := &model.CronJobConfig{Name: cleaner.CLEAN_WAITING_JUPYTER_JOB, Type: model.CronJobTypeCleanerFunc, Spec: "0 0 1 1 *", Status: model.CronJobConfigStatusIdle, Config: datatypes.JSON(`{"waitMinitues":5}`)}
+	if err := db.Create(policy).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctrl.SetLogger(klog.NewKlogr())
@@ -147,6 +153,11 @@ func TestLeaderElectionPatrolIntegration(t *testing.T) {
 	if worker := next(executions); worker != first {
 		t.Fatalf("worker %s differs from Lease holder %s", worker, first)
 	}
+	follower := "a"
+	if first == follower {
+		follower = "b"
+	}
+	verifyFollowerCronConfig(t, candidates[first].cron, candidates[follower].cron, policy)
 	candidates[first].cancel()
 	select {
 	case <-canceled:
@@ -181,6 +192,9 @@ func TestLeaderElectionPatrolIntegration(t *testing.T) {
 	if !scheduling || !states[job.Name].Scheduled {
 		t.Fatal("replacement scheduler did not load the patrol")
 	}
+	if states[policy.Name].Scheduled {
+		t.Fatal("replacement scheduler ignored saved suspension")
+	}
 	var stored model.CronJobConfig
 	if err := db.First(&stored, job.ID).Error; err != nil {
 		t.Fatal(err)
@@ -198,5 +212,34 @@ func TestLeaderElectionPatrolIntegration(t *testing.T) {
 	if overlap.Load() {
 		t.Fatal("replacement overlapped old callback cleanup")
 	}
-	t.Log("real Lease handoff: replacement skipped while old callback survived shutdown, then executed after the task lock was released")
+	t.Log("real Lease handoff: leader reconciled follower's config; replacement loaded saved suspension, skipped old active patrol, then executed after lock release")
+}
+
+func verifyFollowerCronConfig(t *testing.T, leader, follower *cronjob.CronJobManager, policy *model.CronJobConfig) {
+	t.Helper()
+	states, _ := leader.ScheduleStates()
+	original := states[policy.Name].EntryID
+	newSpec := "0 1 1 1 *"
+	if err := follower.UpdateJobConfig(nil, policy.Name, nil, &newSpec, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := follower.ScheduleStates(); active {
+		t.Fatal("follower started scheduling while saving configuration")
+	}
+	synced := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		states, _ = leader.ScheduleStates()
+		if states[policy.Name].Scheduled && states[policy.Name].EntryID != original {
+			synced = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !synced {
+		t.Fatal("Lease holder did not reconcile follower's saved configuration")
+	}
+	paused := model.CronJobConfigStatusSuspended
+	if err := follower.UpdateJobConfig(nil, policy.Name, nil, nil, &paused, nil); err != nil {
+		t.Fatal(err)
+	}
 }

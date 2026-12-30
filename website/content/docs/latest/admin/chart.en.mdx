@@ -71,6 +71,10 @@ Normal shutdown cancels scheduled tasks and waits for a bounded cleanup period. 
 
 Patrol and cleanup use per-task database execution locks: a replacement replica skips a task while its old callback is still running, and a shutdown wait timeout does not release that lock early. This requires a live database lock connection and backend versions that all follow the protocol; it does not cover external operations already submitted or asynchronous GPU analysis after enqueueing.
 
+The database is the source of scheduled-task configuration. After a save through any healthy replica, the active scheduler checks for changes every five seconds and applies them; with a healthy database, propagation also includes one read and apply operation. Unchanged tasks retain their timers. A new leader reloads the configuration. Resuming, rescheduling, and leader takeover start with the next future occurrence after refresh, without backfilling missed runs. For example, a daily 12:00 task restored at 12:00:03 next runs at 12:00 the following day. Failed reads retain existing schedules and retry; an invalid individual config stops that task's local schedule until corrected. Check the leader's configuration synchronization errors if changes do not take effect.
+
+Each automatic run checks the latest configuration again: old triggers are skipped if paused, deleted, or rescheduled, and parameters come from the database snapshot at admission. Pausing prevents later admissions; an already admitted run finishes with its captured snapshot. A successful save persists configuration, while scheduler refresh and running-task completion proceed separately.
+
 ## 2. Monitoring and Existing Grafana Proxy
 
 The Crater Chart itself does not deploy Prometheus or Grafana; install them separately first (see [Prometheus Deployment](./deployment/prometheus)). Monitoring integration values are:

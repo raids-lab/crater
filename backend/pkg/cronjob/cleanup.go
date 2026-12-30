@@ -50,6 +50,7 @@ type CleanupExecution struct {
 // Persist cleanup metadata and outcomes in the existing job_data JSON. The legacy
 // deleted/reminded keys remain at the top level alongside the new fields.
 type cleanupRecordData struct {
+	expected   *scheduledTrigger
 	Trigger    cleanupTrigger   `json:"trigger"`
 	Operator   *CleanupOperator `json:"operator,omitempty"`
 	Parameters datatypes.JSON   `json:"parameters"`
@@ -71,17 +72,6 @@ func (cm *CronJobManager) RunAdHocCleanup(
 	return cm.runCleanup(ctx, name, &cleanupRecordData{Trigger: triggerAdHoc, Operator: &operator, Parameters: parameters})
 }
 
-func (cm *CronJobManager) runScheduledCleanup(name string) {
-	ctx := cm.executionContext()
-	if ctx.Err() != nil {
-		return
-	}
-	_, err := cm.runCleanup(ctx, name, &cleanupRecordData{Trigger: triggerScheduled})
-	if err != nil && !errors.Is(err, ErrCleanupRunning) && !errors.Is(err, errJobSuspended) && !errors.Is(err, gorm.ErrRecordNotFound) {
-		klog.ErrorS(err, "Could not execute cleanup policy", "policy", name)
-	}
-}
-
 func (cm *CronJobManager) runCleanup(
 	ctx context.Context, name string, data *cleanupRecordData,
 ) (execution *CleanupExecution, err error) {
@@ -101,18 +91,28 @@ func (cm *CronJobManager) runCleanup(
 func (cm *CronJobManager) executeCleanup(
 	ctx context.Context, db *gorm.DB, configID uint, data *cleanupRecordData,
 ) (*CleanupExecution, error) {
-	var config model.CronJobConfig
-	if err := db.WithContext(ctx).Where("type = ?", model.CronJobTypeCleanerFunc).First(&config, configID).Error; err != nil {
-		return nil, fmt.Errorf("load saved cleanup policy under its lock: %w", err)
+	var config *model.CronJobConfig
+	var run cleaner.CleanupFunc
+	var configErr error
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		config, err = loadAdmission(tx, configID, model.CronJobTypeCleanerFunc, data.expected)
+		if err != nil {
+			return err
+		}
+		data.Paused = config.IsSuspended()
+		if data.Trigger == triggerScheduled && data.Paused {
+			return errJobSuspended
+		}
+		if data.Trigger != triggerAdHoc {
+			data.Parameters = config.Config
+		}
+		run, configErr = cleaner.GetCleanerFunc(config.Name, cm.cleanerClients, data.Parameters, data.Paused)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	data.Paused = config.IsSuspended()
-	if data.Trigger == triggerScheduled && data.Paused {
-		return nil, errJobSuspended
-	}
-	if data.Trigger != triggerAdHoc {
-		data.Parameters = config.Config
-	}
-	run, configErr := cleaner.GetCleanerFunc(config.Name, cm.cleanerClients, data.Parameters, data.Paused)
 	if configErr != nil && data.Trigger == triggerAdHoc {
 		return nil, fmt.Errorf("%w: %w", ErrCleanupParameters, configErr)
 	}

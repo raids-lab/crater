@@ -129,7 +129,7 @@ func TestPatrolLockAcrossManagersAndStopTimeout(t *testing.T) {
 			first := NewCronJobManager(nil, nil, nil, nil, nil, stats)
 			second := NewCronJobManager(nil, nil, nil, nil, nil, stats)
 			first.SyncCronJob()
-			firstTick, err := first.newCronJobFunc(config.Name, config.Type, nil)
+			_, firstTick, err := first.buildEntry(config.Name, config.Spec, config.Type, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +157,7 @@ func TestPatrolLockAcrossManagersAndStopTimeout(t *testing.T) {
 			if err := runPatrol(t.Context(), peer, config.Name, stats.RunDailyAggregation); !errors.Is(err, errExecutionRunning) {
 				t.Fatalf("concurrent patrol returned %v", err)
 			}
-			secondTick, err := second.newCronJobFunc(config.Name, config.Type, nil)
+			_, secondTick, err := second.buildEntry(config.Name, config.Spec, config.Type, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

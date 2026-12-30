@@ -8,11 +8,9 @@ import (
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/pkg/util"
 	"github.com/raids-lab/crater/pkg/utils"
 )
@@ -21,32 +19,43 @@ const patrolRecordTimeout = 10 * time.Second
 
 var errJobSuspended = errors.New("cron job is suspended")
 
-// runScheduledPatrol resolves the context when the tick fires, rather than when
-// the schedule is built on a replica that has not acquired leadership yet.
-func (cm *CronJobManager) runScheduledPatrol(jobName string, anyFunc util.AnyFunc) {
-	err := runPatrol(cm.executionContext(), query.Q.DB(), jobName, anyFunc)
-	switch {
-	case errors.Is(err, errExecutionRunning):
-		klog.InfoS("Skipping patrol already executing", "job", jobName)
-	case errors.Is(err, errJobSuspended), errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, context.Canceled):
-	case err != nil:
-		klog.ErrorS(err, "Could not execute patrol", "job", jobName)
-	}
+func runPatrol(ctx context.Context, db *gorm.DB, jobName string, anyFunc util.AnyFunc) error {
+	return runConfiguredPatrol(
+		ctx, db, scheduledTrigger{Name: jobName, Type: model.CronJobTypePatrolFunc},
+		func(*model.CronJobConfig) (func(context.Context) (any, error), error) { return anyFunc, nil },
+	)
 }
 
-func runPatrol(ctx context.Context, db *gorm.DB, jobName string, anyFunc util.AnyFunc) error {
+func runConfiguredPatrol(
+	ctx context.Context, db *gorm.DB, expected scheduledTrigger,
+	build func(*model.CronJobConfig) (func(context.Context) (any, error), error),
+) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var config model.CronJobConfig
-	if err := db.WithContext(ctx).Where("name = ? AND type = ?", jobName, model.CronJobTypePatrolFunc).First(&config).Error; err != nil {
+	var lookup model.CronJobConfig
+	if err := db.WithContext(ctx).Where("name = ? AND type = ?", expected.Name, model.CronJobTypePatrolFunc).First(&lookup).Error; err != nil {
 		return err
 	}
-	return withExecutionLock(ctx, db, patrolLockNamespace, config.ID, func() error {
-		if err := markCronJobRunning(ctx, db, config.ID); err != nil {
+	return withExecutionLock(ctx, db, patrolLockNamespace, lookup.ID, func() error {
+		var config *model.CronJobConfig
+		var callback func(context.Context) (any, error)
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var err error
+			config, err = loadAdmission(tx, lookup.ID, model.CronJobTypePatrolFunc, &expected)
+			if err != nil {
+				return err
+			}
+			callback, err = build(config)
+			if err != nil {
+				return err
+			}
+			return tx.Model(config).Update("status", model.CronJobConfigStatusRunning).Error
+		})
+		if err != nil {
 			return err
 		}
-		return executePatrol(ctx, db, &config, anyFunc)
+		return executePatrol(ctx, db, config, callback)
 	})
 }
 
@@ -88,22 +97,4 @@ func executePatrol(ctx context.Context, db *gorm.DB, config *model.CronJobConfig
 		Where("id = ? AND status = ?", config.ID, model.CronJobConfigStatusRunning).
 		Update("status", model.CronJobConfigStatusIdle).Error
 	return errors.Join(recordErr, resetErr)
-}
-
-func markCronJobRunning(ctx context.Context, db *gorm.DB, id uint) error {
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		cur := &model.CronJobConfig{}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("type = ?", model.CronJobTypePatrolFunc).
-			First(cur, id).Error; err != nil {
-			return err
-		}
-		if cur.IsSuspended() {
-			return errJobSuspended
-		}
-		if cur.Status != model.CronJobConfigStatusIdle {
-			klog.InfoS("Recovering patrol status under execution lock", "job", cur.Name, "status", cur.Status)
-		}
-		return tx.Model(cur).Update("status", model.CronJobConfigStatusRunning).Error
-	})
 }

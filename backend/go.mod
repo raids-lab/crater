@@ -3,7 +3,7 @@ module github.com/raids-lab/crater
 go 1.25.4
 
 require (
-	github.com/bytedance/mockey v1.2.15
+	github.com/bytedance/mockey v1.4.8
 	github.com/cockroachdb/errors v1.12.0
 	github.com/gin-gonic/gin v1.10.1
 	github.com/go-asn1-ber/asn1-ber v1.5.5
@@ -151,7 +151,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.36.0 // indirect
 	go.uber.org/atomic v1.11.0 // indirect
 	go.uber.org/mock v0.5.2 // indirect
-	golang.org/x/arch v0.18.0 // indirect
+	golang.org/x/arch v0.23.0 // indirect
 	golang.org/x/mod v0.25.0 // indirect
 	golang.org/x/oauth2 v0.30.0 // indirect
 	golang.org/x/term v0.33.0 // indirect

@@ -53,7 +53,6 @@ func stubDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	query.SetDefault(db)
-	Mock(query.GetDB).Return(db).Build()
 	Mock((*gorm.DB).Transaction).To(func(tx *gorm.DB, fc func(*gorm.DB) error, _ ...*sql.TxOptions) error {
 		return fc(tx)
 	}).Build()
@@ -209,36 +208,36 @@ func TestStart(t *testing.T) {
 }
 
 func TestCronJob(t *testing.T) {
-	t.Run("newCronJobFunc", func(t *testing.T) {
+	t.Run("buildEntry", func(t *testing.T) {
 		manager := NewCronJobManager(nil, nil, nil, nil, nil, nil)
-		PatchConvey("newCronJobFunc", t, func() {
+		PatchConvey("buildEntry", t, func() {
 			jobName := cleaner.CLEAN_LONG_TIME_RUNNING_JOB
 			jobConfig := datatypes.JSON(`{"batchDays": 4, "interactiveDays": 4}`)
-			jobFunc, err := manager.newCronJobFunc(jobName, model.CronJobTypeCleanerFunc, jobConfig)
+			_, jobFunc, err := manager.buildEntry(jobName, "*/5 * * * *", model.CronJobTypeCleanerFunc, jobConfig)
 			So(err, ShouldBeNil)
 			So(jobFunc, ShouldNotBeNil)
 
 			jobName = cleaner.CLEAN_LOW_GPU_USAGE_JOB
 			jobConfig = datatypes.JSON(`{"util": 0, "waitTime": 30, "timeRange": 90}`)
-			jobFunc, err = manager.newCronJobFunc(jobName, model.CronJobTypeCleanerFunc, jobConfig)
+			_, jobFunc, err = manager.buildEntry(jobName, "*/5 * * * *", model.CronJobTypeCleanerFunc, jobConfig)
 			So(err, ShouldBeNil)
 			So(jobFunc, ShouldNotBeNil)
 
 			jobName = cleaner.CLEAN_WAITING_JUPYTER_JOB
 			jobConfig = datatypes.JSON(`{"waitMinitues": 5}`)
-			jobFunc, err = manager.newCronJobFunc(jobName, model.CronJobTypeCleanerFunc, jobConfig)
+			_, jobFunc, err = manager.buildEntry(jobName, "*/5 * * * *", model.CronJobTypeCleanerFunc, jobConfig)
 			So(err, ShouldBeNil)
 			So(jobFunc, ShouldNotBeNil)
 
 			jobName = cleaner.CLEAN_WAITING_CUSTOM_JOB
 			jobConfig = datatypes.JSON(`{"waitMinitues": 5}`)
-			jobFunc, err = manager.newCronJobFunc(jobName, model.CronJobTypeCleanerFunc, jobConfig)
+			_, jobFunc, err = manager.buildEntry(jobName, "*/5 * * * *", model.CronJobTypeCleanerFunc, jobConfig)
 			So(err, ShouldBeNil)
 			So(jobFunc, ShouldNotBeNil)
 
 			jobName = "unknown"
 			jobConfig = datatypes.JSON(`{"unknown": "unknown"}`)
-			jobFunc, err = manager.newCronJobFunc(jobName, model.CronJobTypeCleanerFunc, jobConfig)
+			_, jobFunc, err = manager.buildEntry(jobName, "*/5 * * * *", model.CronJobTypeCleanerFunc, jobConfig)
 			So(err, ShouldNotBeNil)
 			So(jobFunc, ShouldBeNil)
 		})
