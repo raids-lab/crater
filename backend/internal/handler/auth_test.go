@@ -137,9 +137,9 @@ func TestAuthenticationLDAPSuccessAndFilterEscaping(t *testing.T) {
 		attributes       map[string][]string
 		wantUID, wantGID string
 	}{
-		{authTestDefaultProject, authTestDefaultProject, map[string][]string{}, "", ""},
-		{"POSIX", "ldap", map[string][]string{"uidNumber": {"10042"}, "gidNumber": {"10513"}}, "10042", "10513"},
-		{"RID", "rid", map[string][]string{"objectSid": {string([]byte{1, 1, 0, 0, 0, 0, 0, 5, 42, 0, 0, 0})}, "primaryGroupID": {"513"}}, "10042", "10513"},
+		{authTestDefaultProject, authTestDefaultProject, map[string][]string{authTestUsernameAttribute: {"test"}}, "", ""},
+		{"POSIX", "ldap", map[string][]string{authTestUsernameAttribute: {"test"}, "uidNumber": {"10042"}, "gidNumber": {"10513"}}, "10042", "10513"},
+		{"RID", "rid", map[string][]string{authTestUsernameAttribute: {"test"}, "objectSid": {string([]byte{1, 1, 0, 0, 0, 0, 0, 5, 42, 0, 0, 0})}, "primaryGroupID": {"513"}}, "10042", "10513"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

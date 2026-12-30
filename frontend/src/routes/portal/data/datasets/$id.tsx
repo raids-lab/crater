@@ -26,37 +26,23 @@ import {
   apiShareDatasetwithQueue,
   apiShareDatasetwithUser,
 } from '@/services/api/dataset'
-import { queryDataByID } from '@/services/query/data'
 
 export const Route = createFileRoute('/portal/data/datasets/$id')({
   validateSearch: detailValidateSearch,
   component: DatasetDetail,
   errorComponent: () => <NotFound />,
-  loader: async ({ params, context: { queryClient } }) => {
-    const { id } = params
-    const datasetId = Number(id) || 0
-    const { data } = await queryClient.ensureQueryData(queryDataByID(datasetId))
-    const dataset = data.length > 0 ? data[0] : undefined
-    return {
-      crumb: dataset?.name || id,
-      data: dataset,
-    }
-  },
+  loader: ({ params: { id } }) => ({ crumb: id }),
 })
 
 function DatasetDetail() {
   const { tab } = Route.useSearch()
   const navigate = Route.useNavigate()
-
-  // 即使不通过 Route 传递，也可以借助 react query 的机制避免重复查询
-  // 这里这样写，是因为返回数组实在是太奇怪了，以后的同学重构一下吧
-  // 此外，这个数据本身不会发生变化，所以可以直接使用
-  const data = Route.useLoaderData().data
+  const datasetId = Number(Route.useParams().id)
 
   return (
     <SharedResourceTable
       resourceType="dataset"
-      data={data}
+      datasetId={datasetId}
       apiShareDatasetwithQueue={apiShareDatasetwithQueue}
       apiShareDatasetwithUser={apiShareDatasetwithUser}
       apiCancelDatasetSharewithQueue={apiCancelShareWithQueue}

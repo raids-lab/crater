@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/klog/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/resputil"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
+	"github.com/raids-lab/crater/pkg/crclient"
 )
 
 // UserOpenSSH godoc
@@ -71,6 +73,18 @@ func (mgr *VolcanojobMgr) UserOpenSSH(c *gin.Context) {
 		resputil.Success(c, info)
 		return
 	}
+	owner, err := crclient.NodePortOwner(c, mgr.client, pod, &metav1.OwnerReference{
+		APIVersion: "batch.volcano.sh/v1alpha1", Kind: "Job", Name: live.Name,
+		UID: live.UID, BlockOwnerDeletion: ptr.To(true),
+	})
+	if apierrors.IsNotFound(err) {
+		resputil.HandleError(c, bizerr.Conflict.ResourceStatusError.New("job is not running"))
+		return
+	}
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "could not look up the job pod group"))
+		return
+	}
 	const setupTimeout = 10 * time.Second
 	ctx, cancel := context.WithTimeout(c.Request.Context(), setupTimeout)
 	defer cancel()
@@ -80,10 +94,7 @@ func (mgr *VolcanojobMgr) UserOpenSSH(c *gin.Context) {
 			"could not start SSH; use job exec or configure sshd in the image"))
 		return
 	}
-	ip, port, err := mgr.serviceManager.CreateNodePort(c, []metav1.OwnerReference{{
-		APIVersion: "batch.volcano.sh/v1alpha1", Kind: "Job", Name: live.Name,
-		UID: live.UID, BlockOwnerDeletion: ptr.To(true),
-	}}, podLabels, &v1.ServicePort{
+	ip, port, err := mgr.serviceManager.CreateNodePort(c, []metav1.OwnerReference{owner}, podLabels, &v1.ServicePort{
 		Name: "ssh", Port: SSHPort, Protocol: v1.ProtocolTCP, TargetPort: intstr.FromInt(SSHPort),
 	}, job.User.Name)
 	if err != nil {

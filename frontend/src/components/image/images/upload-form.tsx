@@ -38,22 +38,19 @@ import {
 } from '@/components/agent/use-agent-form-capability'
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
+import { handleImageUploadSubmitError } from '@/components/image/image-conflict-error'
+import { imageLinkSchema, parseImageLink } from '@/components/image/image-link'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
   SandwichSheetProps,
 } from '@/components/sheet/sandwich-sheet'
 
-import { apiUserUploadImage, imageLinkRegex, parseImageLink } from '@/services/api/imagepack'
+import { apiUserUploadImage } from '@/services/api/imagepack'
 import { invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
-  imageLink: z
-    .string()
-    .min(1, { message: '镜像链接不能为空' })
-    .refine((value) => imageLinkRegex.test(value), {
-      message: '镜像链接格式不正确',
-    }),
+  imageLink: imageLinkSchema,
   description: z.string().min(1, { message: '镜像描述不能为空' }),
   tags: z
     .array(
@@ -104,6 +101,9 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
       await invalidateImageLists(queryClient)
       toast.success(`镜像 ${imageLink} 上传成功`)
       closeSheet()
+    },
+    onError: (error) => {
+      handleImageUploadSubmitError(error, form, 'imageLink')
     },
   })
 

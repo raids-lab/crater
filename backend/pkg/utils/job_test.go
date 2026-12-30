@@ -22,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	scheduling "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
+
+	"github.com/raids-lab/crater/dao/model"
 )
 
 func TestNodeConstraintsOverlap(t *testing.T) {
@@ -47,8 +49,10 @@ func TestPhasePredicates(t *testing.T) {
 		}
 	})
 
-	PatchConvey("terminal phases are the four a job never leaves", t, func() {
-		for _, phase := range []batch.JobPhase{batch.Completed, batch.Failed, batch.Aborted, batch.Terminated} {
+	PatchConvey("terminal phases are the five phases a job never leaves", t, func() {
+		for _, phase := range []batch.JobPhase{
+			batch.Completed, batch.Failed, batch.Aborted, batch.Terminated, model.Freed,
+		} {
 			So(IsJobPhaseTerminal(phase), ShouldBeTrue)
 		}
 		for _, phase := range []batch.JobPhase{"", batch.Pending, batch.Running, batch.Completing, batch.Terminating} {

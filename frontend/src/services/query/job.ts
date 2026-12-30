@@ -1,9 +1,20 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { listJobApprovalOrders } from '@/services/api/approvalorder'
-import { apiJobGetDetail, apiJupyterTokenGet, apiWebIDETokenGet } from '@/services/api/vcjob'
+import { apiGetJobCreationRestrictions } from '@/services/api/system-config'
+import {
+  apiAdminGetJobDetail,
+  apiJobGetDetail,
+  apiJupyterTokenGet,
+  apiWebIDETokenGet,
+} from '@/services/api/vcjob'
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
+
+export const queryJobCreationRestrictions = queryOptions({
+  queryKey: ['system-config', 'job-creation-restrictions'],
+  queryFn: () => apiGetJobCreationRestrictions().then((res) => res.data),
+})
 
 export const queryJupyterToken = (name: string) =>
   queryOptions({
@@ -21,13 +32,15 @@ export const queryWebIDEToken = (name: string) =>
     enabled: !!name,
   })
 
-export const queryJobDetail = (jobName: string) =>
-  queryOptions({
-    queryKey: ['job', 'detail', jobName],
-    queryFn: () => apiJobGetDetail(jobName),
+export const queryJobDetail = (jobName: string, isAdmin = false) => {
+  const getDetail = isAdmin ? apiAdminGetJobDetail : apiJobGetDetail
+  return queryOptions({
+    queryKey: ['job', 'detail', jobName, ...(isAdmin ? ['admin'] : [])],
+    queryFn: () => getDetail(jobName),
     select: (res) => res.data,
     refetchInterval: REFETCH_INTERVAL,
   })
+}
 
 export const queryJobApprovalOrders = (
   jobName: string | undefined,

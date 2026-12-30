@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
+import { beginCAS, consumeCAS } from '../src/services/auth-cas.ts'
 import { usernameSchema } from '../src/services/auth-username.ts'
 
 test('login and signup usernames retain the platform naming restrictions', () => {
@@ -197,4 +198,42 @@ test('post-login check cannot restore a session after logout', async () => {
   assert.equal(JSON.parse(h.storage.get('crater-auth-session')).refreshToken, null)
   assert.equal(h.state.get('authenticated'), false)
   assert.equal(h.state.get('context'), undefined)
+})
+
+test('CAS binds the service to a single tab flow and only resumes local routes', () => {
+  const items = new Map()
+  const storage = {
+    getItem: (key) => items.get(key),
+    setItem: (key, value) => items.set(key, value),
+    removeItem: (key) => items.delete(key),
+  }
+  function start(redirect) {
+    const login = new URL(
+      beginCAS(
+        storage,
+        {
+          serviceURL: 'https://crater.example/auth/',
+          loginURL: 'https://id.example/cas/login',
+        },
+        redirect
+      )
+    )
+    const service = new URL(login.searchParams.get('service'))
+    assert.equal(service.pathname, '/auth/')
+    const nonce = service.searchParams.get('state')
+    assert.match(nonce, /^[0-9a-f]{32}$/)
+    return nonce
+  }
+  const state = start('/portal/jobs')
+  assert.equal(consumeCAS(storage, state).redirect, '/portal/jobs')
+  assert.equal(consumeCAS(storage, state), undefined)
+  assert.equal(consumeCAS(storage, start('//untrusted.example')).redirect, '/portal')
+  const device = '/auth/device?code=ABCD-2345'
+  assert.equal(consumeCAS(storage, start(device)).redirect, device)
+  const previous = start('/')
+  start('/')
+  assert.equal(consumeCAS(storage, previous), undefined)
+  const expired = start('/')
+  items.set('cas-login', JSON.stringify({ state: expired, time: 0 }))
+  assert.equal(consumeCAS(storage, expired), undefined)
 })

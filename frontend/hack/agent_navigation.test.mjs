@@ -39,7 +39,7 @@ const navigation = (id, path, assistForm = false) => ({
   input: { path, assistForm },
 })
 
-async function navigationHarness(parts, runtime) {
+async function navigationHarness(parts, runtime, disableWebIDE = false) {
   const events = []
   const notices = []
   const effects = []
@@ -50,9 +50,10 @@ async function navigationHarness(parts, runtime) {
   let account = 'account-a'
   let locked = false
   let beforeSave = () => {}
-  const { useAgentActions } = await loadAgentModule('use-agent-actions', {
+  const dependencies = {
     react: {
       useRef: (current) => ({ current }),
+      useState: () => [undefined, () => {}],
       useEffect: (effect) => effects.push(effect),
     },
     jotai: {
@@ -62,6 +63,10 @@ async function navigationHarness(parts, runtime) {
     },
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
     sonner: { toast: { error: (text) => notices.push(text), success: () => {} } },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({ fetchQuery: async () => ({ disableWebIDE }) }),
+    },
+    '@/services/query/job': {},
     '@tanstack/react-router': {
       useNavigate: () => async ({ to }) => {
         route.pathname = to
@@ -85,10 +90,20 @@ async function navigationHarness(parts, runtime) {
     './agent-tool-card': {},
     './agent-tool-status': status,
     './form-capabilities': capabilities,
-    './use-agent-job-clone': {
-      cloneTarget: () => undefined,
-      useAgentJobClone: () => ({ advance: () => false, actions: () => undefined }),
-    },
+  }
+  const { useAgentActions } = await loadAgentModule('use-agent-actions', {
+    ...dependencies,
+    './use-agent-job-clone': await loadAgentModule('use-agent-job-clone', {
+      ...dependencies,
+      './agent-message-content': {},
+      '@/components/job/new-job-button': {
+        getNewJobLink: () => ({ to: catalog.forms.webIDEJob.route }),
+      },
+      '@/services/api/vcjob': {
+        JobType: { WebIDE: 'webide' },
+        apiJobGetDetail: async (jobName) => ({ data: { jobName, jobType: 'webide' } }),
+      },
+    }),
   }, 'ts', {
     Date: { now: () => now },
     window: { setTimeout: () => 1, clearTimeout: () => {} },
@@ -101,6 +116,7 @@ async function navigationHarness(parts, runtime) {
     conversation: { currentID: () => 'conversation', isCurrent: () => true },
     chat: {
       messages: [message],
+      liveReply: message.id,
       busy: false,
       lock() {
         if (locked) return
@@ -126,6 +142,33 @@ async function navigationHarness(parts, runtime) {
     },
   }
 }
+
+test('disabled WebIDE ends navigation and clones without waiting for an unavailable form', async () => {
+  const path = catalog.forms.webIDEJob.route
+  for (const mode of ['clone', 'new', 'resume']) {
+    const part = navigation(mode, path, true)
+    if (mode !== 'new') part.input.cloneJobName = 'vsc-source'
+    if (mode === 'resume') {
+      part.state = 'output-available'
+      part.output = { status: 'accepted', assistanceStatus: 'waiting' }
+    }
+    const h = await navigationHarness([part], undefined, true)
+    if (mode === 'new') await h.navigate('answer', part, path)
+    if (mode === 'resume') await h.actions.cloneActions('answer', part).prepare()
+    await h.poll()
+    assert.deepEqual(h.events, ['save:' + mode])
+    assert.deepEqual(h.notices, ['systemConfig.jobCreation.webIDEDisabled'])
+    assert.equal(isAgentNavigationUnfinished(part), false)
+    if (mode === 'resume') assert.equal(part.output.submission.phase, 'canceled')
+    else assert.equal(part.output.status, 'rejected')
+  }
+  const allowed = navigation('allowed', path, true)
+  allowed.input.cloneJobName = 'vsc-source'
+  const h = await navigationHarness([allowed])
+  await h.poll()
+  assert.deepEqual(h.events, ['save:allowed', 'navigate:' + path])
+  assert.equal(allowed.output.assistanceStatus, 'waiting')
+})
 
 test('pure Jupyter and image-list navigation skips unopened forms and preserves card order', async () => {
   const first = navigation('jupyter', jupyter)

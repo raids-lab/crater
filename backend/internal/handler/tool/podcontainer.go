@@ -21,8 +21,10 @@ import (
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
+	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/handler"
 	"github.com/raids-lab/crater/internal/resputil"
+	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
@@ -40,6 +42,7 @@ type APIServerMgr struct {
 	client         client.Client
 	kubeClient     kubernetes.Interface
 	serviceManager crclient.ServiceManagerInterface // Add serviceManager field
+	configService  *service.ConfigService
 }
 
 // PortMapping 结构体定义
@@ -104,6 +107,7 @@ func NewAPIServerMgr(conf *handler.RegisterConfig) handler.Manager {
 		client:         conf.Client,
 		kubeClient:     conf.KubeClient,
 		serviceManager: conf.ServiceManager,
+		configService:  conf.ConfigService,
 	}
 }
 
@@ -287,6 +291,7 @@ func isIngressServiceMatch(ingress *networkingv1.Ingress, svc *v1.Service) bool 
 //	@Param			body		body		PodIngressMgr					true	"Ingress规则内容"
 //	@Success		200			{object}	resputil.Response[PodIngress]	"成功创建的Ingress规则"
 //	@Failure		400			{object}	resputil.Response[any]			"请求参数错误或规则冲突"
+//	@Failure		403			{object}	resputil.Response[any]			"管理员已禁止自行创建 Ingress"
 //	@Failure		404			{object}	resputil.Response[any]			"Pod未找到"
 //	@Failure		500			{object}	resputil.Response[any]			"其他错误"
 //	@Router			/v1/namespaces/{namespace}/pods/{name}/ingresses [post]
@@ -300,6 +305,10 @@ func (mgr *APIServerMgr) CreatePodIngress(c *gin.Context) {
 	var ingressMgr PodIngressMgr
 	if err := c.ShouldBindJSON(&ingressMgr); err != nil {
 		resputil.BadRequestError(c, err.Error())
+		return
+	}
+	if err := mgr.configService.CheckCreationRestrictions(c.Request.Context(), false, true); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
 
@@ -564,11 +573,16 @@ func (mgr *APIServerMgr) CreatePodNodeport(c *gin.Context) {
 		Protocol:   v1.ProtocolTCP,
 	}
 
+	owner, err := crclient.NodePortOwner(c, mgr.client, &pod,
+		metav1.NewControllerRef(&pod, v1.SchemeGroupVersion.WithKind("Pod")))
+	if err != nil {
+		resputil.HandleError(c, bizerr.Internal.K8sServiceError.Wrap(err, "could not look up the pod group"))
+		return
+	}
+
 	host, nodePort, err := mgr.serviceManager.CreateNodePort(
 		c,
-		[]metav1.OwnerReference{
-			*metav1.NewControllerRef(&pod, v1.SchemeGroupVersion.WithKind("Pod")),
-		},
+		[]metav1.OwnerReference{owner},
 		podSelector,
 		port,
 		pod.Labels[crclient.LabelKeyTaskUser],

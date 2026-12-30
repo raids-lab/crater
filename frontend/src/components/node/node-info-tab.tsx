@@ -318,7 +318,10 @@ export const NodeInfoTab = ({ nodeDetail, gpuDetail }: NodeInfoTabProps) => {
                       <div className="min-w-0 space-y-6">
                         <div>
                           <div className="bg-muted text-foreground flex min-w-0 flex-wrap items-center gap-3 rounded-md px-4 py-3">
-                            <AcceleratorBadge acceleratorString={device.resourceName} />
+                            <AcceleratorBadge
+                              acceleratorString={device.resourceName}
+                              modelLabel={device.label}
+                            />
                             <span className="min-w-0 text-base font-semibold tracking-tight [overflow-wrap:anywhere]">
                               {device.product?.toUpperCase()}
                             </span>

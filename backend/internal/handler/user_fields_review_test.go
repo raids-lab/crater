@@ -21,12 +21,14 @@ import (
 
 func TestUserFieldsAudiencePrivacy(t *testing.T) {
 	mgr, db := newFirstLoginHarness(t, false, false)
-	profile := model.UserAttribute{Nickname: "canonical", Group: ptr.To("NCG"), Phone: ptr.To("private"), Identity: ptr.To("intern")}
+	profile := model.UserAttribute{EmployeeNumber: ptr.To("00123"),
+		Nickname: "canonical", Group: ptr.To("NCG"), Phone: ptr.To("private"), Identity: ptr.To("intern")}
 	user, err := mgr.createUser(t.Context(), "privacy-test", nil, &profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"group": {ShowToAll: true}, "phone": {}, "createdAt": {}, "nickname": {}}
+	config.GetConfig().UserFields = map[string]config.UserFieldConfig{config.MatchEmployeeNumber: {},
+		"group": {ShowToAll: true}, "phone": {}, "createdAt": {}, "nickname": {}}
 	for _, tc := range []struct {
 		name    string
 		role    model.Role
@@ -57,6 +59,10 @@ func TestUserFieldsAudiencePrivacy(t *testing.T) {
 			}
 			if body.Data["group"] != "NCG" {
 				t.Fatal("public field omitted")
+			}
+			_, number := body.Data[config.MatchEmployeeNumber]
+			if number != tc.private {
+				t.Fatalf("employee number privacy mismatch")
 			}
 			_, phone := body.Data["phone"]
 			_, created := body.Data["createdAt"]
@@ -142,7 +148,8 @@ func exerciseSelfProfileRequests(t *testing.T, user *model.User) {
 	for _, tc := range []struct {
 		body   string
 		status int
-	}{{`{"avatar":"https://example.invalid/avatar"}`, 200}, {`{"identity":"forged"}`, 400}, {`{"email":"unverified@example.invalid"}`, 400}} {
+	}{{`{"avatar":"https://example.invalid/avatar"}`, 200}, {`{"employeeNumber":"123"}`, 400},
+		{`{"identity":"forged"}`, 400}, {`{"email":"unverified@example.invalid"}`, 400}} {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodPut, "/attributes", strings.NewReader(tc.body))
 		request.Header.Set("Content-Type", "application/json")

@@ -84,7 +84,7 @@ func TestUserApprovalLDAPAndAttributeSync(t *testing.T) {
 }
 
 func TestUserApprovalLDAPUsesRegisteredUserID(t *testing.T) {
-	const username = "ldap#user?name"
+	const username = "ldap-user-name"
 	mgr, db := newFirstLoginHarnessForUser(t, false, false, username)
 	if err := db.AutoMigrate(&model.OperationLog{}); err != nil {
 		t.Fatal(err)

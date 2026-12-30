@@ -15,6 +15,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AuthDeviceRouteImport } from './routes/auth/device'
 import { Route as PortalUsersRouteRouteImport } from './routes/portal/users/route'
 import { Route as PortalTemplatesRouteRouteImport } from './routes/portal/templates/route'
 import { Route as PortalOverviewRouteRouteImport } from './routes/portal/overview/route'
@@ -30,11 +31,13 @@ import { Route as AdminAccountsRouteRouteImport } from './routes/admin/accounts/
 import { Route as PortalUsersIndexRouteImport } from './routes/portal/users/index'
 import { Route as PortalTemplatesIndexRouteImport } from './routes/portal/templates/index'
 import { Route as PortalOverviewIndexRouteImport } from './routes/portal/overview/index'
+import { Route as PortalNotificationsIndexRouteImport } from './routes/portal/notifications/index'
 import { Route as PortalMoreIndexRouteImport } from './routes/portal/more/index'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin/users/index'
 import { Route as AdminStorageIndexRouteImport } from './routes/admin/storage/index'
 import { Route as AdminStatisticsIndexRouteImport } from './routes/admin/statistics/index'
 import { Route as AdminOperationLogsIndexRouteImport } from './routes/admin/operation-logs/index'
+import { Route as AdminNoticesIndexRouteImport } from './routes/admin/notices/index'
 import { Route as AdminMoreIndexRouteImport } from './routes/admin/more/index'
 import { Route as AdminJobsIndexRouteImport } from './routes/admin/jobs/index'
 import { Route as AdminGpuAnalysisIndexRouteImport } from './routes/admin/gpu-analysis/index'
@@ -144,6 +147,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AuthDeviceRoute = AuthDeviceRouteImport.update({
+  id: '/auth/device',
+  path: '/auth/device',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PortalUsersRouteRoute = PortalUsersRouteRouteImport.update({
   id: '/users',
   path: '/users',
@@ -219,6 +227,12 @@ const PortalOverviewIndexRoute = PortalOverviewIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PortalOverviewRouteRoute,
 } as any)
+const PortalNotificationsIndexRoute =
+  PortalNotificationsIndexRouteImport.update({
+    id: '/notifications/',
+    path: '/notifications/',
+    getParentRoute: () => PortalRouteRoute,
+  } as any)
 const PortalMoreIndexRoute = PortalMoreIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -242,6 +256,11 @@ const AdminStatisticsIndexRoute = AdminStatisticsIndexRouteImport.update({
 const AdminOperationLogsIndexRoute = AdminOperationLogsIndexRouteImport.update({
   id: '/operation-logs/',
   path: '/operation-logs/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminNoticesIndexRoute = AdminNoticesIndexRouteImport.update({
+  id: '/notices/',
+  path: '/notices/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminMoreIndexRoute = AdminMoreIndexRouteImport.update({
@@ -664,6 +683,7 @@ export interface FileRoutesByFullPath {
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
   '/portal/users': typeof PortalUsersRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin/': typeof AdminIndexRoute
   '/auth': typeof AuthIndexRoute
   '/portal/': typeof PortalIndexRoute
@@ -707,11 +727,13 @@ export interface FileRoutesByFullPath {
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
+  '/admin/notices': typeof AdminNoticesIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
+  '/portal/notifications': typeof PortalNotificationsIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
   '/portal/users/': typeof PortalUsersIndexRoute
@@ -757,6 +779,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/portal/account': typeof PortalAccountRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin': typeof AdminIndexRoute
   '/auth': typeof AuthIndexRoute
   '/portal': typeof PortalIndexRoute
@@ -791,11 +814,13 @@ export interface FileRoutesByTo {
   '/admin/gpu-analysis': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs': typeof AdminJobsIndexRoute
   '/admin/more': typeof AdminMoreIndexRoute
+  '/admin/notices': typeof AdminNoticesIndexRoute
   '/admin/operation-logs': typeof AdminOperationLogsIndexRoute
   '/admin/statistics': typeof AdminStatisticsIndexRoute
   '/admin/storage': typeof AdminStorageIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
   '/portal/more': typeof PortalMoreIndexRoute
+  '/portal/notifications': typeof PortalNotificationsIndexRoute
   '/portal/overview': typeof PortalOverviewIndexRoute
   '/portal/templates': typeof PortalTemplatesIndexRoute
   '/portal/users': typeof PortalUsersIndexRoute
@@ -855,6 +880,7 @@ export interface FileRoutesById {
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
   '/portal/users': typeof PortalUsersRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin/': typeof AdminIndexRoute
   '/auth/': typeof AuthIndexRoute
   '/portal/': typeof PortalIndexRoute
@@ -898,11 +924,13 @@ export interface FileRoutesById {
   '/admin/gpu-analysis/': typeof AdminGpuAnalysisIndexRoute
   '/admin/jobs/': typeof AdminJobsIndexRoute
   '/admin/more/': typeof AdminMoreIndexRoute
+  '/admin/notices/': typeof AdminNoticesIndexRoute
   '/admin/operation-logs/': typeof AdminOperationLogsIndexRoute
   '/admin/statistics/': typeof AdminStatisticsIndexRoute
   '/admin/storage/': typeof AdminStorageIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
   '/portal/more/': typeof PortalMoreIndexRoute
+  '/portal/notifications/': typeof PortalNotificationsIndexRoute
   '/portal/overview/': typeof PortalOverviewIndexRoute
   '/portal/templates/': typeof PortalTemplatesIndexRoute
   '/portal/users/': typeof PortalUsersIndexRoute
@@ -963,6 +991,7 @@ export interface FileRouteTypes {
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
+    | '/auth/device'
     | '/admin/'
     | '/auth'
     | '/portal/'
@@ -1006,11 +1035,13 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis/'
     | '/admin/jobs/'
     | '/admin/more'
+    | '/admin/notices'
     | '/admin/operation-logs'
     | '/admin/statistics/'
     | '/admin/storage/'
     | '/admin/users/'
     | '/portal/more/'
+    | '/portal/notifications'
     | '/portal/overview/'
     | '/portal/templates/'
     | '/portal/users/'
@@ -1056,6 +1087,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/portal/account'
+    | '/auth/device'
     | '/admin'
     | '/auth'
     | '/portal'
@@ -1090,11 +1122,13 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis'
     | '/admin/jobs'
     | '/admin/more'
+    | '/admin/notices'
     | '/admin/operation-logs'
     | '/admin/statistics'
     | '/admin/storage'
     | '/admin/users'
     | '/portal/more'
+    | '/portal/notifications'
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
@@ -1153,6 +1187,7 @@ export interface FileRouteTypes {
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
+    | '/auth/device'
     | '/admin/'
     | '/auth/'
     | '/portal/'
@@ -1196,11 +1231,13 @@ export interface FileRouteTypes {
     | '/admin/gpu-analysis/'
     | '/admin/jobs/'
     | '/admin/more/'
+    | '/admin/notices/'
     | '/admin/operation-logs/'
     | '/admin/statistics/'
     | '/admin/storage/'
     | '/admin/users/'
     | '/portal/more/'
+    | '/portal/notifications/'
     | '/portal/overview/'
     | '/portal/templates/'
     | '/portal/users/'
@@ -1248,6 +1285,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRouteRoute: typeof AdminRouteRouteWithChildren
   PortalRouteRoute: typeof PortalRouteRouteWithChildren
+  AuthDeviceRoute: typeof AuthDeviceRoute
   AuthIndexRoute: typeof AuthIndexRoute
   IngressJupyterNameRoute: typeof IngressJupyterNameRoute
   IngressWebideNameRoute: typeof IngressWebideNameRoute
@@ -1296,6 +1334,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
+    }
+    '/auth/device': {
+      id: '/auth/device'
+      path: '/auth/device'
+      fullPath: '/auth/device'
+      preLoaderRoute: typeof AuthDeviceRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/portal/users': {
       id: '/portal/users'
@@ -1402,6 +1447,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalOverviewIndexRouteImport
       parentRoute: typeof PortalOverviewRouteRoute
     }
+    '/portal/notifications/': {
+      id: '/portal/notifications/'
+      path: '/notifications'
+      fullPath: '/portal/notifications'
+      preLoaderRoute: typeof PortalNotificationsIndexRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
     '/portal/more/': {
       id: '/portal/more/'
       path: '/'
@@ -1435,6 +1487,13 @@ declare module '@tanstack/react-router' {
       path: '/operation-logs'
       fullPath: '/admin/operation-logs'
       preLoaderRoute: typeof AdminOperationLogsIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/notices/': {
+      id: '/admin/notices/'
+      path: '/notices'
+      fullPath: '/admin/notices'
+      preLoaderRoute: typeof AdminNoticesIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/more/': {
@@ -2157,6 +2216,7 @@ interface AdminRouteRouteChildren {
   AdminAgentIndexRoute: typeof AdminAgentIndexRoute
   AdminCronjobsIndexRoute: typeof AdminCronjobsIndexRoute
   AdminMoreIndexRoute: typeof AdminMoreIndexRoute
+  AdminNoticesIndexRoute: typeof AdminNoticesIndexRoute
   AdminOperationLogsIndexRoute: typeof AdminOperationLogsIndexRoute
   AdminEnvImagesIndexRoute: typeof AdminEnvImagesIndexRoute
 }
@@ -2182,6 +2242,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAgentIndexRoute: AdminAgentIndexRoute,
   AdminCronjobsIndexRoute: AdminCronjobsIndexRoute,
   AdminMoreIndexRoute: AdminMoreIndexRoute,
+  AdminNoticesIndexRoute: AdminNoticesIndexRoute,
   AdminOperationLogsIndexRoute: AdminOperationLogsIndexRoute,
   AdminEnvImagesIndexRoute: AdminEnvImagesIndexRoute,
 }
@@ -2401,6 +2462,7 @@ interface PortalRouteRouteChildren {
   PortalMonitorGpuRoute: typeof PortalMonitorGpuRoute
   PortalMonitorIdleRoute: typeof PortalMonitorIdleRoute
   PortalMonitorNetworkRoute: typeof PortalMonitorNetworkRoute
+  PortalNotificationsIndexRoute: typeof PortalNotificationsIndexRoute
   PortalFilesUploadTasksIdRoute: typeof PortalFilesUploadTasksIdRoute
   PortalEnvImagesIndexRoute: typeof PortalEnvImagesIndexRoute
   PortalFilesUploadTasksIndexRoute: typeof PortalFilesUploadTasksIndexRoute
@@ -2426,6 +2488,7 @@ const PortalRouteRouteChildren: PortalRouteRouteChildren = {
   PortalMonitorGpuRoute: PortalMonitorGpuRoute,
   PortalMonitorIdleRoute: PortalMonitorIdleRoute,
   PortalMonitorNetworkRoute: PortalMonitorNetworkRoute,
+  PortalNotificationsIndexRoute: PortalNotificationsIndexRoute,
   PortalFilesUploadTasksIdRoute: PortalFilesUploadTasksIdRoute,
   PortalEnvImagesIndexRoute: PortalEnvImagesIndexRoute,
   PortalFilesUploadTasksIndexRoute: PortalFilesUploadTasksIndexRoute,
@@ -2442,6 +2505,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRouteRoute: AdminRouteRouteWithChildren,
   PortalRouteRoute: PortalRouteRouteWithChildren,
+  AuthDeviceRoute: AuthDeviceRoute,
   AuthIndexRoute: AuthIndexRoute,
   IngressJupyterNameRoute: IngressJupyterNameRoute,
   IngressWebideNameRoute: IngressWebideNameRoute,

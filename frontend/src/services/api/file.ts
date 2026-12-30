@@ -52,9 +52,10 @@ export const apiFileDelete = (path: string) =>
 export const apiMoveFile = (req: MoveFile, path: string) =>
   apiPost<IResponse<MoveFile>>(`ss/move/${path.replace(/^\//, '')}`, req)
 
-export const apiGetDatasetFiles = (datasetID: number, path: string) =>
+export const apiGetDatasetFiles = (datasetID: number, path: string, signal?: AbortSignal) =>
   apiGet<IResponse<FileItem[]>>(
-    path === '' ? `ss/dataset/${datasetID}` : `ss/dataset/${datasetID}/${path.replace(/^\//, '')}`
+    path === '' ? `ss/dataset/${datasetID}` : `ss/dataset/${datasetID}/${path.replace(/^\//, '')}`,
+    { signal }
   )
 
 export interface DirectorySize {

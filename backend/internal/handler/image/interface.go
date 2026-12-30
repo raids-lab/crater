@@ -13,6 +13,7 @@ import (
 	"github.com/raids-lab/crater/pkg/crclient"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 //nolint:gochecknoinits // This is the standard way to register a gin handler.
@@ -21,6 +22,7 @@ func init() {
 }
 
 type ImagePackMgr struct {
+	imageReader     client.Reader
 	name            string
 	imagepackClient *crclient.ImagePackController
 	imagePacker     packer.ImagePackerInterface
@@ -86,6 +88,7 @@ func (mgr *ImagePackMgr) RegisterAdmin(g *gin.RouterGroup) {
 func NewImagePackMgr(conf *handler.RegisterConfig) handler.Manager {
 	return &ImagePackMgr{
 		name:            "images",
+		imageReader:     conf.ImageReader,
 		imagepackClient: &crclient.ImagePackController{Client: conf.Client},
 		imagePacker:     conf.ImagePacker,
 		imageRegistry:   conf.ImageRegistry,

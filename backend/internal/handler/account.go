@@ -1302,13 +1302,14 @@ type ProjectGetReq struct {
 }
 
 type UserProjectGetResp struct {
-	Nickname   string                                  `json:"-"`
-	ID         uint                                    `json:"id"`
-	Name       string                                  `json:"name"`
-	Role       string                                  `json:"role"`
-	AccessMode string                                  `json:"accessmode" gorm:"access_mode"`
-	Attributes datatypes.JSONType[model.UserAttribute] `json:"userInfo"`
-	Quota      datatypes.JSONType[model.QueueQuota]    `json:"quota"`
+	Nickname       string                                  `json:"-"`
+	ID             uint                                    `json:"id"`
+	Name           string                                  `json:"name"`
+	Role           string                                  `json:"role"`
+	AccessMode     string                                  `json:"accessmode" gorm:"access_mode"`
+	EmployeeNumber *string                                 `json:"-"`
+	Attributes     datatypes.JSONType[model.UserAttribute] `json:"userInfo"`
+	Quota          datatypes.JSONType[model.QueueQuota]    `json:"quota"`
 }
 
 type AccountBillingMemberResp struct {
@@ -2013,7 +2014,7 @@ func (mgr *AccountMgr) getUsersInAccountPage(
 			total = count
 		}
 		return reader.Distinct().
-			Select(u.ID, u.Name, u.Nickname, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
+			Select(u.ID, u.Name, u.Nickname, u.EmployeeNumber, ua.Role, ua.AccessMode, u.Attributes, ua.Quota).
 			Order(pagination.SortFields(request.Sort, accountMembersSortFields, "users.id ASC")...).
 			Offset(offset).Limit(limit).Scan(&items)
 	})
@@ -2022,6 +2023,7 @@ func (mgr *AccountMgr) getUsersInAccountPage(
 	}
 	for i := range items {
 		attributes := items[i].Attributes.Data()
+		attributes.EmployeeNumber = items[i].EmployeeNumber
 		items[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, items[i].ID, items[i].Name, items[i].Nickname, &attributes))
 	}
 	return items, total, nil
@@ -2196,6 +2198,7 @@ func (mgr *AccountMgr) getUsersOutOfAccount(c *gin.Context, accountID uint) ([]U
 	}
 	for i := range resp {
 		attributes := resp[i].Attributes.Data()
+		attributes.EmployeeNumber = resp[i].EmployeeNumber
 		resp[i].Attributes = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	return resp, nil

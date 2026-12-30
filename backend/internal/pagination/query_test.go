@@ -53,6 +53,8 @@ func TestNormalizePageQueryValidation(t *testing.T) {
 		pageSize int
 	}{
 		{name: "long search", search: strings.Repeat("界", MaxSearchRunes+1), page: 1, pageSize: 10},
+		{name: "invalid UTF-8 search", search: "alice\xff", page: 1, pageSize: 10},
+		{name: "NUL in search", search: "alice\x00", page: 1, pageSize: 10},
 		{name: "page", page: 0, pageSize: 10},
 		{name: "page size", page: 1, pageSize: 0},
 		{name: "offset overflow", page: maxInt, pageSize: 2},

@@ -55,6 +55,55 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/device/poll": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Poll for CLI approval and redeem the device secret",
+                "parameters": [
+                    {
+                        "description": "Device secret",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.DevicePoll"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Login credentials when approved",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LoginResp"
+                        }
+                    },
+                    "202": {
+                        "description": "Awaiting approval",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/device/start": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Request a five-minute CLI login code",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
                 "description": "校验用户身份，生成包含当前用户和项目的 JWT Token",
@@ -1786,54 +1835,6 @@ const docTemplate = `{
             }
         },
         "/v1/admin/dataset/reclaim/batches": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Dataset"
-                ],
-                "summary": "List reclaim batch summaries",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Batch ID cursor for older batches",
-                        "name": "before",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            },
             "post": {
                 "security": [
                     {
@@ -1882,63 +1883,6 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    }
-                }
-            }
-        },
-        "/v1/admin/dataset/reclaim/batches/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Dataset"
-                ],
-                "summary": "Get reclaim batch details",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Batch ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_Batch"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -2046,12 +1990,6 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Resource type",
                         "name": "category",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Creation date cutoff (YYYY-MM-DD)",
-                        "name": "createdBefore",
                         "in": "query"
                     }
                 ],
@@ -2362,7 +2300,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。",
+                "description": "将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。可选的 announcement 字段用于同时发布一条平台公告。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2380,13 +2318,21 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "可选的平台公告",
+                        "name": "data",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.ConfirmAndStopReq"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "操作成功",
+                        "description": "停止结果、可选通知 ID 和告警信息",
                         "schema": {
-                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp"
                         }
                     },
                     "400": {
@@ -2776,7 +2722,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/admin/images/remove": {
@@ -3066,6 +3019,146 @@ const docTemplate = `{
                         "description": "其他错误",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/notices": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "返回平台公告、管理员定向通知和系统通知，包含已撤下记录",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "管理员获取全部通知",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "发布平台公告或指定单个用户的个人通知，并记录操作日志",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "发布通知",
+                "parameters": [
+                    {
+                        "description": "通知内容",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.CreateNoticeReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/notices/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "只允许修改平台公告；个人通知和系统通知不可编辑",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "修改平台公告",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "通知 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "通知内容",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpdateNoticeReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "将平台公告、个人通知或系统通知标记为已撤下，并记录操作日志",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "撤下通知",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "通知 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp"
                         }
                     }
                 }
@@ -5096,6 +5189,41 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/system-config/job-creation-restrictions": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "更新自行创建 Ingress 和创建 WebIDE 作业的限制",
+                "parameters": [
+                    {
+                        "description": "至少提供一项开关，true 表示禁止创建",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/system-config/large-file-upload-limits": {
             "get": {
                 "security": [
@@ -5789,6 +5917,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "User not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "409": {
+                        "description": "Employee number already in use",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -7628,6 +7762,38 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/auth/device/decision": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Approve or decline a CLI login",
+                "parameters": [
+                    {
+                        "description": "Code and decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.DeviceDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/auth/switch": {
             "post": {
                 "security": [
@@ -8206,6 +8372,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "404": {
+                        "description": "Dataset not found",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
@@ -9029,7 +9201,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/envd": {
@@ -9061,7 +9240,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/get": {
@@ -9278,7 +9464,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/image/{id}": {
@@ -9397,7 +9590,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/podname": {
@@ -9456,7 +9656,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "传入int64参数，查找用户的project，并更新镜像存储的配额",
+                "description": "用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -9466,10 +9666,10 @@ const docTemplate = `{
                 "tags": [
                     "ImagePack"
                 ],
-                "summary": "更新project的配额",
+                "summary": "更新 Harbor 项目存储配额（已停用）",
                 "parameters": [
                     {
-                        "description": "更新镜像的ID和存储大小",
+                        "description": "项目存储配额（字节）",
                         "name": "req",
                         "in": "body",
                         "required": true,
@@ -9478,7 +9678,14 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/remove": {
@@ -10645,6 +10852,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
+                    "403": {
+                        "description": "管理员已禁止自行创建 Ingress",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
                     "404": {
                         "description": "Pod未找到",
                         "schema": {
@@ -11561,6 +11774,90 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/notices": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "返回生效中的平台公告和当前用户自己的个人通知，并附带个人未读数",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "获取当前用户可见的通知",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notices/read-all": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "将当前用户的全部生效个人通知标记为已读",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "全部个人通知标记已读",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_int64"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notices/{id}/read": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "只允许标记当前用户自己的个人通知；平台公告不可标记已读",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Notice"
+                ],
+                "summary": "标记个人通知已读",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "通知 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/operations/add/locktime": {
             "put": {
                 "description": "set LockTime of the job",
@@ -12418,6 +12715,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/system-config/job-creation-restrictions": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "SystemConfig"
+                ],
+                "summary": "获取自行创建 Ingress 和创建 WebIDE 作业的限制",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/system-config/model-download-limit": {
             "get": {
                 "security": [
@@ -13028,6 +13346,269 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/vcjobs/account": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "List jobs submitted within the requested time range in the active account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "VolcanoJob"
+                ],
+                "summary": "Get jobs in the active account",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 7,
+                        "description": "Number of days to look back, -1 for all",
+                        "name": "days",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also include running and waiting jobs submitted before the time range",
+                        "name": "include_active",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size, 1-200",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort up to 3 fields including phase and id, prefix - for descending, unknown phases last",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search jobs",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Job types",
+                        "name": "job_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Job statuses",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "account Volcano Job List",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_vcjob_JobResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Request parameter error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
+                    "500": {
+                        "description": "Other errors",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/vcjobs/account/active-counts": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "VolcanoJob"
+                ],
+                "summary": "Count current running jobs, waiting jobs, and distinct submitters of running jobs in the active account",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_vcjob_ActiveJobCounts"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/vcjobs/account/facets": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Each facet ignores its own filter. Other filters, including the other status dimension, and scopes apply.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "VolcanoJob"
+                ],
+                "summary": "Get job facets in the active account",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Number of days to look back, -1 for all",
+                        "name": "days",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also include running and waiting jobs submitted before the time range",
+                        "name": "include_active",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "submissions"
+                        ],
+                        "type": "string",
+                        "description": "Return submitter counts across all statuses in place of running-only owner and GPU counts",
+                        "name": "summary",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search jobs",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Job types",
+                        "name": "job_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Job statuses",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "Init",
+                                "Pending",
+                                "Inqueue",
+                                "Starting",
+                                "Running",
+                                "Restarting",
+                                "Completing",
+                                "Completed",
+                                "Aborting",
+                                "Aborted",
+                                "Terminating",
+                                "Terminated",
+                                "Failed",
+                                "Deleted",
+                                "Freed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "UI phases AND status, repeat or comma-separate up to 20 values. Init encodes empty. Pending includes legacy Prequeue",
+                        "name": "phase",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_FacetResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/vcjobs/all": {
             "get": {
                 "security": [
@@ -13056,8 +13637,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "Include jobs still running from before the time range",
-                        "name": "include_running",
+                        "description": "Also include running and waiting jobs submitted before the time range",
+                        "name": "include_active",
                         "in": "query"
                     },
                     {
@@ -13208,8 +13789,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "Include jobs still running from before the time range",
-                        "name": "include_running",
+                        "description": "Also include running and waiting jobs submitted before the time range",
+                        "name": "include_active",
                         "in": "query"
                     },
                     {
@@ -14883,14 +15464,16 @@ const docTemplate = `{
                 "Deleting",
                 "Deleted",
                 "Skipped",
-                "CleanupFailed"
+                "CleanupFailed",
+                "Cancelled"
             ],
             "x-enum-varnames": [
                 "DataReclaimQueued",
                 "DataReclaimDeleting",
                 "DataReclaimDeleted",
                 "DataReclaimSkipped",
-                "DataReclaimFailed"
+                "DataReclaimFailed",
+                "DataReclaimCancelled"
             ]
         },
         "github_com_raids-lab_crater_dao_model.DataType": {
@@ -15348,6 +15931,9 @@ const docTemplate = `{
                 },
                 "email": {
                     "description": "邮箱",
+                    "type": "string"
+                },
+                "employeeNumber": {
                     "type": "string"
                 },
                 "expiredAt": {
@@ -15834,28 +16420,8 @@ const docTemplate = `{
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchItem"
                     }
                 },
-                "operator": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
-                },
                 "skippedCount": {
                     "type": "integer"
-                },
-                "userId": {
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_reclaim.BatchHeader": {
-            "type": "object",
-            "properties": {
-                "createdAt": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "operator": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                 },
                 "userId": {
                     "type": "integer"
@@ -15867,6 +16433,12 @@ const docTemplate = `{
             "properties": {
                 "attempts": {
                     "type": "integer"
+                },
+                "category": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DataType"
+                },
+                "createdAt": {
+                    "type": "string"
                 },
                 "detailDatasetId": {
                     "type": "integer"
@@ -15900,20 +16472,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_raids-lab_crater_internal_reclaim.BatchPage": {
-            "type": "object",
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchHeader"
-                    }
-                },
-                "nextCursor": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_raids-lab_crater_internal_reclaim.Candidate": {
             "type": "object",
             "properties": {
@@ -15925,6 +16483,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
                     }
+                },
+                "batchId": {
+                    "type": "string"
                 },
                 "category": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory"
@@ -15944,6 +16505,12 @@ const docTemplate = `{
                 "detailDatasetId": {
                     "type": "integer"
                 },
+                "downloadId": {
+                    "type": "integer"
+                },
+                "identity": {
+                    "type": "string"
+                },
                 "idleSince": {
                     "type": "string"
                 },
@@ -15953,8 +16520,14 @@ const docTemplate = `{
                 "path": {
                     "type": "string"
                 },
+                "reason": {
+                    "type": "string"
+                },
                 "sizeBytes": {
                     "type": "integer"
+                },
+                "state": {
+                    "type": "string"
                 },
                 "userInfo": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.UserInfo"
@@ -15970,9 +16543,6 @@ const docTemplate = `{
                 "category": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.DownloadCategory"
                 },
-                "createdBefore": {
-                    "type": "string"
-                },
                 "days": {
                     "type": "integer"
                 }
@@ -15981,13 +16551,19 @@ const docTemplate = `{
         "github_com_raids-lab_crater_internal_reclaim.Selection": {
             "type": "object",
             "required": [
-                "datasetId",
                 "path",
                 "version"
             ],
             "properties": {
                 "datasetId": {
                     "type": "integer"
+                },
+                "downloadId": {
+                    "type": "integer"
+                },
+                "identity": {
+                    "type": "string",
+                    "maxLength": 128
                 },
                 "path": {
                     "type": "string"
@@ -16476,6 +17052,24 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.NoticeResp"
+                    }
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp": {
             "type": "object",
             "properties": {
@@ -16662,21 +17256,6 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.Batch"
-                },
-                "msg": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_reclaim_BatchPage": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "依然保持 int (ErrorCode) 类型",
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.BatchPage"
                 },
                 "msg": {
                     "type": "string"
@@ -16938,6 +17517,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictions"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult": {
             "type": "object",
             "properties": {
@@ -17178,6 +17772,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.ConfirmAndStopResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_CurrentUserBanStatusResp": {
             "type": "object",
             "properties": {
@@ -17202,6 +17811,36 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.DeleteProjectResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.DeviceChallenge"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.DevicePending"
                 },
                 "msg": {
                     "type": "string"
@@ -17322,6 +17961,36 @@ const docTemplate = `{
                 },
                 "data": {
                     "$ref": "#/definitions/internal_handler.NodeMark"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.NoticeListResp"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.NoticeResp"
                 },
                 "msg": {
                     "type": "string"
@@ -18444,6 +19113,28 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_service.JobCreationRestrictions": {
+            "type": "object",
+            "properties": {
+                "disableCustomIngress": {
+                    "type": "boolean"
+                },
+                "disableWebIDE": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate": {
+            "type": "object",
+            "properties": {
+                "disableCustomIngress": {
+                    "type": "boolean"
+                },
+                "disableWebIDE": {
+                    "type": "boolean"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_service.LLMConfigSource": {
             "type": "string",
             "enum": [
@@ -18626,6 +19317,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "showToAll": {
+                    "type": "boolean"
+                },
+                "ssoManaged": {
                     "type": "boolean"
                 }
             }
@@ -19228,6 +19922,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "employeeNumber": {
+                    "type": "string"
+                },
                 "group": {
                     "type": "string"
                 },
@@ -19373,11 +20070,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "normal",
-                "ldap"
+                "ldap",
+                "sso"
             ],
             "x-enum-varnames": [
                 "AuthMethodNormal",
-                "AuthMethodLDAP"
+                "AuthMethodLDAP",
+                "AuthMethodSSO"
             ]
         },
         "internal_handler.AuthModeResp": {
@@ -19396,6 +20095,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ldapHelp": {
+                    "type": "string"
+                },
+                "sso": {
+                    "$ref": "#/definitions/internal_handler.CASLoginInfo"
+                }
+            }
+        },
+        "internal_handler.CASLoginInfo": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "loginURL": {
+                    "type": "string"
+                },
+                "serviceURL": {
                     "type": "string"
                 }
             }
@@ -19437,6 +20153,57 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.ConfirmAndStopAnnouncement": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.ConfirmAndStopReq": {
+            "type": "object",
+            "properties": {
+                "announcement": {
+                    "$ref": "#/definitions/internal_handler.ConfirmAndStopAnnouncement"
+                }
+            }
+        },
+        "internal_handler.ConfirmAndStopResp": {
+            "type": "object",
+            "properties": {
+                "alreadyStopped": {
+                    "type": "boolean"
+                },
+                "announcementId": {
+                    "type": "integer"
+                },
+                "announcementSkipped": {
+                    "type": "boolean"
+                },
+                "jobName": {
+                    "type": "string"
+                },
+                "noticeId": {
+                    "type": "integer"
+                },
+                "stopped": {
+                    "type": "boolean"
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.CreateDownloadReq": {
             "type": "object",
             "required": [
@@ -19463,6 +20230,33 @@ const docTemplate = `{
                 "token": {
                     "description": "Token is an optional access token for gated/private repositories on the\nsource site. It is only forwarded to the download Job as an env var and is\nnever persisted on the (shared, deduplicated) download record.",
                     "type": "string"
+                }
+            }
+        },
+        "internal_handler.CreateNoticeReq": {
+            "type": "object",
+            "required": [
+                "content",
+                "title"
+            ],
+            "properties": {
+                "audience": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
                 }
             }
         },
@@ -19633,6 +20427,54 @@ const docTemplate = `{
             ],
             "properties": {
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DeviceChallenge": {
+            "type": "object",
+            "properties": {
+                "deviceCode": {
+                    "type": "string"
+                },
+                "expiresIn": {
+                    "type": "integer"
+                },
+                "userCode": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DeviceDecision": {
+            "type": "object",
+            "required": [
+                "approve",
+                "userCode"
+            ],
+            "properties": {
+                "approve": {
+                    "type": "boolean"
+                },
+                "userCode": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DevicePending": {
+            "type": "object",
+            "properties": {
+                "pending": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "internal_handler.DevicePoll": {
+            "type": "object",
+            "required": [
+                "deviceCode"
+            ],
+            "properties": {
+                "deviceCode": {
                     "type": "string"
                 }
             }
@@ -19983,7 +20825,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "auth": {
-                    "description": "[normal, ldap]",
+                    "description": "[normal, ldap, sso]",
                     "allOf": [
                         {
                             "$ref": "#/definitions/internal_handler.AuthMethod"
@@ -19992,6 +20834,12 @@ const docTemplate = `{
                 },
                 "password": {
                     "description": "(ldap, normal)",
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "ticket": {
                     "type": "string"
                 },
                 "token": {
@@ -20082,6 +20930,9 @@ const docTemplate = `{
                 },
                 "category": {
                     "type": "string"
+                },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },
                 "createdAt": {
                     "type": "string"
@@ -20249,6 +21100,85 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.NoticeListResp": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.NoticeResp"
+                    }
+                },
+                "unreadCount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_handler.NoticeResp": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "audience": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "createdBy": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "read": {
+                    "type": "boolean"
+                },
+                "relatedId": {
+                    "type": "string"
+                },
+                "relatedType": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "templateKey": {
+                    "type": "string"
+                },
+                "templateParams": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
+                },
+                "userName": {
+                    "type": "string"
+                },
+                "userNickname": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.PodBandwidthConfigResp": {
             "type": "object",
             "properties": {
@@ -20392,6 +21322,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_raids-lab_crater_internal_reclaim.Candidate"
                     }
+                },
+                "storageUnavailable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -20744,6 +21677,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "weburl": {
+                    "description": "Set to an empty string to clear the repository URL. Omit or use null to keep it.",
                     "type": "string"
                 }
             }
@@ -20841,6 +21775,31 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler.UpdateNoticeReq": {
+            "type": "object",
+            "required": [
+                "content",
+                "title",
+                "updatedAt"
+            ],
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.UpdatePodBandwidthConfigReq": {
             "type": "object",
             "required": [
@@ -20871,7 +21830,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.CraterResourceType"
+                    "description": "Omit to retain the current classification, or pass null to clear it.",
+                    "type": "string",
+                    "enum": [
+                        "gpu",
+                        "rdma",
+                        "vgpu"
+                    ],
+                    "x-nullable": true
                 }
             }
         },
@@ -21068,6 +22034,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "email": {
+                    "type": "string"
+                },
+                "employeeNumber": {
                     "type": "string"
                 },
                 "expiredAt": {
@@ -21961,6 +22930,9 @@ const docTemplate = `{
                 },
                 "buildSource": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildSource"
+                },
+                "clientInfo": {
+                    "$ref": "#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo"
                 },
                 "createdAt": {
                     "type": "string"

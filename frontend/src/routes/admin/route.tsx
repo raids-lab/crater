@@ -4,6 +4,7 @@ import { Outlet, createFileRoute, redirect, useLocation } from '@tanstack/react-
 import {
   AlarmClockIcon,
   BarChartBigIcon,
+  BellIcon,
   BotIcon,
   BoxIcon,
   ClipboardCheckIcon,
@@ -30,7 +31,7 @@ import { apiAdminGetGpuAnalysisStatus } from '@/services/api/system-config'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ context, location }) => {
-    if (!context.auth.isAuthenticated || context.auth.context?.rolePlatform !== Role.Admin) {
+    if (!context.auth.isAuthenticated) {
       throw redirect({
         to: '/auth',
         search: {
@@ -39,6 +40,9 @@ export const Route = createFileRoute('/admin')({
           token: '',
         },
       })
+    }
+    if (context.auth.context?.rolePlatform !== Role.Admin) {
+      throw redirect({ to: '/portal', replace: true })
     }
   },
   component: RouteComponent,
@@ -206,6 +210,11 @@ const useAdminSidebarGroups = (): NavGroupProps[] => {
           title: t('navigation.approvalOrder'),
           url: '/admin/more/orders',
           icon: ClipboardCheckIcon,
+        },
+        {
+          title: t('navigation.notices'),
+          url: '/admin/notices',
+          icon: BellIcon,
         },
         {
           title: t('navigation.operationLogs', { defaultValue: '操作日志' }),

@@ -9,6 +9,7 @@ import {
   ERROR_ACCOUNT_NOT_ACTIVATED,
   ERROR_IDENTITY_MAPPING_FAILED,
   ERROR_INVALID_CREDENTIALS,
+  ERROR_INVALID_PLATFORM_USERNAME,
   ERROR_LOGIN_METHOD_DISABLED,
   ERROR_MUST_REGISTER,
   ERROR_NO_PROJECT_ACCESS,
@@ -16,6 +17,9 @@ import {
   ERROR_REGISTER_NOT_FOUND,
   ERROR_REGISTRATION_DISABLED,
   ERROR_RESOURCE_ALREADY_EXISTS,
+  ERROR_RESOURCE_STATUS_ERROR,
+  ERROR_SSO_REGISTRATION_DENIED,
+  ERROR_SSO_REGISTRATION_DISABLED,
   ERROR_TOKEN_EXPIRED,
   ERROR_TOKEN_INVALID,
   ERROR_USER_BANNED,
@@ -44,10 +48,16 @@ export function getAuthErrorMessage(error: unknown): string {
   if (error instanceof HTTPError) {
     const data = (error as HTTPError & { data?: IErrorResponse }).data
     switch (data?.code) {
+      case ERROR_RESOURCE_STATUS_ERROR:
+        return authText('identityConflict')
       case ERROR_PASSWORD_LOGIN_UNAVAILABLE:
         return authText('passwordUnavailable')
       case ERROR_LOGIN_METHOD_DISABLED:
         return authText('methodDisabled')
+      case ERROR_SSO_REGISTRATION_DISABLED:
+        return authText('ssoRegistrationDisabled')
+      case ERROR_SSO_REGISTRATION_DENIED:
+        return authText('ssoRegistrationDenied')
       case ERROR_REGISTRATION_DISABLED:
         return authText('registrationDisabled')
       case ERROR_NO_PROJECT_ACCESS:
@@ -56,6 +66,8 @@ export function getAuthErrorMessage(error: unknown): string {
         return authText('initializationFailed')
       case ERROR_IDENTITY_MAPPING_FAILED:
         return authText('identityInvalid')
+      case ERROR_INVALID_PLATFORM_USERNAME:
+        return authText('platformUsernameInvalid')
       case ERROR_TOKEN_INVALID:
       case ERROR_TOKEN_EXPIRED:
         return authText('sessionInvalid')

@@ -48,6 +48,9 @@ func collectLoginUsageIssues(in loginInput, requireAllFlags bool) []usageIssue {
 			Field:   "mode",
 		})
 	}
+	if in.mode == authModeBrowser && (in.username != "" || in.password != "") {
+		issues = append(issues, usageIssue{Code: errorcodes.ErrInvalidFlagValue, Message: i18n.T("device_no_credentials"), Field: "mode"})
+	}
 	if !requireAllFlags {
 		return issues
 	}
@@ -57,6 +60,9 @@ func collectLoginUsageIssues(in loginInput, requireAllFlags bool) []usageIssue {
 			Message: i18n.T("err_missing_flag_non_interactive", i18n.T("login_label_platform"), "platform"),
 			Field:   "platform",
 		})
+	}
+	if in.mode == authModeBrowser {
+		return issues
 	}
 	if in.username == "" {
 		issues = append(issues, usageIssue{
@@ -88,6 +94,9 @@ func resolveLoginInteractively(in *loginInput) error {
 				Field:   "platform",
 			}})
 		}
+	}
+	if in.mode == authModeBrowser {
+		return nil
 	}
 	if in.username == "" {
 		if err := survey.AskOne(&survey.Input{Message: i18nPromptLabel("prompt_username")}, &in.username); err != nil {
@@ -127,10 +136,24 @@ func runAuthLogin(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	authClient := api.NewAuthClient(in.platformURL)
-	loginResp, err := authClient.Login(in.username, in.password, in.mode)
+	var loginResp *api.LoginResp
+	var err error
+	if in.mode == authModeBrowser {
+		if !validDevicePlatform(in.platformURL) {
+			return errUsageFromIssues([]usageIssue{{Code: errorcodes.ErrInvalidFlagValue,
+				Message: i18n.T("device_invalid_platform"), Field: "platform"}})
+		}
+		loginResp, err = browserLogin(cmd.Context(), cmd.ErrOrStderr(), in.platformURL)
+	} else {
+		loginResp, err = api.NewAuthClient(in.platformURL).Login(in.username, in.password, in.mode)
+	}
 	if err != nil {
 		return cliErrFromAPI(err)
+	}
+
+	// LDAP can resolve to a Crater account with a different username.
+	if loginResp.User.Name != "" {
+		in.username = loginResp.User.Name
 	}
 
 	roleToStr := func(r int) string {

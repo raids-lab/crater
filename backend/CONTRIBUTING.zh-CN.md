@@ -76,8 +76,9 @@ make run
 | `make migrate` | 执行数据库迁移 |
 | `make curd` | 生成 GORM CRUD 代码 |
 | `make docs` | 生成 swag 文档 |
-| `make pre-commit-check` | 手动运行 pre-commit 检查 |
-| `make test-job-sessions` | 使用竞态检测运行隔离的 SSH/exec 与浏览器请求兼容测试 |
+| `make pre-commit-check` | 手动运行 pre-commit 检查（`lint`、`docs` 与 `test`） |
+| `make test` | 运行全部离线后端 Go 单测 / 竞态检测与 TensorBoard launcher 测试（不含可选 Agent 测试） |
+| `make test-postgres` | 运行 PostgreSQL 16 集成测试（需配置 `CRATER_TEST_POSTGRES_DSN`） |
 | `make build` / `make build-migrate` | 构建主程序 / 迁移程序 |
 | `make run-storage` | 本地运行 storage server，默认端口为 `7320` |
 | `make build-storage` | 只构建 storage server 二进制，不启动服务 |
@@ -89,6 +90,26 @@ make run
 - **同步外部 API 文档**：变更外部 API 必须同步 `swag` 注释；若判断无需修改注释，要明确说明。
 - **判断 CLI 兼容版本**：每个 CLI 会调用的 API 都须遵守根贡献文档的 [CLI / 后端 API 兼容版本](../docs/zh-CN/CONTRIBUTING.md#cli--后端-api-兼容版本) 规则。共享契约计数器变化时同步更新 `internal/version/api.go` 和 CLI 常量；只有后端在没有回退路径时无法再服务旧 CLI，才提升 `MinSupportedCLIAPIVersion`。不得依据诊断版本 Header 拦截请求。
 - **保持 Handler 瘦身**：Handler 只负责请求分发与响应，复杂业务逻辑放到 Service 层。
+
+## 镜像构建提交
+
+Dockerfile、Pip/Apt、Envd、快照与管理员构建在按完整目标镜像链接串行化的短事务内，同步创建 Initial 状态的 Kaniko 构建记录。导入记录按所属用户检查冲突；构建生成的镜像和活跃构建按目标地址检查跨用户占用。
+
+事务提交后再请求 Kubernetes，Controller 更新同一条构建记录。正常提交成功后立即清空内部恢复参数；明确失败或取消后，无需等待恢复扫描即可重试。删除 Job 前先持久化取消意图，防止删除后的数据库故障导致恢复逻辑重新创建已取消的任务。正在前台删除的 Job 仍阻止目标复用，直到其依赖资源停止并删除完成。恢复逻辑每 15 秒只扫描未完成的提交，超时或重启后沿用固定 Job 名称。结果尚不明确的提交须核实外部状态后才能取消，不能仅凭一次未找到 Job 或经过一段时间就认定失败。
+
+运行 `make test-image-build` 验证离线提交生命周期、用户隔离及迁移回滚。将 `CRATER_TEST_POSTGRES_DSN` 指向隔离的 PostgreSQL 16 测试数据库后，运行 `make test-image-build-postgres` 验证跨连接并发。后端 CI 已接入这两个入口。
+
+运行更新后的后端前执行 `make migrate`，为 `kanikos` 添加可空的 `submission` JSONB 列。该列只保存内部恢复参数，不进入 API JSON 响应。部署期间暂停构建提交，直到所有后端副本都使用同步构建记录。
+
+### 导入一致性与历史数据
+
+导入、构建登记（包括快照）和构建发布使用同一套短时 PostgreSQL 目标事务。导入冲突按当前用户判断；该用户的 Initial 记录和活跃构建会阻止导入。导入与发布在目标锁内复用同一个检查后写入函数。Harbor、Kubernetes 调用位于事务外。
+
+历史重复镜像和构建／导入重叠不会阻塞迁移或后端启动。升级与全新安装均不创建有效镜像唯一索引。已有元数据、构建关联、公开标志、共享授权和软删除记录保持原样。新的协调写入拒绝已占用的目标，不合并或删除历史记录。软删除镜像和已撤销授权保持删除状态。重新导入创建新的私有记录，不继承旧授权；构建发布重试识别已被删除的记录，不会重新创建。
+
+管理员可以按需运行 `GIN_MODE=debug CRATER_DEBUG_CONFIG_PATH=/path/to/config.yaml make check-image-targets` 检查历史冲突。该命令只读，存在有效重复记录或构建／导入重叠时返回非零；检查结果不作为迁移或启动的前置条件。JSON 报告包含元数据、实际公开可见性、有效授权和构建标识。只有完全相同的纯导入记录才给出建议保留 ID。任何清理都需要单独审阅的数据维护方案；不要直接合并共享名单或隐式授予构建配置读取权。
+
+可空恢复列仍需执行 `make migrate`。部署期间暂停镜像变更和控制器发布写入，统一更新全部后端副本后再恢复写入。旧版本写入端和直接 SQL 不遵循目标锁，不能与新的协调写入混用。暂停数据库写入期间，已有构建 Job 可以继续运行。无需新增运行时配置。
 
 ## 作业模板兼容性
 
@@ -153,8 +174,9 @@ make build-storage
 
 ## 提交 Backend 改动前
 
-- 运行相关 `make` target，最终检查通常使用 `make pre-commit-check`。
-- `make test-job-sessions` 覆盖 SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 解析。请求解析通过源文件独立测试，避开无关服务初始化时的数据库迁移；该检查接入 pre-commit 和后端 PR 检查，无需数据库或集群。
+- 提交前运行 `make test` 执行统一离线测试，或运行 `make pre-commit-check` 执行完整的 lint、docs 与测试检查；涉及 PostgreSQL 16 逻辑时可配置 `CRATER_TEST_POSTGRES_DSN` 并运行 `make test-postgres`。
+- `make test` 统一覆盖全部离线 Go 测试包（含 SQLite 数据集分页、作业阶段查询、SSH/exec 访问权限、容器选择、用户环境、流式执行及浏览器 query-token/原生 Header 竞态测试）与 TensorBoard launcher Python 测试，无需数据库或集群。
+- 后端 Agent / LLM 相关测试文件须在首行声明 `//go:build agent`，以在编译期与默认的 `make test`、`make pre-commit-check` 和后端 PR CI 彻底隔离（不依赖测试函数命名前缀）；如需运行，请显式传入 `-tags=agent`（如 `make test-agent-tools`、`make test-agent-job-submission`、`make test-llm-config-audit`、`make test-agent-audit-postgres`）。
 - 如果 API 行为变化，确认 `swag` 注释、前端调用、CLI 行为和错误展示已对齐。
 - 如果 CLI 所用 API 变化，记录 `APIVersion` 与 `MinSupportedCLIAPIVersion` 是否调整及原因。
 - 如果作业模板 payload 变化，确认版本和兼容性决策。

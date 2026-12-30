@@ -2,9 +2,12 @@ package handler
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -73,6 +76,7 @@ func (mgr *UserMgr) RegisterAdmin(g *gin.RouterGroup) {
 type AdminUpdateUserAttributesReq struct {
 	Nickname                 *string `json:"nickname,omitempty"`
 	Email                    *string `json:"email,omitempty"`
+	EmployeeNumber           *string `json:"employeeNumber,omitempty"`
 	Identity                 *string `json:"identity,omitempty"`
 	Teacher                  *string `json:"teacher,omitempty"`
 	Group                    *string `json:"group,omitempty"`
@@ -97,22 +101,23 @@ type UserResp struct {
 }
 
 type UserDetailResp struct {
-	ID           uint         `json:"id"`                  // 用户ID
-	Name         string       `json:"name"`                // 用户名称
-	Nickname     string       `json:"nickname"`            // 用户昵称
-	Role         model.Role   `json:"role"`                // 用户角色
-	Status       model.Status `json:"status"`              // 用户状态
-	Banned       bool         `json:"banned"`              // 当前是否处于封禁状态
-	CreatedAt    *time.Time   `json:"createdAt,omitempty"` // 创建时间
-	Email        *string      `json:"email,omitempty"`
-	Identity     *string      `json:"identity,omitempty"`
-	Phone        *string      `json:"phone,omitempty"`
-	ExpiredAt    *string      `json:"expiredAt,omitempty"`
-	LastLoginAt  *time.Time   `json:"lastLoginAt,omitempty"`
-	Teacher      *string      `json:"teacher,omitempty"` // 导师
-	Group        *string      `json:"group,omitempty"`   // 课题组
-	Avatar       *string      `json:"avatar"`            // 头像
-	ExtraBalance float64      `json:"extraBalance"`      // 用户额外点数
+	ID             uint         `json:"id"`                  // 用户ID
+	Name           string       `json:"name"`                // 用户名称
+	Nickname       string       `json:"nickname"`            // 用户昵称
+	Role           model.Role   `json:"role"`                // 用户角色
+	Status         model.Status `json:"status"`              // 用户状态
+	Banned         bool         `json:"banned"`              // 当前是否处于封禁状态
+	CreatedAt      *time.Time   `json:"createdAt,omitempty"` // 创建时间
+	Email          *string      `json:"email,omitempty"`
+	EmployeeNumber *string      `json:"employeeNumber,omitempty"`
+	Identity       *string      `json:"identity,omitempty"`
+	Phone          *string      `json:"phone,omitempty"`
+	ExpiredAt      *string      `json:"expiredAt,omitempty"`
+	LastLoginAt    *time.Time   `json:"lastLoginAt,omitempty"`
+	Teacher        *string      `json:"teacher,omitempty"` // 导师
+	Group          *string      `json:"group,omitempty"`   // 课题组
+	Avatar         *string      `json:"avatar"`            // 头像
+	ExtraBalance   float64      `json:"extraBalance"`      // 用户额外点数
 }
 
 type UserBillingAccountResp struct {
@@ -296,11 +301,11 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 
 	u := query.User
 	db := u.WithContext(c.Request.Context()).Select(
-		u.ID, u.Name, u.Nickname, u.Role, u.Status, u.ExtraBalance, u.Attributes, u.CreatedAt, u.LastLoginAt,
+		u.ID, u.Name, u.Nickname, u.EmployeeNumber, u.Role, u.Status, u.ExtraBalance, u.Attributes, u.CreatedAt, u.LastLoginAt,
 		u.ContainerSysAdminEnabled, u.BannedTimestamp, u.BanRestrictions,
 	)
 	if request.Search != "" {
-		db = db.Where(nameOrNicknameSearch(&u.Name, &u.Nickname, request.Search))
+		db = db.Where(adminUserSearch(&u.Name, &u.Nickname, request.Search, db.UnderlyingDB().Name() == "sqlite"))
 	}
 	if len(request.roles) > 0 {
 		db = db.Where(u.Role.In(request.roles...))
@@ -336,9 +341,57 @@ func (mgr *UserMgr) AdminListUsers(c *gin.Context) {
 	resputil.Success(c, resputil.NewPage(items, total, request.Page, request.PageSize))
 }
 
+// adminUserSearch uses explicit Unicode case folding for displayed nicknames.
+func adminUserSearch(name, nickname *field.String, search string, sqlite bool) field.Expr {
+	// Bind the LIKE escape character so PostgreSQL treats it the same in either string literal mode.
+	nameMatches := field.NewUnsafeFieldRaw(`LOWER(?) LIKE ? ESCAPE ?`, name.RawExpr(), util.ContainsPattern(search), `\`)
+	nicknameSQL := `? COLLATE "C" ~ ?`
+	if sqlite {
+		nicknameSQL = `? GLOB ?`
+	}
+	nicknameMatches := field.NewUnsafeFieldRaw(nicknameSQL, nickname.RawExpr(), nicknameSearchPattern(search, sqlite))
+	return field.Or(nameMatches, nicknameMatches)
+}
+
+// nicknameSearchPattern expands each rune to its Unicode simple case-fold class.
+// PostgreSQL regex and SQLite glob use these classes without locale-dependent case conversion.
+func nicknameSearchPattern(search string, glob bool) string {
+	var pattern strings.Builder
+	if glob {
+		pattern.WriteByte('*')
+	}
+	for _, r := range search {
+		folded := unicode.SimpleFold(r)
+		switch {
+		case folded != r:
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			for ; folded != r; folded = unicode.SimpleFold(folded) {
+				pattern.WriteRune(folded)
+			}
+			pattern.WriteByte(']')
+		case !glob:
+			pattern.WriteString(regexp.QuoteMeta(string(r)))
+		case strings.ContainsRune("*?[", r):
+			pattern.WriteByte('[')
+			pattern.WriteRune(r)
+			pattern.WriteByte(']')
+		default:
+			pattern.WriteRune(r)
+		}
+	}
+	if glob {
+		pattern.WriteByte('*')
+	}
+	return pattern.String()
+}
+
 func buildUserResponse(user *model.User, billingEnabled bool) UserResp {
 	attributes := user.Attributes.Data()
 	attributes.Nickname = user.Nickname
+	if config.GetConfig().UserFieldEnabled(config.MatchEmployeeNumber) {
+		attributes.EmployeeNumber = user.EmployeeNumber
+	}
 	banned := service.IsUserBanned(user.BannedTimestamp)
 	extraBalance := 0.0
 	if billingEnabled {
@@ -513,6 +566,9 @@ func (mgr *UserMgr) GetUser(c *gin.Context) {
 	data := user.Attributes.Data()
 	cfg := config.GetConfig()
 	privileged := token.RolePlatform == model.RoleAdmin || token.UserID == user.ID
+	if cfg.UserFieldVisible(config.MatchEmployeeNumber, privileged) {
+		userResp.EmployeeNumber = user.EmployeeNumber
+	}
 	if cfg.UserFieldVisible("teacher", privileged) {
 		userResp.Teacher = data.Teacher
 	}
@@ -627,6 +683,36 @@ func (mgr *UserMgr) CheckIfEmailVerified(c *gin.Context) {
 	})
 }
 
+func validateAdminProfilePatch(req, columns map[string]any) error {
+	fields := config.GetConfig().UserFieldPresentation()
+	for key, value := range req {
+		presentation, ok := fields[key]
+		if !ok || !presentation.Editable {
+			return bizerr.BadRequest.InvalidRequest.New("Field is not enabled or editable: " + key)
+		}
+		if value != nil {
+			if _, ok := value.(string); !ok {
+				return bizerr.BadRequest.InvalidRequest.New("Expected string: " + key)
+			}
+		}
+		if key == config.MatchEmployeeNumber {
+			number, _ := value.(string)
+			normalized := cleanEmployeeNumber(number)
+			if strings.TrimSpace(number) != "" && normalized == "" {
+				return bizerr.BadRequest.InvalidRequest.New("Invalid employee number")
+			}
+			req[key] = normalized
+		}
+		if key == "nickname" && value == nil {
+			req[key] = ""
+		}
+		if key == "email" {
+			columns["last_email_verified_at"] = nil
+		}
+	}
+	return nil
+}
+
 // AdminUpdateUserAttributes godoc
 //
 // @Summary Admin update user attributes
@@ -641,6 +727,7 @@ func (mgr *UserMgr) CheckIfEmailVerified(c *gin.Context) {
 // @Failure 400 {object} resputil.Response[any] "Invalid request"
 // @Failure 403 {object} resputil.Response[any] "Administrator permission required"
 // @Failure 404 {object} resputil.Response[any] "User not found"
+// @Failure 409 {object} resputil.Response[any] "Employee number already in use"
 // @Failure 500 {object} resputil.Response[any] "Database unavailable"
 // @Router /v1/admin/users/{name}/attributes [put]
 func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {
@@ -669,25 +756,9 @@ func (mgr *UserMgr) AdminUpdateUserAttributes(c *gin.Context) {
 		columns["container_sys_admin_enabled"] = enabled
 		delete(req, "containerSysAdminEnabled")
 	}
-	fields := config.GetConfig().UserFieldPresentation()
-	for key, value := range req {
-		presentation, ok := fields[key]
-		if !ok || !presentation.Editable {
-			resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Field is not enabled or editable: "+key))
-			return
-		}
-		if value != nil {
-			if _, ok := value.(string); !ok {
-				resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.New("Expected string: "+key))
-				return
-			}
-		}
-		if key == "nickname" && value == nil {
-			req[key] = ""
-		}
-		if key == "email" {
-			columns["last_email_verified_at"] = nil
-		}
+	if err := validateAdminProfilePatch(req, columns); err != nil {
+		resputil.HandleError(c, err)
+		return
 	}
 	if err := service.PatchUserProfile(c.Request.Context(), nameReq.Name, req, columns); err != nil {
 		resputil.HandleError(c, err)

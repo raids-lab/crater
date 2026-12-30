@@ -82,7 +82,6 @@ import {
   JobType,
   apiJobDelete,
   apiJobDeleteForAdmin,
-  apiJobGetDetail,
   apiJobGetEvent,
   apiJobGetPods,
   apiJobGetYaml,
@@ -91,22 +90,20 @@ import {
   isSingleJob,
 } from '@/services/api/vcjob'
 import { billingStatusQueryOptions } from '@/services/query/billing'
-import { queryJobApprovalOrders } from '@/services/query/job'
+import { queryJobApprovalOrders, queryJobDetail } from '@/services/query/job'
 
 import useIsAdmin from '@/hooks/use-admin'
 import useFixedLayout from '@/hooks/use-fixed-layout'
 import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
-import { isBillingVisibleForUser } from '@/utils/billing-visibility'
+import { isBillingVisible } from '@/utils/billing-visibility'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 import { getDaysDifference } from '@/utils/time'
 
-import { REFETCH_INTERVAL } from '@/lib/constants'
-
-import { getNewJobLink } from '../new-job-button'
+import { useNewJobLink } from '../new-job-button'
 import JobOrderList from './job-order-list'
 import { PodTable } from './pod-table'
 import { SSHPortDialog } from './s-s-h-port-dialog'
@@ -122,15 +119,9 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   const setAgentPageResourceContext = useSetAtom(atomAgentPageResourceContext)
   const { t } = useTranslation()
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false)
-  const { data: billingStatus } = useQuery(billingStatusQueryOptions())
-
-  // 获取作业详情
-  const { data, isLoading } = useQuery({
-    queryKey: ['job', 'detail', jobName],
-    queryFn: () => apiJobGetDetail(jobName),
-    select: (res) => res.data,
-    refetchInterval: REFETCH_INTERVAL,
-  })
+  const { data: billingStatus } = useQuery(billingStatusQueryOptions(isAdmin))
+  const { data, isLoading } = useQuery(queryJobDetail(jobName, isAdmin))
+  const cloneLink = useNewJobLink(data?.jobType)
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
   const { data: ordersData } = useQuery({
@@ -421,7 +412,7 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
               },
             ]
           : []),
-        ...(isBillingVisibleForUser(billingStatus)
+        ...(isBillingVisible(billingStatus, isAdmin ? 'admin' : 'user')
           ? [
               {
                 title: t('billing.cost.total'),
@@ -486,23 +477,22 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
                   data={yaml}
                   language={'yaml'}
                   moreActions={
-                    <>
+                    cloneLink && (
                       <TooltipButton
                         size="icon"
                         variant="outline"
                         className="size-8"
                         tooltipContent="克隆作业"
                         onClick={() => {
-                          const option = getNewJobLink(data.jobType)
                           navigate({
-                            ...option,
+                            ...cloneLink,
                             search: { fromJob: data.jobName, fromTemplate: 0 },
                           })
                         }}
                       >
                         <RedoDotIcon />
                       </TooltipButton>
-                    </>
+                    )
                   }
                 />
               )}

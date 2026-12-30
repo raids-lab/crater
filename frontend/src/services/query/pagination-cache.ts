@@ -32,7 +32,16 @@ export function invalidateResourceBillingPrices(queryClient: QueryClient) {
 
 export function invalidateResourceLists(queryClient: QueryClient) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['resource', 'list'] }),
+    invalidateLists(
+      queryClient,
+      ['resource', 'list'],
+      ['resource', 'networks'],
+      ['resource', 'vgpu'],
+      ['resources', 'list'],
+      ['resources', 'networks'],
+      ['resources', 'vgpu'],
+      ['gpu']
+    ),
     invalidateResourceBillingPrices(queryClient),
   ])
 }
@@ -100,4 +109,18 @@ export function invalidateDatasetLists(queryClient: QueryClient, type: string) {
     'remote-list',
     'admin-datasets',
   ])
+}
+
+export const datasetShareKey = (datasetId: number, target: 'user' | 'account') =>
+  ['data', 'dataset-share', datasetId, target] as const
+
+export function invalidateDatasetSharing(
+  queryClient: QueryClient,
+  datasetId: number,
+  target: 'user' | 'account'
+) {
+  const queryKey = datasetShareKey(datasetId, target)
+  // Invalidation alone can join an initial read that began before the grant or revoke.
+  void queryClient.cancelQueries({ queryKey })
+  return queryClient.invalidateQueries({ queryKey })
 }

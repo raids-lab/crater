@@ -53,10 +53,10 @@ import { BillingPriceResource, apiAdminBillingPriceList } from '@/services/api/b
 import {
   Resource,
   apiAdminResourceDelete,
+  apiAdminResourceNetworksList,
   apiAdminResourceSync,
   apiAdminResourceVGPUList,
   apiResourceList,
-  apiResourceNetworks,
 } from '@/services/api/resource'
 import { apiAdminGetBillingStatus } from '@/services/api/system-config'
 import { invalidateResourceLists } from '@/services/query/pagination-cache'
@@ -82,7 +82,7 @@ const NetworksCell: FC<{ resourceId: number; resourceType?: string }> = ({
 }) => {
   const networksQuery = useQuery({
     queryKey: ['resource', 'networks', resourceId],
-    queryFn: () => apiResourceNetworks(resourceId),
+    queryFn: () => apiAdminResourceNetworksList(resourceId),
     enabled: resourceType === 'gpu',
     select: (res) => res.data,
   })

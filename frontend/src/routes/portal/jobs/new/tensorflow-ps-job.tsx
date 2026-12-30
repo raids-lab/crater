@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
@@ -42,7 +41,7 @@ import { Textarea } from '@/components/ui/textarea'
 
 import { AgentActionButton } from '@/components/agent/agent-action-button'
 import { agentFormCapabilities } from '@/components/agent/form-capabilities'
-import { tensorflowJobFormFields } from '@/components/agent/job-form-guidance'
+import { jobFormGuidance, tensorflowJobFormFields } from '@/components/agent/job-form-guidance'
 import {
   defineAgentFormFields,
   useAgentFormCapability,
@@ -60,7 +59,7 @@ import { TemplateInfo } from '@/components/form/template-info'
 import { TensorboardLogDirFormField } from '@/components/form/tensorboard-log-dir-form-field'
 import { MetadataFormTensorflow } from '@/components/form/types'
 import { CreateBillingBlockDialog } from '@/components/job/create-billing-block-dialog'
-import { JobSubmitButton } from '@/components/job/job-submit-button'
+import { JobSubmitButton, useJobFormResolver } from '@/components/job/job-submit-button'
 import { publishValidateSearch } from '@/components/job/publish'
 import { PublishConfigForm } from '@/components/job/publish'
 import CardTitle from '@/components/label/card-title'
@@ -344,7 +343,7 @@ function RouteComponent() {
 
   // 1. Define your form.
   const form = useForm<FormSchema>({
-    resolver: zodResolver(formSchema),
+    resolver: useJobFormResolver(formSchema),
     defaultValues: {
       jobName: '',
       sysAdminEnabled: false,
@@ -600,7 +599,11 @@ function RouteComponent() {
                     vgpuEnabled: 'ps.resource.vgpu.enabled',
                     vgpuModels: 'ps.resource.vgpu.models',
                   }}
-                />
+                >
+                  <p className="text-muted-foreground text-sm">
+                    {t(jobFormGuidance.cpu.usageGuide)}
+                  </p>
+                </ResourceFormFields>
                 <ImageFormField form={form} name="ps.image" />
                 <FormField
                   control={form.control}

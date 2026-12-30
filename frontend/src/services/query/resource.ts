@@ -40,3 +40,6 @@ export const queryResources = <T = Resource>(
     },
   })
 }
+
+export const queryAcceleratorResources = () =>
+  queryResources(true, (resource) => resource.type === 'gpu')
