@@ -30,11 +30,12 @@ type UserAttribute struct {
 	Name     string `json:"name,omitempty"`     // 账号
 	Nickname string `json:"nickname,omitempty"` // 昵称，如果没有指定，则与账号相同
 
-	Email     *string `json:"email,omitempty"`     // 邮箱
-	Identity  *string `json:"identity,omitempty"`  // 身份或职务（与权限角色无关）
-	Teacher   *string `json:"teacher,omitempty"`   // 老师
-	Group     *string `json:"group,omitempty"`     // 课题组
-	ExpiredAt *string `json:"expiredAt,omitempty"` // 过期时间
+	EmployeeNumber *string `json:"employeeNumber,omitempty"`
+	Email          *string `json:"email,omitempty"`     // 邮箱
+	Identity       *string `json:"identity,omitempty"`  // 身份或职务（与权限角色无关）
+	Teacher        *string `json:"teacher,omitempty"`   // 老师
+	Group          *string `json:"group,omitempty"`     // 课题组
+	ExpiredAt      *string `json:"expiredAt,omitempty"` // 过期时间
 
 	Phone  *string `json:"phone,omitempty"`  // 电话
 	Avatar *string `json:"avatar,omitempty"` // 头像
@@ -62,8 +63,11 @@ type User struct {
 	gorm.Model
 	ContainerSysAdminEnabled bool `gorm:"not null;default:false;comment:Container SYS_ADMIN grant"`
 
-	Name                string                                  `gorm:"uniqueIndex;type:varchar(64);not null;comment:用户名"`
-	Nickname            string                                  `gorm:"type:varchar(64);comment:昵称"`
+	Name           string  `gorm:"uniqueIndex;type:varchar(64);not null;comment:用户名"`
+	Nickname       string  `gorm:"type:varchar(64);comment:昵称"`
+	EmployeeNumber *string `gorm:"index;type:varchar(64);comment:学工号" json:"-"`
+	// The original, case-sensitive CAS identity is independent of the platform username.
+	CASLoginName        *string                                 `gorm:"uniqueIndex;type:text" json:"-"`
 	Password            *string                                 `gorm:"type:varchar(256);comment:密码"`
 	Role                Role                                    `gorm:"index:role;not null;comment:用户在平台的角色 (guest, user, admin)"`
 	Status              Status                                  `gorm:"index:status;not null;comment:用户状态 (pending, active, inactive)"`

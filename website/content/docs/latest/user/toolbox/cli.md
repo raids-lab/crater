@@ -38,8 +38,10 @@ npm install -g @raids-lab/crater-cli@1.4.5
 
 * **产品版本**：由 `crater --version` 或 `crater version --json` 输出（发布版为 `1.4.5` 等 SemVer，源码开发构建默认为 `dev`）。
 * **API 版本**：整型契约号，用于标识 CLI 与后端之间的接口约定，与 URL 中的 `/api/v1` 无关。当前 `main` 分支中：
-  * **CLI**：API 版本 `13`，最低支持后端 API `12`。
-  * **后端**：API 版本 `13`，最低支持 CLI API `13`。
+  * **CLI**：API 版本 `14`，最低支持后端 API `14`。
+  * **后端**：API 版本 `14`，最低支持 CLI API `14`。
+
+LDAP 按学工号匹配已有账号时，平台用户名可能与登录名不同。v13 CLI 保存登录名，v14 CLI 保存后端返回的实际用户名。因此 v13 CLI 连接 v14 后端时，`crater compatibility` 会提示 CLI 版本过旧。
 
 普通业务命令在请求头携带 `User-Agent` 与 `X-Crater-API-Version` 供诊断使用，**不会**自动执行握手或被后端全局拦截。需要显式排查版本匹配时运行 `crater compatibility`（无需登录凭据；无当前激活身份时通过 `--platform <URL>` 指定）：
 
@@ -51,13 +53,23 @@ crater compatibility --platform https://crater.example.com --json
 ```
 
 * 兼容时退出码为 `0`；任一方低于对方最低要求，或旧后端未提供 `/api/cli/compatibility`（返回 HTTP 404）时，返回 `api_error`（`ERR_API_VERSION_MISMATCH`），**退出码为 `4`**；未登录且未传 `--platform` 返回 `usage_error`，退出码 `2`。
-* 兼容性不匹配时，不依赖差异接口的命令仍可执行；涉及新增或变更契约的命令（例如 API 12 的 `crater user fields`、API 13 的工单排序）才可能失败或行为受限。
+* 兼容性不匹配时，不依赖差异接口的命令仍可执行；涉及新增或变更契约的命令（例如 API 14 的 `crater auth login --mode browser`、API 13 的工单排序）才可能失败或行为受限。
 
 ## 登录身份、账户上下文与自动化契约
 
+### 在无浏览器的服务器上登录 CLI
+
+使用单点登录时，请将下面的地址换成集群的 HTTPS 地址。即使运行 CLI 的服务器没有浏览器，也可以在另一台设备上完成授权。
+
+```bash
+crater auth login --platform https://crater.example.edu --mode browser
+```
+
+扫描二维码或打开终端中的链接。登录后核对页面上的账号和终端短码，在五分钟内确认授权。扫码本身不会授权。只批准自己发起的请求。
+
 ### 认证与账户切换
 
-* **登录身份（`auth`）**：以 `(platform_url, username, method)` 三元组保存在本地 `state.json`（权限 `0600`），`method` 支持 `ldap`（默认）与 `normal`。`crater auth ls --json` 会过滤 `token` 与 `refresh_token`，访问令牌过期时由 CLI 使用 `refresh_token` 自动续期。不要把密码、token 或 `state.json` 发到聊天或明文命令行历史中。
+* **登录身份（`auth`）**：以 `(platform_url, username, method)` 三元组保存在本地 `state.json`（权限 `0600`），`method` 支持 `ldap`（默认）、`normal` 和 `browser`。`crater auth ls --json` 会过滤 `token` 与 `refresh_token`，访问令牌过期时由 CLI 使用 `refresh_token` 自动续期。不要把密码、token 或 `state.json` 发到聊天或明文命令行历史中。
 * **账户上下文（`account`）**：决定调度队列与计费归属。`crater account use NAME` 必须传入 `crater account ls` 返回的精确 `name`（不可用昵称或数字 ID），并更新当前登录身份的凭据上下文：
 
 ```bash

@@ -38,8 +38,10 @@ npm install -g @raids-lab/crater-cli@1.4.5
 
 * **제품 버전**: `crater --version` 또는 `crater version --json`으로 확인합니다(릴리스는 `1.4.5` 등의 SemVer, 소스 개발 빌드는 `dev`).
 * **API 버전**: CLI와 백엔드 간 인터페이스를 식별하는 정수 계약 번호이며 URL의 `/api/v1`과는 무관합니다. 현재 `main` 브랜치 기준은 다음과 같습니다.
-  * **CLI**: API 버전 `13`, 최소 지원 백엔드 API `12`.
-  * **백엔드**: API 버전 `13`, 최소 지원 CLI API `13`.
+  * **CLI**: API 버전 `14`, 최소 지원 백엔드 API `14`.
+  * **백엔드**: API 버전 `14`, 최소 지원 CLI API `14`.
+
+LDAP가 학번·사번으로 기존 계정을 찾으면 Crater 사용자 이름이 로그인 이름과 다를 수 있습니다. CLI v13은 로그인 이름을 저장하고 v14는 백엔드가 반환한 사용자 이름을 저장합니다. 따라서 CLI v13으로 v14 백엔드에 연결하면 `crater compatibility`가 CLI 버전이 너무 낮다고 알립니다.
 
 일반 업무 명령은 진단용 `User-Agent`와 `X-Crater-API-Version` 헤더만 전송하며, 자동 핸드셰이크나 전역 차단을 **수행하지 않습니다**. 호환성 확인이 필요할 때 `crater compatibility`를 명시적으로 실행하십시오(로그인 불필요, 활성 자격 증명이 없을 때는 `--platform <URL>` 지정):
 
@@ -51,13 +53,23 @@ crater compatibility --platform https://crater.example.com --json
 ```
 
 * 호환되면 종료 코드 `0`을 반환합니다. 양측 중 하나가 최소 요구치를 충족하지 못하거나 구버전 백엔드에서 `/api/cli/compatibility`가 404를 반환하면 `api_error`(`ERR_API_VERSION_MISMATCH`)와 함께 **종료 코드 `4`**로 종료합니다. 활성 자격 증명 없이 `--platform`을 생략하면 `usage_error`(종료 코드 `2`)를 반환합니다.
-* 호환되지 않더라도 변경된 계약에 의존하지 않는 명령은 계속 실행할 수 있으며, 신규·변경 계약에 의존하는 명령(예: API 12의 `crater user fields`, API 13의 신청서 정렬 등)만 실패하거나 제한될 수 있습니다.
+* 호환되지 않더라도 변경된 계약에 의존하지 않는 명령은 계속 실행할 수 있으며, 신규·변경 계약에 의존하는 명령(예: API 14의 `crater auth login --mode browser`, API 13의 신청서 정렬 등)만 실패하거나 제한될 수 있습니다.
 
 ## 인증 컨텍스트, 계정 전환 및 자동화 규약
 
+### 브라우저가 없는 서버에서 CLI 로그인
+
+통합 로그인 시 아래 주소를 클러스터의 HTTPS 주소로 바꾸세요. 서버에 브라우저가 없어도 다른 기기에서 승인할 수 있습니다.
+
+```bash
+crater auth login --platform https://crater.example.edu --mode browser
+```
+
+QR 코드를 스캔하거나 터미널에 표시된 링크를 여세요. 로그인 후 계정과 터미널 코드를 확인하고 5분 이내에 승인하세요. 스캔만으로는 승인되지 않습니다. 직접 시작한 요청만 승인하세요.
+
 ### 인증 및 계정 전환
 
-* **로그인 ID(`auth`)**: `(platform_url, username, method)` 3요소를 키로 로컬 `state.json`(권한 `0600`)에 저장합니다(`method`는 기본 `ldap` 또는 `normal`). `crater auth ls --json`은 `token`과 `refresh_token`을 제외하고 출력하며, 액세스 토큰 만료 시 CLI가 `refresh_token`으로 자동 갱신합니다. 비밀번호, 토큰, `state.json`을 채팅이나 일반 셸 기록에 남기지 마십시오.
+* **로그인 ID(`auth`)**: `(platform_url, username, method)` 3요소를 키로 로컬 `state.json`(권한 `0600`)에 저장합니다(`method`는 `ldap`(기본값), `normal` 또는 `browser`). `crater auth ls --json`은 `token`과 `refresh_token`을 제외하고 출력하며, 액세스 토큰 만료 시 CLI가 `refresh_token`으로 자동 갱신합니다. 비밀번호, 토큰, `state.json`을 채팅이나 일반 셸 기록에 남기지 마십시오.
 * **계정 컨텍스트(`account`)**: 스케줄링 큐와 과금 귀속을 결정합니다. `crater account use NAME`에는 닉네임이나 숫자 ID가 아닌 `crater account ls`가 반환한 정확한 `name`을 전달해야 합니다:
 
 ```bash

@@ -38,8 +38,10 @@ npm install -g @raids-lab/crater-cli@1.4.5
 
 * **製品バージョン**：`crater --version` または `crater version --json` で表示されます（リリース版は `1.4.5` 等の SemVer、ソース開発ビルドは `dev`）。
 * **API バージョン**：CLI とバックエンド間の契約を表す整数値であり、URL の `/api/v1` とは独立しています。`main` ブランチのバージョンは次のとおりです。
-  * **CLI**：API バージョン `13`、最小対応バックエンド API `12`。
-  * **バックエンド**：API バージョン `13`、最小対応 CLI API `13`。
+  * **CLI**：API バージョン `14`、最小対応バックエンド API `14`。
+  * **バックエンド**：API バージョン `14`、最小対応 CLI API `14`。
+
+LDAP が学籍番号・職員番号で既存のアカウントを照合すると、Crater のユーザー名がログイン名と異なる場合があります。CLI v13 はログイン名を、v14 はバックエンドが返したユーザー名を保存します。そのため、CLI v13 で v14 バックエンドに接続すると、`crater compatibility` は CLI が古いと報告します。
 
 通常コマンドは診断用に `User-Agent` と `X-Crater-API-Version` ヘッダーを送るのみで、自動ハンドシェイクや全体ブロックは**行いません**。互換性を確認する場合は明示的に `crater compatibility` を実行してください（ログイン不要、未ログイン時は `--platform <URL>` を指定）。
 
@@ -51,13 +53,23 @@ crater compatibility --platform https://crater.example.com --json
 ```
 
 * 互換性がある場合は終了コード `0` を返します。どちらかが最小要件を下回る場合、または古いバックエンドで `/api/cli/compatibility` が 404 を返す場合は `api_error`（`ERR_API_VERSION_MISMATCH`）となり、**終了コード `4`** で終了します。アクティブ認証がなく `--platform` も未指定の場合は `usage_error`（終了コード `2`）です。
-* 非互換と判定されても、契約変更に依存しないコマンドは引き続き実行可能で、新しい契約に依存するコマンド（例：API 12 の `crater user fields` や API 13 の承認申請一覧ソートなど）のみ失敗または制約を受けます。
+* 非互換と判定されても、契約変更に依存しないコマンドは引き続き実行可能で、新しい契約に依存するコマンド（例：API 14 の `crater auth login --mode browser` や API 13 の承認申請一覧ソートなど）のみ失敗または制約を受けます。
 
 ## ログイン状態・アカウントコンテキスト・自動化仕様
 
+### ブラウザーのないサーバーでの CLI ログイン
+
+シングルサインオンでは、例の URL をクラスターの HTTPS アドレスに置き換えてください。サーバーにブラウザーがなくても別の端末で承認できます。
+
+```bash
+crater auth login --platform https://crater.example.edu --mode browser
+```
+
+QR コードを読み取るか、端末に表示されたリンクを開きます。ログイン後、アカウントと端末のコードを照合し、5 分以内に承認してください。読み取るだけでは承認されません。自分が開始した要求だけを承認してください。
+
 ### 認証とアカウント切り替え
 
-* **ログイン情報（`auth`）**：`(platform_url, username, method)` の組でローカルの `state.json`（権限 `0600`）に保存されます（`method` はデフォルト `ldap` または `normal`）。`crater auth ls --json` は `token` と `refresh_token` を出力に含めません。アクセストークン期限切れ時は `refresh_token` で自動更新します。パスワード、トークン、`state.json` をチャットや平文のシェル履歴に残さないでください。
+* **ログイン情報（`auth`）**：`(platform_url, username, method)` の組でローカルの `state.json`（権限 `0600`）に保存されます（`method` は`ldap`（既定）、`normal` または `browser`）。`crater auth ls --json` は `token` と `refresh_token` を出力に含めません。アクセストークン期限切れ時は `refresh_token` で自動更新します。パスワード、トークン、`state.json` をチャットや平文のシェル履歴に残さないでください。
 * **アカウントコンテキスト（`account`）**：スケジューリングキューと課金帰属を決定します。`crater account use NAME` には `crater account ls` が返す正確な `name` を指定してください（ニックネームや数値 ID は不可）。
 
 ```bash

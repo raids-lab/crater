@@ -92,6 +92,11 @@ Generate backend config with images from top-level images section
   {{- $_ := set $storage "quota" $quota -}}
   {{- $_ := set $config "storage" $storage -}}
 {{- end -}}
+{{- with $config.auth.sso -}}
+  {{- if and .enable (not .cas.serviceURL) -}}
+    {{- $_ := set .cas "serviceURL" (printf "%s/auth/" (include "crater.mainURL" $)) -}}
+  {{- end -}}
+{{- end -}}
 {{- $_ := set $config "host" .Values.host -}}
 {{- $_ := set $config "namespaces" (dict "job" .Values.namespaces.job "image" .Values.namespaces.image) -}}
 {{- $config | toYaml -}}

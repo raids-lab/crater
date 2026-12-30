@@ -594,6 +594,8 @@ definitions:
       email:
         description: 邮箱
         type: string
+      employeeNumber:
+        type: string
       expiredAt:
         description: 过期时间
         type: string
@@ -1867,6 +1869,26 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.DeviceChallenge'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.DevicePending'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_GpuAnalysisStatusResp:
     properties:
       code:
@@ -2854,6 +2876,8 @@ definitions:
         type: boolean
       showToAll:
         type: boolean
+      ssoManaged:
+        type: boolean
     type: object
   github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail:
     properties:
@@ -3256,6 +3280,8 @@ definitions:
         type: boolean
       email:
         type: string
+      employeeNumber:
+        type: string
       group:
         type: string
       identity:
@@ -3353,10 +3379,12 @@ definitions:
     enum:
     - normal
     - ldap
+    - sso
     type: string
     x-enum-varnames:
     - AuthMethodNormal
     - AuthMethodLDAP
+    - AuthMethodSSO
   internal_handler.AuthModeResp:
     properties:
       enableLdap:
@@ -3368,6 +3396,17 @@ definitions:
       ldapAlias:
         type: string
       ldapHelp:
+        type: string
+      sso:
+        $ref: '#/definitions/internal_handler.CASLoginInfo'
+    type: object
+  internal_handler.CASLoginInfo:
+    properties:
+      alias:
+        type: string
+      loginURL:
+        type: string
+      serviceURL:
         type: string
     type: object
   internal_handler.CLICompatibilityInfo:
@@ -3580,6 +3619,37 @@ definitions:
         type: string
     required:
     - name
+    type: object
+  internal_handler.DeviceChallenge:
+    properties:
+      deviceCode:
+        type: string
+      expiresIn:
+        type: integer
+      userCode:
+        type: string
+    type: object
+  internal_handler.DeviceDecision:
+    properties:
+      approve:
+        type: boolean
+      userCode:
+        type: string
+    required:
+    - approve
+    - userCode
+    type: object
+  internal_handler.DevicePending:
+    properties:
+      pending:
+        type: boolean
+    type: object
+  internal_handler.DevicePoll:
+    properties:
+      deviceCode:
+        type: string
+    required:
+    - deviceCode
     type: object
   internal_handler.DownloadActionReq:
     properties:
@@ -3812,9 +3882,13 @@ definitions:
       auth:
         allOf:
         - $ref: '#/definitions/internal_handler.AuthMethod'
-        description: '[normal, ldap]'
+        description: '[normal, ldap, sso]'
       password:
         description: (ldap, normal)
+        type: string
+      state:
+        type: string
+      ticket:
         type: string
       token:
         description: Legacy ACT API token (deprecated)
@@ -4611,6 +4685,8 @@ definitions:
         description: 创建时间
         type: string
       email:
+        type: string
+      employeeNumber:
         type: string
       expiredAt:
         type: string
@@ -6617,6 +6693,37 @@ paths:
       security:
       - Bearer: []
       summary: 验证用户token并返回用户信息
+      tags:
+      - Auth
+  /auth/device/poll:
+    post:
+      parameters:
+      - description: Device secret
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.DevicePoll'
+      responses:
+        "200":
+          description: Login credentials when approved
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LoginResp'
+        "202":
+          description: Awaiting approval
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending'
+      summary: Poll for CLI approval and redeem the device secret
+      tags:
+      - Auth
+  /auth/device/start:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge'
+      summary: Request a five-minute CLI login code
       tags:
       - Auth
   /auth/login:
@@ -10310,6 +10417,10 @@ paths:
           description: User not found
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Employee number already in use
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
           description: Database unavailable
           schema:
@@ -11524,6 +11635,25 @@ paths:
       summary: List my large-file upload tasks
       tags:
       - approvalorder
+  /v1/auth/device/decision:
+    post:
+      parameters:
+      - description: Code and decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.DeviceDecision'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Approve or decline a CLI login
+      tags:
+      - Auth
   /v1/auth/switch:
     post:
       consumes:

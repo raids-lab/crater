@@ -1833,9 +1833,26 @@ func main() {
 		noticeMigration(),
 		noticeCapabilityMigration(),
 		imageBuildRecoveryMigration(),
+		userSSOMigration(),
+		{
+			ID:       "202612230002",
+			Migrate:  func(tx *gorm.DB) error { return tx.AutoMigrate(&model.DeviceLogin{}) },
+			Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.DeviceLogin{}) },
+		},
+		{
+			ID: "202612290001",
+			Migrate: func(tx *gorm.DB) error {
+				// A platform username alone cannot prove ownership of a CAS identity.
+				return createIndexIfMissing(tx, "users", &model.User{}, "CASLoginName")
+			},
+			Rollback: func(tx *gorm.DB) error {
+				return dropIndexIfPresent(tx, "users", &model.User{}, "CASLoginName")
+			},
+		},
 	})
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
+			&model.DeviceLogin{},
 			&model.User{},
 			&model.Account{},
 			&model.UserAccount{},
@@ -2388,5 +2405,37 @@ func imageBuildRecoveryMigration() *gormigrate.Migration {
 		ID:       "202612231200",
 		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
 		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
+	}
+}
+
+func userSSOMigration() *gormigrate.Migration {
+	type User struct {
+		EmployeeNumber *string `gorm:"index;type:varchar(64)"`
+		CASLoginName   *string `gorm:"type:text"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612230001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range []string{"EmployeeNumber", "CASLoginName"} {
+				if err := addColumnIfMissing(tx, "users", &User{}, field); err != nil {
+					return err
+				}
+			}
+			if !tx.Migrator().HasIndex(&User{}, "EmployeeNumber") {
+				return tx.Migrator().CreateIndex(&User{}, "EmployeeNumber")
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if tx.Migrator().HasIndex(&User{}, "EmployeeNumber") {
+				if err := tx.Migrator().DropIndex(&User{}, "EmployeeNumber"); err != nil {
+					return err
+				}
+			}
+			if err := dropColumnIfPresent(tx, "users", &User{}, "CASLoginName"); err != nil {
+				return err
+			}
+			return dropColumnIfPresent(tx, "users", &User{}, "EmployeeNumber")
+		},
 	}
 }
