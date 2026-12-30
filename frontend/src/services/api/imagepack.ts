@@ -19,7 +19,14 @@ import {
   buildRemoteSearchParams,
 } from '@/components/query-table/remote-state'
 
-import { apiV1Delete, apiV1Get, apiV1Post, apiV1Put } from '@/services/client'
+import {
+  apiClient,
+  apiRequest,
+  apiV1Delete,
+  apiV1Get,
+  apiV1Post,
+  apiV1Put,
+} from '@/services/client'
 import { IPage, IResponse } from '@/services/types'
 
 import { IUserAttributes } from './admin/user'
@@ -456,8 +463,19 @@ export type AdminProjectQuota = {
 
 const adminQuotaPath = (username: string) => `admin/images/quota/${encodeURIComponent(username)}`
 
-export const apiAdminGetImageQuota = (username: string) =>
-  apiV1Get<IResponse<AdminProjectQuota>>(adminQuotaPath(username))
+export const apiAdminGetImageQuota = (
+  username: string,
+  signal?: AbortSignal,
+  errorHandling: 'global' | 'caller' = 'global'
+) =>
+  apiRequest(
+    () =>
+      apiClient
+        .get(`v1/${adminQuotaPath(username)}`, { signal })
+        .json<IResponse<AdminProjectQuota>>(),
+    undefined,
+    errorHandling
+  )
 
 export const apiAdminSetImageQuota = (username: string, size: number) =>
   apiV1Put<IResponse<null>>(adminQuotaPath(username), { size })

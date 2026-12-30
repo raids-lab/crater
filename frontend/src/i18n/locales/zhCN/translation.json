@@ -2986,6 +2986,8 @@
   "userTable.headers.status": "状态",
   "userTable.headers.teacher": "导师",
   "userTable.headers.totalPoints": "总点数",
+  "userTable.imageQuota.edit": "修改镜像配额",
+  "userTable.imageQuota.retry": "加载失败，点击重试",
   "userTable.roleLabel": "权限",
   "userTable.roleUpdateSuccess": "用户 {{name}} 权限已更新",
   "userTable.roles.0": "普通用户",

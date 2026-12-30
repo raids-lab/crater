@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { HTTPError } from 'ky'
 import { CircleHelp, HardDrive, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,39 +38,52 @@ import SimpleTooltip from '@/components/label/simple-tooltip'
 import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 
 import { apiAdminGetImageQuota, apiAdminSetImageQuota } from '@/services/api/imagepack'
+import { adminImageQuotaKey } from '@/services/query/image'
 
 import { getUserPseudonym } from '@/utils/pseudonym'
+import { showErrorToast } from '@/utils/toast'
+
+import { cn } from '@/lib/utils'
 
 const GiB = 1024 ** 3
 
 export function UserImageQuota({
   username,
   hideUsername,
+  dialog,
 }: {
   username: string
   hideUsername: boolean
+  dialog?: { checkTarget: () => void; onClose: () => void }
 }) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [input, setInput] = useState('')
   const [change, setChange] = useState<{ current: string; size: number } | null>(null)
-  const queryKey = ['admin', 'image-quota', username]
   const quota = useQuery({
-    queryKey,
-    queryFn: () => apiAdminGetImageQuota(username),
+    queryKey: adminImageQuotaKey(username),
+    queryFn: ({ signal }) => apiAdminGetImageQuota(username, signal),
     select: (response) => response.data,
     retry: false,
   })
   const update = useMutation({
-    mutationFn: (size: number) => apiAdminSetImageQuota(username, size),
+    mutationFn: (size: number) => {
+      dialog?.checkTarget()
+      return apiAdminSetImageQuota(username, size)
+    },
     onSuccess: () => {
       toast.success(t('userDetail.imageQuota.saved'))
       setInput('')
+      dialog?.onClose()
+    },
+    onError: (error) => {
+      // apiRequest already handles HTTP responses, but rethrows transport errors silently.
+      if (!(error instanceof HTTPError)) showErrorToast(error)
     },
     onSettled: async () => {
       setChange(null)
       await Promise.all([
-        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: adminImageQuotaKey(username) }),
         client.invalidateQueries({ queryKey: ['imagepack', 'quota'] }),
       ])
     },
@@ -96,12 +110,18 @@ export function UserImageQuota({
     invalid || newSize === data.quotaBytes || quota.isFetching || quota.isError || update.isPending
 
   return (
-    <Card className="mx-auto my-4 max-w-2xl shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between gap-3">
+    <Card
+      className={dialog ? 'gap-4 border-0 py-0 shadow-none' : 'mx-auto my-4 max-w-2xl shadow-sm'}
+    >
+      <CardHeader
+        className={cn('flex flex-row items-center justify-between gap-3', dialog && 'px-0')}
+      >
         <div className="min-w-0 space-y-1">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <HardDrive className="size-4" /> {t('userDetail.imageQuota.title')}
-          </CardTitle>
+          {!dialog && (
+            <CardTitle className="flex items-center gap-2 text-base">
+              <HardDrive className="size-4" /> {t('userDetail.imageQuota.title')}
+            </CardTitle>
+          )}
           <p className="text-muted-foreground text-sm break-all">{project}</p>
         </div>
         <Button
@@ -113,7 +133,7 @@ export function UserImageQuota({
           <RefreshCw /> {t('common.refresh')}
         </Button>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className={cn('space-y-5', dialog && 'px-0')}>
         <StatisticsQueryStatus query={quota} />
         {!data.exists ? (
           <p className="text-muted-foreground text-sm">{t('userDetail.imageQuota.missing')}</p>

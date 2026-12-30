@@ -2986,6 +2986,8 @@
   "userTable.headers.status": "Status",
   "userTable.headers.teacher": "Mentor",
   "userTable.headers.totalPoints": "Total Points",
+  "userTable.imageQuota.edit": "Edit image quota",
+  "userTable.imageQuota.retry": "Load failed. Retry",
   "userTable.roleLabel": "Permission",
   "userTable.roleUpdateSuccess": "User {{name}} permissions have been updated",
   "userTable.roles.0": "Regular User",

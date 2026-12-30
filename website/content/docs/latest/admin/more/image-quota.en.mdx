@@ -1,0 +1,21 @@
+---
+title: Manage user image quotas
+description: Check storage usage for a Harbor project, change its limit, and verify the result.
+---
+
+As a platform administrator, open **User**. The **Image quota** column shows the percentage of Harbor storage used and a progress bar. On narrow screens, scroll the table to the right to see the column and the action menu. The column shows **Unlimited** for unlimited quotas and a dash if the project does not exist or its limit is zero.
+
+Open the three-dot menu at the end of the user's row and select **Edit image quota**. You can also select the username and open the **Image quota** tab. Both views show **Storage used** and **Current limit**. Regular users can only view their own quota and usage.
+
+If the user has no Harbor project yet, both views display a message. You can change the quota only after the project exists. Once it is available, select **Refresh**.
+
+## Change the storage limit
+
+1. In **New limit (GiB)**, enter the new total capacity as a positive whole number of GiB. The limit must cover current usage. For example, if the project uses 14.3 GiB, the minimum is 15 GiB.
+2. Select **Adjust quota**, check the project name and the old and new limits, then select **Confirm**. The change affects only this user's project.
+3. The page fetches the quota from Harbor again and updates the percentage in the list. Reopen **Edit image quota** or go to the user details to verify the new **Current limit**.
+
+## Verify the result after an error
+
+- **Connection lost or request timed out.** Harbor may have applied the change. Once the connection recovers, select **Refresh** and check the current limit before retrying.
+- **Harbor updated the quota but Crater could not save it.** Select **Refresh** and compare the current limit with the storage quota for the same project in Harbor. Refreshing reads the limit from Harbor and leaves the Crater record unchanged. Give the platform operations team the project name, requested limit, time of the change, and error message so they can check and correct the record in Crater.

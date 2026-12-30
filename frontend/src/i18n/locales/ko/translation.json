@@ -2978,6 +2978,8 @@
   "userTable.headers.status": "상태",
   "userTable.headers.teacher": "지도 교수",
   "userTable.headers.totalPoints": "Total Points",
+  "userTable.imageQuota.edit": "이미지 할당량 변경",
+  "userTable.imageQuota.retry": "불러오기 실패, 다시 시도",
   "userTable.roleLabel": "권한",
   "userTable.roleUpdateSuccess": "{{name}} 사용자의 권한이 업데이트되었습니다",
   "userTable.roles.0": "일반 사용자",

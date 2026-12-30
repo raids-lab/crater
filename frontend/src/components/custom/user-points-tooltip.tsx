@@ -73,7 +73,7 @@ export function UserPointsTooltip({
     <BillingInlineMeter
       balance={resolvedPeriodFreePoints}
       total={resolvedEffectiveIssueAmount}
-      className="w-[96px]"
+      className="w-max min-w-24"
     />
   )
 
