@@ -118,7 +118,7 @@ backendConfig:
 
 ## 4. 認証とユーザーフィールド
 
-少なくとも 1 つのログイン方式を有効にする必要があります（`auth.ldap.enable` と `auth.normal.allowLogin` を両方 `false` にはできません）。ローカル登録 `allowRegister` には `allowLogin=true` が必要です。
+通常ログイン、LDAP、[CAS シングルサインオン](./more/external-authentication) の少なくとも一つを有効にしてください。CAS のみにするには `auth.sso.enable=true` を設定し、LDAP、通常ログイン、通常登録を無効にします。通常登録 `allowRegister` には `allowLogin=true` が必要です。
 
 | パラメータ | 型 | デフォルト値 | 説明と有効化条件 |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ backendConfig:
 | `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 取得元：`default`（1001/1001）、`rid`（AD `objectSid`）、`ldap`（属性取得）、`external`（非推奨） |
 | `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 時のオフセット値（正数） |
 | `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 時に必須となる UID/GID 属性名 |
-| `backendConfig.userFields` | object | `{}` | 有効なユーザー項目と公開設定。`{}` はすべて無効（[ユーザーフィールド設定](./more/user-fields)参照） |
+| `backendConfig.userFields` | object | `{}` | 有効なユーザー項目と公開設定。`{}` はすべて無効（[ユーザーフィールド設定](./more/external-authentication#ユーザーフィールドとログイン時刻)参照） |
 
 ## 5. Crater-Agent・TensorBoard・スケジューラ拡張
 

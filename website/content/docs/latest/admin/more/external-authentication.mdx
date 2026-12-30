@@ -1,0 +1,214 @@
+---
+title: 外部身份验证与用户字段
+description: 配置 LDAP 和 CAS，了解账号匹配、字段同步、资料可见性和登录时间。
+---
+
+<ChartBadge />
+
+Crater 默认使用本地账号和密码登录。集群管理员也可以接入组织的身份认证服务，让用户直接使用组织账号登录集群。
+
+Crater 支持两种外部认证方式。使用 LDAP 时，用户在 Crater 登录页输入账号和密码，由 OpenLDAP 或 Active Directory 等目录服务验证身份。使用 CAS 单点登录时，浏览器会跳转到组织的统一登录页，用户可以沿用已有的登录状态。
+
+LDAP 和 CAS 默认关闭，可单独启用，也可与普通登录组合使用。如果所有登录方式都已关闭，或关闭普通登录后仍允许普通注册，后端会在启动时拒绝该配置。请至少启用一种登录方式，关闭普通登录时一并关闭普通注册。仅使用普通登录时，可直接配置[用户字段与登录时间](#用户字段与登录时间)。
+
+## 接入外部身份认证服务
+
+以下是 Helm values 片段。只需选择集群使用的方式，替换示例地址和凭据。两种方式同时启用时，将 `ldap` 和 `sso` 写在同一个 `backendConfig.auth` 下。
+
+### LDAP 目录认证
+
+Crater 后端先用只读查询账号在 `baseDN` 下查找用户，再用该用户的 DN 和提交的密码验证身份。请确认后端能够访问目录并信任 LDAPS 证书，真实密码应保存在版本库之外。
+
+```yaml
+backendConfig:
+  auth:
+    ldap:
+      enable: true
+      alias: LDAP
+      server:
+        address: ldaps://ldap.example.org:636
+        bindDN: "cn=crater-reader,dc=example,dc=org"
+        bindPassword: "<replace-with-bind-password>"
+        baseDN: "ou=people,dc=example,dc=org"
+      attributeMapping:
+        username: uid
+        displayName: cn
+      uid:
+        source: default
+```
+
+`server` 下的四项、`attributeMapping.username` 和 `attributeMapping.displayName` 都是必填项。示例按 `uid` 查找，Active Directory 常用 `sAMAccountName`。目录必须返回单个用户名。没有单独的显示名时，可将 `displayName` 映射到用户名属性。`alias` 和 `help` 分别控制登录页的名称和提示。
+
+配置 `attributeMapping.username` 时，请确保目录能用小写用户名查到对应用户，且不同用户的用户名转为小写后仍然唯一。Crater 登录页会将 LDAP 用户名转为小写后再校验。用户名长度为 2 至 20 个字符，只能包含小写英文字母、数字和短横线，以字母开头，以字母或数字结尾。
+
+<Callout type="warn">
+  登录页会在 LDAP 认证前检查用户名格式。输入 `Lin-01` 时，登录页会提交 `lin-01`。即使用户已有 Crater 账号且集群启用了学工号匹配，纯数字用户名 `001024` 和含点号的用户名 `lin.z` 也无法提交。
+</Callout>
+
+Crater 读取 LDAP 属性时忽略属性名的大小写。认证成功后，Crater 将目录返回的用户名转为小写，再查找账号。目录未返回有效学工号时，Crater 会跳过学工号查找。若没有匹配的账号，Crater 会用转换后的用户名创建账号，用户名格式不符时则拒绝创建。
+
+### CAS 单点登录
+
+用户在 CAS 完成认证后，浏览器会携带一次性票据返回 Crater 登录页，随后由 Crater 后端向 CAS 验票。退出 Crater 只结束平台会话。如果 CAS 会话仍然有效，再次登录时可能无需输入密码。在共享设备上使用后，请同时退出组织的统一认证系统。
+
+```yaml
+protocol: https
+host: crater.example.org
+backendConfig:
+  auth:
+    sso:
+      enable: true
+      provider: cas
+      alias: CAS
+      cas:
+        serverURL: https://login.example.org/cas
+        version: "3.0"
+      attributeMapping:
+        username: user
+      registration:
+        policy: disabled
+```
+
+`serverURL` 是 CAS 服务根地址，需包含部署路径前缀。默认的 CAS 3.0 使用 `/p3/serviceValidate` 验票，2.0 使用 `/serviceValidate`。请按服务实际返回的 `cas:user`、`cas:attributes` 或 `authenticationSuccess` 下的扩展字段配置映射。`alias` 决定登录按钮上的名称。
+
+`attributeMapping.username` 指定 CAS 登录标识，默认取 `cas:user`。Crater 按原值区分大小写，每次登录都要求 CAS 返回一个非空标识。请确保该属性的值唯一、稳定且不会分配给其他人。如果用学工号作为 CAS 登录标识，换号后即使 LDAP 已同步新学工号，原账号仍关联旧标识。Crater 不会自动替换已有的 CAS 登录标识。
+
+启用 CAS 后，如果 `serviceURL` 留空，Helm 会根据顶层的 `protocol` 和 `host` 生成回调地址。上例生成的地址为 `https://crater.example.org/auth/`。请将 `protocol` 设为 `https`，并确保 `host` 与用户访问 Crater 的域名一致。
+
+如果前端登录页使用其他地址，或直接配置后端而不经过 Helm，请显式填写 `serviceURL`。该地址须与前端站点同源，使用 HTTPS 且不带查询参数或片段。部分 CAS 服务要求提前登记该 URL。登记时请确认该地址允许附加 `state` 参数，其值为 32 位小写十六进制随机数。代理应保留回调参数，避免在日志中记录 `ticket`。用户需在原标签页中于十分钟内完成登录。
+
+### CAS 自动注册策略
+
+CAS 验票通过后，Crater 会先查找账号。找到匹配的账号时，Crater 按该账号的审批状态和封禁状态处理登录。只有未找到匹配账号时，Crater 才会根据 `backendConfig.auth.sso.registration.policy` 决定是否创建账号。
+
+| `registration.policy` | 未找到账号时的处理 |
+| --- | --- |
+| `disabled`（默认） | 拒绝登录，不创建账号 |
+| `open` | 允许自动注册 |
+| `allowlist` | 仅允许 `registration.list` 中的用户注册 |
+| `denylist` | 允许名单以外的用户注册 |
+
+未启用学工号匹配时，Crater 用区分大小写的 CAS 登录标识核对名单。启用后，名单按学工号匹配，`AB001` 也会匹配 `ab001`。请将编号写成字符串以保留前导零，例如 `list: ["001024", "AB001"]`。
+
+注册名单不限制已有账号登录，也不影响 LDAP 注册。要禁止已有账号登录，请在 Crater 中封禁该账号。
+
+只有创建账号时，Crater 才会用 CAS 登录标识生成平台用户名。Crater 将英文字母转为小写，把点和下划线换成短横线，并在数字开头的名称前加上 `u`。转换后仍不符合用户名格式要求时，Crater 会拒绝创建账号。
+
+如果用户名已被占用，Crater 会依次尝试添加 `2` 到 `100` 的数字后缀，必要时缩短前面的部分以满足 20 个字符的限制。若这些用户名都已被占用，Crater 会拒绝注册。例如，`Liu.Zhou` 和 `Liu_Zhou` 先后注册时，可分别得到 `liu-zhou` 和 `liu-zhou2`。用户再次登录时，Crater 根据各自的 CAS 登录标识找到原账号。
+
+其他用户可以看到 Crater 用户名。如果需要对学工号保密，请将 `attributeMapping.username` 映射到不含学工号的属性。
+
+### 开户前确认文件权限
+
+通过 CAS 创建的账号使用固定的 UID/GID `1001:1001`。用户之后通过 LDAP 登录时，Crater 会保留已设置的 UID/GID。如果共享存储按目录中的 UID/GID 判断文件归属，编号不一致可能导致用户无法访问自己的文件。
+
+<Callout type="warn">
+  使用目录中的 UID/GID 管理文件权限时，请将 `ldap.uid.source` 配置为与存储系统一致的来源，关闭 CAS 自动注册，并确保用户通过 LDAP 创建账号。
+</Callout>
+
+| `ldap.uid.source` | 新账号的 UID/GID 来源 |
+| --- | --- |
+| `default` 或 `none` | 固定为 `1001:1001` |
+| `ldap` | 读取 `uid.ldapAttribute.uid` 和 `uid.ldapAttribute.gid` 指定的属性，默认是 `uidNumber` 和 `gidNumber` |
+| `rid` | 分别取 AD 的 `objectSid` 末段和 `primaryGroupID`，再加上与存储系统一致的 `uid.rid.offset` |
+| `external` | 调用外部 UID 服务，已弃用 |
+
+## 多种登录方式下的账号匹配
+
+普通登录、LDAP 和 CAS 共用同一套 Crater 账号。用户通过不同方式登录同一个账号时，项目成员关系和权限保持不变。普通登录始终使用 Crater 用户名。CAS 登录时，Crater 会查找已关联该 CAS 登录标识的账号，不会仅凭平台用户名相同让用户登录。Helm values 中的 `backendConfig.auth.accountMatching` 决定是否还要按学工号匹配。
+
+| 匹配方式 | LDAP 登录 | CAS 登录 |
+| --- | --- | --- |
+| 不按学工号匹配（默认值 `""`） | 按目录返回的用户名查找 | 只按 CAS 登录标识查找 |
+| 学工号（`employeeNumber`） | 先按用户名查找，找不到时再按有效学工号查找 | 同时核对 CAS 登录标识和学工号，学工号缺失或无效时拒绝登录 |
+
+当 `accountMatching` 为空时，学工号映射只用于同步用户资料。启用学工号匹配时，请在 `userFields` 中启用 `employeeNumber`，并为每种已启用的外部认证方式配置 `attributeMapping.employeeNumber`。缺少其中任一项，后端都无法通过启动时的配置校验。
+
+例如，账号 `lin` 的学工号是 `001024`，尚未关联 CAS。启用学工号匹配后，CAS 首次返回登录标识 `u1024` 和学工号 `001024` 时，如果只有 `lin` 使用该编号，Crater 就会将 `u1024` 关联到 `lin`。以后即使关闭学工号匹配，用户仍可通过 CAS 登录 `lin`。
+
+启用学工号匹配后，如果已关联的账号缺少学工号，Crater 会补入 CAS 返回且未被占用的编号。若两个标识指向不同账号、已有的关联或编号与本次返回值冲突，或同一编号匹配多个账号，Crater 会拒绝登录，不会覆盖关联或另建账号。
+
+Crater 将学工号中的英文字母统一转为小写后存储、展示和匹配，保留前导零。例如，LDAP、CAS 或管理员提供的 `AB001` 都会保存为 `ab001`，而 `AB1`、`AB-001` 和 `AB_001` 仍是不同的编号。
+
+<Callout type="warn">
+  不同用户的学工号如果仅大小写不同，按学工号匹配时可能关联到错误的账号。请确保编号来源可信、忽略大小写后仍然唯一，且不会重新分配给其他人。无法保证时，请将 `accountMatching` 留空。
+</Callout>
+
+<Callout type="warn">
+  无论账号匹配规则如何配置，LDAP 都会先按用户名查找 Crater 账号。如果通过 CAS 创建的账号与 LDAP 用户同名，Crater 会将两者视为同一账号。请确保不同登录方式下的同名账号属于同一人，检查时也要考虑自动添加数字后缀的用户名。
+</Callout>
+
+## 用户字段与登录时间
+
+`backendConfig.userFields` 决定平台启用哪些字段，`attributeMapping` 决定登录时从哪里取值。例如，只启用 `email: {}` 就能让用户验证邮箱和接收通知。只有再配置邮箱映射，平台才会从外部服务同步邮箱。
+
+以用户 `lin` 为例，LDAP 和 CAS 都返回 `employeeNumber`。我们让 LDAP 维护组别和身份，CAS 维护邮箱。将下面的片段合并到已有配置中，保留前面配置好的连接信息。只使用普通登录时，保留 `userFields` 部分即可。
+
+```yaml
+backendConfig:
+  userFields:
+    nickname: {}
+    employeeNumber: {}
+    email: {}
+    group:
+      showToAll: true
+      labels:
+        zh: 组别
+        en: Research group
+    identity: {}
+    createdAt: {}
+    lastLoginAt: {}
+  auth:
+    accountMatching: employeeNumber
+    ldap:
+      attributeMapping:
+        employeeNumber: employeeNumber
+        group: department
+        identity: title
+    sso:
+      attributeMapping:
+        employeeNumber: employeeNumber
+        email: mail
+```
+
+### 登录时的字段同步
+
+登录时，Crater 按本次登录方式的 `attributeMapping` 同步资料，未映射的字段保持不变。映射的资料字段未在 `userFields` 中启用时，后端无法通过配置校验。登录名、显示名和 UID/GID 有独立的配置。
+
+如果 LDAP 和 CAS 都映射了同一字段，后一次同步可能覆盖前一次的值。管理员手动修改的值也可能在下次登录时被覆盖。如果某个字段应以一个服务的数据为准，请只在该服务中配置映射。使用学工号匹配时，请确保各服务为同一人返回相同的学工号。
+
+在上例中，LDAP 的 `department` 为空时，Crater 会清空组别。CAS 未返回 `mail` 时，Crater 保留原邮箱。已验证的邮箱不会被登录同步覆盖。
+
+配置 LDAP 学工号映射后，目录未返回有效学工号时，Crater 会保留原编号。目录返回多个值时，启用了学工号匹配的集群会拒绝本次 LDAP 登录，其他集群会跳过学工号同步。如果用户升学后换了学号，使用原用户名登录 LDAP 时，Crater 会将原账号的学工号更新为新值。
+
+普通用户无法自行修改学工号。管理员编辑时，输入框会自动将英文字母转为小写，保存时后端也会执行相同转换。启用学工号匹配后，若新编号已被其他账号占用，Crater 会拒绝保存本次修改。管理员仍可保留原编号或清空该字段。
+
+<Callout type="warn">
+  启用学工号匹配后，如果 LDAP 返回的新学工号已被其他账号占用，Crater 会保留原编号并记录警告。用户仍可通过 LDAP 登录，其他资料照常同步。此时 LDAP 和 CAS 可能登录不同的账号，Crater 不会自动合并。请管理员核实账号归属后更正学工号。
+</Callout>
+
+### 字段可见范围
+
+Chart 默认 `userFields: {}`，只启用明确列出的字段。用户名、角色和账号状态等系统信息不受此配置控制。
+
+`showToAll` 默认关闭，只有本人和管理员能查看已启用的私有字段。上例仅公开组别。昵称为空或不可见时，用户详情、项目成员和数据集成员列表会显示用户名。管理员可维护已启用的资料，过期时间、注册时间和最后登录时间只读。普通用户可以修改头像并通过验证流程修改邮箱。
+
+停用邮箱字段会同时停用作业邮件通知，包括已有作业的通知，历史邮箱仍会保留。若只想隐藏邮箱，请保留 `email: {}`，让 `showToAll` 维持默认值。
+
+### 字段名称和时间
+
+Web 和 CLI 都会优先使用 `labels` 中匹配当前地区的名称，再依次尝试基础语言、其他已配置的非空名称和内置名称。可运行 `crater user fields --json --no-interactive` 查看配置。`crater admin user ls --json` 只返回用户列表。
+
+`createdAt` 记录 Crater 账号创建时间。`lastLoginAt` 只在成功登录或注册并建立会话时更新。登录失败、刷新令牌、恢复会话和切换项目都不会改变它。没有登录记录时该字段为空。
+
+## 验证登录
+
+应用配置后，用测试账号逐一验证已启用的登录方式。检查首次登录能否按预期创建账号，用户资料是否正确，作业能否访问所需文件。若同一用户可以通过多种方式登录，请确认每次登录后看到的用户名和项目一致。
+
+如需使用命令行，可按 [CLI 使用指南](../../user/toolbox/cli#在无浏览器的服务器上登录-cli) 验证浏览器授权。
+
+## 已有集群升级注意事项
+
+Helm 在后端启动前执行迁移，其他部署请先运行迁移流程。登录时间、学工号与 CAS 登录标识、CLI 设备授权、CAS 登录标识唯一索引对应的迁移分别为 `202611150001`、`202612230001`、`202612230002` 和 `202612290001`。更新前后端并按部署流程重启后端。
+
+升级时请在 `userFields` 中列出要继续使用的字段。迁移会保留已有 CAS 登录标识，不会根据 Crater 用户名推断缺失的关联。若要让已有用户首次通过 CAS 登录原账号，请先启用学工号匹配，由管理员补齐学工号，或让用户名一致的用户通过已配置学工号映射的 LDAP 登录一次。请先关闭 CAS 自动注册并核实关联结果，避免生成第二个账号。关闭原登录方式前，请确认管理员能通过新方式进入管理页面。

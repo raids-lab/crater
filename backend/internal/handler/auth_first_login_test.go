@@ -31,7 +31,7 @@ import (
 	"github.com/raids-lab/crater/pkg/config"
 )
 
-const firstLoginUsername = "ldap-first-login-test"
+const firstLoginUsername = "ldap-first-login"
 const firstLoginPassword = "synthetic-test-password"
 
 // This tiny LDAP fixture implements the bind/search messages used by Login.

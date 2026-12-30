@@ -2,6 +2,7 @@ package handler
 
 import (
 	"github.com/gin-gonic/gin"
+
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/util"
 
@@ -40,6 +41,9 @@ func visibleUserAttributes(c *gin.Context, id uint, name, nickname string, origi
 	privileged := token.RolePlatform == model.RoleAdmin || token.UserID == id
 	cfg := config.GetConfig()
 	attributes.Nickname = visibleUserNickname(c, id, name, nickname)
+	if !cfg.UserFieldVisible(config.MatchEmployeeNumber, privileged) {
+		attributes.EmployeeNumber = nil
+	}
 	if !cfg.UserFieldVisible("email", privileged) {
 		attributes.Email = nil
 	}

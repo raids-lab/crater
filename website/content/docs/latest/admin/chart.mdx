@@ -118,7 +118,7 @@ backendConfig:
 
 ## 4. 认证与用户字段
 
-系统至少需保留一种可用登录方式（`auth.ldap.enable` 与 `auth.normal.allowLogin` 不可同时为 `false`）；开启本地注册 `allowRegister` 时必须同时开启 `allowLogin`。
+普通登录、LDAP 和 [CAS 单点登录](./more/external-authentication) 至少启用一种。仅启用 CAS 时，请设置 `auth.sso.enable=true`，并关闭 LDAP、普通登录和普通注册。启用普通注册 `allowRegister` 时必须同时启用 `allowLogin`。
 
 | 参数 | 类型 | 默认值 | 说明与生效条件 |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ backendConfig:
 | `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 来源：`default`（1001/1001）、`rid`（AD `objectSid`）、`ldap`（属性直读）或 `external`（已弃用） |
 | `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 时的偏移量，必须大于 `0` |
 | `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 时必填的 UID/GID 属性名 |
-| `backendConfig.userFields` | object | `{}` | 启用的用户扩展字段及展示规则；空对象表示全部关闭，详见[用户字段说明](./more/user-fields) |
+| `backendConfig.userFields` | object | `{}` | 启用的用户扩展字段及展示规则；空对象表示全部关闭，详见[用户字段说明](./more/external-authentication#用户字段与登录时间) |
 
 ## 5. Crater-Agent、TensorBoard 与调度扩展
 
