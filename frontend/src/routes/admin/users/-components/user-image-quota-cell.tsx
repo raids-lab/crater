@@ -12,7 +12,7 @@ import { getApiErrorData } from '@/services/client'
 import { adminImageQuotaKey } from '@/services/query/image'
 
 function QuotaUsage({ quota }: { quota: AdminProjectQuota }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   if (!quota.exists) {
     return <span title={t('userDetail.imageQuota.missing')}>—</span>
   }
@@ -20,8 +20,17 @@ function QuotaUsage({ quota }: { quota: AdminProjectQuota }) {
   if (quotaBytes === -1) return <span>{t('storageManagement.unlimited')}</span>
   if (quotaBytes === 0) return <span>—</span>
 
+  const formatSize = (bytes: number) =>
+    `${(bytes / 1024 ** 3).toLocaleString(i18n.language, { maximumFractionDigits: 3 })} GiB`
   const percent = (usedBytes / quotaBytes) * 100
-  return <MetricMeter className="w-24" percent={percent} primary={`${percent.toFixed(1)} %`} />
+  return (
+    <MetricMeter
+      className="w-max min-w-32"
+      percent={percent}
+      primary={`${percent.toFixed(1)} %`}
+      secondary={`${formatSize(usedBytes)} / ${formatSize(quotaBytes)}`}
+    />
+  )
 }
 
 export function UserImageQuotaCell({ username }: { username: string }) {
@@ -40,7 +49,7 @@ export function UserImageQuotaCell({ username }: { username: string }) {
   return (
     <div
       ref={ref}
-      className="text-muted-foreground flex min-h-8 min-w-24 items-center text-xs tabular-nums"
+      className="text-muted-foreground flex min-h-12 min-w-32 items-center text-xs tabular-nums"
     >
       {quota.isError ? (
         <Button
