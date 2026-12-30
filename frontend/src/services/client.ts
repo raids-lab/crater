@@ -210,7 +210,17 @@ export const apiClient = createSessionClient({
   onInvalid: async (error, owner, expectedAccess) => {
     if (!(await clearAuthSession(owner, expectedAccess))) return
     sessionStorage.setItem('auth-session-hint', getAuthErrorMessage(error))
-    if (window.location.pathname.replace(/\/$/, '') !== '/auth') window.location.assign('/auth')
+    const path = window.location.pathname.replace(/\/$/, '')
+    if (path === '/auth') return
+    // A failed session check can redirect before the device route guard runs.
+    // Carry only the CLI code, never arbitrary query parameters or a caller-supplied destination.
+    if (path === '/auth/device') {
+      const code = new URLSearchParams(window.location.search).get('code')
+      const target = code ? path + '?code=' + encodeURIComponent(code) : path
+      window.location.replace('/auth?redirect=' + encodeURIComponent(target))
+      return
+    }
+    window.location.assign('/auth')
   },
 })
 

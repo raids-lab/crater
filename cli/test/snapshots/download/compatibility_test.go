@@ -24,6 +24,7 @@ import (
 
 	"github.com/raids-lab/crater/cli/internal/api"
 	"github.com/raids-lab/crater/cli/internal/snaptest"
+	"github.com/raids-lab/crater/cli/internal/version"
 	"github.com/raids-lab/crater/cli/pkg/errorcodes"
 )
 
@@ -33,6 +34,8 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 		name    string
 		version int
 	}{
+		{"backend reports minimum supported API", version.MinSupportedBackendAPIVersion},
+		{"backend reports API V13", 13},
 		{"backend reports API V12", 12},
 		{"backend reports API V11", 11},
 		{"backend reports API V10", 10},
@@ -56,7 +59,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 						"items": []api.ModelDownloadResp{{ID: 42}},
 						"total": 2, "summary": map[string]int64{"Ready": 2},
 					}
-					// Both versions return the same malformed first page and a valid second page.
+					// All versions return the same malformed first page and a valid second page.
 					if q.Get("page") == "2" {
 						list["page"], list["page_size"] = 2, 1
 					}
@@ -118,12 +121,12 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 			}
 
 			result := run("compatibility", "--platform", server.URL)
-			if tc.version < 12 {
+			if tc.version < version.MinSupportedBackendAPIVersion {
 				failure := downloadDiagnosticError(t, result)
 				if failure.Code != errorcodes.ErrAPIVersionMismatch ||
 					failure.Context["status"] != "backend_maybe_too_old" ||
 					failure.Context["backend_api_version"] != float64(tc.version) ||
-					failure.Context["cli_min_supported_backend_api_version"] != float64(12) {
+					failure.Context["cli_min_supported_backend_api_version"] != float64(version.MinSupportedBackendAPIVersion) {
 					t.Fatalf("explicit V%d version diagnostic: %s", tc.version, result.Stderr)
 				}
 			} else {
@@ -139,7 +142,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 				}
 				if result.ExitCode != 0 || result.Stderr != "" || json.Unmarshal([]byte(result.Stdout), &diagnostic) != nil ||
 					diagnostic.Data.Compatibility.Status != "compatible" || diagnostic.Data.Compatibility.Backend.Version != tc.version {
-					t.Fatalf("explicit V12 version diagnostic: %+v", result)
+					t.Fatalf("explicit V%d version diagnostic: %+v", tc.version, result)
 				}
 			}
 			if listCalls.Load() != 3 || compatibilityCalls.Load() != 1 {

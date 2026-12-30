@@ -39,6 +39,7 @@ export interface IUser {
   banned: boolean // 当前是否处于封禁状态
   createdAt?: string // 创建时间
   lastLoginAt?: string
+  employeeNumber?: string
   identity?: string
   email?: string
   phone?: string
