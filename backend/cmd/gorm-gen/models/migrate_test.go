@@ -601,3 +601,32 @@ func imageMigrationSnapshot(t *testing.T, db *gorm.DB) string {
 	}
 	return string(data)
 }
+
+func TestUserSSOMigration(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("CREATE TABLE users (id integer primary key, name text)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("INSERT INTO users(name) VALUES ('old')").Error; err != nil {
+		t.Fatal(err)
+	}
+	m := userSSOMigration()
+	for range 2 {
+		if err = m.Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Exec("INSERT INTO users(name,employee_number) VALUES ('a','01'),('b','01')").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Rollback(db); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	if err = db.Table("users").Count(&n).Error; err != nil || n != 3 || db.Migrator().HasColumn("users", "employee_number") {
+		t.Fatalf("rollback: %v, rows %d", err, n)
+	}
+}

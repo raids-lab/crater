@@ -3,6 +3,11 @@ package i18n
 // auth command domain: descriptions, prompts, tables, and human-readable messages.
 var catalogAuth = map[Language]map[string]string{
 	En: {
+		"auth_mode_browser_desc":  "Approve in a browser on any device.",
+		"device_no_credentials":   "Omit username and password for browser login.",
+		"device_invalid_platform": "Browser login requires an HTTPS platform root URL.",
+		"device_prompt":           "Scan the QR code or open this link:\n%s\nVerify code %s before approving within five minutes.",
+
 		// Command Descriptions
 		"auth_short":        "Authentication and credentials management",
 		"auth_long":         "Manage login sessions and switch between different saved credentials (platform, identity, and method).",
@@ -15,11 +20,11 @@ var catalogAuth = map[Language]map[string]string{
 		"auth_logout_short": "Log out of the active saved credentials",
 
 		// Flag Descriptions
-		"flag_platform":  "Platform base URL",
-		"flag_username":  "Username",
-		"flag_mode":      "Authentication mode (ldap | normal)",
-		"flag_password":  "Password (non-interactive only)",
-		"flag_yes":       "Force operation without confirmation",
+		"flag_platform": "Platform base URL",
+		"flag_username": "Username",
+		"flag_mode":     "Authentication mode (ldap | normal | browser)",
+		"flag_password": "Password (non-interactive only)",
+		"flag_yes":      "Force operation without confirmation",
 
 		// Completion candidate descriptions
 		"auth_mode_ldap_desc":   "Authenticate via an LDAP server (recommended for ACT Lab clusters).",
@@ -56,6 +61,11 @@ var catalogAuth = map[Language]map[string]string{
 		"table_privilege": "PRIVILEGE",
 	},
 	ZhCN: {
+		"auth_mode_browser_desc":  "在任意设备的浏览器中确认登录。",
+		"device_no_credentials":   "浏览器登录无需提供用户名或密码，请移除这两个选项。",
+		"device_invalid_platform": "浏览器登录需要 HTTPS 平台根地址。",
+		"device_prompt":           "请扫码或打开以下链接\n%s\n请核对授权码 %s，并在 5 分钟内确认登录。",
+
 		// Command Descriptions
 		"auth_short":        "认证与账号管理",
 		"auth_long":         "管理登录会话，并在不同账号之间切换。",
@@ -68,11 +78,11 @@ var catalogAuth = map[Language]map[string]string{
 		"auth_logout_short": "登出当前激活的账号",
 
 		// Flag Descriptions
-		"flag_platform":  "平台基础 URL",
-		"flag_username":  "用户名",
-		"flag_mode":      "认证模式 (ldap | normal)",
-		"flag_password":  "密码 (仅限非交互模式)",
-		"flag_yes":       "强制执行操作，无需确认",
+		"flag_platform": "平台基础 URL",
+		"flag_username": "用户名",
+		"flag_mode":     "认证模式 (ldap | normal | browser)",
+		"flag_password": "密码 (仅限非交互模式)",
+		"flag_yes":      "强制执行操作，无需确认",
 
 		// Completion candidate descriptions
 		"auth_mode_ldap_desc":   "通过 LDAP 服务器进行认证（推荐用于 ACT 实验室集群）",
@@ -109,4 +119,3 @@ var catalogAuth = map[Language]map[string]string{
 		"table_privilege": "权限级别",
 	},
 }
-

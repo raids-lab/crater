@@ -10,6 +10,8 @@ import {
   ERROR_ACCOUNT_DISABLED,
   ERROR_ACCOUNT_LOCKED,
   ERROR_ACCOUNT_NOT_ACTIVATED,
+  ERROR_SSO_REGISTRATION_DENIED,
+  ERROR_SSO_REGISTRATION_DISABLED,
   ERROR_USER_BANNED,
   ERROR_USER_PENDING_APPROVAL,
 } from '../src/services/error_code.ts'
@@ -149,4 +151,13 @@ test('unavailable site storage refuses a credential change and explains how to r
       return true
     }
   )
+})
+
+test('SSO registration feedback distinguishes disabled registration from list restrictions', () => {
+  const request = new Request('https://example.invalid/api/auth/login')
+  const error = new HTTPError(new Response('', { status: 403 }), request, {})
+  error.data = { code: ERROR_SSO_REGISTRATION_DISABLED }
+  assert.equal(getAuthErrorMessage(error), '未找到关联账号，当前平台未开放自动注册')
+  error.data = { code: ERROR_SSO_REGISTRATION_DENIED }
+  assert.equal(getAuthErrorMessage(error), '当前账号暂无平台访问权限')
 })

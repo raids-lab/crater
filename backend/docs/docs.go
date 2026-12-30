@@ -55,6 +55,55 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/device/poll": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Poll for CLI approval and redeem the device secret",
+                "parameters": [
+                    {
+                        "description": "Device secret",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.DevicePoll"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Login credentials when approved",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LoginResp"
+                        }
+                    },
+                    "202": {
+                        "description": "Awaiting approval",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/device/start": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Request a five-minute CLI login code",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
                 "description": "校验用户身份，生成包含当前用户和项目的 JWT Token",
@@ -5872,6 +5921,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
                         }
                     },
+                    "409": {
+                        "description": "Employee number already in use",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any"
+                        }
+                    },
                     "500": {
                         "description": "Database unavailable",
                         "schema": {
@@ -7702,6 +7757,38 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_github_com_raids-lab_crater_dao_model_FileUploadEvent"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/device/decision": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Approve or decline a CLI login",
+                "parameters": [
+                    {
+                        "description": "Code and decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.DeviceDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
                         }
                     }
                 }
@@ -15846,6 +15933,9 @@ const docTemplate = `{
                     "description": "邮箱",
                     "type": "string"
                 },
+                "employeeNumber": {
+                    "type": "string"
+                },
                 "expiredAt": {
                     "description": "过期时间",
                     "type": "string"
@@ -17727,6 +17817,36 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.DeviceChallenge"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler.DevicePending"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_GpuAnalysisStatusResp": {
             "type": "object",
             "properties": {
@@ -19198,6 +19318,9 @@ const docTemplate = `{
                 },
                 "showToAll": {
                     "type": "boolean"
+                },
+                "ssoManaged": {
+                    "type": "boolean"
                 }
             }
         },
@@ -19799,6 +19922,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "employeeNumber": {
+                    "type": "string"
+                },
                 "group": {
                     "type": "string"
                 },
@@ -19944,11 +20070,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "normal",
-                "ldap"
+                "ldap",
+                "sso"
             ],
             "x-enum-varnames": [
                 "AuthMethodNormal",
-                "AuthMethodLDAP"
+                "AuthMethodLDAP",
+                "AuthMethodSSO"
             ]
         },
         "internal_handler.AuthModeResp": {
@@ -19967,6 +20095,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ldapHelp": {
+                    "type": "string"
+                },
+                "sso": {
+                    "$ref": "#/definitions/internal_handler.CASLoginInfo"
+                }
+            }
+        },
+        "internal_handler.CASLoginInfo": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "loginURL": {
+                    "type": "string"
+                },
+                "serviceURL": {
                     "type": "string"
                 }
             }
@@ -20282,6 +20427,54 @@ const docTemplate = `{
             ],
             "properties": {
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DeviceChallenge": {
+            "type": "object",
+            "properties": {
+                "deviceCode": {
+                    "type": "string"
+                },
+                "expiresIn": {
+                    "type": "integer"
+                },
+                "userCode": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DeviceDecision": {
+            "type": "object",
+            "required": [
+                "approve",
+                "userCode"
+            ],
+            "properties": {
+                "approve": {
+                    "type": "boolean"
+                },
+                "userCode": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.DevicePending": {
+            "type": "object",
+            "properties": {
+                "pending": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "internal_handler.DevicePoll": {
+            "type": "object",
+            "required": [
+                "deviceCode"
+            ],
+            "properties": {
+                "deviceCode": {
                     "type": "string"
                 }
             }
@@ -20632,7 +20825,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "auth": {
-                    "description": "[normal, ldap]",
+                    "description": "[normal, ldap, sso]",
                     "allOf": [
                         {
                             "$ref": "#/definitions/internal_handler.AuthMethod"
@@ -20641,6 +20834,12 @@ const docTemplate = `{
                 },
                 "password": {
                     "description": "(ldap, normal)",
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "ticket": {
                     "type": "string"
                 },
                 "token": {
@@ -21832,6 +22031,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "email": {
+                    "type": "string"
+                },
+                "employeeNumber": {
                     "type": "string"
                 },
                 "expiredAt": {

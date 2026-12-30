@@ -12,7 +12,7 @@ import (
 type AuthInfo struct {
 	PlatformURL  string `json:"platform_url"`
 	Username     string `json:"username"`
-	Method       string `json:"method"` // ldap | normal
+	Method       string `json:"method"` // ldap | normal | browser
 	UserID       int    `json:"user_id"`
 	Nickname     string `json:"nickname"`
 	Role         string `json:"role"` // 默认角色
