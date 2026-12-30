@@ -56,6 +56,7 @@ const userFormSchema = (t: (key: string) => string, validateEmail: boolean) =>
     email: (validateEmail ? z.string().email(t('userForm.emailError')) : z.string())
       .optional()
       .or(z.literal('')),
+    employeeNumber: z.string().max(64).optional(),
     identity: z.string().optional(),
     teacher: z.string().optional().or(z.literal('')),
     group: z.string().optional().or(z.literal('')),
@@ -90,6 +91,7 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
       containerSysAdminEnabled: false,
       nickname: '',
       email: '',
+      employeeNumber: '',
       identity: '',
       teacher: '',
       group: '',
@@ -103,6 +105,7 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
         containerSysAdminEnabled: user.containerSysAdminEnabled ?? false,
         nickname: user.attributes.nickname || '',
         email: user.attributes.email || '',
+        employeeNumber: user.attributes.employeeNumber || '',
         identity: user.attributes.identity || '',
         teacher: user.attributes.teacher || '',
         group: user.attributes.group || '',
@@ -162,8 +165,24 @@ export function UserEditDialog({ open, onOpenChange, user, checkTarget }: UserEd
                       <FormItem>
                         <FormLabel>{fieldLabel(name)}</FormLabel>
                         <FormControl>
-                          <Input placeholder={fieldLabel(name)} {...field} />
+                          <Input
+                            placeholder={fieldLabel(name)}
+                            {...field}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              field.onChange(
+                                name === 'employeeNumber'
+                                  ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+                                  : value
+                              )
+                            }}
+                          />
                         </FormControl>
+                        {fields[name]?.ssoManaged && (
+                          <p className="text-muted-foreground text-xs">
+                            {t('userFields.ssoOverwrite')}
+                          </p>
+                        )}
                         {fields[name]?.ldapManaged && (
                           <p className="text-muted-foreground text-xs">
                             {t('userFields.ldapOverwrite')}

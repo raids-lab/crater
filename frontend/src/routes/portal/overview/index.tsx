@@ -18,11 +18,19 @@ import { createFileRoute } from '@tanstack/react-router'
 import { ColumnDef } from '@tanstack/react-table'
 import { type Locale, enUS, ja, ko, zhCN } from 'date-fns/locale'
 import { useAtomValue } from 'jotai'
-import { ClockIcon, FlaskConicalIcon, GpuIcon, UsersRoundIcon } from 'lucide-react'
+import {
+  Building2Icon,
+  ClockIcon,
+  FlaskConicalIcon,
+  GpuIcon,
+  ServerIcon,
+  UsersRoundIcon,
+} from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 import JobPhaseLabel from '@/components/badge/job-phase-badge'
 import JobTypeLabel from '@/components/badge/job-type-badge'
@@ -39,12 +47,18 @@ import {
   AcceleratorPanel,
   AccountQueuePanel,
   JobActivityPanel,
+  OverviewMetricCards,
   UserSubmissionsPanel,
   getAcceleratorAllocations,
 } from '@/components/job/overview/overview-panels'
 import { QueueBoard } from '@/components/job/queue/board'
 import { JobPageTabs } from '@/components/job/queue/navigation'
-import { getJobOverviewPhases, getRemoteJobToolbarConfig } from '@/components/job/statuses'
+import {
+  getJobOverviewPhases,
+  getRemoteJobToolbarConfig,
+  overviewWaitingId,
+  overviewWaitingPhases,
+} from '@/components/job/statuses'
 import { JobNameCell } from '@/components/label/job-name-label'
 import UserLabel from '@/components/label/user-label'
 import PageTitle from '@/components/layout/page-title'
@@ -66,13 +80,12 @@ import { apiContextBillingSummary } from '@/services/api/context'
 import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
-  JobDisplayPhase,
   JobPhase,
+  type JobStatsScope,
   JobType,
   apiJobActiveCounts,
   apiJobAllFacets,
   apiJobAllList,
-  encodeJobFilterPhase,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
 import { queryNodes } from '@/services/query/node'
@@ -87,25 +100,23 @@ import { atomUserContext, atomUserInfo, globalHideUsername, globalJobUrl } from 
 
 import { REFETCH_INTERVAL } from '@/lib/constants'
 
-type OverviewSearch = { tab?: 'jobs' | 'queue' | 'nodes'; mine?: boolean; submitted?: boolean }
+type OverviewSearch = {
+  tab?: 'jobs' | 'queue' | 'nodes'
+  mine?: boolean
+  scope?: JobStatsScope
+}
 
 export const Route = createFileRoute('/portal/overview/')({
   validateSearch: (raw: Record<string, unknown>): OverviewSearch => ({
     tab: raw.tab === 'jobs' || raw.tab === 'nodes' || raw.tab === 'queue' ? raw.tab : undefined,
     mine: raw.tab === 'queue' && (raw.mine === true || raw.mine === 'true') ? true : undefined,
-    submitted: raw.tab === 'jobs' && raw.submitted === true ? true : undefined,
+    scope: raw.scope === 'account' || raw.scope === 'cluster' ? raw.scope : undefined,
   }),
   component: Overview,
 })
 
 type JobTableRow = IJobInfo
-const waitingPhases = [
-  encodeJobFilterPhase(JobPhase.Init),
-  JobPhase.Pending,
-  JobDisplayPhase.Inqueue,
-  JobDisplayPhase.Starting,
-]
-const activePhases = [JobPhase.Running, ...waitingPhases]
+const activePhases = [JobPhase.Running, ...overviewWaitingPhases]
 
 function Overview() {
   const { i18n, t } = useTranslation()
@@ -117,9 +128,14 @@ function Overview() {
   const navigate = Route.useNavigate()
   const volcano = useAtomValue(globalJobUrl) === 'vcjobs'
   const tab = search.tab === 'queue' && !volcano ? 'overview' : (search.tab ?? 'overview')
+  // Account endpoints exist only for Volcano jobs, so other job backends always show the cluster.
+  const chartScope: JobStatsScope = volcano ? (search.scope ?? 'account') : 'cluster'
+  const jobListScope: JobStatsScope = volcano && search.scope === 'account' ? 'account' : 'cluster'
   const setTab = (next: string) =>
     void navigate({
-      search: { tab: next === 'overview' ? undefined : (next as OverviewSearch['tab']) },
+      search: {
+        tab: next === 'overview' ? undefined : (next as OverviewSearch['tab']),
+      },
     })
   const nodeQuery = useQuery({
     ...queryNodes(true, nodeScope),
@@ -128,6 +144,8 @@ function Overview() {
     refetchInterval: tab === 'overview' ? 3 * REFETCH_INTERVAL : false,
   })
   const { getNicknameByName } = useAccountNameLookup()
+  const accountName = account ? (getNicknameByName(account.queue) ?? account.queue) : ''
+
   const { data: billingStatus } = useQuery({
     queryKey: ['system-config', 'billing-status'],
     queryFn: () => apiGetBillingStatus().then((res) => res.data),
@@ -141,16 +159,18 @@ function Overview() {
     ],
   })
   const tableDays = Number(tableState.params.filters.days?.[0] ?? 7)
-  const tableParams: RemoteTableParams = search.submitted
-    ? tableState.params
-    : {
-        ...tableState.params,
-        filters: { ...tableState.params.filters, include_running: ['true'] },
-      }
+  const tableParams: RemoteTableParams = {
+    ...tableState.params,
+    filters: { ...tableState.params.filters, include_active: ['true'] },
+  }
   const overviewSummaryParams: RemoteTableParams = {
     page: 1,
     page_size: 1,
-    filters: { days: [String(overviewDays)], summary: ['submissions'] },
+    filters: {
+      days: [String(overviewDays)],
+      summary: ['submissions'],
+      include_active: ['true'],
+    },
   }
 
   // 获取当前语言对应的 date-fns locale
@@ -306,27 +326,41 @@ function Overview() {
   )
 
   const jobQuery = useQuery({
-    queryKey: buildRemoteQueryKey('overview-jobs', tableParams),
-    queryFn: async ({ signal }) => (await apiJobAllList(tableParams, signal)).data,
+    queryKey: [...buildRemoteQueryKey('overview-jobs', tableParams), jobListScope],
+    queryFn: async ({ signal }) => (await apiJobAllList(tableParams, signal, jobListScope)).data,
     enabled: tab === 'jobs',
     placeholderData: keepPreviousData,
     refetchInterval: REFETCH_INTERVAL,
   })
   const jobFacetsQuery = useQuery({
-    queryKey: buildFacetQueryKey('overview-jobs', tableParams),
-    queryFn: async ({ signal }) => (await apiJobAllFacets(tableParams, signal)).data,
+    queryKey: [...buildFacetQueryKey('overview-jobs', tableParams), jobListScope],
+    queryFn: async ({ signal }) => (await apiJobAllFacets(tableParams, signal, jobListScope)).data,
     enabled: tab === 'jobs',
     refetchInterval: REFETCH_INTERVAL,
   })
-  const jobSummaryFacetsQuery = useQuery({
-    queryKey: buildFacetQueryKey('overview-job-summary', overviewSummaryParams),
-    queryFn: async ({ signal }) => (await apiJobAllFacets(overviewSummaryParams, signal)).data,
+  const accountSummaryFacetsQuery = useQuery({
+    queryKey: [...buildFacetQueryKey('overview-job-summary', overviewSummaryParams), 'account'],
+    queryFn: async ({ signal }) =>
+      (await apiJobAllFacets(overviewSummaryParams, signal, 'account')).data,
+    enabled: volcano && tab === 'overview',
+    refetchInterval: overviewDays > 14 ? 3 * REFETCH_INTERVAL : REFETCH_INTERVAL,
+  })
+  const clusterSummaryFacetsQuery = useQuery({
+    queryKey: [...buildFacetQueryKey('overview-job-summary', overviewSummaryParams), 'cluster'],
+    queryFn: async ({ signal }) =>
+      (await apiJobAllFacets(overviewSummaryParams, signal, 'cluster')).data,
     enabled: tab === 'overview',
     refetchInterval: overviewDays > 14 ? 3 * REFETCH_INTERVAL : REFETCH_INTERVAL,
   })
-  const activeJobCountsQuery = useQuery({
-    queryKey: ['overview', 'active-job-counts'],
-    queryFn: async ({ signal }) => (await apiJobActiveCounts(signal)).data,
+  const accountActiveCountsQuery = useQuery({
+    queryKey: ['overview', 'active-job-counts', 'account'],
+    queryFn: async ({ signal }) => (await apiJobActiveCounts(signal, 'account')).data,
+    enabled: volcano && tab === 'overview',
+    refetchInterval: REFETCH_INTERVAL,
+  })
+  const clusterActiveCountsQuery = useQuery({
+    queryKey: ['overview', 'active-job-counts', 'cluster'],
+    queryFn: async ({ signal }) => (await apiJobActiveCounts(signal, 'cluster')).data,
     enabled: volcano && tab === 'overview',
     refetchInterval: REFETCH_INTERVAL,
   })
@@ -351,11 +385,42 @@ function Overview() {
     enabled: billingVisible,
   })
 
-  const jobStatus = getJobOverviewPhases(jobSummaryFacetsQuery.data)
-  const activeJobCounts = activeJobCountsQuery.data
+  const accountJobStatus = getJobOverviewPhases(accountSummaryFacetsQuery.data)
+  const clusterJobStatus = getJobOverviewPhases(clusterSummaryFacetsQuery.data)
+  const chartSummaryQuery =
+    chartScope === 'account' ? accountSummaryFacetsQuery : clusterSummaryFacetsQuery
+  const jobStatus = chartScope === 'account' ? accountJobStatus : clusterJobStatus
+  // Cards read the same response as the pie so the matching numbers cannot drift between two requests.
+  const statusCount = (
+    ready: boolean,
+    rows: ReturnType<typeof getJobOverviewPhases>,
+    id: string
+  ) => (ready ? (rows.find((row) => row.id === id)?.value ?? 0) : undefined)
+  const accountRunning = statusCount(
+    !!accountSummaryFacetsQuery.data,
+    accountJobStatus,
+    JobPhase.Running
+  )
+  const clusterRunning = statusCount(
+    !!clusterSummaryFacetsQuery.data,
+    clusterJobStatus,
+    JobPhase.Running
+  )
+  const accountWaiting = statusCount(
+    !!accountSummaryFacetsQuery.data,
+    accountJobStatus,
+    overviewWaitingId
+  )
+  const clusterWaiting = statusCount(
+    !!clusterSummaryFacetsQuery.data,
+    clusterJobStatus,
+    overviewWaitingId
+  )
+  const accountActiveUsers = accountActiveCountsQuery.data?.activeUsers
+  const clusterActiveUsers = clusterActiveCountsQuery.data?.activeUsers
 
   const hideUsername = useAtomValue(globalHideUsername)
-  const userSubmissions = (jobSummaryFacetsQuery.data?.facets.submitter ?? []).map(
+  const userSubmissions = (chartSummaryQuery.data?.facets.submitter ?? []).map(
     ({ value, label, count }) => ({
       id: value,
       label: hideUsername || !label ? getUserPseudonym(value) : label,
@@ -366,12 +431,13 @@ function Overview() {
   const hasAccountScheduling = nodeQuery.data?.every(
     (node) => node.schedulableForAccount !== undefined
   )
+  const allAccelerators = useMemo(
+    () => getAcceleratorAllocations(nodeQuery.data ?? [], resourcesQuery.data ?? []),
+    [nodeQuery.data, resourcesQuery.data]
+  )
   const accelerators = useMemo(
-    () =>
-      hasAccountScheduling
-        ? getAcceleratorAllocations(nodeQuery.data ?? [], resourcesQuery.data ?? [])
-        : [],
-    [hasAccountScheduling, nodeQuery.data, resourcesQuery.data]
+    () => (hasAccountScheduling ? allAccelerators : []),
+    [hasAccountScheduling, allAccelerators]
   )
   const acceleratorSummary = accelerators.reduce(
     (sum, row) => ({
@@ -381,21 +447,41 @@ function Overview() {
     }),
     { total: 0, schedulable: 0, used: 0 }
   )
-  const allocation = acceleratorSummary.schedulable
+  const clusterAccelerators = allAccelerators.reduce(
+    (sum, row) => ({
+      allocatable: sum.allocatable + row.clusterAllocatable,
+      used: sum.used + row.clusterUsed,
+    }),
+    { allocatable: 0, used: 0 }
+  )
+  const accountAllocationPct = acceleratorSummary.schedulable
     ? Math.round((acceleratorSummary.used / acceleratorSummary.schedulable) * 100)
     : undefined
+  const clusterAllocationPct = clusterAccelerators.allocatable
+    ? Math.round((clusterAccelerators.used / clusterAccelerators.allocatable) * 100)
+    : undefined
+  const runningSharePct =
+    accountRunning !== undefined && clusterRunning
+      ? Math.round((accountRunning / clusterRunning) * 100)
+      : undefined
   const jobPanelState = {
-    loading: jobSummaryFacetsQuery.isPending,
-    error: jobSummaryFacetsQuery.isError,
+    loading: chartSummaryQuery.isPending,
+    error: chartSummaryQuery.isError,
   }
+  const accountLabel = accountName || t('overviewDashboard.scopeAccount')
 
-  const openClusterJobs = (phases: string[], days = overviewDays) => {
+  const openJobs = (phases: string[], targetScope: JobStatsScope, days = overviewDays) => {
     tableState.setSearch('')
     tableState.setColumnFilters([
       { id: 'days', value: [String(days)] },
       { id: 'status', value: phases },
     ])
-    void navigate({ search: { tab: 'jobs', submitted: days > 0 || undefined } })
+    void navigate({
+      search: {
+        tab: 'jobs',
+        scope: volcano && targetScope === 'account' ? 'account' : undefined,
+      },
+    })
   }
 
   return (
@@ -419,59 +505,91 @@ function Overview() {
         label={t('queueBoard.platform')}
         items={[
           { value: 'overview', label: t('queueBoard.overview') },
-          { value: 'jobs', label: t('queueBoard.clusterJobs') },
+          { value: 'jobs', label: t('queueBoard.jobList') },
           ...(volcano ? [{ value: 'queue', label: t('queueBoard.accountQueue') }] : []),
           { value: 'nodes', label: t('queueBoard.nodes') },
         ]}
       />
       <TabsContent value="overview" className="grid min-w-0 gap-4">
-        <SectionCards
-          items={[
-            ...(volcano
-              ? [
-                  {
-                    title: t('overviewDashboard.running'),
-                    value: activeJobCounts?.running ?? '—',
-                    className: 'text-highlight-blue',
-                    description: t('overviewDashboard.runningHint'),
-                    icon: FlaskConicalIcon,
-                  },
-                  {
-                    title: t('jobs.statuses.waiting.label'),
-                    value: activeJobCounts ? (
-                      <button
-                        type="button"
-                        className="hover:underline"
-                        aria-label={t('queueBoard.currentWaiting')}
-                        onClick={() => openClusterJobs(waitingPhases, -1)}
-                      >
-                        {activeJobCounts.waiting}
-                      </button>
-                    ) : (
-                      '—'
-                    ),
-                    className: 'text-highlight-purple',
-                    description: t('overviewDashboard.waitingHint'),
-                    icon: ClockIcon,
-                  },
-                  {
-                    title: t('overviewDashboard.activeUsers'),
-                    value: activeJobCounts?.activeUsers ?? '—',
-                    className: 'text-highlight-emerald',
-                    description: t('overviewDashboard.currentActiveUsersHint'),
-                    icon: UsersRoundIcon,
-                  },
-                ]
-              : []),
-            {
-              title: t('overviewDashboard.allocation'),
-              value: allocation === undefined ? '—' : `${allocation}%`,
-              className: 'text-highlight-orange',
-              description: t('overviewDashboard.allocationHint'),
-              icon: GpuIcon,
-            },
-          ]}
-        />
+        {volcano ? (
+          <OverviewMetricCards
+            items={[
+              {
+                title: t('overviewDashboard.running'),
+                description: t('overviewDashboard.runningHintAccount'),
+                badge: accountLabel,
+                value: accountRunning ?? '—',
+                meta:
+                  runningSharePct !== undefined
+                    ? t('overviewDashboard.shareOfCluster', { percent: runningSharePct })
+                    : undefined,
+                valueClassName: 'text-highlight-blue',
+                icon: FlaskConicalIcon,
+                onPrimaryClick: () => openJobs([JobPhase.Running], 'account', -1),
+                primaryAriaLabel: t('overviewDashboard.runningHintAccount'),
+                footerLabel: t('overviewDashboard.clusterRunning'),
+                footerValue: clusterRunning ?? '—',
+                onFooterClick: () => openJobs([JobPhase.Running], 'cluster', -1),
+                footerAriaLabel: t('overviewDashboard.runningHint'),
+              },
+              {
+                title: t('jobs.statuses.waiting.label'),
+                description: t('overviewDashboard.waitingHintAccount'),
+                badge: accountLabel,
+                value: accountWaiting ?? '—',
+                meta: t('queueBoard.accountQueue'),
+                valueClassName: 'text-highlight-purple',
+                icon: ClockIcon,
+                onPrimaryClick: () => setTab('queue'),
+                primaryAriaLabel: t('queueBoard.viewQueue'),
+                footerLabel: t('overviewDashboard.clusterWaiting'),
+                footerValue: clusterWaiting ?? '—',
+                onFooterClick: () => openJobs(overviewWaitingPhases, 'cluster', -1),
+                footerAriaLabel: t('queueBoard.currentWaiting'),
+              },
+              {
+                title: t('overviewDashboard.activeUsers'),
+                description: t('overviewDashboard.activeUsersHintAccount'),
+                badge: accountLabel,
+                value: accountActiveUsers ?? '—',
+                valueClassName: 'text-highlight-emerald',
+                icon: UsersRoundIcon,
+                footerLabel: t('overviewDashboard.clusterActiveUsers'),
+                footerValue: clusterActiveUsers ?? '—',
+              },
+              {
+                title: t('overviewDashboard.allocation'),
+                description: t('overviewDashboard.allocationHint'),
+                badge: t('overviewDashboard.schedulableCards'),
+                value: accountAllocationPct === undefined ? '—' : `${accountAllocationPct}%`,
+                meta: acceleratorSummary.schedulable
+                  ? `${acceleratorSummary.used} / ${acceleratorSummary.schedulable}`
+                  : undefined,
+                valueClassName: 'text-highlight-orange',
+                icon: GpuIcon,
+                footerLabel: t('overviewDashboard.clusterAllocation'),
+                footerValue: clusterAllocationPct === undefined ? '—' : `${clusterAllocationPct}%`,
+                footerDetail: clusterAccelerators.allocatable
+                  ? `(${clusterAccelerators.used}/${clusterAccelerators.allocatable})`
+                  : undefined,
+                onFooterClick: () => setTab('nodes'),
+                footerAriaLabel: t('queueBoard.nodes'),
+              },
+            ]}
+          />
+        ) : (
+          <SectionCards
+            items={[
+              {
+                title: t('overviewDashboard.allocation'),
+                value: accountAllocationPct === undefined ? '—' : `${accountAllocationPct}%`,
+                className: 'text-highlight-orange',
+                description: t('overviewDashboard.allocationHint'),
+                icon: GpuIcon,
+              },
+            ]}
+          />
+        )}
         <section aria-labelledby="submission-statistics-title" className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
@@ -480,27 +598,67 @@ function Overview() {
             >
               {t('overviewDashboard.submissionStatistics')}
             </h2>
-            <JobDateRangeSelect days={overviewDays} onChange={setOverviewDays} size="sm" />
+            <div className="flex flex-wrap items-center gap-2">
+              {volcano && (
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  size="sm"
+                  aria-label={t('overviewDashboard.scope')}
+                  value={chartScope}
+                  onValueChange={(value) => {
+                    if (value === 'account' || value === 'cluster') {
+                      void navigate({
+                        search: { scope: value === 'account' ? undefined : 'cluster' },
+                      })
+                    }
+                  }}
+                >
+                  <ToggleGroupItem
+                    value="account"
+                    title={accountLabel}
+                    className="max-w-40 flex-none gap-1.5 px-2.5"
+                  >
+                    <Building2Icon className="shrink-0" />
+                    <span className="truncate">{accountLabel}</span>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="cluster" className="flex-none gap-1.5 px-2.5">
+                    <ServerIcon className="shrink-0" />
+                    {t('overviewDashboard.scopeCluster')}
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+              <JobDateRangeSelect days={overviewDays} onChange={setOverviewDays} size="sm" />
+            </div>
           </div>
           <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
             <JobActivityPanel
               rows={jobStatus}
               days={overviewDays}
-              onOpen={(phase) => openClusterJobs([phase])}
+              account={chartScope === 'account'}
+              onOpen={(phases) => openJobs(phases, chartScope)}
               {...jobPanelState}
             />
-            <UserSubmissionsPanel rows={userSubmissions} days={overviewDays} {...jobPanelState} />
+            <UserSubmissionsPanel
+              rows={userSubmissions}
+              days={overviewDays}
+              account={chartScope === 'account'}
+              {...jobPanelState}
+            />
           </div>
         </section>
         <div className="grid min-w-0 gap-4 @4xl/main:grid-cols-2">
           <AcceleratorPanel
             rows={accelerators}
             summary={acceleratorSummary}
+            badge={t('overviewDashboard.schedulableCards')}
             loading={nodeQuery.isPending || resourcesQuery.isPending}
             error={nodeQuery.isError || resourcesQuery.isError || hasAccountScheduling === false}
             onOpen={() => setTab('nodes')}
           />
-          {volcano && <AccountQueuePanel onOpen={() => setTab('queue')} />}
+          {volcano && (
+            <AccountQueuePanel onOpen={() => setTab('queue')} accountName={accountName} />
+          )}
         </div>
       </TabsContent>
       <TabsContent value="jobs">
@@ -508,14 +666,13 @@ function Overview() {
           info={{
             title: '作业信息',
             description:
-              tableDays === -1
-                ? t('overviewDashboard.allClusterJobs')
-                : t(
-                    search.submitted
-                      ? 'overviewDashboard.clusterJobsRange'
-                      : 'overviewDashboard.clusterJobsWithRunning',
-                    { days: tableDays }
-                  ),
+              jobListScope === 'account'
+                ? tableDays === -1
+                  ? t('overviewDashboard.allAccountJobs')
+                  : t('overviewDashboard.accountJobsWithActive', { days: tableDays })
+                : tableDays === -1
+                  ? t('overviewDashboard.allClusterJobs')
+                  : t('overviewDashboard.clusterJobsWithActive', { days: tableDays }),
           }}
           query={jobQuery}
           state={tableState}
@@ -523,16 +680,50 @@ function Overview() {
           getRowId={(row) => row.jobName}
           toolbarConfig={toolbarConfig}
         >
-          <JobDateRangeSelect
-            days={tableDays}
-            allowAll
-            onChange={(value) =>
-              tableState.setColumnFilters((current) => [
-                ...current.filter(({ id }) => id !== 'days'),
-                { id: 'days', value: [String(value)] },
-              ])
-            }
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {volcano && (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                aria-label={t('overviewDashboard.scope')}
+                value={jobListScope}
+                onValueChange={(value) => {
+                  if (value === 'account' || value === 'cluster') {
+                    void navigate({
+                      search: {
+                        tab: 'jobs',
+                        scope: value === 'account' ? 'account' : undefined,
+                      },
+                    })
+                  }
+                }}
+              >
+                <ToggleGroupItem value="cluster" className="flex-none gap-1.5 px-2.5">
+                  <ServerIcon className="shrink-0" />
+                  {t('overviewDashboard.scopeCluster')}
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="account"
+                  title={accountLabel}
+                  className="max-w-40 flex-none gap-1.5 px-2.5"
+                >
+                  <Building2Icon className="shrink-0" />
+                  <span className="truncate">{accountLabel}</span>
+                </ToggleGroupItem>
+              </ToggleGroup>
+            )}
+            <JobDateRangeSelect
+              days={tableDays}
+              allowAll
+              onChange={(value) =>
+                tableState.setColumnFilters((current) => [
+                  ...current.filter(({ id }) => id !== 'days'),
+                  { id: 'days', value: [String(value)] },
+                ])
+              }
+            />
+          </div>
         </RemoteDataTable>
       </TabsContent>
       {volcano && (
@@ -540,7 +731,9 @@ function Overview() {
           <QueueBoard
             mine={search.mine}
             onMineChange={(mine) =>
-              void navigate({ search: { tab: 'queue', mine: mine || undefined } })
+              void navigate({
+                search: { tab: 'queue', mine: mine || undefined },
+              })
             }
           />
         </TabsContent>

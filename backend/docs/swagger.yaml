@@ -594,6 +594,8 @@ definitions:
       email:
         description: 邮箱
         type: string
+      employeeNumber:
+        type: string
       expiredAt:
         description: 过期时间
         type: string
@@ -1357,6 +1359,18 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/internal_handler.NoticeResp'
+        type: array
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_ResourceBillingPriceResp:
     properties:
       code:
@@ -1655,6 +1669,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictions'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_ResourceLimitCheckResult:
     properties:
       code:
@@ -1815,6 +1839,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.ConfirmAndStopResp'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_CurrentUserBanStatusResp:
     properties:
       code:
@@ -1832,6 +1866,26 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.DeleteProjectResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.DeviceChallenge'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.DevicePending'
       msg:
         type: string
     type: object
@@ -1912,6 +1966,26 @@ definitions:
         type: integer
       data:
         $ref: '#/definitions/internal_handler.NodeMark'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.NoticeListResp'
+      msg:
+        type: string
+    type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler.NoticeResp'
       msg:
         type: string
     type: object
@@ -2675,6 +2749,20 @@ definitions:
       run:
         $ref: '#/definitions/github_com_raids-lab_crater_internal_service.AgentMessageRun'
     type: object
+  github_com_raids-lab_crater_internal_service.JobCreationRestrictions:
+    properties:
+      disableCustomIngress:
+        type: boolean
+      disableWebIDE:
+        type: boolean
+    type: object
+  github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate:
+    properties:
+      disableCustomIngress:
+        type: boolean
+      disableWebIDE:
+        type: boolean
+    type: object
   github_com_raids-lab_crater_internal_service.LLMConfigSource:
     enum:
     - personal
@@ -2797,6 +2885,8 @@ definitions:
       ldapManaged:
         type: boolean
       showToAll:
+        type: boolean
+      ssoManaged:
         type: boolean
     type: object
   github_com_raids-lab_crater_pkg_crclient.ClusterNodeDetail:
@@ -3200,6 +3290,8 @@ definitions:
         type: boolean
       email:
         type: string
+      employeeNumber:
+        type: string
       group:
         type: string
       identity:
@@ -3297,10 +3389,12 @@ definitions:
     enum:
     - normal
     - ldap
+    - sso
     type: string
     x-enum-varnames:
     - AuthMethodNormal
     - AuthMethodLDAP
+    - AuthMethodSSO
   internal_handler.AuthModeResp:
     properties:
       enableLdap:
@@ -3312,6 +3406,17 @@ definitions:
       ldapAlias:
         type: string
       ldapHelp:
+        type: string
+      sso:
+        $ref: '#/definitions/internal_handler.CASLoginInfo'
+    type: object
+  internal_handler.CASLoginInfo:
+    properties:
+      alias:
+        type: string
+      loginURL:
+        type: string
+      serviceURL:
         type: string
     type: object
   internal_handler.CLICompatibilityInfo:
@@ -3338,6 +3443,39 @@ definitions:
       version:
         $ref: '#/definitions/internal_handler.VersionInfo'
     type: object
+  internal_handler.ConfirmAndStopAnnouncement:
+    properties:
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+    type: object
+  internal_handler.ConfirmAndStopReq:
+    properties:
+      announcement:
+        $ref: '#/definitions/internal_handler.ConfirmAndStopAnnouncement'
+    type: object
+  internal_handler.ConfirmAndStopResp:
+    properties:
+      alreadyStopped:
+        type: boolean
+      announcementId:
+        type: integer
+      announcementSkipped:
+        type: boolean
+      jobName:
+        type: string
+      noticeId:
+        type: integer
+      stopped:
+        type: boolean
+      warning:
+        type: string
+    type: object
   internal_handler.CreateDownloadReq:
     properties:
       category:
@@ -3360,6 +3498,24 @@ definitions:
     required:
     - category
     - name
+    type: object
+  internal_handler.CreateNoticeReq:
+    properties:
+      audience:
+        type: string
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+      userId:
+        type: integer
+    required:
+    - content
+    - title
     type: object
   internal_handler.CurrentUserBanStatusResp:
     properties:
@@ -3473,6 +3629,37 @@ definitions:
         type: string
     required:
     - name
+    type: object
+  internal_handler.DeviceChallenge:
+    properties:
+      deviceCode:
+        type: string
+      expiresIn:
+        type: integer
+      userCode:
+        type: string
+    type: object
+  internal_handler.DeviceDecision:
+    properties:
+      approve:
+        type: boolean
+      userCode:
+        type: string
+    required:
+    - approve
+    - userCode
+    type: object
+  internal_handler.DevicePending:
+    properties:
+      pending:
+        type: boolean
+    type: object
+  internal_handler.DevicePoll:
+    properties:
+      deviceCode:
+        type: string
+    required:
+    - deviceCode
     type: object
   internal_handler.DownloadActionReq:
     properties:
@@ -3705,9 +3892,13 @@ definitions:
       auth:
         allOf:
         - $ref: '#/definitions/internal_handler.AuthMethod'
-        description: '[normal, ldap]'
+        description: '[normal, ldap, sso]'
       password:
         description: (ldap, normal)
+        type: string
+      state:
+        type: string
+      ticket:
         type: string
       token:
         description: Legacy ACT API token (deprecated)
@@ -3770,6 +3961,8 @@ definitions:
         type: boolean
       category:
         type: string
+      clientInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo'
       createdAt:
         type: string
       creatorId:
@@ -3878,6 +4071,58 @@ definitions:
         description: 操作原因
         type: string
       value:
+        type: string
+    type: object
+  internal_handler.NoticeListResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.NoticeResp'
+        type: array
+      unreadCount:
+        type: integer
+    type: object
+  internal_handler.NoticeResp:
+    properties:
+      active:
+        type: boolean
+      audience:
+        type: string
+      category:
+        type: string
+      content:
+        type: string
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      id:
+        type: integer
+      read:
+        type: boolean
+      relatedId:
+        type: string
+      relatedType:
+        type: string
+      severity:
+        type: string
+      source:
+        type: string
+      templateKey:
+        type: string
+      templateParams:
+        items:
+          type: integer
+        type: array
+      title:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: integer
+      userName:
+        type: string
+      userNickname:
         type: string
     type: object
   internal_handler.PodBandwidthConfigResp:
@@ -4278,6 +4523,23 @@ definitions:
     - maxSuccessfulDownloads
     - windowHours
     type: object
+  internal_handler.UpdateNoticeReq:
+    properties:
+      category:
+        type: string
+      content:
+        type: string
+      severity:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+    required:
+    - content
+    - title
+    - updatedAt
+    type: object
   internal_handler.UpdatePodBandwidthConfigReq:
     properties:
       enabled:
@@ -4433,6 +4695,8 @@ definitions:
         description: 创建时间
         type: string
       email:
+        type: string
+      employeeNumber:
         type: string
       expiredAt:
         type: string
@@ -5142,6 +5406,8 @@ definitions:
         type: array
       buildSource:
         $ref: '#/definitions/github_com_raids-lab_crater_dao_model.BuildSource'
+      clientInfo:
+        $ref: '#/definitions/github_com_raids-lab_crater_internal_util.ClientInfo'
       createdAt:
         type: string
       description:
@@ -6579,6 +6845,37 @@ paths:
       summary: 验证用户token并返回用户信息
       tags:
       - Auth
+  /auth/device/poll:
+    post:
+      parameters:
+      - description: Device secret
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.DevicePoll'
+      responses:
+        "200":
+          description: Login credentials when approved
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_LoginResp'
+        "202":
+          description: Awaiting approval
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DevicePending'
+      summary: Poll for CLI approval and redeem the device secret
+      tags:
+      - Auth
+  /auth/device/start:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_DeviceChallenge'
+      summary: Request a five-minute CLI login code
+      tags:
+      - Auth
   /auth/login:
     post:
       consumes:
@@ -7911,20 +8208,25 @@ paths:
     post:
       consumes:
       - application/json
-      description: 将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。
+      description: 将分析记录标记为“已确认”，并立即停止（删除）对应的 Volcano Job。可选的 announcement 字段用于同时发布一条平台公告。
       parameters:
       - description: 分析记录ID
         in: path
         name: id
         required: true
         type: integer
+      - description: 可选的平台公告
+        in: body
+        name: data
+        schema:
+          $ref: '#/definitions/internal_handler.ConfirmAndStopReq'
       produces:
       - application/json
       responses:
         "200":
-          description: 操作成功
+          description: 停止结果、可选通知 ID 和告警信息
           schema:
-            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_ConfirmAndStopResp'
         "400":
           description: 请求参数错误
           schema:
@@ -8255,7 +8557,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateKanikoRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 创建ImagePack CRD和数据库kaniko entity
@@ -8448,6 +8754,93 @@ paths:
       summary: 获取节点Pod信息（管理员）
       tags:
       - Node
+  /v1/admin/notices:
+    get:
+      description: 返回平台公告、管理员定向通知和系统通知，包含已撤下记录
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-array_internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 管理员获取全部通知
+      tags:
+      - Notice
+    post:
+      consumes:
+      - application/json
+      description: 发布平台公告或指定单个用户的个人通知，并记录操作日志
+      parameters:
+      - description: 通知内容
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.CreateNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 发布通知
+      tags:
+      - Notice
+  /v1/admin/notices/{id}:
+    delete:
+      description: 将平台公告、个人通知或系统通知标记为已撤下，并记录操作日志
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 撤下通知
+      tags:
+      - Notice
+    put:
+      consumes:
+      - application/json
+      description: 只允许修改平台公告；个人通知和系统通知不可编辑
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 通知内容
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpdateNoticeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeResp'
+      security:
+      - Bearer: []
+      summary: 修改平台公告
+      tags:
+      - Notice
   /v1/admin/operation-logs:
     delete:
       consumes:
@@ -9767,6 +10160,27 @@ paths:
       summary: 设置 GPU 分析功能开关
       tags:
       - SystemConfig
+  /v1/admin/system-config/job-creation-restrictions:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 至少提供一项开关，true 表示禁止创建
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_raids-lab_crater_internal_service.JobCreationRestrictionsUpdate'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: 更新自行创建 Ingress 和创建 WebIDE 作业的限制
+      tags:
+      - SystemConfig
   /v1/admin/system-config/large-file-upload-limits:
     get:
       responses:
@@ -10151,6 +10565,10 @@ paths:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "404":
           description: User not found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Employee number already in use
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "500":
@@ -11367,6 +11785,25 @@ paths:
       summary: List my large-file upload tasks
       tags:
       - approvalorder
+  /v1/auth/device/decision:
+    post:
+      parameters:
+      - description: Code and decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.DeviceDecision'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string'
+      security:
+      - Bearer: []
+      summary: Approve or decline a CLI login
+      tags:
+      - Auth
   /v1/auth/switch:
     post:
       consumes:
@@ -12252,7 +12689,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateByDockerfileRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 接受用户传入的Dockerfile和描述，创建镜像
@@ -12272,7 +12713,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateByEnvdRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 接受用户传入的Envd内容和描述，创建镜像
@@ -12471,7 +12916,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.UploadImageRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 用户上传镜像链接
@@ -12575,7 +13024,11 @@ paths:
           $ref: '#/definitions/internal_handler_image.CreateKanikoRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
       summary: 创建ImagePack CRD和数据库Kaniko entity
@@ -12616,9 +13069,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: 传入int64参数，查找用户的project，并更新镜像存储的配额
+      description: 用户无权自行调整配额，调用时返回 HTTP 403（业务码 40301）。
       parameters:
-      - description: 更新镜像的ID和存储大小
+      - description: 项目存储配额（字节）
         in: body
         name: req
         required: true
@@ -12626,10 +13079,14 @@ paths:
           $ref: '#/definitions/internal_handler_image.UpdateProjectQuotaRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "403":
+          description: 权限不足
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
       security:
       - Bearer: []
-      summary: 更新project的配额
+      summary: 更新 Harbor 项目存储配额（已停用）
       tags:
       - ImagePack
   /v1/images/remove:
@@ -13418,6 +13875,10 @@ paths:
           description: 请求参数错误或规则冲突
           schema:
             $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: 管理员已禁止自行创建 Ingress
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
         "404":
           description: Pod未找到
           schema:
@@ -13963,6 +14424,57 @@ paths:
       summary: 添加节点污点
       tags:
       - Node
+  /v1/notices:
+    get:
+      description: 返回生效中的平台公告和当前用户自己的个人通知，并附带个人未读数
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_NoticeListResp'
+      security:
+      - Bearer: []
+      summary: 获取当前用户可见的通知
+      tags:
+      - Notice
+  /v1/notices/{id}/read:
+    put:
+      description: 只允许标记当前用户自己的个人通知；平台公告不可标记已读
+      parameters:
+      - description: 通知 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: 标记个人通知已读
+      tags:
+      - Notice
+  /v1/notices/read-all:
+    put:
+      description: 将当前用户的全部生效个人通知标记为已读
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-map_string_int64'
+      security:
+      - Bearer: []
+      summary: 全部个人通知标记已读
+      tags:
+      - Notice
   /v1/operations/add/locktime:
     put:
       consumes:
@@ -14522,6 +15034,18 @@ paths:
       summary: Get the current user's enforced storage quota
       tags:
       - Storage
+  /v1/system-config/job-creation-restrictions:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_service_JobCreationRestrictions'
+      security:
+      - Bearer: []
+      summary: 获取自行创建 Ingress 和创建 WebIDE 作业的限制
+      tags:
+      - SystemConfig
   /v1/system-config/model-download-limit:
     get:
       description: 获取当前用户的并发任务上限、滚动窗口成功下载上限和白名单豁免状态
@@ -15316,6 +15840,196 @@ paths:
       summary: 获取vcjob Yaml详情
       tags:
       - vcjob-jupyter
+  /v1/vcjobs/account:
+    get:
+      consumes:
+      - application/json
+      description: List jobs submitted within the requested time range in the active
+        account.
+      parameters:
+      - default: 7
+        description: Number of days to look back, -1 for all
+        in: query
+        name: days
+        type: integer
+      - description: Also include running and waiting jobs submitted before the time
+          range
+        in: query
+        name: include_active
+        type: boolean
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size, 1-200
+        in: query
+        name: page_size
+        type: integer
+      - description: Sort up to 3 fields including phase and id, prefix - for descending,
+          unknown phases last
+        in: query
+        name: sort
+        type: string
+      - description: Search jobs
+        in: query
+        name: search
+        type: string
+      - collectionFormat: multi
+        description: Job types
+        in: query
+        items:
+          type: string
+        name: job_type
+        type: array
+      - collectionFormat: multi
+        description: Job statuses
+        in: query
+        items:
+          type: string
+        name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
+        type: array
+      - description: Node name
+        in: query
+        name: node
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: account Volcano Job List
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_Page-internal_handler_vcjob_JobResp'
+        "400":
+          description: Request parameter error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Other errors
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get jobs in the active account
+      tags:
+      - VolcanoJob
+  /v1/vcjobs/account/active-counts:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_vcjob_ActiveJobCounts'
+      security:
+      - Bearer: []
+      summary: Count current running jobs, waiting jobs, and distinct submitters of
+        running jobs in the active account
+      tags:
+      - VolcanoJob
+  /v1/vcjobs/account/facets:
+    get:
+      description: Each facet ignores its own filter. Other filters, including the
+        other status dimension, and scopes apply.
+      parameters:
+      - description: Number of days to look back, -1 for all
+        in: query
+        name: days
+        type: integer
+      - description: Also include running and waiting jobs submitted before the time
+          range
+        in: query
+        name: include_active
+        type: boolean
+      - description: Return submitter counts across all statuses in place of running-only
+          owner and GPU counts
+        enum:
+        - submissions
+        in: query
+        name: summary
+        type: string
+      - description: Search jobs
+        in: query
+        name: search
+        type: string
+      - collectionFormat: multi
+        description: Job types
+        in: query
+        items:
+          type: string
+        name: job_type
+        type: array
+      - collectionFormat: multi
+        description: Job statuses
+        in: query
+        items:
+          type: string
+        name: status
+        type: array
+      - collectionFormat: multi
+        description: UI phases AND status, repeat or comma-separate up to 20 values.
+          Init encodes empty. Pending includes legacy Prequeue
+        in: query
+        items:
+          enum:
+          - Init
+          - Pending
+          - Inqueue
+          - Starting
+          - Running
+          - Restarting
+          - Completing
+          - Completed
+          - Aborting
+          - Aborted
+          - Terminating
+          - Terminated
+          - Failed
+          - Deleted
+          - Freed
+          type: string
+        name: phase
+        type: array
+      - description: Node name
+        in: query
+        name: node
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-github_com_raids-lab_crater_internal_resputil_FacetResponse'
+      security:
+      - Bearer: []
+      summary: Get job facets in the active account
+      tags:
+      - VolcanoJob
   /v1/vcjobs/all:
     get:
       consumes:
@@ -15327,9 +16041,10 @@ paths:
         in: query
         name: days
         type: integer
-      - description: Include jobs still running from before the time range
+      - description: Also include running and waiting jobs submitted before the time
+          range
         in: query
-        name: include_running
+        name: include_active
         type: boolean
       - description: Page number
         in: query
@@ -15434,9 +16149,10 @@ paths:
         in: query
         name: days
         type: integer
-      - description: Include jobs still running from before the time range
+      - description: Also include running and waiting jobs submitted before the time
+          range
         in: query
-        name: include_running
+        name: include_active
         type: boolean
       - description: Return submitter counts across all statuses in place of running-only
           owner and GPU counts

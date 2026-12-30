@@ -34,7 +34,9 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 		name    string
 		version int
 	}{
-		{"backend reports current API version", version.APIVersion},
+		{"backend reports minimum supported API", version.MinSupportedBackendAPIVersion},
+		{"backend reports API V14", 14},
+		{"backend reports API V13", 13},
 		{"backend reports API V12", 12},
 		{"backend reports API V11", 11},
 		{"backend reports API V10", 10},
@@ -58,7 +60,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 						"items": []api.ModelDownloadResp{{ID: 42}},
 						"total": 2, "summary": map[string]int64{"Ready": 2},
 					}
-					// Both versions return the same malformed first page and a valid second page.
+					// All versions return the same malformed first page and a valid second page.
 					if q.Get("page") == "2" {
 						list["page"], list["page_size"] = 2, 1
 					}

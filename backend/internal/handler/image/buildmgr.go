@@ -102,8 +102,8 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 	for _, build := range builds {
 		switch buildRemovalAction(req.Action, build.Status) {
 		case cancelImageBuild:
-			if err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace); err != nil {
-				return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
+			if err := mgr.cancelBuild(c, build); err != nil {
+				return err
 			}
 		case deleteImageBuildRecord:
 			k := query.Kaniko
@@ -117,6 +117,17 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 		}
 	}
 	return nil
+}
+
+func (mgr *ImagePackMgr) cancelBuild(c *gin.Context, build *model.Kaniko) error {
+	err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace)
+	if err == nil {
+		return nil
+	}
+	if _, ok := bizerr.FromError(err); ok {
+		return err
+	}
+	return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
 }
 
 func validateImageBuildRemoval(action imageBuildRemovalAction, build *model.Kaniko) error {
@@ -171,8 +182,7 @@ func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, build *model.Kaniko) error
 			if !ok || username != owner.Name {
 				return bizerr.Conflict.ResourceStatusError.New("The build does not point to its owner's Harbor project.")
 			}
-			target := DeleteHarborImageRequest{Repository: repository, Digest: *build.PublishedDigest, Action: "version"}
-			if err := mgr.deleteHarborVersion(tx, username, target, build.ImagePackName); err != nil {
+			if err := mgr.deleteBuildArtifact(tx, build, username, repository); err != nil {
 				return err
 			}
 		}
@@ -181,6 +191,28 @@ func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, build *model.Kaniko) error
 		}
 		return nil
 	})
+}
+
+// A second finished build may still reference this artifact. Legacy records
+// have no digest, so keep the artifact if they share the original link.
+func (mgr *ImagePackMgr) deleteBuildArtifact(tx *gorm.DB, build *model.Kaniko, username, repository string) error {
+	var remaining int64
+	err := tx.Model(&model.Kaniko{}).
+		Where("id <> ? AND status = ? AND image_link = ?", build.ID, model.BuildJobFinished, build.ImageLink).
+		Where("published_digest = ? OR published_digest IS NULL OR published_digest = ''", *build.PublishedDigest).
+		Count(&remaining).Error
+	if err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "Unable to check other builds for this artifact.")
+	}
+	if remaining > 0 {
+		var ids []uint
+		if err := tx.Model(&model.Image{}).Where("image_pack_name = ?", build.ImagePackName).Pluck("id", &ids).Error; err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to read image registrations for the build.")
+		}
+		return removeImageRegistrations(tx, ids)
+	}
+	target := DeleteHarborImageRequest{Repository: repository, Digest: *build.PublishedDigest, Action: "version"}
+	return mgr.deleteHarborVersion(tx, username, target, build.ImagePackName)
 }
 
 func hasPublishedDigest(build *model.Kaniko) bool {
@@ -382,6 +414,7 @@ func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoIn
 			Archs:           archs,
 			ImagePackName:   kaniko.ImagePackName,
 			BuildSource:     kaniko.BuildSource,
+			ClientInfo:      util.DecodeClientInfo(kaniko.ClientInfo),
 			PublishedDigest: kaniko.PublishedDigest,
 		}
 		kanikoInfos = append(kanikoInfos, kanikoInfo)

@@ -1067,11 +1067,12 @@ type DatasetUserCandidate struct {
 }
 
 type UserOfDatasetResp struct {
-	Nickname string                                  `json:"-"`
-	ID       uint                                    `json:"id"`
-	Name     string                                  `json:"name"`
-	IsOwner  bool                                    `json:"isowner"`
-	UserInfo datatypes.JSONType[model.UserAttribute] `json:"userInfo"`
+	Nickname       string                                  `json:"-"`
+	ID             uint                                    `json:"id"`
+	Name           string                                  `json:"name"`
+	IsOwner        bool                                    `json:"isowner"`
+	EmployeeNumber *string                                 `json:"-"`
+	UserInfo       datatypes.JSONType[model.UserAttribute] `json:"userInfo"`
 }
 
 // 函数名称 ListUserOfDataset
@@ -1105,7 +1106,7 @@ func (mgr *DatasetMgr) ListUserOfDataset(c *gin.Context) {
 	resp := make([]UserOfDatasetResp, 0)
 	err = db.
 		Distinct().
-		Select(u.ID, u.Name, u.Nickname, u.Attributes.As("user_info")).
+		Select(u.ID, u.Name, u.Nickname, u.EmployeeNumber, u.Attributes.As("user_info")).
 		Order(u.ID.Asc()).
 		Scan(&resp)
 	if err != nil {
@@ -1115,6 +1116,7 @@ func (mgr *DatasetMgr) ListUserOfDataset(c *gin.Context) {
 	for i := range resp {
 		resp[i].IsOwner = resp[i].ID == dataset.UserID
 		attributes := resp[i].UserInfo.Data()
+		attributes.EmployeeNumber = resp[i].EmployeeNumber
 		resp[i].UserInfo = datatypes.NewJSONType(visibleUserAttributes(c, resp[i].ID, resp[i].Name, resp[i].Nickname, &attributes))
 	}
 	resputil.Success(c, resp)

@@ -42,6 +42,8 @@ func newKaniko(db *gorm.DB, opts ...gen.DOOption) kaniko {
 	_kaniko.Size = field.NewInt64(tableName, "size")
 	_kaniko.Dockerfile = field.NewString(tableName, "dockerfile")
 	_kaniko.BuildSource = field.NewString(tableName, "build_source")
+	_kaniko.Submission = field.NewField(tableName, "submission")
+	_kaniko.ClientInfo = field.NewField(tableName, "client_info")
 	_kaniko.Tags = field.NewField(tableName, "tags")
 	_kaniko.Template = field.NewString(tableName, "template")
 	_kaniko.Archs = field.NewField(tableName, "archs")
@@ -84,6 +86,8 @@ type kaniko struct {
 	Size            field.Int64  // 镜像大小
 	Dockerfile      field.String // Dockerfile内容
 	BuildSource     field.String // 构建来源
+	Submission      field.Field  // Unconfirmed build submission
+	ClientInfo      field.Field  // 镜像构建创建客户端元数据
 	Tags            field.Field  // 镜像标签
 	Template        field.String // 镜像的模板配置
 	Archs           field.Field  // 镜像架构
@@ -118,6 +122,8 @@ func (k *kaniko) updateTableName(table string) *kaniko {
 	k.Size = field.NewInt64(table, "size")
 	k.Dockerfile = field.NewString(table, "dockerfile")
 	k.BuildSource = field.NewString(table, "build_source")
+	k.Submission = field.NewField(table, "submission")
+	k.ClientInfo = field.NewField(table, "client_info")
 	k.Tags = field.NewField(table, "tags")
 	k.Template = field.NewString(table, "template")
 	k.Archs = field.NewField(table, "archs")
@@ -145,7 +151,7 @@ func (k *kaniko) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (k *kaniko) fillFieldMap() {
-	k.fieldMap = make(map[string]field.Expr, 18)
+	k.fieldMap = make(map[string]field.Expr, 20)
 	k.fieldMap["id"] = k.ID
 	k.fieldMap["created_at"] = k.CreatedAt
 	k.fieldMap["updated_at"] = k.UpdatedAt
@@ -160,6 +166,8 @@ func (k *kaniko) fillFieldMap() {
 	k.fieldMap["size"] = k.Size
 	k.fieldMap["dockerfile"] = k.Dockerfile
 	k.fieldMap["build_source"] = k.BuildSource
+	k.fieldMap["submission"] = k.Submission
+	k.fieldMap["client_info"] = k.ClientInfo
 	k.fieldMap["tags"] = k.Tags
 	k.fieldMap["template"] = k.Template
 	k.fieldMap["archs"] = k.Archs

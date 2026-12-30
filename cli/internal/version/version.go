@@ -26,11 +26,11 @@ const (
 	// v11 consolidates optionally paginated database lists with legacy complete reads.
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
-	// v14 adds Harbor version listing, deletion, and version-scoped imports.
-	APIVersion = 14
-	// Harbor version operations check their own minimum independently.
-	HarborImageAPIVersion            = 14
-	MinSupportedBackendAPIVersion    = 12
+	// v14 adds CAS login metadata, employee numbers and CLI device authorization.
+	// v15 adds Harbor version listing, deletion, version-scoped imports and record-only removal.
+	APIVersion = 15
+	// Harbor version commands require the endpoints introduced in v15.
+	MinSupportedBackendAPIVersion    = 15
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

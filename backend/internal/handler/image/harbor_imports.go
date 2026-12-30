@@ -6,11 +6,9 @@ import (
 	"strings"
 
 	"gorm.io/datatypes"
-	"gorm.io/gorm"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/internal/bizerr"
-	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 )
 
@@ -51,38 +49,23 @@ func attachHarborImageRegistrations(versions []HarborImage, projectPath string, 
 	}
 }
 
-func (mgr *ImagePackMgr) importHarborVersion(
-	ctx context.Context, token util.JWTMessage, target HarborVersionTarget, record *model.Image,
-) error {
+func (mgr *ImagePackMgr) prepareHarborImport(
+	ctx context.Context, username string, target HarborVersionTarget, record *model.Image,
+) ([]string, error) {
 	if !harborRepositoryPattern.MatchString(target.Repository) || !harborDigestPattern.MatchString(target.Digest) {
-		return bizerr.BadRequest.ParameterError.New("Invalid Harbor image version.")
+		return nil, bizerr.BadRequest.ParameterError.New("Invalid Harbor image version.")
 	}
-	return withHarborOwner(ctx, token.UserID, func(tx *gorm.DB, owner model.User) error {
-		version, err := mgr.imageRegistry.GetProjectImage(ctx, owner.Name, target.Repository, target.Digest)
-		if err != nil {
-			return bizerr.Internal.ThirdPartyApiError.Wrap(err, "Unable to verify the selected Harbor version.")
-		}
-		registry := strings.TrimPrefix(mgr.imageRegistry.GetHarborIP(), "https://")
-		links := harborVersionLinks(registry+"/user-"+owner.Name, &version)
-		if !slices.Contains(links, record.ImageLink) {
-			return bizerr.Conflict.ResourceStatusError.New(
-				"The image reference no longer points to this Harbor version. Refresh the repository and try again.")
-		}
-		if err := setHarborImportMetadata(record, version.Architectures); err != nil {
-			return err
-		}
-		var existing int64
-		if err := tx.Model(&model.Image{}).Where("user_id = ? AND image_link IN ?", token.UserID, links).Count(&existing).Error; err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to check existing image list records.")
-		}
-		if existing > 0 {
-			return bizerr.Conflict.ResourceAlreadyExists.New("This version is already in your image list.")
-		}
-		if err := tx.Create(record).Error; err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to import the image.")
-		}
-		return nil
-	})
+	version, err := mgr.imageRegistry.GetProjectImage(ctx, username, target.Repository, target.Digest)
+	if err != nil {
+		return nil, bizerr.Internal.ThirdPartyApiError.Wrap(err, "Unable to verify the selected Harbor version.")
+	}
+	registry := strings.TrimPrefix(mgr.imageRegistry.GetHarborIP(), "https://")
+	links := harborVersionLinks(registry+"/user-"+username, &version)
+	if !slices.Contains(links, record.ImageLink) {
+		return nil, bizerr.Conflict.ResourceStatusError.New(
+			"The image reference no longer points to this Harbor version. Refresh the repository and try again.")
+	}
+	return links, setHarborImportMetadata(record, version.Architectures)
 }
 
 func setHarborImportMetadata(record *model.Image, architectures []string) error {

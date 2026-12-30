@@ -178,7 +178,8 @@ func TestImageBuildRemovalAction(t *testing.T) {
 		{"legacy remove deletes finished build", "", model.BuildJobFinished, true, http.StatusOK, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: "harbor.example/user-alice/build:v1", Status: tc.status}
+			imageLink := fmt.Sprintf("harbor.example/user-alice/build:%s", strings.ReplaceAll(tc.name, " ", "-"))
+			build := model.Kaniko{UserID: 1, ImagePackName: tc.name, ImageLink: imageLink, Status: tc.status}
 			if tc.name != "unknown digest" {
 				build.PublishedDigest = &digest
 			}

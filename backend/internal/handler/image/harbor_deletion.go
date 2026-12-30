@@ -8,12 +8,12 @@ import (
 
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
 	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/internal/bizerr"
+	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/utils"
 )
@@ -70,6 +70,10 @@ func (mgr *ImagePackMgr) removeMissingHarborRegistrations(tx *gorm.DB, base, tag
 			ids = append(ids, record.ID)
 		}
 	}
+	return removeImageRegistrations(tx, ids)
+}
+
+func removeImageRegistrations(tx *gorm.DB, ids []uint) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -144,10 +148,9 @@ func (mgr *ImagePackMgr) availableHarborImages(ctx context.Context, items []*Ima
 
 func withHarborOwner(ctx context.Context, ownerID uint, fn func(*gorm.DB, model.User) error) error {
 	return query.Q.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize deletes and version-aware imports within the same project.
-		var owner model.User
-		if err := tx.Select("id", "name").Clauses(clause.Locking{Strength: "UPDATE"}).First(&owner, ownerID).Error; err != nil {
-			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to lock the Harbor project owner.")
+		owner, err := imageservice.LockHarborOwner(tx, ownerID)
+		if err != nil {
+			return err
 		}
 		return fn(tx, owner)
 	})

@@ -241,6 +241,7 @@ type (
 		ImagePackName   string            `json:"imagepackName"`
 		BuildSource     model.BuildSource `json:"buildSource"`
 		Archs           []string          `json:"archs"`
+		ClientInfo      *util.ClientInfo  `json:"clientInfo"`
 	}
 
 	ImageInfo struct {
@@ -278,6 +279,7 @@ type (
 		Tags         []string
 		Template     string
 		BuildSource  model.BuildSource
+		ClientInfo   util.ClientInfo
 		Archs        []string
 		VolumeMounts []util.VolumeMount
 	}
@@ -294,6 +296,7 @@ type (
 		Tags        []string
 		Template    string
 		BuildSource model.BuildSource
+		ClientInfo  util.ClientInfo
 		Archs       []string
 	}
 

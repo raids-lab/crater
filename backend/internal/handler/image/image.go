@@ -28,6 +28,7 @@ import (
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			data	body	UploadImageRequest	true	"创建Image entity"
+//	@Failure		409		{object}	resputil.Response[any]
 //	@Router			/v1/images/image [POST]
 func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	req := &UploadImageRequest{}
@@ -37,8 +38,21 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		resputil.BadRequestError(c, msg)
 		return
 	}
+	userQuery := query.User
+	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
+	if err != nil {
+		klog.Errorf("fetch user failed, params: %+v err:%v", req, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("User not found."))
+			return
+		}
+		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to fetch user."))
+		return
+	}
+
 	imageEntity := &model.Image{
 		UserID:      token.UserID,
+		User:        *user,
 		ImageLink:   req.ImageLink,
 		TaskType:    req.TaskType,
 		IsPublic:    false,
@@ -47,26 +61,23 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		Archs:       datatypes.NewJSONType(req.Archs),
 		ImageSource: model.ImageUploadType,
 	}
+	var aliases []string
 	if req.HarborVersion != nil {
-		if err := mgr.importHarborVersion(c.Request.Context(), token, *req.HarborVersion, imageEntity); err != nil {
+		aliases, err = mgr.prepareHarborImport(c.Request.Context(), user.Name, *req.HarborVersion, imageEntity)
+		if err != nil {
 			resputil.HandleError(c, err)
 			return
 		}
-		resputil.Success(c, "")
+	}
+	reader := mgr.imageReader
+	if reader == nil && mgr.imagepackClient != nil {
+		reader = mgr.imagepackClient.Client
+	}
+	if err := imageservice.ImportImage(c.Request.Context(), query.Q.DB(), reader, UserNameSpace, imageEntity, aliases...); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	userQuery := query.User
-	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
-	if err != nil {
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Unable to load the image owner."))
-		return
-	}
-	imageEntity.User = *user
-	imageQuery := query.Image
-	if err := imageQuery.WithContext(c).Create(imageEntity); err != nil {
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Unable to import the image."))
-		return
-	}
+
 	resputil.Success(c, "")
 }
 
@@ -391,7 +402,7 @@ func (mgr *ImagePackMgr) AdminChangeImageTaskType(c *gin.Context) {
 	mgr.changeImageTaskType(c, true, req.ID, req.TaskType)
 }
 
-func (mgr ImagePackMgr) changeImageTaskType(c *gin.Context, isAdminMode bool, imageID uint, newTaskType model.JobType) {
+func (mgr *ImagePackMgr) changeImageTaskType(c *gin.Context, isAdminMode bool, imageID uint, newTaskType model.JobType) {
 	imageQuery := query.Image
 	specifiedQuery := query.Image.WithContext(c).Preload(imageQuery.User)
 	if !isAdminMode {

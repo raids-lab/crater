@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	harbormodelv2 "github.com/mittwald/goharbor-client/v5/apiv2/model"
+	"gorm.io/gorm"
 
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/klog/v2"
@@ -27,12 +28,17 @@ var (
 
 // CheckOrCreateProjectForUser checks if the project for the user exists, if not, create a new project for the user.
 func (r *ImageRegistry) CheckOrCreateProjectForUser(c context.Context, userName string) error {
+	return r.CheckOrCreateProjectForUserWithDB(c, query.Q.DB(), userName)
+}
+
+// CheckOrCreateProjectForUserWithDB reuses the submission's pinned connection for quota updates.
+func (r *ImageRegistry) CheckOrCreateProjectForUserWithDB(c context.Context, db *gorm.DB, userName string) error {
 	projectName := fmt.Sprintf("user-%s", userName)
 	if exist, _ := r.harborClient.ProjectExists(c, projectName); exist {
 		return nil
 	}
 
-	u := query.User
+	u := query.Use(db).User
 	if _, err := u.WithContext(c).Where(u.Name.Eq(userName)).
 		Update(u.ImageQuota, DefaultQuotaSize); err != nil {
 		klog.Errorf("save user imageQuota failed, err:%v", err)

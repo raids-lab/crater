@@ -99,6 +99,50 @@ func TestHarborRegistrationsFollowTagAliasesAndMatchDigestsExactly(t *testing.T)
 	}
 }
 
+type importRegistry struct {
+	imageregistry.ImageRegistryInterface
+}
+
+func (importRegistry) GetHarborIP() string { return "https://harbor.example:8002" }
+
+func (importRegistry) GetProjectImage(_ context.Context, _, repository, digest string) (imageregistry.ProjectImage, error) {
+	return imageregistry.ProjectImage{
+		Repository: repository, Digest: digest, Tags: []string{"v1", "latest"}, Architectures: []string{"linux/arm64"},
+	}, nil
+}
+
+func TestHarborImportChecksActiveBuildAndVersionAliases(t *testing.T) {
+	db := setupImageConflictTestDB(t)
+	seedUploadTestUsers(t, db)
+	mgr := &ImagePackMgr{imageRegistry: importRegistry{}}
+	const base = "harbor.example:8002/user-alice/team/demo"
+	target := &HarborVersionTarget{Repository: "team/demo", Digest: "sha256:" + strings.Repeat("a", 64)}
+	build := model.Kaniko{UserID: 1, ImagePackName: "building", ImageLink: base + ":v1", Status: model.BuildJobRunning}
+	if err := db.Create(&build).Error; err != nil {
+		t.Fatal(err)
+	}
+	register := func(link string, want int) {
+		t.Helper()
+		req := &UploadImageRequest{ImageLink: link, HarborVersion: target}
+		res := postUploadImageForTest(t, mgr, 1, "alice", req)
+		if res.Code != want {
+			t.Fatalf("import %s: got %d, want %d: %s", link, res.Code, want, res.Body)
+		}
+	}
+	register(build.ImageLink, http.StatusConflict)
+	if err := db.Model(&build).Update("status", model.BuildJobFailed).Error; err != nil {
+		t.Fatal(err)
+	}
+	register(build.ImageLink, http.StatusOK)
+	register(base+":latest", http.StatusConflict)
+	register(base+"@"+target.Digest, http.StatusConflict)
+	var records []model.Image
+	if err := db.Find(&records).Error; err != nil || len(records) != 1 || records[0].ImageLink != build.ImageLink ||
+		!slices.Equal(records[0].Archs.Data(), []string{"linux/arm64"}) {
+		t.Fatalf("unexpected Harbor registrations: %+v, error: %v", records, err)
+	}
+}
+
 func TestHarborImportMetadataUsesVerifiedArchitectures(t *testing.T) {
 	architectures := []string{"linux/amd64", "linux/arm64"}
 	record := &model.Image{TaskType: model.JobTypeJupyter, Archs: datatypes.NewJSONType([]string{"linux/386"})}

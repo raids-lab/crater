@@ -48,6 +48,8 @@ import {
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import { ImageArchitectureBadges } from '@/components/image/image-architecture-badges'
+import { handleImageUploadSubmitError } from '@/components/image/image-conflict-error'
+import { imageImportLinkSchema } from '@/components/image/image-link'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -59,7 +61,6 @@ import {
   type ImageUpload,
   apiUserUpdateImageMetadata,
   apiUserUploadImage,
-  imageLinkRegex,
 } from '@/services/api/imagepack'
 import { JobType } from '@/services/api/vcjob'
 import { getApiErrorData, markApiErrorHandled } from '@/services/client'
@@ -67,13 +68,7 @@ import { ERROR_RESOURCE_ALREADY_EXISTS, ERROR_RESOURCE_STATUS_ERROR } from '@/se
 import { harborImagesKey, invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
-  imageLink: z
-    .string()
-    .min(1, { message: '镜像链接不能为空' })
-    .max(512, { message: '镜像链接不能超过 512 个字符' })
-    .refine((value) => imageLinkRegex.test(value), {
-      message: '镜像链接格式不正确',
-    }),
+  imageLink: imageImportLinkSchema,
   description: z
     .string()
     .min(1, { message: '镜像描述不能为空' })
@@ -162,7 +157,11 @@ function ImageUploadSheetContent({ closeSheet, initialImage }: ImageUploadSheetC
       closeSheet()
     },
     onError: (failure) => {
-      if (harborVersion || isEditing) markApiErrorHandled(failure)
+      if (!harborVersion && !isEditing) {
+        handleImageUploadSubmitError(failure, form, 'imageLink')
+        return
+      }
+      markApiErrorHandled(failure)
       if (harborVersion) void queryClient.invalidateQueries({ queryKey: harborImagesKey })
     },
   })

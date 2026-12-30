@@ -126,6 +126,43 @@ func TestDecodeClientInfo(t *testing.T) {
 	}
 }
 
+func TestEncodeClientInfo(t *testing.T) {
+	tests := []struct {
+		name string
+		info ClientInfo
+		want string
+	}{
+		{
+			name: "cli normalized",
+			info: ClientInfo{
+				Type:    model.ClientTypeCLI,
+				Version: "1.4.1",
+				OS:      "Windows",
+				Browser: "Chrome",
+			},
+			want: `{"type":"cli","version":"1.4.1"}`,
+		},
+		{
+			name: "web",
+			info: ClientInfo{Type: model.ClientTypeWeb, OS: "Windows", Browser: "Chrome"},
+			want: `{"type":"web","os":"Windows","browser":"Chrome"}`,
+		},
+		{
+			name: "unknown",
+			info: ClientInfo{},
+			want: `{"type":"unknown"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(EncodeClientInfo(tt.info)); got != tt.want {
+				t.Fatalf("EncodeClientInfo() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeClientInfo(t *testing.T) {
 	if got := NormalizeClientInfo(ClientInfo{
 		Type:    model.ClientTypeCLI,

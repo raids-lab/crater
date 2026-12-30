@@ -195,9 +195,6 @@ func removeImageBuilds(cmd *cobra.Command, admin bool) error {
 		if err := validateEnum("action", action, []string{"cancel", "delete", "delete-record"}); err != nil {
 			return err
 		}
-		if err := requireHarborImageAPI(client); err != nil {
-			return err
-		}
 	}
 	msg, err := client.RemoveKaniko(ids, admin, action)
 	return writeImageMessage(msg, err)

@@ -26,7 +26,7 @@ import {
   UnlockIcon,
   XIcon,
 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -38,7 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-import { getNewJobLink } from '@/components/job/new-job-button'
+import { useNewJobLink } from '@/components/job/new-job-button'
 import { JobLockMenuItem, JobLockSheet } from '@/components/job/overview/job-lock-sheet'
 import {
   AlertDialog,
@@ -86,9 +86,7 @@ export const JobActionsMenu = ({
   const [isLockDialogOpen, setIsLockDialogOpen] = useState(false)
   const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const jobStatus = getJobStateType(jobInfo.status)
-  const option = useMemo(() => {
-    return getNewJobLink(jobInfo.jobType)
-  }, [jobInfo.jobType])
+  const option = useNewJobLink(isAdminView ? undefined : jobInfo.jobType)
 
   // 暂时隐藏申请锁定功能，工单审批功能不完善
   const canExtend = true // jobStatus === JobStatus.Running
@@ -141,14 +139,16 @@ export const JobActionsMenu = ({
                   : t('jobs.actions.dropdown.details')}
               </Link>
             </DropdownMenuItem>
+            {option && (
+              <DropdownMenuItem asChild>
+                <Link {...option} search={{ fromJob: jobInfo.jobName }}>
+                  <RedoDotIcon className="text-highlight-purple size-4" />
+                  {t('jobs.actions.dropdown.clone')}
+                </Link>
+              </DropdownMenuItem>
+            )}
             {!isAdminView && (
               <>
-                <DropdownMenuItem asChild>
-                  <Link {...option} search={{ fromJob: jobInfo.jobName }}>
-                    <RedoDotIcon className="text-highlight-purple size-4" />
-                    {t('jobs.actions.dropdown.clone')}
-                  </Link>
-                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link to="/portal/jobs/new/tensorboard" search={{ sourceJob: jobInfo.jobName }}>
                     <ChartLineIcon className="text-highlight-blue size-4" />

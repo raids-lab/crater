@@ -18,11 +18,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { HelpCircle } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -45,9 +47,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import LoadableButton from '@/components/button/loadable-button'
 
-import { AuthMode, IAuthResponse, ILogin, Role } from '@/services/api/auth'
+import { AuthMode, IAuthModeResponse, IAuthResponse, ILogin, Role } from '@/services/api/auth'
+import { beginCAS, consumeCAS } from '@/services/auth-cas'
 import { getAuthErrorMessage } from '@/services/auth-errors'
 import { authMutationOptions } from '@/services/auth-mutation'
+import { authText } from '@/services/auth-text'
 import { getApiErrorData, markApiErrorHandled } from '@/services/client'
 import {
   ERROR_INVALID_CREDENTIALS,
@@ -68,9 +72,13 @@ import { loginFormSchema as formSchema } from './login-schema'
 export type LoginSearch = {
   redirect?: string
   token?: string
+  ticket?: string
+  state?: string
 }
 
 interface LoginFormProps {
+  sso?: IAuthModeResponse['sso']
+  ssoOnly: boolean
   authMode: AuthMode
   ldapAlias?: string
   login: (auth: ILogin) => Promise<IResponse<IAuthResponse>>
@@ -80,11 +88,16 @@ interface LoginFormProps {
 
 export function LoginForm({
   authMode,
+  sso,
+  ssoOnly,
   ldapAlias,
   login,
   onForgotPasswordClick,
   searchParams,
 }: LoginFormProps) {
+  const { t } = useTranslation()
+  const handled = useRef(false)
+  const destination = useRef(searchParams.redirect)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const setUserState = useSetAtom(atomUserInfo)
@@ -105,13 +118,7 @@ export function LoginForm({
 
   const { mutate: loginUser, status } = useMutation({
     ...authMutationOptions,
-    mutationFn: (values: { auth: string; username?: string; password?: string; token?: string }) =>
-      login({
-        auth: values.auth,
-        username: values.username,
-        password: values.password,
-        token: values.token,
-      }),
+    mutationFn: (values: ILogin) => login(values),
     onSuccess: ({ data }) => {
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'authmode' })
       setUserState({
@@ -124,11 +131,20 @@ export function LoginForm({
       toast.success(
         `你好，${data.context.rolePlatform === Role.Admin ? '系统管理员' : '用户'}${data.user.nickname}`
       )
-      navigate({ to: searchParams.redirect || '/portal', replace: true })
+      navigate({ to: destination.current || '/portal', replace: true })
     },
-    onError: (error) => {
+    onError: (error, values) => {
       markApiErrorHandled(error)
       const errorData = getApiErrorData(error)
+      if (values.auth === 'sso') {
+        form.setError('root.server', {
+          message:
+            errorData?.code === ERROR_INVALID_CREDENTIALS
+              ? t('auth.casFailed')
+              : getAuthErrorMessage(error),
+        })
+        return
+      }
       switch (errorData?.code) {
         case ERROR_INVALID_CREDENTIALS:
         case LEGACY_ERROR_INVALID_CREDENTIALS:
@@ -169,82 +185,115 @@ export function LoginForm({
     }
   }
 
+  const startSSO = () => {
+    if (!sso) return
+    if (!form.getValues('acceptPrivacy')) {
+      form.setError('acceptPrivacy', { message: t('auth.acceptFirst') })
+      return
+    }
+    if (new URL(sso.serviceURL).origin !== window.location.origin) {
+      form.setError('root.server', { message: authText('loginServiceUnavailable') })
+      return
+    }
+    window.location.assign(beginCAS(sessionStorage, sso, destination.current))
+  }
+
   useEffect(() => {
-    if (searchParams.token) {
+    if (!sso || !searchParams.ticket || handled.current) return
+    handled.current = true
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+    const flow = consumeCAS(sessionStorage, searchParams.state)
+    if (!flow) {
+      form.setError('root.server', { message: t('auth.ssoExpired') })
+      return
+    }
+    destination.current = flow.redirect
+    resetAll()
+    // Let StrictMode finish re-subscribing the mutation observer before redeeming the ticket.
+    queueMicrotask(() => {
+      loginUser({ auth: 'sso', ticket: searchParams.ticket, state: searchParams.state })
+    })
+  }, [sso, searchParams.ticket, searchParams.state, form, t, loginUser, resetAll])
+
+  useEffect(() => {
+    if (searchParams.token && !searchParams.ticket) {
       loginUser({
         auth: 'normal', // 实际上后端只要看到 token 就会拦截并报错
         token: searchParams.token,
       })
     }
-  }, [searchParams.token, loginUser])
+  }, [searchParams.token, searchParams.ticket, loginUser])
 
   return (
     <>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-          <FormField
-            control={form.control}
-            name="username"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-center gap-1.5">
-                  <FormLabel>账号</FormLabel>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
+          {!ssoOnly && (
+            <>
+              <FormField
+                control={form.control}
+                name="username"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center gap-1.5">
+                      <FormLabel>账号</FormLabel>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="用户名规则"
+                            className="text-muted-foreground/60 hover:text-muted-foreground focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                          >
+                            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" align="center" className="max-w-64">
+                          <p>
+                            用户名须为 2–20
+                            个字符，以小写字母开头，以小写字母或数字结尾，中间可包含小写字母、数字和中划线。大写字母会自动转为小写。
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                    <FormControl>
+                      <Input
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        {...field}
+                        onChange={(event) => {
+                          field.onChange(event.target.value.toLowerCase())
+                        }}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel>密码</FormLabel>
                       <button
+                        className="text-muted-foreground p-0 text-sm underline"
                         type="button"
-                        aria-label="用户名规则"
-                        className="text-muted-foreground/60 hover:text-muted-foreground focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                        tabIndex={-1}
+                        onClick={onForgotPasswordClick}
                       >
-                        <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        忘记密码？
                       </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" align="center" className="max-w-64">
-                      <p>
-                        用户名须为 2–20
-                        个字符，以小写字母开头，以小写字母或数字结尾，中间可包含小写字母、数字和中划线。大写字母会自动转为小写。
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <FormControl>
-                  <Input
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    {...field}
-                    onChange={(event) => {
-                      field.onChange(event.target.value.toLowerCase())
-                    }}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="password"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-center justify-between">
-                  <FormLabel>密码</FormLabel>
-                  <button
-                    className="text-muted-foreground p-0 text-sm underline"
-                    type="button"
-                    tabIndex={-1}
-                    onClick={onForgotPasswordClick}
-                  >
-                    忘记密码？
-                  </button>
-                </div>
-                <FormControl>
-                  <Input type="password" autoComplete="current-password" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
+                    </div>
+                    <FormControl>
+                      <Input type="password" autoComplete="current-password" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </>
+          )}
           {/* 必须同意隐私政策 */}
           <FormField
             control={form.control}
@@ -278,18 +327,31 @@ export function LoginForm({
             </p>
           )}
 
-          <LoadableButton
-            isLoadingText="登录中"
-            type="submit"
-            className="w-full"
-            isLoading={status === 'pending'}
-          >
-            {authMode === AuthMode.LDAP
-              ? ldapAlias
-                ? `${ldapAlias} 登录`
-                : '统一身份登录'
-              : '登录'}
-          </LoadableButton>
+          {!ssoOnly && (
+            <LoadableButton
+              isLoadingText="登录中"
+              type="submit"
+              className="w-full"
+              isLoading={status === 'pending'}
+            >
+              {authMode === AuthMode.LDAP
+                ? ldapAlias
+                  ? `${ldapAlias} 登录`
+                  : '统一身份登录'
+                : '登录'}
+            </LoadableButton>
+          )}
+          {sso && (
+            <Button
+              type="button"
+              variant={ssoOnly ? 'default' : 'outline'}
+              className="w-full"
+              disabled={status === 'pending'}
+              onClick={startSSO}
+            >
+              {sso.alias ? t('auth.ssoWith', { provider: sso.alias }) : t('auth.sso')}
+            </Button>
+          )}
         </form>
       </Form>
     </>

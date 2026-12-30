@@ -49,6 +49,19 @@ export const apiAdminGetUserApprovalConfig = () =>
 export const apiAdminSetUserApprovalConfig = (enabled: boolean) =>
   apiV1Put<IResponse<string>>('admin/system-config/user-approval', { enabled })
 
+export interface JobCreationRestrictions {
+  disableCustomIngress: boolean
+  disableWebIDE: boolean
+}
+
+const jobCreationRestrictionsPath = 'system-config/job-creation-restrictions'
+
+export const apiGetJobCreationRestrictions = () =>
+  apiV1Get<IResponse<JobCreationRestrictions>>(jobCreationRestrictionsPath)
+
+export const apiAdminUpdateJobCreationRestrictions = (settings: Partial<JobCreationRestrictions>) =>
+  apiV1Put<IResponse<string>>(`admin/${jobCreationRestrictionsPath}`, settings)
+
 export interface ISchedulerExtenderConfig {
   schedulerExtenderEnabled: boolean
   queueQuotaEnabled: boolean

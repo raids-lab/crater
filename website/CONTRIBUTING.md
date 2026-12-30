@@ -115,7 +115,7 @@ Use this inventory when changing a feature or reviewing documentation accuracy. 
 | Admin approval orders and saved policy management | `admin/index`; CLI `order` / `admin-job` contracts | `backend/internal/handler/operations/`; `backend/internal/handler/approvalorder*.go`; `frontend/src/routes/admin/cronjobs/` | Document admin approval workflows and lock/policy management outside `admin/more/job-cleanup.md` |
 | Monitoring and diagnosis | `user/toolbox/logger`; `user/problems/`; `admin/deployment/prometheus` | Portal/admin monitor pages; job events/logs | Expand symptom-to-event troubleshooting examples in logger, problems, and Prometheus guides |
 | Scheduling | `admin/more/scheduler-extender` | Scheduler extender, queue admission, and quota logic | Translate `admin/more/scheduler-extender.mdx` (currently Chinese fallback) and audit against extender source |
-| Agent, registration, and user fields | `user/crater-agent`; `admin/more/crater-agent`, `user-approval`, `user-fields` | Agent/approval/identity configuration and forms | Synchronize docs when capabilities merge; keep unmerged features out of published guides |
+| Agent, registration, and user fields | `user/crater-agent`; `admin/more/crater-agent`, `user-approval`, `external-authentication` | Agent/approval/identity configuration and forms | Synchronize docs when capabilities merge; keep unmerged features out of published guides |
 | Admin cluster quick-start and deployment | `admin/quick-start`, `deploy-on-cluster` | `charts/crater/values.yaml`; deployment templates | Audit cluster installation and upgrade steps alongside `admin/chart.mdx` |
 
 ### Assets and Build Size

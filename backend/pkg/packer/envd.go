@@ -15,22 +15,9 @@ import (
 
 func (b *imagePacker) CreateFromEnvd(c context.Context, data *EnvdReq) error {
 	envdContainer := b.generateEnvdContainer(data)
-	var err error
-	var configMap *corev1.ConfigMap
-	if configMap, err = b.createEnvdConfigMap(c, data); err != nil {
-		return err
-	}
 	volumes := b.generateEnvdVolumes(data.JobName)
-	var job *batchv1.Job
-	if job, err = b.createEnvdJob(c, data, envdContainer, volumes); err != nil {
-		return err
-	}
-
-	if err := b.updateOwnerReference(c, configMap, job); err != nil {
-		return err
-	}
-
-	return nil
+	job := envdJob(data, envdContainer, volumes)
+	return b.submissions.Submit(c, data.UserID, data.UserName, data.ImageLink, job, envdConfigMap(data))
 }
 
 // generateEnvdVolumes generates volumes for envd build (simplified version without user mounts)
@@ -140,7 +127,7 @@ func (b *imagePacker) generateEnvdContainer(data *EnvdReq) []corev1.Container {
 	return envdContainer
 }
 
-func (b *imagePacker) createEnvdConfigMap(c context.Context, data *EnvdReq) (*corev1.ConfigMap, error) {
+func envdConfigMap(data *EnvdReq) *corev1.ConfigMap {
 	configMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      data.JobName,
@@ -150,16 +137,14 @@ func (b *imagePacker) createEnvdConfigMap(c context.Context, data *EnvdReq) (*co
 			"build.envd": *data.Envd,
 		},
 	}
-	err := b.client.Create(c, configMap)
-	return configMap, err
+	return configMap
 }
 
-func (b *imagePacker) createEnvdJob(
-	c context.Context,
+func envdJob(
 	data *EnvdReq,
 	envdContainer []corev1.Container,
 	volumes []corev1.Volume,
-) (*batchv1.Job, error) {
+) *batchv1.Job {
 	tagsString, _ := json.Marshal(data.Tags)
 	archString, _ := json.Marshal(data.Archs)
 	jobMeta := metav1.ObjectMeta{
@@ -177,6 +162,7 @@ func (b *imagePacker) createEnvdJob(
 			AnnotationKeySource:      string(data.BuildSource),
 			AnnotationKeyTemplate:    data.Template,
 			AnnotationKeyArchs:       string(archString),
+			AnnotationKeyClientInfo:  clientInfoAnnotation(data.ClientInfo),
 		},
 	}
 
@@ -224,7 +210,5 @@ func (b *imagePacker) createEnvdJob(
 		Spec:       jobSpec,
 	}
 
-	err := b.client.Create(c, job)
-	fmt.Printf("job: %+v\n", job)
-	return job, err
+	return job
 }

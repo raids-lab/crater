@@ -1827,6 +1827,26 @@ func migrations() []*gormigrate.Migration {
 		datasetReclaimMigration(),
 		jobClientInfoMigration(),
 		uploadRecoveryMigration(),
+		buildDownloadClientInfoMigration(),
+		noticeMigration(),
+		noticeCapabilityMigration(),
+		imageBuildRecoveryMigration(),
+		userSSOMigration(),
+		{
+			ID:       "202612230002",
+			Migrate:  func(tx *gorm.DB) error { return tx.AutoMigrate(&model.DeviceLogin{}) },
+			Rollback: func(tx *gorm.DB) error { return dropTableIfPresent(tx, &model.DeviceLogin{}) },
+		},
+		{
+			ID: "202612290001",
+			Migrate: func(tx *gorm.DB) error {
+				// A platform username alone cannot prove ownership of a CAS identity.
+				return createIndexIfMissing(tx, "users", &model.User{}, "CASLoginName")
+			},
+			Rollback: func(tx *gorm.DB) error {
+				return dropIndexIfPresent(tx, "users", &model.User{}, "CASLoginName")
+			},
+		},
 		{
 			ID: "202612081820",
 			Migrate: func(tx *gorm.DB) error {
@@ -1875,6 +1895,7 @@ func main() {
 	m := gormigrate.New(db, gormigrate.DefaultOptions, migrations())
 	m.InitSchema(func(tx *gorm.DB) error {
 		err := tx.AutoMigrate(
+			&model.DeviceLogin{},
 			&model.User{},
 			&model.Account{},
 			&model.UserAccount{},
@@ -1907,6 +1928,8 @@ func main() {
 			&model.GpuAnalysis{},
 			&model.SystemConfig{},
 			&model.OperationLog{},
+			&model.Notice{},
+			&model.NoticeRead{},
 			&model.QueueQuotaLimit{},
 			&model.UserBanRecord{},
 			&model.UserSpaceSize{},
@@ -2245,6 +2268,121 @@ func uploadRecoveryMigration() *gormigrate.Migration {
 	return m
 }
 
+func noticeMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612070002",
+		Migrate: func(tx *gorm.DB) error {
+			return createTableIfMissing(tx, &model.Notice{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return dropTableIfPresent(tx, &model.Notice{})
+		},
+	}
+}
+
+func noticeCapabilityMigration() *gormigrate.Migration {
+	columns := []string{
+		"Category",
+		"Severity",
+		"Audience",
+		"UserID",
+		"Source",
+		"SourceKey",
+		"TemplateKey",
+		"TemplateParams",
+		"RelatedType",
+		"RelatedID",
+		"CreatedBy",
+	}
+	return &gormigrate.Migration{
+		ID: "202612090001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range columns {
+				if err := addColumnIfMissing(tx, "notices", &model.Notice{}, field); err != nil {
+					return err
+				}
+			}
+			statements := []string{
+				"CREATE UNIQUE INDEX IF NOT EXISTS idx_notices_source_key ON notices (source_key)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_audience_user ON notices (audience, user_id)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_severity ON notices (severity)",
+				"CREATE INDEX IF NOT EXISTS idx_notices_source ON notices (source)",
+			}
+			for _, statement := range statements {
+				if err := tx.Exec(statement).Error; err != nil {
+					return err
+				}
+			}
+			return createTableIfMissing(tx, &model.NoticeRead{})
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := ensureNoPersonalNoticesBeforeRollback(tx); err != nil {
+				return err
+			}
+			if err := dropTableIfPresent(tx, &model.NoticeRead{}); err != nil {
+				return err
+			}
+			indexes := []string{
+				"idx_notices_source",
+				"idx_notices_severity",
+				"idx_notices_audience_user",
+				"idx_notices_source_key",
+			}
+			for _, index := range indexes {
+				if err := tx.Exec("DROP INDEX IF EXISTS " + index).Error; err != nil {
+					return err
+				}
+			}
+			columnNames := map[string]string{
+				"Category":       "category",
+				"Severity":       "severity",
+				"Audience":       "audience",
+				"UserID":         "user_id",
+				"Source":         "source",
+				"SourceKey":      "source_key",
+				"TemplateKey":    "template_key",
+				"TemplateParams": "template_params",
+				"RelatedType":    "related_type",
+				"RelatedID":      "related_id",
+				"CreatedBy":      "created_by",
+			}
+			for i := len(columns) - 1; i >= 0; i-- {
+				field := columns[i]
+				if !tx.Migrator().HasColumn(&model.Notice{}, field) {
+					continue
+				}
+				if err := tx.Exec("ALTER TABLE notices DROP COLUMN " + columnNames[field]).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func ensureNoPersonalNoticesBeforeRollback(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable(&model.Notice{}) ||
+		!tx.Migrator().HasColumn(&model.Notice{}, "Audience") {
+		return nil
+	}
+	noticeQuery := tx.Unscoped().Model(&model.Notice{}).
+		Where("audience = ?", model.NoticeAudienceUser)
+	if tx.Migrator().HasColumn(&model.Notice{}, "UserID") {
+		noticeQuery = noticeQuery.Or("user_id IS NOT NULL")
+	}
+	var personalCount int64
+	if err := noticeQuery.Count(&personalCount).Error; err != nil {
+		return err
+	}
+	if personalCount > 0 {
+		return fmt.Errorf(
+			"cannot roll back notice capability migration: %d personal notification(s) exist; retain or remove them before rollback",
+			personalCount,
+		)
+	}
+	return nil
+}
+
 func jobClientInfoMigration() *gormigrate.Migration {
 	type Job struct {
 		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:作业创建客户端元数据"`
@@ -2256,6 +2394,32 @@ func jobClientInfoMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "jobs", &Job{}, "ClientInfo")
+		},
+	}
+}
+
+// buildDownloadClientInfoMigration records the UA-derived source of image
+// builds and downloads. Existing rows stay NULL and are shown as unknown.
+func buildDownloadClientInfoMigration() *gormigrate.Migration {
+	type Kaniko struct {
+		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:镜像构建创建客户端元数据"`
+	}
+	type ModelDownload struct {
+		ClientInfo datatypes.JSON `gorm:"type:jsonb;comment:下载任务创建客户端元数据"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612070001",
+		Migrate: func(tx *gorm.DB) error {
+			if err := addColumnIfMissing(tx, "kanikos", &Kaniko{}, "ClientInfo"); err != nil {
+				return err
+			}
+			return addColumnIfMissing(tx, "model_downloads", &ModelDownload{}, "ClientInfo")
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if err := dropColumnIfPresent(tx, "model_downloads", &ModelDownload{}, "ClientInfo"); err != nil {
+				return err
+			}
+			return dropColumnIfPresent(tx, "kanikos", &Kaniko{}, "ClientInfo")
 		},
 	}
 }
@@ -2272,6 +2436,49 @@ func userLastLoginMigration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "users", &User{}, "LastLoginAt")
+		},
+	}
+}
+
+func imageBuildRecoveryMigration() *gormigrate.Migration {
+	type recoveryColumns struct {
+		Submission datatypes.JSON `gorm:"type:jsonb"`
+	}
+	return &gormigrate.Migration{
+		ID:       "202612231200",
+		Migrate:  func(tx *gorm.DB) error { return addColumnIfMissing(tx, "kanikos", &recoveryColumns{}, "Submission") },
+		Rollback: func(tx *gorm.DB) error { return dropColumnIfPresent(tx, "kanikos", &recoveryColumns{}, "Submission") },
+	}
+}
+
+func userSSOMigration() *gormigrate.Migration {
+	type User struct {
+		EmployeeNumber *string `gorm:"index;type:varchar(64)"`
+		CASLoginName   *string `gorm:"type:text"`
+	}
+	return &gormigrate.Migration{
+		ID: "202612230001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, field := range []string{"EmployeeNumber", "CASLoginName"} {
+				if err := addColumnIfMissing(tx, "users", &User{}, field); err != nil {
+					return err
+				}
+			}
+			if !tx.Migrator().HasIndex(&User{}, "EmployeeNumber") {
+				return tx.Migrator().CreateIndex(&User{}, "EmployeeNumber")
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			if tx.Migrator().HasIndex(&User{}, "EmployeeNumber") {
+				if err := tx.Migrator().DropIndex(&User{}, "EmployeeNumber"); err != nil {
+					return err
+				}
+			}
+			if err := dropColumnIfPresent(tx, "users", &User{}, "CASLoginName"); err != nil {
+				return err
+			}
+			return dropColumnIfPresent(tx, "users", &User{}, "EmployeeNumber")
 		},
 	}
 }
