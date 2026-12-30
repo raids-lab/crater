@@ -1,6 +1,7 @@
 export const userFieldKeys = [
   'nickname',
   'email',
+  'employeeNumber',
   'identity',
   'group',
   'teacher',
@@ -15,6 +16,7 @@ export interface UserFieldPresentation {
   showToAll?: boolean
   editable?: boolean
   ldapManaged?: boolean
+  ssoManaged?: boolean
   labels?: Record<string, string>
 }
 export type UserFields = Partial<Record<UserFieldKey, UserFieldPresentation>>
