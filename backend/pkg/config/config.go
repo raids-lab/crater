@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -375,6 +376,9 @@ type Config struct {
 
 	// Auth contains configuration for various authentication methods and tokens.
 	Auth struct {
+		// AccountMatching is empty for username-only lookup across all providers.
+		AccountMatching string `json:"accountMatching"`
+
 		// Token contains authentication token configuration for JWT-based authentication.
 		Token struct {
 			// AccessTokenSecret is the secret key used to sign JWT access tokens.
@@ -382,6 +386,8 @@ type Config struct {
 			// RefreshTokenSecret is the secret key used to sign JWT refresh tokens.
 			RefreshTokenSecret string `json:"refreshTokenSecret"`
 		} `json:"token"`
+
+		SSO SSOConfig `json:"sso"`
 
 		// LDAP authentication settings.
 		LDAP struct {
@@ -417,7 +423,8 @@ type Config struct {
 				// DisplayName maps to user's nickname.
 				DisplayName string `json:"displayName"`
 				// Email maps to user's email.
-				Email string `json:"email"`
+				Email          string `json:"email"`
+				EmployeeNumber string `json:"employeeNumber"`
 				// Identity maps to an optional profile identity or position, not an authorization role.
 				Identity string `json:"identity"`
 				// Teacher maps to user's teacher/advisor.
@@ -507,7 +514,7 @@ type Config struct {
 //
 //nolint:gocyclo // This is long but simple.
 func (c *Config) ValidateConfig() error {
-	errors := c.validateUserFields()
+	errors := slices.Concat(c.validateUserFields(), c.validateSSO(), c.validateAccountMatching())
 
 	// Validate basic required fields
 	if c.Host == "" {
@@ -645,8 +652,9 @@ func (c *Config) ValidateConfig() error {
 	}
 
 	// Validate authentication logic: at least one login method must be enabled
-	if !c.Auth.LDAP.Enable && !c.Auth.Normal.AllowLogin {
-		errors = append(errors, "at least one authentication method (LDAP or Normal Login) must be enabled")
+
+	if !c.Auth.SSO.Enable && !c.Auth.LDAP.Enable && !c.Auth.Normal.AllowLogin {
+		errors = append(errors, "at least one authentication method (LDAP, SSO or Normal Login) must be enabled")
 	}
 
 	// Validate authentication logic: normal register requires normal login

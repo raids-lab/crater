@@ -49,7 +49,8 @@ func userFieldLabel(field map[string]interface{}, locale, key string) string {
 		return i18n.T("table_nickname")
 	}
 	names := map[string][2]string{
-		"email": {"Email", "邮箱"}, "identity": {"Identity", "身份"}, "teacher": {"Advisor", "导师"},
+		"employeeNumber": {"Employee number", "学工号"},
+		"email":          {"Email", "邮箱"}, "identity": {"Identity", "身份"}, "teacher": {"Advisor", "导师"},
 		"group": {"Group", "组别"}, "phone": {"Phone", "手机号"}, "expiredAt": {"Expiration time", "过期时间"},
 		"createdAt": {"Registration time", "注册时间"}, "lastLoginAt": {"Last login", "最后登录时间"},
 	}

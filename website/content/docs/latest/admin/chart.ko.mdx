@@ -136,7 +136,7 @@ backendConfig:
 
 ## 4. 인증 및 사용자 필드
 
-최소 한 가지 로그인 방식은 활성화해야 하며(`auth.ldap.enable`과 `auth.normal.allowLogin`을 모두 `false`로 둘 수 없음), 로컬 회원가입 `allowRegister`는 `allowLogin=true`일 때만 허용됩니다.
+일반 로그인, LDAP, [CAS 통합 로그인](./more/external-authentication) 중 하나 이상을 활성화하세요. CAS만 사용하려면 `auth.sso.enable=true`로 설정하고 LDAP, 일반 로그인, 일반 가입을 끄세요. 일반 가입(`allowRegister`)에는 `allowLogin=true`가 필요합니다.
 
 | 파라미터 | 타입 | 기본값 | 설명 및 적용 조건 |
 | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ backendConfig:
 | `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID 획득 방식: `default`(1001/1001), `rid`(AD `objectSid`), `ldap`(속성 직접 조회), `external`(사용 중단) |
 | `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | `source="rid"` 시 오프셋(양수) |
 | `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | `source="ldap"` 시 필수인 UID/GID 속성명 |
-| `backendConfig.userFields` | object | `{}` | 활성화된 사용자 프로필 필드 및 공개 규칙. `{}`는 모두 비활성화([사용자 필드 안내](./more/user-fields) 참조) |
+| `backendConfig.userFields` | object | `{}` | 활성화된 사용자 프로필 필드 및 공개 규칙. `{}`는 모두 비활성화([사용자 필드 안내](./more/external-authentication#사용자-필드와-로그인-시간) 참조) |
 
 ## 5. Crater-Agent, TensorBoard 및 스케줄러 확장
 

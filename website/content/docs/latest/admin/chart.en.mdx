@@ -136,7 +136,7 @@ See [Storage Deployment](./deployment/storage) for storage backend prerequisites
 
 ## 4. Authentication and User Fields
 
-At least one login method must stay active (`auth.ldap.enable` and `auth.normal.allowLogin` cannot both be `false`), and enabling `allowRegister` requires `allowLogin=true`.
+Enable at least one of local login, LDAP or [CAS single sign-on](./more/external-authentication). For CAS alone, set `auth.sso.enable=true` and disable LDAP, local login and local registration. Local registration (`allowRegister`) requires `allowLogin=true`.
 
 | Parameter | Type | Default | Description and Activation |
 | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ At least one login method must stay active (`auth.ldap.enable` and `auth.normal.
 | `backendConfig.auth.ldap.uid.source` | string | `"default"` | UID/GID source: `default` (1001/1001), `rid` (`objectSid`), `ldap` (LDAP attributes), or `external` (deprecated) |
 | `backendConfig.auth.ldap.uid.rid.offset` | int | `10000` | Offset for `source="rid"`; must be positive |
 | `backendConfig.auth.ldap.uid.ldapAttribute.uid` / `gid` | string | `"uidNumber"` / `"gidNumber"` | Required attribute names when `source="ldap"` |
-| `backendConfig.userFields` | object | `{}` | Enabled profile fields and visibility rules; `{}` disables all optional fields (see [User Fields](./more/user-fields)) |
+| `backendConfig.userFields` | object | `{}` | Enabled profile fields and visibility rules; `{}` disables all optional fields (see [User Fields](./more/external-authentication#user-fields-and-sign-in-times)) |
 
 ## 5. Crater-Agent, TensorBoard, and Scheduler Extender
 

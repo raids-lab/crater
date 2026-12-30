@@ -15,6 +15,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AuthDeviceRouteImport } from './routes/auth/device'
 import { Route as PortalUsersRouteRouteImport } from './routes/portal/users/route'
 import { Route as PortalTemplatesRouteRouteImport } from './routes/portal/templates/route'
 import { Route as PortalOverviewRouteRouteImport } from './routes/portal/overview/route'
@@ -145,6 +146,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AdminRouteRoute,
+} as any)
+const AuthDeviceRoute = AuthDeviceRouteImport.update({
+  id: '/auth/device',
+  path: '/auth/device',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const PortalUsersRouteRoute = PortalUsersRouteRouteImport.update({
   id: '/users',
@@ -677,6 +683,7 @@ export interface FileRoutesByFullPath {
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
   '/portal/users': typeof PortalUsersRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin/': typeof AdminIndexRoute
   '/auth': typeof AuthIndexRoute
   '/portal/': typeof PortalIndexRoute
@@ -772,6 +779,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/portal/account': typeof PortalAccountRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin': typeof AdminIndexRoute
   '/auth': typeof AuthIndexRoute
   '/portal': typeof PortalIndexRoute
@@ -872,6 +880,7 @@ export interface FileRoutesById {
   '/portal/overview': typeof PortalOverviewRouteRouteWithChildren
   '/portal/templates': typeof PortalTemplatesRouteRouteWithChildren
   '/portal/users': typeof PortalUsersRouteRouteWithChildren
+  '/auth/device': typeof AuthDeviceRoute
   '/admin/': typeof AdminIndexRoute
   '/auth/': typeof AuthIndexRoute
   '/portal/': typeof PortalIndexRoute
@@ -982,6 +991,7 @@ export interface FileRouteTypes {
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
+    | '/auth/device'
     | '/admin/'
     | '/auth'
     | '/portal/'
@@ -1077,6 +1087,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/portal/account'
+    | '/auth/device'
     | '/admin'
     | '/auth'
     | '/portal'
@@ -1176,6 +1187,7 @@ export interface FileRouteTypes {
     | '/portal/overview'
     | '/portal/templates'
     | '/portal/users'
+    | '/auth/device'
     | '/admin/'
     | '/auth/'
     | '/portal/'
@@ -1273,6 +1285,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRouteRoute: typeof AdminRouteRouteWithChildren
   PortalRouteRoute: typeof PortalRouteRouteWithChildren
+  AuthDeviceRoute: typeof AuthDeviceRoute
   AuthIndexRoute: typeof AuthIndexRoute
   IngressJupyterNameRoute: typeof IngressJupyterNameRoute
   IngressWebideNameRoute: typeof IngressWebideNameRoute
@@ -1321,6 +1334,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
+    }
+    '/auth/device': {
+      id: '/auth/device'
+      path: '/auth/device'
+      fullPath: '/auth/device'
+      preLoaderRoute: typeof AuthDeviceRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/portal/users': {
       id: '/portal/users'
@@ -2485,6 +2505,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRouteRoute: AdminRouteRouteWithChildren,
   PortalRouteRoute: PortalRouteRouteWithChildren,
+  AuthDeviceRoute: AuthDeviceRoute,
   AuthIndexRoute: AuthIndexRoute,
   IngressJupyterNameRoute: IngressJupyterNameRoute,
   IngressWebideNameRoute: IngressWebideNameRoute,

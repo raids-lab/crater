@@ -59,6 +59,10 @@ type forbiddenGroup struct {
 	NoProjectAccess BizCode `code:"40307"`
 	// UserPendingApproval: 新用户等待管理员审核
 	UserPendingApproval BizCode `code:"40308"`
+	// SSORegistrationDisabled: 未匹配账号且未开放 SSO 自动注册
+	SSORegistrationDisabled BizCode `code:"40309"`
+	// SSORegistrationDenied: SSO 注册名单策略拒绝此身份
+	SSORegistrationDenied BizCode `code:"40310"`
 }
 
 // notFoundGroup 404xx - 资源不存在
@@ -141,6 +145,8 @@ type internalGroup struct {
 	AccountInitializationFailed BizCode `code:"50009"`
 	// IdentityMappingFailed: 认证通过但无法获得有效的平台身份属性
 	IdentityMappingFailed BizCode `code:"50010"`
+	// InvalidPlatformUsername: 认证来源提供的用户名无法用于创建平台账号
+	InvalidPlatformUsername BizCode `code:"50011"`
 }
 
 // badGatewayGroup 502xx - 网关错误

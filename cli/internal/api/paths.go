@@ -43,6 +43,8 @@ const CompatibilityPath = CompatibilityPrefix + "/compatibility"
 const AuthLoginPath = AuthPrefix + "/login"
 
 const (
+	DeviceStartPath = AuthPrefix + "/device/start"
+	DevicePollPath  = AuthPrefix + "/device/poll"
 	AuthCheckPath   = AuthPrefix + "/check"
 	AuthRefreshPath = AuthPrefix + "/refresh"
 	AuthSwitchPath  = "/api/v1/auth/switch"
