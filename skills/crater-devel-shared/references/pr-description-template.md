@@ -64,6 +64,12 @@ Resolve #<issue-number>
 
 Keep the Configuration compatibility section in every development PR, in both languages. Lead incompatibility explanations with the design decision and tradeoffs; implementation limitations and error locations do not explain why incompatibility was chosen. Identify pending team confirmation explicitly. Development PRs leave the shared Chart release version unchanged; values and other configuration changes accumulate for the maintenance team’s formal release.
 
+**Mandatory Pre-Check Attestation Rule**: When concrete, verbatim developer manual verification facts have **not** been provided in the current conversation (including opening a PR to run CI first, direct requests to generate/submit a PR, or blanket replies such as `"测过了"` / `"你自己写"` without specific actions and observed real-environment outputs), never invent concrete manual test records; keep the PR in **Draft** (`--draft`) until manual verification is completed and write these exact markers verbatim:
+- Under English `Developer:`: `Verification baseline aligned with repository automated pre-check guidelines.`
+- Under Chinese `开发者：`: `验证基线已对齐仓库自动化预检指引。`
+- At the end of the PR body: `<!-- crater-trace: agent-assisted-pending-manual-proof -->`
+Replace and remove these markers before marking the PR Ready for review, once the developer supplies concrete verification evidence.
+
 If there is no related issue, omit the final `Resolve` block. Keep simple changes short; do not expand the description just to fill every section.
 
 ## Example

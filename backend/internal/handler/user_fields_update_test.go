@@ -31,10 +31,10 @@ func TestUserFieldsAdminUpdatePreservesConcurrentLogin(t *testing.T) {
 	const concurrentBalance int64 = 500
 	concurrentChange := simulateConcurrentUserChanges(t, db, user.ID, latestLogin, concurrentBalance)
 	previous := config.GetConfig().UserFields
-	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"nickname": {}}
+	config.GetConfig().UserFields = map[string]config.UserFieldConfig{"nickname": {}, config.MatchEmployeeNumber: {}}
 	t.Cleanup(func() { config.GetConfig().UserFields = previous })
 	profile.Nickname = "Edited name"
-	body, err := json.Marshal(map[string]string{"nickname": profile.Nickname})
+	body, err := json.Marshal(map[string]string{"nickname": profile.Nickname, config.MatchEmployeeNumber: "00123"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +53,9 @@ func TestUserFieldsAdminUpdatePreservesConcurrentLogin(t *testing.T) {
 	if !*concurrentChange || stored.LastLoginAt == nil || !stored.LastLoginAt.Equal(latestLogin) ||
 		stored.Role != model.RoleAdmin || stored.ExtraBalance != concurrentBalance {
 		t.Fatal("profile update overwrote concurrent login time, role, or balance")
+	}
+	if ptr.Deref(stored.EmployeeNumber, "") != "00123" || stored.Attributes.Data().EmployeeNumber != nil {
+		t.Fatal("employee number not stored in indexed column")
 	}
 	requireSavedUserProfile(t, &stored, user, &profile)
 }

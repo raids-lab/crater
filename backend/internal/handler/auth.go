@@ -16,6 +16,7 @@ import (
 	ldap "github.com/go-ldap/ldap/v3"
 	imrocreq "github.com/imroc/req/v3"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/time/rate"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"k8s.io/klog/v2"
@@ -35,18 +36,34 @@ func init() {
 	Registers = append(Registers, NewAuthMgr)
 }
 
+const maxPlatformUsernameLength = 20
+
+var platformUsername = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
+
+func validatePlatformUsername(name string) error {
+	if len(name) > maxPlatformUsernameLength || !platformUsername.MatchString(name) {
+		return bizerr.Internal.InvalidPlatformUsername.New("Invalid platform username. Use 2 to 20 lowercase ASCII letters, " +
+			"digits or hyphens, starting with a letter and ending with a letter or digit. Contact an administrator.")
+	}
+	return nil
+}
+
 type AuthMgr struct {
-	name           string
-	client         *http.Client
-	req            *imrocreq.Client
-	tokenMgr       *util.TokenManager
-	billingService *service.BillingService
-	userBanService *service.UserBanService
-	configService  *service.ConfigService
+	deviceStart, deviceDecision, devicePoll *rate.Limiter
+	name                                    string
+	client                                  *http.Client
+	req                                     *imrocreq.Client
+	tokenMgr                                *util.TokenManager
+	billingService                          *service.BillingService
+	userBanService                          *service.UserBanService
+	configService                           *service.ConfigService
 }
 
 func NewAuthMgr(conf *RegisterConfig) Manager {
 	return &AuthMgr{
+		deviceStart:    rate.NewLimiter(deviceStartRate, deviceStartBurst),
+		deviceDecision: rate.NewLimiter(deviceDecisionRate, deviceDecisionBurst),
+		devicePoll:     rate.NewLimiter(devicePollRate, devicePollBurst),
 		name:           "auth",
 		client:         &http.Client{},
 		req:            imrocreq.C(),
@@ -65,9 +82,12 @@ func (mgr *AuthMgr) RegisterPublic(g *gin.RouterGroup) {
 	g.POST("signup", mgr.Signup)
 	g.POST("refresh", mgr.RefreshToken)
 	g.GET("mode", mgr.GetAuthMode)
+	g.POST("device/start", mgr.StartDeviceLogin)
+	g.POST("device/poll", mgr.PollDeviceLogin)
 }
 
 func (mgr *AuthMgr) RegisterProtected(g *gin.RouterGroup) {
+	g.POST("device/decision", mgr.DecideDeviceLogin)
 	g.POST("switch", mgr.SwitchQueue) // 切换项目 /switch
 }
 
@@ -75,7 +95,9 @@ func (mgr *AuthMgr) RegisterAdmin(_ *gin.RouterGroup) {}
 
 type (
 	LoginReq struct {
-		AuthMethod AuthMethod `json:"auth" binding:"required"` // [normal, ldap]
+		Ticket     string     `json:"ticket,omitempty"`
+		State      string     `json:"state,omitempty"`
+		AuthMethod AuthMethod `json:"auth" binding:"required"` // [normal, ldap, sso]
 		Username   *string    `json:"username"`                // (ldap, normal)
 		Password   *string    `json:"password"`                // (ldap, normal)
 		Token      *string    `json:"token"`                   // Legacy ACT API token (deprecated)
@@ -137,11 +159,12 @@ const (
 )
 
 type AuthModeResp struct {
-	EnableLDAP           bool   `json:"enableLdap"`
-	LDAPAlias            string `json:"ldapAlias,omitempty"`
-	LDAPHelp             string `json:"ldapHelp,omitempty"`
-	EnableNormalLogin    bool   `json:"enableNormalLogin"`
-	EnableNormalRegister bool   `json:"enableNormalRegister"`
+	SSO                  *CASLoginInfo `json:"sso,omitempty"`
+	EnableLDAP           bool          `json:"enableLdap"`
+	LDAPAlias            string        `json:"ldapAlias,omitempty"`
+	LDAPHelp             string        `json:"ldapHelp,omitempty"`
+	EnableNormalLogin    bool          `json:"enableNormalLogin"`
+	EnableNormalRegister bool          `json:"enableNormalRegister"`
 }
 
 type AuthMethod string
@@ -181,6 +204,9 @@ func (mgr *AuthMgr) GetAuthMode(c *gin.Context) {
 		LDAPHelp:             conf.LDAP.Help,
 		EnableNormalLogin:    conf.Normal.AllowLogin,
 		EnableNormalRegister: conf.Normal.AllowRegister,
+	}
+	if conf.SSO.Enable {
+		resp.SSO = &CASLoginInfo{Alias: conf.SSO.Alias, LoginURL: conf.SSO.CAS.ServerURL + "/login", ServiceURL: conf.SSO.CAS.ServiceURL}
 	}
 	resputil.Success(c, resp)
 }
@@ -224,6 +250,9 @@ func (mgr *AuthMgr) Check(c *gin.Context) {
 		return
 	}
 	attributes := user.Attributes.Data()
+	if config.GetConfig().UserFieldEnabled(config.MatchEmployeeNumber) {
+		attributes.EmployeeNumber = user.EmployeeNumber
+	}
 	attributes.ID, attributes.Name, attributes.Nickname = user.ID, user.Name, user.Nickname
 	resputil.Success(c, CheckResp{Context: accountContext, User: attributes, Version: GetVersionInfo()})
 }
@@ -358,6 +387,9 @@ func (mgr *AuthMgr) respondLogin(c *gin.Context, user *model.User, projectID uin
 		user.LastLoginAt = &now
 	}
 	attributes := user.Attributes.Data()
+	if config.GetConfig().UserFieldEnabled(config.MatchEmployeeNumber) {
+		attributes.EmployeeNumber = user.EmployeeNumber
+	}
 	attributes.ID, attributes.Name, attributes.Nickname = user.ID, user.Name, user.Nickname
 	resputil.Success(c, LoginResp{
 		AccessToken: access, RefreshToken: refresh, Context: accountContext,
@@ -396,6 +428,10 @@ func (mgr *AuthMgr) Login(c *gin.Context) {
 		return
 	}
 
+	if req.AuthMethod == AuthMethodSSO {
+		mgr.loginCAS(c, &req)
+		return
+	}
 	if req.Username == nil || req.Password == nil {
 		resputil.HandleError(c, bizerr.BadRequest.MissingParameter.New("Provide both username and password."))
 		return
@@ -422,11 +458,15 @@ func (mgr *AuthMgr) Login(c *gin.Context) {
 		return
 	}
 
+	mgr.finishLogin(c, user, &attributes, req.AuthMethod)
+}
+
+func (mgr *AuthMgr) finishLogin(c *gin.Context, user *model.User, attributes *model.UserAttribute, method AuthMethod) {
 	if err := mgr.requireLoginUser(c.Request.Context(), user); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
-	if err = mgr.updateUserIfNeeded(c.Request.Context(), user, &attributes, req.AuthMethod); err != nil {
+	if err := mgr.updateUserIfNeeded(c.Request.Context(), user, attributes, method); err != nil {
 		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "User profile synchronization could not be completed. Retry "+
 			"or contact the "+
 			"platform administrator."))
@@ -453,9 +493,6 @@ func (mgr *AuthMgr) getOrCreateUser(
 	if attr.Name == "" && req.Username != nil {
 		attr.Name = *req.Username
 	}
-	if allowCreate && attr.Nickname == "" && req.Username != nil {
-		attr.Nickname = *req.Username
-	}
 
 	u := query.User
 	user, err := u.WithContext(c).Where(u.Name.Eq(attr.Name)).First()
@@ -467,26 +504,45 @@ func (mgr *AuthMgr) getOrCreateUser(
 		return nil, bizerr.Internal.DatabaseError.Wrap(err, "Account lookup is unavailable. Retry or contact the platform administrator.")
 	}
 
-	// User not found in the database
+	if req.AuthMethod == AuthMethodLDAP && matchByEmployeeNumber() && attr.EmployeeNumber != nil && *attr.EmployeeNumber != "" {
+		matched, err := findByEmployeeNumber(c, *attr.EmployeeNumber)
+		if err != nil || matched != nil {
+			return matched, err
+		}
+	}
 	if allowCreate {
-		// User exists in the auth method but not in the database, create a new user
+		// Only a new account uses the directory name as its platform username.
+		if err := validatePlatformUsername(attr.Name); err != nil {
+			return nil, err
+		}
 		return mgr.createUser(c, attr.Name, nil, attr)
 	}
 
 	return nil, bizerr.Auth.MustRegister.New("Register a local account before signing in.")
 }
 
-// updateUserIfNeeded updates the user attributes if they have changed from LDAP.
+// updateUserIfNeeded synchronizes mapped profile fields without replacing filesystem IDs.
 func (mgr *AuthMgr) updateUserIfNeeded(
 	c context.Context,
 	user *model.User,
 	newAttr *model.UserAttribute,
 	method AuthMethod,
 ) error {
+	patch := loginProfilePatch(user, newAttr)
+	if method == AuthMethodLDAP && config.GetConfig().Auth.LDAP.AttributeMapping.ExpiredAt != "" &&
+		!ptr.Equal(user.Attributes.Data().ExpiredAt, newAttr.ExpiredAt) {
+		patch["expiredAt"] = newAttr.ExpiredAt
+	}
+	if err := service.PatchLDAPUserProfile(c, user.Name, patch); err != nil {
+		return err
+	}
+	return query.User.WithContext(c).UnderlyingDB().First(user, user.ID).Error
+}
+
+func loginProfilePatch(user *model.User, newAttr *model.UserAttribute) map[string]any {
 	currentAttr := user.Attributes.Data()
 	previous := map[string]*string{"email": currentAttr.Email, "identity": currentAttr.Identity, "teacher": currentAttr.Teacher,
 		"group": currentAttr.Group, "phone": currentAttr.Phone, "uid": currentAttr.UID, "gid": currentAttr.GID}
-	previousExpiry := currentAttr.ExpiredAt
 
 	patch := map[string]any{}
 	incoming := map[string]*string{"email": newAttr.Email, "identity": newAttr.Identity, "teacher": newAttr.Teacher,
@@ -495,22 +551,20 @@ func (mgr *AuthMgr) updateUserIfNeeded(
 		if value == nil || (key == "email" && user.LastEmailVerifiedAt != nil) {
 			continue
 		}
+		if (key == "uid" || key == "gid") && ptr.Deref(previous[key], "") != "" {
+			continue
+		}
 		if old := previous[key]; old == nil || *old != *value {
 			patch[key] = *value
 		}
 	}
-	if method == AuthMethodLDAP && config.GetConfig().Auth.LDAP.AttributeMapping.ExpiredAt != "" &&
-		!ptr.Equal(previousExpiry, newAttr.ExpiredAt) {
-		patch["expiredAt"] = newAttr.ExpiredAt
-	}
 	if newAttr.Nickname != "" && newAttr.Nickname != user.Nickname {
 		patch["nickname"] = newAttr.Nickname
 	}
-	if err := service.PatchLDAPUserProfile(c, user.Name, patch); err != nil {
-		return err
+	if number := ptr.Deref(newAttr.EmployeeNumber, ""); number != "" && number != ptr.Deref(user.EmployeeNumber, "") {
+		patch[config.MatchEmployeeNumber] = number
 	}
-	// Reload because another writer may have updated a different JSON key.
-	return query.User.WithContext(c).UnderlyingDB().First(user, user.ID).Error
+	return patch
 }
 
 type (
@@ -579,6 +633,18 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 		return nil, err
 	}
 
+	return mgr.persistNewUser(c, name, password, &userAttribute, nil)
+}
+
+func (mgr *AuthMgr) persistNewUser(c context.Context, name string, password *string, profile *model.UserAttribute,
+	casName *string,
+) (*model.User, error) {
+	userAttribute := *profile
+	number := userAttribute.EmployeeNumber
+	userAttribute.EmployeeNumber = nil // stored only in the indexed column
+	if number != nil && *number == "" {
+		number = nil
+	}
 	var hashedPassword *string
 	if password != nil {
 		passwordStr := *password
@@ -590,20 +656,25 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 	}
 
 	user := model.User{
-		Name:       name,
-		Nickname:   name,
-		Password:   hashedPassword,
-		Role:       model.RoleUser,
-		Status:     model.StatusActive,
-		Space:      name,
-		Attributes: datatypes.NewJSONType(userAttribute),
+		Name:           name,
+		EmployeeNumber: number,
+		CASLoginName:   casName,
+		Nickname:       name,
+		Password:       hashedPassword,
+		Role:           model.RoleUser,
+		Status:         model.StatusActive,
+		Space:          name,
+		Attributes:     datatypes.NewJSONType(userAttribute),
 	}
 	if userAttribute.Nickname != "" {
 		user.Nickname = userAttribute.Nickname
 	}
 
 	billingEnabled := mgr.billingService != nil && mgr.billingService.IsFeatureEnabled(c)
-	err = query.Q.Transaction(func(tx *query.Query) error {
+	err := query.Q.Transaction(func(tx *query.Query) error {
+		if err := checkNewEmployeeNumber(c, tx, number); err != nil {
+			return err
+		}
 		required, err := service.ReadUserApprovalRequired(c, tx)
 		if err != nil {
 			return err
@@ -616,7 +687,7 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 		if required {
 			user.Status = model.StatusPending
 		}
-		if err := tx.User.WithContext(c).Create(&user); err != nil {
+		if err := insertPlatformUser(tx.DB().WithContext(c), &user); err != nil {
 			return err
 		}
 
@@ -648,10 +719,14 @@ func (mgr *AuthMgr) createUser(c context.Context, name string, password *string,
 	return &user, nil
 }
 
-func accountCreationError(err error) error {
+func duplicateAccountKey(err error) bool {
 	var sqlStateError interface{ SQLState() string }
-	if errors.Is(err, gorm.ErrDuplicatedKey) ||
-		(errors.As(err, &sqlStateError) && sqlStateError.SQLState() == "23505") {
+	return errors.Is(err, gorm.ErrDuplicatedKey) ||
+		(errors.As(err, &sqlStateError) && sqlStateError.SQLState() == "23505")
+}
+
+func accountCreationError(err error) error {
+	if duplicateAccountKey(err) {
 		return bizerr.Conflict.ResourceAlreadyExists.Wrap(err, "This username is already registered. Sign in or retry login.")
 	}
 	if _, ok := bizerr.FromError(err); ok {
@@ -758,12 +833,11 @@ func (mgr *AuthMgr) authenticateLDAP(l ldapAuthenticator, cfg *config.Config, us
 		}
 		return ldapServiceError(err, "The LDAP server could not verify this account. Retry or contact the directory administrator.")
 	}
-	mgr.populateUserAttributes(cfg, username, entry, attr)
 	uidConf := conf.UID
 	switch UIDSource(uidConf.Source) {
 	case UIDSourceLDAP:
-		uid := entry.GetAttributeValue(uidConf.LDAPAttribute.UID)
-		gid := entry.GetAttributeValue(uidConf.LDAPAttribute.GID)
+		uid := entry.GetEqualFoldAttributeValue(uidConf.LDAPAttribute.UID)
+		gid := entry.GetEqualFoldAttributeValue(uidConf.LDAPAttribute.GID)
 		if !validUnixID(uid) || !validUnixID(gid) {
 			return bizerr.Internal.IdentityMappingFailed.New("LDAP authentication succeeded, but UID or GID attributes are missing or " +
 				"invalid. Contact the platform administrator.")
@@ -788,7 +862,39 @@ func (mgr *AuthMgr) authenticateLDAP(l ldapAuthenticator, cfg *config.Config, us
 		return bizerr.Internal.IdentityMappingFailed.New("The configured identity source is unsupported. Contact the platform " +
 			"administrator.")
 	}
-	return nil
+	name, err := ldapUsername(entry, conf.AttributeMapping.Username)
+	if err != nil {
+		return err
+	}
+	mgr.populateUserAttributes(cfg, name, entry, attr)
+	attr.EmployeeNumber, err = ldapEmployeeNumber(cfg, entry)
+	return err
+}
+
+func ldapEmployeeNumber(cfg *config.Config, entry *ldap.Entry) (*string, error) {
+	key := cfg.Auth.LDAP.AttributeMapping.EmployeeNumber
+	if key == "" {
+		return nil, nil
+	}
+	values := entry.GetEqualFoldAttributeValues(key)
+	if len(values) > 1 && cfg.Auth.AccountMatching == config.MatchEmployeeNumber {
+		return nil, bizerr.Internal.IdentityMappingFailed.New("LDAP returned multiple employee numbers for this account.")
+	}
+	if len(values) == 1 {
+		if number := cleanEmployeeNumber(values[0]); number != "" {
+			return &number, nil
+		}
+	}
+	return nil, nil
+}
+
+// The directory may accept several spellings of the same login name.
+func ldapUsername(entry *ldap.Entry, attribute string) (string, error) {
+	names := entry.GetEqualFoldAttributeValues(attribute)
+	if len(names) != 1 || strings.TrimSpace(names[0]) == "" || names[0] != strings.TrimSpace(names[0]) {
+		return "", bizerr.Internal.IdentityMappingFailed.New("LDAP must return a single valid username for this account.")
+	}
+	return strings.ToLower(names[0]), nil
 }
 
 func (mgr *AuthMgr) fetchExternalUID(ctx context.Context, username, url string) (*ActUIDServerSuccessResp, error) {
@@ -831,7 +937,7 @@ func calculateUIDFromRID(entry *ldap.Entry, sidAttr string, offset int, username
 		sidAttr = "objectSid"
 	}
 
-	sidBytes := entry.GetRawAttributeValue(sidAttr)
+	sidBytes := entry.GetEqualFoldRawAttributeValue(sidAttr)
 	if len(sidBytes) == 0 {
 		return 0, fmt.Errorf("SID attribute %s not found for user %s in RID mode", sidAttr, username)
 	}
@@ -850,7 +956,7 @@ func calculateGIDFromPrimaryGroup(entry *ldap.Entry, pgidAttr string, offset int
 		pgidAttr = "primaryGroupID"
 	}
 
-	pgidStr := entry.GetAttributeValue(pgidAttr)
+	pgidStr := entry.GetEqualFoldAttributeValue(pgidAttr)
 	if pgidStr == "" {
 		return 0, fmt.Errorf("primary group attribute %s not found for user %s in RID mode", pgidAttr, username)
 	}
@@ -912,31 +1018,12 @@ func (mgr *AuthMgr) prepareLDAPAttributes(cfg *config.Config) []string {
 	conf := cfg.Auth.LDAP
 	attributes := []string{"dn"}
 	mapping := conf.AttributeMapping
-	if mapping.Username != "" {
-		attributes = append(attributes, mapping.Username)
+	for _, key := range []string{mapping.Username, mapping.DisplayName, mapping.Email, mapping.EmployeeNumber,
+		mapping.Identity, mapping.Teacher, mapping.Group, mapping.Phone, mapping.ExpiredAt} {
+		if key != "" {
+			attributes = append(attributes, key)
+		}
 	}
-	if mapping.DisplayName != "" {
-		attributes = append(attributes, mapping.DisplayName)
-	}
-	if mapping.Email != "" {
-		attributes = append(attributes, mapping.Email)
-	}
-	if mapping.Identity != "" {
-		attributes = append(attributes, mapping.Identity)
-	}
-	if mapping.Teacher != "" {
-		attributes = append(attributes, mapping.Teacher)
-	}
-	if mapping.Group != "" {
-		attributes = append(attributes, mapping.Group)
-	}
-	if mapping.Phone != "" {
-		attributes = append(attributes, mapping.Phone)
-	}
-	if mapping.ExpiredAt != "" {
-		attributes = append(attributes, mapping.ExpiredAt)
-	}
-
 	// Fetch UID/GID if from LDAP
 	uidConf := conf.UID
 	switch UIDSource(uidConf.Source) {
@@ -962,30 +1049,28 @@ func (mgr *AuthMgr) prepareLDAPAttributes(cfg *config.Config) []string {
 }
 
 func (mgr *AuthMgr) populateUserAttributes(cfg *config.Config, username string, entry *ldap.Entry, attr *model.UserAttribute) {
-	conf := cfg.Auth.LDAP
-	mapping := conf.AttributeMapping
-
+	mapping := cfg.Auth.LDAP.AttributeMapping
 	attr.Name = username
 	if mapping.DisplayName != "" {
-		attr.Nickname = entry.GetAttributeValue(mapping.DisplayName)
+		attr.Nickname = entry.GetEqualFoldAttributeValue(mapping.DisplayName)
 	}
 	if mapping.Email != "" {
-		attr.Email = ptr.To(entry.GetAttributeValue(mapping.Email))
+		attr.Email = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Email))
 	}
 	if mapping.Identity != "" {
-		attr.Identity = ptr.To(entry.GetAttributeValue(mapping.Identity))
+		attr.Identity = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Identity))
 	}
 	if mapping.Teacher != "" {
-		attr.Teacher = ptr.To(entry.GetAttributeValue(mapping.Teacher))
+		attr.Teacher = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Teacher))
 	}
 	if mapping.Group != "" {
-		attr.Group = ptr.To(entry.GetAttributeValue(mapping.Group))
+		attr.Group = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Group))
 	}
 	if mapping.Phone != "" {
-		attr.Phone = ptr.To(entry.GetAttributeValue(mapping.Phone))
+		attr.Phone = ptr.To(entry.GetEqualFoldAttributeValue(mapping.Phone))
 	}
 	if mapping.ExpiredAt != "" {
-		val := entry.GetAttributeValue(mapping.ExpiredAt)
+		val := entry.GetEqualFoldAttributeValue(mapping.ExpiredAt)
 		if val != "" && val != "0" && val != "9223372036854775807" {
 			attr.ExpiredAt = convertFileTimeToRFC3339(val)
 		}
@@ -1026,7 +1111,7 @@ func (mgr *AuthMgr) Signup(c *gin.Context) {
 		return
 	}
 
-	if ok, _ := regexp.MatchString(`^[a-z][a-z0-9-]{0,18}[a-z0-9]$`, req.Username); !ok {
+	if validatePlatformUsername(req.Username) != nil {
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Local usernames must contain 2 to 20 lowercase ASCII letters, "+
 			"digits or hyphens, starting with a letter and ending with a letter or digit."))
 		return

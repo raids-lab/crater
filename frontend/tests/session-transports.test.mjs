@@ -12,7 +12,7 @@ import { createSessionClient } from '../src/services/session-client.ts'
 const json = (status, data) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
-function transportHarness(fetch) {
+function transportHarness(fetch, location = { pathname: '/auth' }) {
   const storage = new Map([
     [
       'crater-auth-session',
@@ -109,6 +109,7 @@ function transportHarness(fetch) {
     exports,
     Blob,
     URL,
+    URLSearchParams,
     XMLHttpRequest: XHR,
     require: (name) => {
       assert.ok(name in modules, `Unexpected dependency: ${name}`)
@@ -116,7 +117,7 @@ function transportHarness(fetch) {
     },
     localStorage,
     sessionStorage: { setItem() {} },
-    window: { location: { pathname: '/auth' } },
+    window: { location },
     document: {
       createElement: () => ({ style: {}, click() {} }),
       body: { appendChild() {}, removeChild() {} },
@@ -212,3 +213,26 @@ test('streamed log responses retain streaming and use the normal renewal path', 
   assert.equal(await response.text(), 'log-line\n')
   assert.equal(calls, 3)
 })
+
+for (const code of [codes.ERROR_TOKEN_INVALID, codes.ERROR_TOKEN_EXPIRED]) {
+  test(`device login keeps only the short code when the session fails (${code})`, async () => {
+    let destination
+    const h = transportHarness(
+      async (request) =>
+        json(401, {
+          code: request.url.endsWith('/auth/refresh') ? codes.ERROR_TOKEN_INVALID : code,
+        }),
+      {
+        pathname: '/auth/device',
+        search: '?code=ABCD-2345&redirect=//untrusted.example&ticket=ignored',
+        replace: (path) => {
+          destination = path
+        },
+      }
+    )
+    await assert.rejects(h.client.apiClient.get('auth/check'))
+    const login = new URL(destination, 'https://example.invalid')
+    assert.equal(login.pathname, '/auth')
+    assert.equal(login.searchParams.get('redirect'), '/auth/device?code=ABCD-2345')
+  })
+}

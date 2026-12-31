@@ -31,7 +31,7 @@ import {
   Trash2Icon,
   XCircleIcon,
 } from 'lucide-react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -57,19 +57,10 @@ import UserLabel from '@/components/label/user-label'
 import { DataTable } from '@/components/query-table'
 import { DataTableColumnHeader } from '@/components/query-table/column-header'
 import { DataTableToolbarConfig } from '@/components/query-table/toolbar'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui-custom/alert-dialog'
+import { AlertDialog } from '@/components/ui-custom/alert-dialog'
 
 import {
+  type IConfirmStopAnnouncement,
   IGpuAnalysis,
   ReviewStatus,
   apiAdminConfirmAndStopJob,
@@ -79,10 +70,13 @@ import {
 } from '@/services/api/gpu-analysis'
 import { IJobInfo, JobType } from '@/services/api/vcjob'
 
+import { summarizeConfirmStopResults } from '@/utils/gpu-analysis-batch'
 import { logger } from '@/utils/loglevel'
 import { showErrorToast } from '@/utils/toast'
 
 import { cn } from '@/lib/utils'
+
+import { ConfirmAndStopDialogContent } from './confirm-and-stop-dialog'
 
 /**
  * A badge component to display the review status with appropriate colors and icons.
@@ -251,6 +245,7 @@ const DetailsHoverCard = ({
 const GpuAnalysisOverview = () => {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const [stopTarget, setStopTarget] = useState<IGpuAnalysis | null>(null)
 
   const toolbarConfig: DataTableToolbarConfig = useMemo(
     () => ({
@@ -307,9 +302,11 @@ const GpuAnalysisOverview = () => {
   ) // 添加 t 作为依赖
 
   const { mutateAsync: confirmAndStopAsync } = useMutation({
-    mutationFn: (id: number) => apiAdminConfirmAndStopJob(id),
+    mutationFn: ({ id, announcement }: { id: number; announcement?: IConfirmStopAnnouncement }) =>
+      apiAdminConfirmAndStopJob(id, announcement ? { announcement } : undefined),
     onError: (error) => {
       showErrorToast(error)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
     },
   })
 
@@ -338,6 +335,47 @@ const GpuAnalysisOverview = () => {
       showErrorToast(error)
     },
   })
+
+  const handleConfirmStop = async (
+    record: IGpuAnalysis,
+    announcement?: IConfirmStopAnnouncement
+  ) => {
+    try {
+      const response = await confirmAndStopAsync({
+        id: record.ID,
+        announcement,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
+      if (response.data.alreadyStopped) {
+        toast.info(t('gpuAnalysis.toast.alreadyStopped'))
+        if (announcement) {
+          if (response.data.announcementSkipped) {
+            toast.warning(t('gpuAnalysis.toast.announcementSkipped'))
+          } else if (!response.data.announcementId) {
+            toast.warning(t('gpuAnalysis.toast.announcementNotPublished'))
+          }
+        }
+        return
+      }
+      toast.success(t('gpuAnalysis.toast.confirmAndStopSuccess'))
+      if (!response.data.noticeId) {
+        toast.warning(t('gpuAnalysis.toast.noticeWarning'))
+      }
+      if (announcement) {
+        if (response.data.announcementSkipped) {
+          toast.warning(t('gpuAnalysis.toast.announcementSkipped'))
+        } else if (!response.data.announcementId) {
+          toast.warning(t('gpuAnalysis.toast.announcementNotPublished'))
+        }
+      }
+      const message = t('gpuAnalysis.copy.template', {
+        jobList: `- ${record.JobName} (Stopped)`,
+      })
+      copyHoggingMessage(message)
+    } catch {
+      // handled in mutation
+    }
+  }
 
   const columns = useMemo<ColumnDef<IGpuAnalysis>[]>(
     () => [
@@ -465,118 +503,76 @@ const GpuAnalysisOverview = () => {
 
           return (
             <div className="flex justify-end">
-              <AlertDialog>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" className="h-8 w-8 p-0">
-                      <span className="sr-only">{t('common.openMenu')}</span>
-                      <EllipsisVerticalIcon className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuLabel className="text-muted-foreground text-xs">
-                      {t('common.actions')}
-                    </DropdownMenuLabel>
-                    {isActionable && (
-                      <>
-                        {/* 1. 确认违规：移除菜单项颜色，仅图标加 text-highlight-orange */}
-                        <DropdownMenuItem
-                          onClick={() =>
-                            updateReviewStatus(
-                              {
-                                id: record.ID,
-                                status: ReviewStatus.Confirmed,
-                              },
-                              {
-                                onSuccess: () => {
-                                  const message = t('gpuAnalysis.copy.template', {
-                                    jobList: `- ${record.JobName}`,
-                                  })
-                                  copyHoggingMessage(message)
-                                },
-                              }
-                            )
-                          }
-                        >
-                          <MegaphoneIcon className="text-highlight-orange mr-2 size-4" />
-                          {t('gpuAnalysis.actions.confirm')}
-                        </DropdownMenuItem>
-
-                        {/* 2. 忽略：移除菜单项颜色，图标加 text-highlight-purple (参考第一段代码的 Lock 颜色) */}
-                        <DropdownMenuItem
-                          onClick={() =>
-                            updateReviewStatus({
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="h-8 w-8 p-0">
+                    <span className="sr-only">{t('common.openMenu')}</span>
+                    <EllipsisVerticalIcon className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel className="text-muted-foreground text-xs">
+                    {t('common.actions')}
+                  </DropdownMenuLabel>
+                  {isActionable && (
+                    <>
+                      {/* 1. 确认违规：移除菜单项颜色，仅图标加 text-highlight-orange */}
+                      <DropdownMenuItem
+                        onClick={() =>
+                          updateReviewStatus(
+                            {
                               id: record.ID,
-                              status: ReviewStatus.Ignored,
-                            })
-                          }
-                        >
-                          <XCircleIcon className="text-highlight-purple mr-2 size-4" />
-                          {t('gpuAnalysis.actions.ignore')}
-                        </DropdownMenuItem>
-
-                        {/* 3. 违规停用：移除菜单项颜色，图标加 text-destructive (参考第一段代码的 Trash2 颜色) */}
-                        <AlertDialogTrigger asChild>
-                          <DropdownMenuItem>
-                            <Trash2Icon className="text-destructive mr-2 size-4" />
-                            {t('gpuAnalysis.actions.confirmAndStop')}
-                          </DropdownMenuItem>
-                        </AlertDialogTrigger>
-                      </>
-                    )}
-                    {!isActionable && (
-                      <DropdownMenuItem disabled>
-                        <BookTextIcon className="mr-2 size-4" />
-                        {t('gpuAnalysis.actions.noActionAvailable')}
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                {/* AlertDialogContent 部分保持不变 */}
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      {t('gpuAnalysis.dialog.confirmAndStop.title') || 'Confirm and Stop Job'}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t('gpuAnalysis.dialog.confirmAndStop.description', {
-                        name: record.JobName,
-                      }) ||
-                        `Are you sure you want to stop job ${record.Name} and mark it as confirmed violation?`}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={async () => {
-                        try {
-                          await confirmAndStopAsync(record.ID)
-                          await queryClient.invalidateQueries({
-                            queryKey: ['admin', 'gpu-analysis'],
-                          })
-                          toast.success(t('gpuAnalysis.toast.confirmAndStopSuccess'))
-                          const message = t('gpuAnalysis.copy.template', {
-                            jobList: `- ${record.JobName} (Stopped)`,
-                          })
-                          copyHoggingMessage(message)
-                        } catch {
-                          // handled in mutation
+                              status: ReviewStatus.Confirmed,
+                            },
+                            {
+                              onSuccess: () => {
+                                const message = t('gpuAnalysis.copy.template', {
+                                  jobList: `- ${record.JobName}`,
+                                })
+                                copyHoggingMessage(message)
+                              },
+                            }
+                          )
                         }
-                      }}
-                    >
-                      {t('gpuAnalysis.actions.confirmAndStop')}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+                      >
+                        <MegaphoneIcon className="text-highlight-orange mr-2 size-4" />
+                        {t('gpuAnalysis.actions.confirm')}
+                      </DropdownMenuItem>
+
+                      {/* 2. 忽略：移除菜单项颜色，图标加 text-highlight-purple (参考第一段代码的 Lock 颜色) */}
+                      <DropdownMenuItem
+                        onClick={() =>
+                          updateReviewStatus({
+                            id: record.ID,
+                            status: ReviewStatus.Ignored,
+                          })
+                        }
+                      >
+                        <XCircleIcon className="text-highlight-purple mr-2 size-4" />
+                        {t('gpuAnalysis.actions.ignore')}
+                      </DropdownMenuItem>
+
+                      {/* 3. 违规停用：移除菜单项颜色，图标加 text-destructive (参考第一段代码的 Trash2 颜色) */}
+                      <DropdownMenuItem onClick={() => setStopTarget(record)}>
+                        <Trash2Icon className="text-destructive mr-2 size-4" />
+                        {t('gpuAnalysis.actions.confirmAndStop')}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {!isActionable && (
+                    <DropdownMenuItem disabled>
+                      <BookTextIcon className="mr-2 size-4" />
+                      {t('gpuAnalysis.actions.noActionAvailable')}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )
         },
       },
     ],
-    [t, updateReviewStatus, confirmAndStopAsync, queryClient, copyHoggingMessage]
+    [t, updateReviewStatus, copyHoggingMessage]
   )
 
   return (
@@ -601,26 +597,38 @@ const GpuAnalysisOverview = () => {
             icon: <Trash2Icon className="text-destructive size-5" />,
             isDanger: true,
             handleSubmit: (rows) => {
-              const promises = rows.map((row) => confirmAndStopAsync(row.original.ID))
-              Promise.all(promises)
-                .then(() => {
-                  queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
-                  toast.success(
-                    t('gpuAnalysis.handlers.confirmAndStopSuccess', { count: rows.length })
-                  )
+              const promises = rows.map((row) => apiAdminConfirmAndStopJob(row.original.ID))
+              void Promise.allSettled(promises).then((results) => {
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'gpu-analysis'] })
+                const summary = summarizeConfirmStopResults(results)
+                const firstFailure = results.find(
+                  (result): result is PromiseRejectedResult => result.status === 'rejected'
+                )
+                if (firstFailure) {
+                  showErrorToast(firstFailure.reason)
+                }
 
-                  // Bulk Copy
-                  const jobList = rows
-                    .map((row) => `- ${row.original.JobName} (Stopped)`)
-                    .join('\n')
-                  const message = t('gpuAnalysis.copy.template', {
-                    jobList: jobList,
-                  })
-                  copyHoggingMessage(message)
+                const stoppedRows = summary.stoppedIndexes.map((index) => rows[index].original)
+                if (stoppedRows.length > 0) {
+                  const jobList = stoppedRows.map((row) => `- ${row.JobName} (Stopped)`).join('\n')
+                  const message = t('gpuAnalysis.copy.template', { jobList })
+                  void copyHoggingMessage(message)
+                }
+
+                const summaryMessage = t('gpuAnalysis.handlers.confirmAndStopSummary', {
+                  stopped: stoppedRows.length,
+                  already: summary.alreadyStopped,
+                  warning: summary.notificationFailures,
+                  failed: summary.requestFailures,
                 })
-                .catch((error) => {
-                  showErrorToast(error)
-                })
+                if (summary.requestFailures > 0 || summary.notificationFailures > 0) {
+                  toast.warning(summaryMessage)
+                } else if (stoppedRows.length > 0) {
+                  toast.success(summaryMessage)
+                } else {
+                  toast.info(summaryMessage)
+                }
+              })
             },
           },
           // 2. Bulk Confirm - Changed color to highlight-orange to match "SquareIcon" style in File 1
@@ -705,6 +713,23 @@ const GpuAnalysisOverview = () => {
           </Button>
         </div>
       </DataTable>
+
+      <AlertDialog
+        open={stopTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setStopTarget(null)
+        }}
+      >
+        {stopTarget ? (
+          <ConfirmAndStopDialogContent
+            key={stopTarget.ID}
+            record={stopTarget}
+            onConfirm={(announcement) => {
+              void handleConfirmStop(stopTarget, announcement)
+            }}
+          />
+        ) : null}
+      </AlertDialog>
     </div>
   )
 }
