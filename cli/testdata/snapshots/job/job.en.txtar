@@ -62,18 +62,18 @@ crater job ls --no-interactive --json --status bad
   "message": "invalid job status: bad"
 }
 -- en/07-create-jupyter-multi-usage-nojson/argv --
-crater job create jupyter --no-interactive --name demo --cpu -1 --memory -2Gi --gpu -1
+crater job create jupyter --no-interactive --name demo --cpu -1 --memory -2 --gpu -1
 -- en/07-create-jupyter-multi-usage-nojson/exit --
 2
 -- en/07-create-jupyter-multi-usage-nojson/stdout --
 -- en/07-create-jupyter-multi-usage-nojson/stderr --
 Error:
-  image is required (--image)
-  cpu must not be negative
-  memory must not be negative
+  --cpu must be a non-negative integer number of cores; use --cpu 4 (current value: "-1")
+  --memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: "-2")
   gpu must not be negative
+  image is required (--image)
 -- en/08-create-jupyter-multi-usage-json/argv --
-crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory -2Gi --gpu -1
+crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory -2 --gpu -1
 -- en/08-create-jupyter-multi-usage-json/exit --
 2
 -- en/08-create-jupyter-multi-usage-json/stdout --
@@ -81,34 +81,34 @@ crater job create jupyter --no-interactive --json --name demo --cpu -1 --memory 
 {
   "category": "usage_error",
   "code": "ERR_INVALID_FLAG_VALUE",
-  "message": "image is required (--image)\ncpu must not be negative\nmemory must not be negative\ngpu must not be negative",
+  "message": "--cpu must be a non-negative integer number of cores; use --cpu 4 (current value: \"-1\")\n--memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: \"-2\")\ngpu must not be negative\nimage is required (--image)",
   "context": {
     "issues": [
       {
-        "code": "ERR_MISSING_REQUIRED_FLAG",
-        "field": "image",
-        "message": "image is required (--image)"
-      },
-      {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "cpu",
-        "message": "cpu must not be negative"
+        "message": "--cpu must be a non-negative integer number of cores; use --cpu 4 (current value: \"-1\")"
       },
       {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "memory",
-        "message": "memory must not be negative"
+        "message": "--memory must be a non-negative integer in GiB without a unit suffix; use --memory 8 (current value: \"-2\")"
       },
       {
         "code": "ERR_INVALID_FLAG_VALUE",
         "field": "gpu",
         "message": "gpu must not be negative"
+      },
+      {
+        "code": "ERR_MISSING_REQUIRED_FLAG",
+        "field": "image",
+        "message": "image is required (--image)"
       }
     ]
   }
 }
 -- en/09-create-custom-missing-working-dir-json/argv --
-crater job create custom --no-interactive --json --name demo --image example/image:tag --memory 2Gi --working-dir 
+crater job create custom --no-interactive --json --name demo --image example/image:tag --memory 2 --working-dir=
 -- en/09-create-custom-missing-working-dir-json/exit --
 2
 -- en/09-create-custom-missing-working-dir-json/stdout --

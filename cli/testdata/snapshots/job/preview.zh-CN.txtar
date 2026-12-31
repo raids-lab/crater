@@ -1,0 +1,464 @@
+# Crater CLI snapshot bundle (txtar). Regenerate: make snapshot-update (or UPDATE_SNAPSHOTS=1 go test ./test/snapshots/...)
+-- zh-CN/custom-text/argv --
+crater job create custom --from-job custom --preview --no-interactive
+-- zh-CN/custom-text/exit --
+0
+-- zh-CN/custom-text/stdout --
+作业创建预览 · 未提交
+  目标平台: https://example.invalid
+  当前用户: alice
+  登录方式: normal
+  调度队列: research
+  作业类型: custom
+  配置来源: 源作业保存的模板
+  来源标识: custom
+  作业名称: saved
+
+运行配置
+  镜像: example/image:v1
+  架构: linux/amd64
+  Shell: bash
+  命令: python train.py
+  工作目录: /workspace
+
+申请资源（每副本）
+  CPU（核）: 4
+  内存: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+
+节点限制
+  kubernetes.io/hostname (黑名单): node-a, node-b
+
+挂载
+  工作空间: user → /workspace
+  数据集 ID 7: 7 → /data
+
+环境变量
+  KEEP: [值已隐藏]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+其它配置
+  端口转发: name=metrics port=8080
+  作业通知: 开启
+  CPU 绑核: 开启
+
+保存的模板
+  作业类型: custom
+  版本: 20261103
+  TensorBoard 目录原值: 空
+
+已隐藏环境变量值或不可解析的模板；可用 --show-sensitive 显示。
+
+客户端校验通过，未创建作业；尚未检查后端授权、配额和调度条件。
+-- zh-CN/custom-text/stderr --
+-- zh-CN/distributed-text/argv --
+crater job create pytorch --from-job pytorch --preview --no-interactive
+-- zh-CN/distributed-text/exit --
+0
+-- zh-CN/distributed-text/stdout --
+作业创建预览 · 未提交
+  目标平台: https://example.invalid
+  当前用户: alice
+  登录方式: normal
+  调度队列: research
+  作业类型: pytorch
+  配置来源: 源作业保存的模板
+  来源标识: pytorch
+  作业名称: saved
+
+运行配置
+  角色: master
+  副本数: 1
+  镜像: example/image:v1
+  架构: linux/amd64
+  Shell: 未指定
+  命令: python train.py
+  工作目录: /workspace
+
+申请资源（每副本）
+  CPU（核）: 4
+  内存: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+  容器端口: 无
+
+运行配置
+  角色: worker
+  副本数: 3
+  镜像: example/image:v1
+  架构: linux/amd64
+  Shell: 未指定
+  命令: python train.py
+  工作目录: /workspace
+
+申请资源（每副本）
+  CPU（核）: 16
+  内存: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+  容器端口: name=train port=23456
+
+节点限制
+  kubernetes.io/hostname (黑名单): node-a, node-b
+
+挂载
+  工作空间: user → /workspace
+  数据集 ID 7: 7 → /data
+
+环境变量
+  KEEP: [值已隐藏]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+其它配置
+  端口转发: name=metrics port=8080
+  作业通知: 开启
+  CPU 绑核: 关闭
+
+保存的模板
+  作业类型: pytorch
+  版本: 20261103
+  TensorBoard 目录原值: 空
+
+已隐藏环境变量值或不可解析的模板；可用 --show-sensitive 显示。
+
+客户端校验通过，未创建作业；尚未检查后端授权、配额和调度条件。
+-- zh-CN/distributed-text/stderr --
+-- zh-CN/custom-json/argv --
+crater job create custom --from-job custom --preview --json
+-- zh-CN/custom-json/exit --
+0
+-- zh-CN/custom-json/stdout --
+{
+  "data": {
+    "context": {
+      "platform_url": "https://example.invalid",
+      "username": "alice",
+      "method": "normal",
+      "queue": "research"
+    },
+    "job_type": "custom",
+    "preview": true,
+    "redacted_fields": [
+      "/request/envs/0/value",
+      "/request/template"
+    ],
+    "request": {
+      "alertEnabled": true,
+      "command": "python train.py",
+      "cpuPinningEnabled": true,
+      "envs": [
+        {
+          "name": "KEEP",
+          "value": "[REDACTED]"
+        },
+        {
+          "name": "TENSORBOARD_LOGDIR",
+          "value": "/home/alice/tensorboard-runs/__CRATER_JOB_NAME__"
+        }
+      ],
+      "forwards": [
+        {
+          "name": "metrics",
+          "port": 8080
+        }
+      ],
+      "image": {
+        "archs": [
+          "linux/amd64"
+        ],
+        "imageLink": "example/image:v1"
+      },
+      "name": "saved",
+      "resource": {
+        "cpu": "4",
+        "memory": "8Gi",
+        "rdma/example": "1",
+        "vendor.example/gpu": "2",
+        "vendor.example/vmemory": "20"
+      },
+      "selectors": [
+        {
+          "key": "kubernetes.io/hostname",
+          "operator": "NotIn",
+          "values": [
+            "node-a",
+            "node-b"
+          ]
+        }
+      ],
+      "shell": "bash",
+      "template": "{\"data\":{\"alertEnabled\":true,\"cpuPinningEnabled\":true,\"envs\":[{\"name\":\"KEEP\",\"value\":\"[REDACTED]\"}],\"forwards\":[{\"name\":\"metrics\",\"port\":8080}],\"jobName\":\"saved\",\"nodeSelector\":{\"enable\":true,\"mode\":\"exclude\",\"nodes\":[\"node-a\",\" node-a \",\"node-b\"]},\"sysAdminEnabled\":false,\"task\":{\"command\":\"python train.py\",\"image\":{\"archs\":[\"linux/amd64\"],\"imageLink\":\"example/image:v1\"},\"ports\":[],\"replicas\":1,\"resource\":{\"cpu\":4,\"gpu\":{\"count\":2,\"model\":\"vendor.example/gpu\"},\"memory\":8,\"network\":{\"enabled\":true,\"model\":\"rdma/example\"},\"vgpu\":{\"enabled\":true,\"models\":[{\"label\":\"vendor.example/vmemory\",\"value\":20}]}},\"shell\":\"bash\",\"taskName\":\"training\",\"workingDir\":\"/workspace\"},\"tensorboardLogDir\":\"\",\"volumeMounts\":[{\"mountPath\":\"/workspace\",\"subPath\":\"user\",\"type\":1},{\"datasetID\":7,\"mountPath\":\"/data\",\"subPath\":\"7\",\"type\":2}]},\"type\":\"custom\",\"version\":\"20261103\"}",
+      "volumeMounts": [
+        {
+          "mountPath": "/workspace",
+          "subPath": "user",
+          "type": 1
+        },
+        {
+          "datasetID": 7,
+          "mountPath": "/data",
+          "subPath": "7",
+          "type": 2
+        }
+      ],
+      "workingDir": "/workspace"
+    },
+    "source": {
+      "kind": "job",
+      "value": "custom"
+    }
+  },
+  "status": "OK"
+}
+-- zh-CN/custom-json/stderr --
+-- zh-CN/sys-admin-requested/argv --
+crater job create custom --from-job custom --set sysAdminEnabled=true --preview --no-interactive
+-- zh-CN/sys-admin-requested/exit --
+0
+-- zh-CN/sys-admin-requested/stdout --
+作业创建预览 · 未提交
+  目标平台: https://example.invalid
+  当前用户: alice
+  登录方式: normal
+  调度队列: research
+  作业类型: custom
+  配置来源: 源作业保存的模板
+  来源标识: custom
+  作业名称: saved
+
+运行配置
+  镜像: example/image:v1
+  架构: linux/amd64
+  Shell: bash
+  命令: python train.py
+  工作目录: /workspace
+
+申请资源（每副本）
+  CPU（核）: 4
+  内存: 8Gi
+  rdma/example: 1
+  vendor.example/gpu: 2
+  vendor.example/vmemory: 20
+
+节点限制
+  kubernetes.io/hostname (黑名单): node-a, node-b
+
+挂载
+  工作空间: user → /workspace
+  数据集 ID 7: 7 → /data
+
+环境变量
+  KEEP: [值已隐藏]
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+其它配置
+  端口转发: name=metrics port=8080
+  作业通知: 开启
+  CPU 绑核: 开启
+  SYS_ADMIN: 申请开启（未检查授权）
+
+保存的模板
+  作业类型: custom
+  版本: 20261103
+  TensorBoard 目录原值: 空
+
+已隐藏环境变量值或不可解析的模板；可用 --show-sensitive 显示。
+
+客户端校验通过，未创建作业；尚未检查后端授权、配额和调度条件。
+-- zh-CN/sys-admin-requested/stderr --
+-- zh-CN/ordinary-flags-text/argv --
+crater job create custom --name new-job --image example/image:v1 --cpu 4 --memory 8 --preview --no-interactive
+-- zh-CN/ordinary-flags-text/exit --
+0
+-- zh-CN/ordinary-flags-text/stdout --
+作业创建预览 · 未提交
+  目标平台: https://example.invalid
+  当前用户: alice
+  登录方式: normal
+  调度队列: research
+  作业类型: custom
+  配置来源: 命令参数
+  作业名称: new-job
+
+运行配置
+  镜像: example/image:v1
+  架构: 未指定（后端默认 amd64）
+  Shell: sh
+  命令: 空
+  工作目录: /workspace
+
+申请资源（每副本）
+  CPU（核）: 4
+  内存: 8Gi
+  GPU/RDMA/vGPU 扩展资源: 无
+
+节点限制
+  限制: 不限制
+
+挂载
+  挂载: 无
+
+环境变量
+  TENSORBOARD_LOGDIR: /home/alice/tensorboard-runs/__CRATER_JOB_NAME__
+
+其它配置
+  端口转发: 无
+  作业通知: 关闭
+  CPU 绑核: 关闭
+
+保存的模板
+  作业类型: custom
+  版本: 20261103
+  TensorBoard 目录原值: 空
+
+客户端校验通过，未创建作业；尚未检查后端授权、配额和调度条件。
+-- zh-CN/ordinary-flags-text/stderr --
+-- zh-CN/sensitive-without-preview/argv --
+crater job create custom --show-sensitive --json
+-- zh-CN/sensitive-without-preview/exit --
+2
+-- zh-CN/sensitive-without-preview/stdout --
+-- zh-CN/sensitive-without-preview/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive 需要 --preview=true"
+}
+-- zh-CN/sensitive-false-without-preview/argv --
+crater job create custom --show-sensitive=false --json
+-- zh-CN/sensitive-false-without-preview/exit --
+2
+-- zh-CN/sensitive-false-without-preview/stdout --
+-- zh-CN/sensitive-false-without-preview/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive 需要 --preview=true"
+}
+-- zh-CN/sensitive-preview-false/argv --
+crater job create custom --show-sensitive --preview=false --json
+-- zh-CN/sensitive-preview-false/exit --
+2
+-- zh-CN/sensitive-preview-false/stdout --
+-- zh-CN/sensitive-preview-false/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--show-sensitive 需要 --preview=true"
+}
+-- zh-CN/file-override/argv --
+crater job create pytorch --file request.json --name ignored --preview --json
+-- zh-CN/file-override/exit --
+2
+-- zh-CN/file-override/stdout --
+-- zh-CN/file-override/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--file 不能与 --name 混用；请修改请求文件或使用 --from-template/--from-job"
+}
+-- zh-CN/removed-template-flag/argv --
+crater job create custom --template old --preview --json
+-- zh-CN/removed-template-flag/exit --
+2
+-- zh-CN/removed-template-flag/stdout --
+-- zh-CN/removed-template-flag/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "unknown flag: --template"
+}
+-- zh-CN/memory-with-suffix/argv --
+crater job create custom --memory 8Gi --preview --json
+-- zh-CN/memory-with-suffix/exit --
+2
+-- zh-CN/memory-with-suffix/stdout --
+-- zh-CN/memory-with-suffix/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值：\"8Gi\"）"
+}
+-- zh-CN/fractional-cpu/argv --
+crater job create custom --cpu 0.5 --preview --json
+-- zh-CN/fractional-cpu/exit --
+2
+-- zh-CN/fractional-cpu/stdout --
+-- zh-CN/fractional-cpu/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--cpu 必须填写非负整数核数，例如 --cpu 4（当前值：\"0.5\"）"
+}
+-- zh-CN/fractional-template-memory/argv --
+crater job create custom --from-job custom --set task.resource.memory=1.5 --preview --json
+-- zh-CN/fractional-template-memory/exit --
+2
+-- zh-CN/fractional-template-memory/stdout --
+-- zh-CN/fractional-template-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：覆盖字段 task.resource.memory 无效：task.resource.memory 必须为非负整数，单位 GiB，不带单位后缀（当前值：1.5；例如：8）"
+}
+-- zh-CN/fractional-worker-memory/argv --
+crater job create pytorch --from-job pytorch --set worker.resource.memory=1.5 --preview --json
+-- zh-CN/fractional-worker-memory/exit --
+2
+-- zh-CN/fractional-worker-memory/stdout --
+-- zh-CN/fractional-worker-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：覆盖字段 worker.resource.memory 无效：worker.resource.memory 必须为非负整数，单位 GiB，不带单位后缀（当前值：1.5；例如：8）"
+}
+-- zh-CN/memory-with-suffix-text/argv --
+crater job create jupyter --memory 8Gi --no-interactive
+-- zh-CN/memory-with-suffix-text/exit --
+2
+-- zh-CN/memory-with-suffix-text/stdout --
+-- zh-CN/memory-with-suffix-text/stderr --
+Error:
+  --memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值："8Gi"）
+-- zh-CN/fractional-cpu-text/argv --
+crater job create webide --cpu 0.5 --no-interactive
+-- zh-CN/fractional-cpu-text/exit --
+2
+-- zh-CN/fractional-cpu-text/stdout --
+-- zh-CN/fractional-cpu-text/stderr --
+Error:
+  --cpu 必须填写非负整数核数，例如 --cpu 4（当前值："0.5"）
+-- zh-CN/negative-memory/argv --
+crater job create custom --from-job custom --memory -1 --json
+-- zh-CN/negative-memory/exit --
+2
+-- zh-CN/negative-memory/stdout --
+-- zh-CN/negative-memory/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "--memory 必须填写非负整数，单位 GiB，不带单位后缀，例如 --memory 8（当前值：\"-1\"）"
+}
+-- zh-CN/jupyter-low-gpu-resources/argv --
+crater job create jupyter --name boundary --image example/image:v1 --cpu 2 --memory 4 --gpu 1 --preview --json
+-- zh-CN/jupyter-low-gpu-resources/exit --
+2
+-- zh-CN/jupyter-low-gpu-resources/stdout --
+-- zh-CN/jupyter-low-gpu-resources/stderr --
+{
+  "category": "usage_error",
+  "code": "ERR_INVALID_FLAG_VALUE",
+  "message": "作业模板无效：jupyter 申请 GPU 时，CPU 必须大于 2 核或内存大于 4 GiB；请增加其中一项资源"
+}
+-- zh-CN/webide-low-gpu-resources-text/argv --
+crater job create webide --name boundary --image example/image:v1 --cpu 2 --memory 4 --gpu 1 --preview --no-interactive
+-- zh-CN/webide-low-gpu-resources-text/exit --
+2
+-- zh-CN/webide-low-gpu-resources-text/stdout --
+-- zh-CN/webide-low-gpu-resources-text/stderr --
+Error:
+  作业模板无效：webide 申请 GPU 时，CPU 必须大于 2 核或内存大于 4 GiB；请增加其中一项资源

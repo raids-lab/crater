@@ -27,6 +27,8 @@ Use [docs/SPEC.md](docs/SPEC.md) for cross-command rules and shared implementati
 
 When an API used by the CLI changes, apply the root [CLI / Backend API Compatibility Versions](../CONTRIBUTING.md#cli--backend-api-compatibility-versions) decision table. Update the backend and CLI `APIVersion` together only when the API contract itself changes. If the CLI starts requiring a capability already present in that contract, keep `APIVersion` unchanged and raise `MinSupportedBackendAPIVersion` to the version that first provided the capability only when no fallback remains. Record both decisions, including an unchanged decision and its reason, in the PR description or verification notes.
 
+Job template changes must follow the [frontend template lifecycle and compatibility rules](../frontend/CONTRIBUTING.md#apis-and-errors), even without a version bump. For job types supported by both clients, align `internal/jobtemplate/` with frontend field validation, defaults, migration, request conversion, and template generation/saving. Verify the effective request and saved snapshot as well as subsequent restore behavior using the checks listed there. This applies to both creating from a template and cloning a job; document intentional CLI-specific behavior in `docs/COMMANDS.md`.
+
 When you need to manually try the CLI, build the local binary first:
 
 ```bash

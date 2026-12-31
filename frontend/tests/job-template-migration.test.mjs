@@ -124,3 +124,21 @@ test('SYS_ADMIN import normalization does not affect non-job configurations', ()
   const form = metadata.MetadataFormAccount
   assert.equal(importTemplate(form, form.version, { sysAdminEnabled: true }).sysAdminEnabled, true)
 })
+
+// Shared with the Go importer. A version or semantic change must update both.
+const cliMigrationGroups = JSON.parse(
+  await readFile(
+    new URL('../../cli/internal/jobtemplate/testdata/migrations.json', import.meta.url),
+    'utf8'
+  )
+)
+for (const { cases, data, expected } of cliMigrationGroups) {
+  for (const { name, type, version } of cases) {
+    test('CLI/Web migration parity: ' + name, () => {
+      const form = Object.values(metadata).find((value) => value?.type === type)
+      assert.equal(form.version, '20261103')
+      const actual = importTemplate(form, version, data)
+      assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected)
+    })
+  }
+}
