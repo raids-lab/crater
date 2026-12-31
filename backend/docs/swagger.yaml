@@ -2159,6 +2159,16 @@ definitions:
       msg:
         type: string
     type: object
+  github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_AdminProjectQuotaResponse:
+    properties:
+      code:
+        description: 依然保持 int (ErrorCode) 类型
+        type: integer
+      data:
+        $ref: '#/definitions/internal_handler_image.AdminProjectQuotaResponse'
+      msg:
+        type: string
+    type: object
   github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_GetKanikoResponse:
     properties:
       code:
@@ -5093,6 +5103,18 @@ definitions:
     required:
     - image
     - name
+    type: object
+  internal_handler_image.AdminProjectQuotaResponse:
+    properties:
+      exists:
+        type: boolean
+      project:
+        type: string
+      quotaBytes:
+        description: -1 indicates unlimited storage.
+        type: integer
+      usedBytes:
+        type: integer
     type: object
   internal_handler_image.ChangeImagePublicStatusRequest:
     properties:
@@ -8415,6 +8437,93 @@ paths:
       security:
       - Bearer: []
       summary: 创建ImagePack CRD和数据库kaniko entity
+      tags:
+      - ImagePack
+  /v1/admin/images/quota/{username}:
+    get:
+      parameters:
+      - description: Crater username
+        in: path
+        name: username
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_AdminProjectQuotaResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Get a user's Harbor project storage usage and limit in bytes
+      tags:
+      - ImagePack
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Crater username
+        in: path
+        name: username
+        required: true
+        type: string
+      - description: Positive storage limit in bytes, at least the current usage
+        in: body
+        name: req
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler_image.UpdateProjectQuotaRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_raids-lab_crater_internal_resputil.Response-any'
+      security:
+      - Bearer: []
+      summary: Set an existing user's Harbor project storage limit
       tags:
       - ImagePack
   /v1/admin/images/remove:

@@ -10,7 +10,7 @@ type ImageRegistryInterface interface {
 	// CheckOrCreateProjectForUser checks if the project exists for the user, if not, create one.
 	CheckOrCreateProjectForUser(ctx context.Context, userName string) error
 
-	// GetQuotaForProject gets the quota size for the project.
+	// UpdateQuotaForProject changes the storage limit of an existing project in bytes.
 	UpdateQuotaForProject(ctx context.Context, projectName string, quotaSize int64) error
 
 	/// Image operations

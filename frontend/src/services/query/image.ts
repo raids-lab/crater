@@ -24,6 +24,8 @@ import { JobType, apiJTaskImageList } from '@/services/api/vcjob'
 
 import { atomUserContext } from '@/utils/store'
 
+export const adminImageQuotaKey = (username: string) => ['admin', 'image-quota', username] as const
+
 export const buildDetailKey = (name: string, isAdmin: boolean, account?: string) =>
   [
     'imagepack',

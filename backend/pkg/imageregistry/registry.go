@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -91,13 +92,30 @@ func (r *ImageRegistry) DeleteImageFromProject(c context.Context, fullImageURL s
 	return r.harborClient.DeleteArtifact(c, projectName, imageName, imageTag)
 }
 
+var ErrInvalidStorageLimit = errors.New("storage limit must be positive and cover current usage")
+
 func (r *ImageRegistry) UpdateQuotaForProject(c context.Context, projectName string, quotaSize int64) error {
-	project, err := r.harborClient.GetProject(c, projectName)
+	quota, err := r.projectStorageQuota(c, projectName)
 	if err != nil {
-		klog.Errorf("get harbor project failed, err: %+v", err)
 		return err
 	}
-	return r.harborClient.UpdateStorageQuotaByProjectID(c, int64(project.ProjectID), quotaSize)
+	if quotaSize <= 0 || quotaSize < quota.Used["storage"] {
+		return ErrInvalidStorageLimit
+	}
+	// In goharbor-client v5.6.4 this method passes its ID directly to
+	// PUT /quotas/{id}. Harbor quota IDs can differ from project IDs.
+	if err := r.harborClient.UpdateStorageQuotaByProjectID(c, quota.ID, quotaSize); err != nil {
+		return err
+	}
+	// The SDK may suppress an HTTP error. Confirm the same quota before recording success.
+	updated, err := r.projectStorageQuota(c, projectName)
+	if err != nil {
+		return err
+	}
+	if updated.ID != quota.ID || updated.Hard["storage"] != quotaSize {
+		return errors.New("could not confirm the updated Harbor storage limit")
+	}
+	return nil
 }
 
 func (r *ImageRegistry) GetImageSize(c context.Context, fullImageName string) (int64, error) {
@@ -208,19 +226,34 @@ func (r *ImageRegistry) GetProjectDetail(c context.Context, userName string) (Po
 }
 
 func (r *ImageRegistry) GetProjectQuota(c context.Context, projectName string) (used, total int64, err error) {
-	var project *harbormodelv2.Project
-	project, err = r.harborClient.GetProject(c, projectName)
+	quota, err := r.projectStorageQuota(c, projectName)
 	if err != nil {
-		klog.Errorf("get harbor project failed, err: %+v", err)
-		return 0, 0, err
-	}
-	var quota *harbormodelv2.Quota
-	quota, err = r.harborClient.GetQuotaByProjectID(c, int64(project.ProjectID))
-	if err != nil {
-		klog.Errorf("get harbor project quota failed, err: %+v", err)
 		return 0, 0, err
 	}
 	return quota.Used["storage"], quota.Hard["storage"], nil
+}
+
+func (r *ImageRegistry) projectStorageQuota(c context.Context, projectName string) (*harbormodelv2.Quota, error) {
+	project, err := r.harborClient.GetProject(c, projectName)
+	if err != nil {
+		return nil, err
+	}
+	if project == nil || project.ProjectID <= 0 || project.Name != projectName {
+		return nil, errors.New("unexpected Harbor project")
+	}
+	quota, err := r.harborClient.GetQuotaByProjectID(c, int64(project.ProjectID))
+	if err != nil {
+		return nil, err
+	}
+	if quota == nil || quota.ID <= 0 {
+		return nil, errors.New("missing Harbor project storage quota")
+	}
+	used, hasUsed := quota.Used["storage"]
+	limit, hasLimit := quota.Hard["storage"]
+	if !hasUsed || !hasLimit || used < 0 || limit < -1 {
+		return nil, errors.New("invalid Harbor project storage quota")
+	}
+	return quota, nil
 }
 
 func (r *ImageRegistry) GetHarborIP() string {

@@ -12,6 +12,7 @@ const (
 	OpTypeDeleteJob                  = "DeleteJob"
 	OpTypeAdminJobExec               = "AdminJobExec"
 	OpTypeSetStorageQuota            = "SetStorageQuota"
+	OpTypeSetImageQuota              = "SetImageQuota"
 	OpTypeSubmitApprovalOrder        = "SubmitApprovalOrder"
 	OpTypeEditApprovalOrder          = "EditApprovalOrder"
 	OpTypeWithdrawApprovalOrder      = "WithdrawApprovalOrder"

@@ -23,6 +23,7 @@ import {
   ChartLineIcon,
   Database,
   GpuIcon,
+  HardDrive,
   List,
   ShieldBanIcon,
   User,
@@ -55,6 +56,7 @@ import RecentActivity from './recent-activity'
 import SharedItems from './shared-items'
 import { UserAvatar } from './user-avatar'
 import { UserBanHistory } from './user-ban-history'
+import { UserImageQuota } from './user-image-quota'
 import { UserJobsOverview } from './user-jobs'
 
 export default function UserDetail({ name, ...props }: DetailPageCoreProps & { name: string }) {
@@ -150,6 +152,17 @@ export default function UserDetail({ name, ...props }: DetailPageCoreProps & { n
       children: <UserJobsOverview username={name} />,
       scrollable: true,
     },
+    ...(isAdminView
+      ? [
+          {
+            key: 'image-quota',
+            icon: HardDrive,
+            label: t('userDetail.imageQuota.title'),
+            children: <UserImageQuota key={name} username={name} hideUsername={hideUsername} />,
+            scrollable: true,
+          },
+        ]
+      : []),
     ...(isCurrentUserProfile
       ? [
           {

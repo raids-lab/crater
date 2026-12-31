@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,6 +46,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
+import { UserImageQuota } from '@/components/user/user-image-quota'
 
 import { ProjectStatus } from '@/services/api/account'
 import {
@@ -63,13 +65,14 @@ import { useRemoteRowAction } from '@/hooks/use-remote-row-action'
 import useRemoteTableState from '@/hooks/use-remote-table-state'
 import { useUserFields } from '@/hooks/use-user-fields'
 
-import { atomUserInfo } from '@/utils/store'
+import { atomUserInfo, globalHideUsername } from '@/utils/store'
 import { showErrorToast } from '@/utils/toast'
 
 import { AdminUserRow } from './-components/types'
 import { UserAdjustBalanceDialog } from './-components/user-adjust-balance-dialog'
 import { UserBanDialog, UserBanDialogMode } from './-components/user-ban-dialog'
 import { UserEditDialog } from './-components/user-edit-dialog'
+import { UserImageQuotaCell } from './-components/user-image-quota-cell'
 
 export const Route = createFileRoute('/admin/users/')({
   component: UserList,
@@ -117,6 +120,7 @@ const createToolbarConfig = (
       status: t('userTable.headers.status'),
       banned: t('userBan.status.header'),
       totalAvailable: t('userTable.headers.totalPoints'),
+      imageQuota: t('userDetail.imageQuota.title'),
     }[key] ??
     key,
 })
@@ -128,6 +132,7 @@ function UserList() {
   const fieldLabels = Object.fromEntries(userFieldKeys.map((key) => [key, fieldLabel(key)]))
   const queryClient = useQueryClient()
   const userInfo = useAtomValue(atomUserInfo)
+  const hideUsername = useAtomValue(globalHideUsername)
   const tableState = useRemoteTableState('admin_user')
   const toolbarConfig = createToolbarConfig(t, fieldLabels)
 
@@ -177,8 +182,10 @@ function UserList() {
   const [dialog, setDialog, checkDialogTarget] = useRemoteRowAction(
     page,
     userQuery,
-    (items, action: { kind: 'edit' | 'adjust' | UserBanDialogMode; user: AdminUserRow }) =>
-      items.some((row) => row.id === action.user.id && row.name === action.user.name)
+    (
+      items,
+      action: { kind: 'edit' | 'adjust' | 'imageQuota' | UserBanDialogMode; user: AdminUserRow }
+    ) => items.some((row) => row.id === action.user.id && row.name === action.user.name)
   )
   const currentRows = useRef<{ page: string; users: AdminUserRow[] } | undefined>(undefined)
   useLayoutEffect(() => {
@@ -309,6 +316,7 @@ function UserList() {
     if (billingEnabled) {
       baseColumns.push({
         accessorKey: 'totalAvailable',
+        meta: { className: 'min-w-32' },
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
@@ -341,7 +349,18 @@ function UserList() {
     }
 
     baseColumns.push({
+      id: 'imageQuota',
+      accessorFn: (user) => user.name,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('userDetail.imageQuota.title')} />
+      ),
+      cell: ({ getValue }) => <UserImageQuotaCell username={getValue<string>()} />,
+      enableSorting: false,
+    })
+
+    baseColumns.push({
       id: 'actions',
+      meta: { className: 'w-16 min-w-16 px-4 text-center' },
       enableHiding: false,
       cell: ({ row }) => {
         const user = row.original
@@ -387,6 +406,9 @@ function UserList() {
                     {t('userTable.adjustBalance.action')}
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuItem onClick={() => setDialog({ kind: 'imageQuota', user })}>
+                  {t('userTable.imageQuota.edit')}
+                </DropdownMenuItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>{t('userTable.roleLabel')}</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
@@ -495,6 +517,7 @@ function UserList() {
   return (
     <>
       <RemoteDataTable
+        className="min-w-0 [&_[data-slot=table]]:min-w-max"
         briefChildren={billingEnabled && <StatisticsQueryStatus query={billingSummaryQuery} />}
         info={{ title: t('userTable.title'), description: t('userTable.description') }}
         query={userQuery}
@@ -519,7 +542,25 @@ function UserList() {
           checkTarget={checkDialogTarget}
         />
       )}
-      {dialog && dialog.kind !== 'edit' && dialog.kind !== 'adjust' && (
+      {dialog?.kind === 'imageQuota' && (
+        <Dialog open onOpenChange={() => setDialog(null)}>
+          <DialogContent
+            className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+            aria-describedby={undefined}
+          >
+            <DialogHeader>
+              <DialogTitle>{t('userTable.imageQuota.edit')}</DialogTitle>
+            </DialogHeader>
+            <UserImageQuota
+              key={dialog.user.id}
+              username={dialog.user.name}
+              hideUsername={hideUsername}
+              dialog={{ checkTarget: checkDialogTarget, onClose: () => setDialog(null) }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+      {(dialog?.kind === 'ban' || dialog?.kind === 'extend' || dialog?.kind === 'unban') && (
         <UserBanDialog
           open
           onOpenChange={() => setDialog(null)}
