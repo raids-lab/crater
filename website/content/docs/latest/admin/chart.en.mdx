@@ -53,6 +53,28 @@ Initial deployments require an access hostname, PostgreSQL connectivity, and ran
 | `tls.forward.create` | bool | `false` | Create forwarding TLS Secret in release namespace and `namespaces.job` when `true` |
 | `tls.forward.cert` / `key` | string | `"<MASKED>"` | Plaintext PEM cert/key when `tls.forward.create=true` |
 
+### Leader Election and Backend Shutdown
+
+`backendConfig.enableLeaderElection` defaults to false, and the Chart deploys one backend replica by default. When enabled, backends compete for a Lease in the release namespace before running controllers and scheduled tasks; every healthy replica still serves the API. The election Role, RoleBinding, and backend ServiceAccount must use the Helm release namespace.
+
+Inspect the current holder and renewal time:
+
+```bash
+kubectl -n <namespace> get lease 0566f233.crater.raids-lab.github.io -o yaml
+kubectl auth can-i update leases.coordination.k8s.io \
+  --as=system:serviceaccount:<namespace>:crater-backend -n <namespace>
+```
+
+`holderIdentity` identifies the holder, while an advancing `renewTime` shows that renewal continues. A healthy follower also passes `/healthz`; investigate the Lease, permissions, and backend logs when background work stops. If an older Chart grants election permissions only in `crater`, update the Chart or correct its Role/RoleBinding before enabling election in another namespace.
+
+Normal shutdown cancels scheduled tasks and waits for a bounded cleanup period. Leadership loss makes the backend exit promptly; another instance can take over after the Lease expires. When first enabling election, stop instances running background work without election before starting them with matching settings, so the two modes cannot dispatch work at the same time. EMIAS, GPU analysis queues, and scheduler extender retain their separate multi-replica limitations.
+
+Patrol and cleanup use per-task database execution locks: a replacement replica skips a task while its old callback is still running, and a shutdown wait timeout does not release that lock early. This requires a live database lock connection and backend versions that all follow the protocol; it does not cover external operations already submitted or asynchronous GPU analysis after enqueueing.
+
+The database is the source of scheduled-task configuration. After a save through any healthy replica, the active scheduler checks for changes every five seconds and applies them; with a healthy database, propagation also includes one read and apply operation. Unchanged tasks retain their timers. A new leader reloads the configuration. Resuming, rescheduling, and leader takeover start with the next future occurrence after refresh, without backfilling missed runs. For example, a daily 12:00 task restored at 12:00:03 next runs at 12:00 the following day. Failed reads retain existing schedules and retry; an invalid individual config stops that task's local schedule until corrected. Check the leader's configuration synchronization errors if changes do not take effect.
+
+Each automatic run checks the latest configuration again: old triggers are skipped if paused, deleted, or rescheduled, and parameters come from the database snapshot at admission. Pausing prevents later admissions; an already admitted run finishes with its captured snapshot. A successful save persists configuration, while scheduler refresh and running-task completion proceed separately.
+
 ## 2. Monitoring and Existing Grafana Proxy
 
 The Crater Chart itself does not deploy Prometheus or Grafana; install them separately first (see [Prometheus Deployment](./deployment/prometheus)). Monitoring integration values are:

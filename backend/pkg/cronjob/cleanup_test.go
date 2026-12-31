@@ -100,7 +100,7 @@ func TestCleanupLockAcrossManagersAndTimeoutRetry(t *testing.T) {
 	if _, err := second.RunCleanupPolicy(t.Context(), conf.Name, actor); !errors.Is(err, ErrCleanupRunning) {
 		t.Fatalf("concurrent manual run returned %v, want busy", err)
 	}
-	tick, err := second.newCronJobFunc(conf.Name, conf.Type, conf.Config)
+	_, tick, err := second.buildEntry(conf.Name, conf.Spec, conf.Type, conf.Config)
 	if err != nil {
 		t.Fatal(err)
 	}

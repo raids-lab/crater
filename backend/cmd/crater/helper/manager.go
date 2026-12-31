@@ -9,6 +9,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -62,6 +63,10 @@ func (ms *ManagerSetup) CreateCRDManager() (manager.Manager, error) {
 		LeaderElection:         ms.backendConfig.EnableLeaderElection && !ms.backendConfig.DisableBackgroundWorkers,
 		LeaderElectionID:       "0566f233.crater.raids-lab.github.io",
 	}
+	klog.InfoS("Configuring backend manager",
+		"leaderElectionEnabled", options.LeaderElection,
+		"backgroundWorkersDisabled", ms.backendConfig.DisableBackgroundWorkers,
+		"leaderElectionID", options.LeaderElectionID)
 
 	mgr, err := ctrl.NewManager(ms.kubeConfig, options)
 	if err != nil {

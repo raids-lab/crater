@@ -103,8 +103,15 @@ func main() {
 	serverRunner.SetupHealthChecks(mgr)
 
 	// Start manager
-	serverRunner.StartManager(ctx, mgr)
+	if err := serverRunner.StartManager(ctx, mgr); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		klog.Fatalf("Failed to start manager: %s", err)
+	}
 
 	// Start HTTP server
-	serverRunner.StartServer(registerConfig)
+	if err := serverRunner.StartServer(ctx, registerConfig); err != nil {
+		klog.Fatalf("Backend stopped: %s", err)
+	}
 }

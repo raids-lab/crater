@@ -4,119 +4,97 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
-	"github.com/robfig/cron/v3"
-	"golang.org/x/sync/errgroup"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"k8s.io/klog/v2"
 
 	"github.com/raids-lab/crater/dao/model"
-	"github.com/raids-lab/crater/dao/query"
 	"github.com/raids-lab/crater/pkg/util"
 	"github.com/raids-lab/crater/pkg/utils"
 )
 
-const (
-	MAX_RETRY_COUNT = 3
-)
+const patrolRecordTimeout = 10 * time.Second
 
 var errJobSuspended = errors.New("cron job is suspended")
 
-func WrapFunc(jobName string, anyFunc util.AnyFunc) cron.FuncJob {
-	return func() {
-		db := query.GetDB()
-		ctx := context.Background()
+func runPatrol(ctx context.Context, db *gorm.DB, jobName string, anyFunc util.AnyFunc) error {
+	return runConfiguredPatrol(
+		ctx, db, scheduledTrigger{Name: jobName, Type: model.CronJobTypePatrolFunc},
+		func(*model.CronJobConfig) (func(context.Context) (any, error), error) { return anyFunc, nil },
+	)
+}
 
-		// idle -> running
+func runConfiguredPatrol(
+	ctx context.Context, db *gorm.DB, expected scheduledTrigger,
+	build func(*model.CronJobConfig) (func(context.Context) (any, error), error),
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var lookup model.CronJobConfig
+	if err := db.WithContext(ctx).Where("name = ? AND type = ?", expected.Name, model.CronJobTypePatrolFunc).First(&lookup).Error; err != nil {
+		return err
+	}
+	return withExecutionLock(ctx, db, patrolLockNamespace, lookup.ID, func() error {
+		var config *model.CronJobConfig
+		var callback func(context.Context) (any, error)
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			cur := &model.CronJobConfig{}
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where(query.CronJobConfig.Name.Eq(jobName)).
-				First(cur).Error; err != nil {
+			var err error
+			config, err = loadAdmission(tx, lookup.ID, model.CronJobTypePatrolFunc, &expected)
+			if err != nil {
 				return err
 			}
-			if cur.IsSuspended() {
-				return errJobSuspended
-			}
-			if cur.Status != model.CronJobConfigStatusIdle {
-				klog.Warningf("WrapFunc job %s is not in idle status (current: %s)", jobName, cur.Status)
-			}
-			return tx.Model(cur).Update(
-				query.CronJobConfig.Status.ColumnName().String(),
-				model.CronJobConfigStatusRunning,
-			).Error
-		})
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return
-			}
-			if errors.Is(err, errJobSuspended) {
-				klog.Warningf("WrapFunc skipped job %s because it is suspended", jobName)
-				return
-			}
-			klog.Errorf("WrapFunc failed to update job status to running: %v", err)
-			return
-		}
-
-		executeTime := utils.GetLocalTime()
-		jobResult, err := anyFunc(ctx)
-		status := model.CronJobRecordStatusSuccess
-		if err != nil {
-			status = model.CronJobRecordStatusFailed
-			klog.Errorf("AnyFunc %s failed: %v", jobName, err)
-		}
-
-		rec := &model.CronJobRecord{
-			Name:        jobName,
-			ExecuteTime: executeTime,
-			Message:     "",
-			Status:      status,
-		}
-
-		if jobResult != nil {
-			if data, err := json.Marshal(jobResult); err != nil {
-				klog.Errorf("WrapFunc failed to marshal job result: %v", err)
-			} else {
-				rec.JobData = datatypes.JSON(data)
-			}
-		}
-
-		var g errgroup.Group
-		g.Go(func() error {
-			if err := db.WithContext(ctx).Model(rec).Create(rec).Error; err != nil {
-				klog.Errorf("WrapFunc failed to create record: %v", err)
+			callback, err = build(config)
+			if err != nil {
 				return err
 			}
-			return nil
+			return tx.Model(config).Update("status", model.CronJobConfigStatusRunning).Error
 		})
+		if err != nil {
+			return err
+		}
+		return executePatrol(ctx, db, config, callback)
+	})
+}
 
-		// running -> idle
-		g.Go(func() error {
-			var lastErr error
-			for range MAX_RETRY_COUNT {
-				result := db.WithContext(ctx).
-					Model(&model.CronJobConfig{}).
-					Where(query.CronJobConfig.Name.Eq(jobName)).
-					Where(query.CronJobConfig.Status.Eq(string(model.CronJobConfigStatusRunning))).
-					Update(query.CronJobConfig.Status.ColumnName().String(), model.CronJobConfigStatusIdle)
-				if result.Error != nil {
-					klog.Errorf("WrapFunc failed to update job status to idle: %v", result.Error)
-					lastErr = result.Error
-					continue
-				}
-				if result.RowsAffected == 0 {
-					klog.Warningf("WrapFunc job %s status changed externally", jobName)
-					lastErr = errors.New("job status changed externally")
-				}
-				break
-			}
-			return lastErr
-		})
+func executePatrol(ctx context.Context, db *gorm.DB, config *model.CronJobConfig, anyFunc util.AnyFunc) error {
+	executeTime := utils.GetLocalTime()
+	jobResult, err := anyFunc(ctx)
+	status := model.CronJobRecordStatusSuccess
+	if err != nil {
+		status = model.CronJobRecordStatusFailed
+		klog.Errorf("Patrol %s failed: %v", config.Name, err)
+	}
+	if ctx.Err() != nil {
+		status = model.CronJobRecordStatusCanceled
+	}
 
-		if err := g.Wait(); err != nil {
-			klog.Errorf("WrapFunc concurrent operations failed: %v", err)
+	rec := &model.CronJobRecord{
+		Name:        config.Name,
+		ExecuteTime: executeTime,
+		Message:     "",
+		Status:      status,
+	}
+
+	if jobResult != nil {
+		if data, err := json.Marshal(jobResult); err != nil {
+			klog.Errorf("Patrol failed to marshal job result: %v", err)
+		} else {
+			rec.JobData = datatypes.JSON(data)
 		}
 	}
+
+	// Persist cancellation and release Running with a bounded context that
+	// survives manager shutdown. Do not resume the canceled business operation.
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), patrolRecordTimeout)
+	defer cancel()
+	recordErr := db.WithContext(recordCtx).Create(rec).Error
+	// A zero-row update is expected if an administrator suspended or deleted the
+	// policy while the callback was running. Do not overwrite that decision.
+	resetErr := db.WithContext(recordCtx).Model(&model.CronJobConfig{}).
+		Where("id = ? AND status = ?", config.ID, model.CronJobConfigStatusRunning).
+		Update("status", model.CronJobConfigStatusIdle).Error
+	return errors.Join(recordErr, resetErr)
 }
