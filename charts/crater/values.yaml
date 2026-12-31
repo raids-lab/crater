@@ -338,7 +338,7 @@ backendConfig:
   #   createdAt: {}
   #   lastLoginAt: {}
   # To synchronize email from LDAP, also set auth.ldap.attributeMapping.email: "mail".
-  # -- Enable leader election for controller manager to ensure high availability
+  # -- Enable controller-manager leader election; Lease permissions use the release namespace
   # Defaults to false if not specified
   enableLeaderElection: false
 

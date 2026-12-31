@@ -194,37 +194,17 @@ func TestScheduleStates(t *testing.T) {
 }
 
 func TestStart(t *testing.T) {
-	PatchConvey("the replica stops reporting schedules once the manager stops it", t, func() {
+	PatchConvey("an already canceled manager stops without loading schedules", t, func() {
 		manager, _, _ := scheduledManager(t)
 		sync := Mock((*CronJobManager).SyncCronJob).To(func(*CronJobManager) {}).Build()
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
 		So(manager.Start(ctx), ShouldBeNil)
-		So(sync.MockTimes(), ShouldEqual, 1)
+		So(sync.MockTimes(), ShouldEqual, 0)
 		So(manager.NeedLeaderElection(), ShouldBeTrue)
 		_, ok := manager.ScheduleStates()
 		So(ok, ShouldBeFalse)
-	})
-}
-
-func TestWrapFunc(t *testing.T) {
-	PatchConvey("a suspended job is not executed", t, func() {
-		stubDB(t)
-		Mock((*gorm.DB).First).To(func(tx *gorm.DB, dest any, _ ...any) *gorm.DB {
-			dest.(*model.CronJobConfig).Status = model.CronJobConfigStatusSuspended
-			return tx
-		}).Build()
-		markRunning := Mock((*gorm.DB).Update).To(func(tx *gorm.DB, _ string, _ any) *gorm.DB { return tx }).Build()
-		executed := false
-
-		WrapFunc(jobB, func(context.Context) (any, error) {
-			executed = true
-			return nil, nil
-		})()
-
-		So(executed, ShouldBeFalse)
-		So(markRunning.MockTimes(), ShouldEqual, 0)
 	})
 }
 

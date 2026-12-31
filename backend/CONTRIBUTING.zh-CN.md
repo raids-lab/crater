@@ -91,6 +91,20 @@ make run
 - **判断 CLI 兼容版本**：每个 CLI 会调用的 API 都须遵守根贡献文档的 [CLI / 后端 API 兼容版本](../docs/zh-CN/CONTRIBUTING.md#cli--后端-api-兼容版本) 规则。共享契约计数器变化时同步更新 `internal/version/api.go` 和 CLI 常量；只有后端在没有回退路径时无法再服务旧 CLI，才提升 `MinSupportedCLIAPIVersion`。不得依据诊断版本 Header 拦截请求。
 - **保持 Handler 瘦身**：Handler 只负责请求分发与响应，复杂业务逻辑放到 Service 层。
 
+## 后端 Manager 生命周期
+
+API 与 controller manager 共用进程信号 Context。缓存同步成功后才能启动 API；Manager 异常结束（包括失去领导权）时关闭 API 并快速退出。健康 Follower 在等待 Lease 时继续提供 API。
+
+定时巡检与清理回调使用调度器 Context。正常退出会取消回调、停止派发，并最多等待十秒收尾。巡检记录使用独立的有界 Context 保存取消结果，并保留管理员设置的暂停状态。保留现有 Lease ID 和租约过期接管行为，不以主动释放 Lease 代替后台任务退出管理。
+
+巡检与清理通过 PostgreSQL 事务级 advisory lock 互斥，持锁覆盖回调完成和结果持久化。旧调度器停止等待后，新调度器仍跳过持锁任务。启动保留巡检 Running，下一次取得任务锁的执行者再安全恢复；清理任务的历史状态规范化保持原样。清理任务的锁标识需在升级中保持稳定。每个运行中的执行锁额外占用一个连接，连接池需为持锁和业务查询同时保留容量。
+
+该保护依赖数据库持锁连接有效，且各后端版本共同遵守协议，不覆盖已提交的外部操作或 GPU 入队后的异步处理。跨副本配置同步仍单独处理；EMIAS、GPU 分析队列与调度扩展器仍有独立的多副本限制。管理员排查步骤见 [Chart 配置指南](../website/content/docs/latest/admin/chart.mdx#领导选举与后端退出)。
+
+`make test` 已包含 `make test-manager-lifecycle`，用 race detector 验证启动失败、API／Manager 联动退出、回调取消和有界等待。使用指向隔离测试数据库的 `CRATER_TEST_POSTGRES_DSN` 运行 `make test-patrol-locks`，验证争锁、退出超时、结果收尾、暂停以及子进程暂停恢复和崩溃。
+
+验证真实 Lease 时，在 `backend/` 执行 `CRATER_TEST_KUBECONFIG=/path/to/test-kubeconfig make test-leader-election`。该可选入口编译 Linux 测试程序，在独立的 `crater-election-test-*` 命名空间中使用 Chart 渲染的选举权限和生产 Manager 工厂，验证正常租约过期、重新加入和续约失败，并在结束后删除命名空间。测试身份需有创建命名空间、Pod、Secret、Role 和 RoleBinding 的权限；ARM 节点可设置 `CRATER_TEST_ARCH=arm64`。同时提供从测试 Pod 可达的 `CRATER_TEST_POSTGRES_DSN` 时，还会验证旧回调在 Manager 结束后存活期间的真实 Lease 接管。
+
 ## 镜像构建提交
 
 Dockerfile、Pip/Apt、Envd、快照与管理员构建在按完整目标镜像链接串行化的短事务内，同步创建 Initial 状态的 Kaniko 构建记录。导入记录按所属用户检查冲突；构建生成的镜像和活跃构建按目标地址检查跨用户占用。

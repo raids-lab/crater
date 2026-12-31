@@ -53,6 +53,24 @@ Crater는 Kubernetes용 AI 개발 및 스케줄링 플랫폼입니다. 이 문�
 | `tls.forward.create` | bool | `false` | `true`일 때 포워딩용 TLS Secret 생성 |
 | `tls.forward.cert` / `key` | string | `"<MASKED>"` | `tls.forward.create=true`일 때 입력하는 평문 PEM 인증서/키 |
 
+### 리더 선출과 백엔드 종료
+
+`backendConfig.enableLeaderElection`의 기본값은 false이며, Chart는 기본적으로 백엔드 복제본 하나를 배포합니다. 활성화하면 각 백엔드는 릴리스 네임스페이스의 Lease를 획득한 뒤 컨트롤러와 예약 작업을 실행합니다. 정상인 모든 복제본은 계속 API를 제공합니다. 선출용 Role, RoleBinding과 백엔드 ServiceAccount는 Helm 릴리스와 같은 네임스페이스를 사용합니다.
+
+현재 소유자와 갱신 시각을 확인합니다.
+
+```bash
+kubectl -n <namespace> get lease 0566f233.crater.raids-lab.github.io -o yaml
+kubectl auth can-i update leases.coordination.k8s.io \
+  --as=system:serviceaccount:<namespace>:crater-backend -n <namespace>
+```
+
+`holderIdentity`는 소유자를 나타내며, 계속 증가하는 `renewTime`은 갱신이 진행 중임을 나타냅니다. 정상 Follower도 `/healthz` 검사에 성공합니다. 백그라운드 작업이 멈추면 Lease, 권한과 백엔드 로그를 함께 확인하십시오. 이전 Chart의 선출 권한이 `crater`에 고정되어 있다면 다른 네임스페이스에서 선출을 켜기 전에 Chart를 업데이트하거나 Role/RoleBinding을 수정해야 합니다.
+
+정상 종료 시 예약 작업을 취소하고 제한된 시간 동안 정리를 기다립니다. 리더 권한을 잃으면 즉시 종료하고 Lease가 만료된 뒤 다른 인스턴스가 인계받습니다. 처음 활성화할 때는 선출 없이 백그라운드 작업을 실행하는 인스턴스를 먼저 중지한 뒤 동일한 설정으로 시작하십시오. 두 모드가 동시에 작업을 실행하지 않도록 해야 합니다. EMIAS, GPU 분석 큐와 스케줄러 확장기의 다중 복제본 제한은 계속 적용됩니다.
+
+순찰 및 정리 작업은 작업별 데이터베이스 실행 잠금을 사용합니다. 이전 콜백이 끝나기 전에는 새 복제본이 해당 회차를 건너뛰며, 종료 대기 시간이 초과되어도 잠금을 먼저 해제하지 않습니다. 이 보호는 잠금 연결이 유지되고 모든 실행 복제본이 같은 프로토콜을 지원해야 유효합니다. 이미 제출된 외부 작업이나 큐에 들어간 뒤의 비동기 GPU 분석은 포함하지 않습니다.
+
 ## 2. 모니터링 및 기존 Grafana 프록시
 
 Crater Chart 자체는 Prometheus나 Grafana를 배포하지 않으므로 클러스터에 별도로 먼저 설치해야 합니다([Prometheus 배포 가이드](./deployment/prometheus) 참조). 모니터링 연동 설정은 다음과 같습니다.
