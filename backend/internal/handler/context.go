@@ -305,15 +305,7 @@ type (
 	}
 )
 
-type BillingSummaryResp struct {
-	PeriodFreeBalance          float64    `json:"periodFreeBalance"`
-	ExtraBalance               float64    `json:"extraBalance"`
-	TotalAvailable             float64    `json:"totalAvailable"`
-	LastIssuedAt               *time.Time `json:"lastIssuedAt"`
-	NextIssueAt                *time.Time `json:"nextIssueAt"`
-	EffectiveIssueAmount       float64    `json:"effectiveIssueAmount"`
-	EffectiveIssuePeriodMinute int        `json:"effectiveIssuePeriodMinutes"`
-}
+type BillingSummaryResp = service.BillingSummary
 
 func (mgr *ContextMgr) GetBillingSummary(c *gin.Context) {
 	token := util.GetToken(c)
@@ -358,23 +350,11 @@ func readContextBillingSummary(ctx context.Context, billing *service.BillingServ
 		return resp, bizerr.Internal.DatabaseError.Wrap(err, "failed to load user-account relation")
 	}
 
-	issueAmount, periodMinutes := billing.ResolveEffectiveIssueConfigForUserAccount(
-		ctx,
-		ua,
-		account,
-	)
-	nextIssueAt := billing.ComputeNextIssueAt(account.BillingLastIssuedAt, periodMinutes, time.Now())
-
-	resp = BillingSummaryResp{
-		PeriodFreeBalance:          service.ToDisplayPoints(ua.PeriodFreeBalance),
-		ExtraBalance:               service.ToDisplayPoints(user.ExtraBalance),
-		TotalAvailable:             service.ToDisplayPoints(ua.PeriodFreeBalance + user.ExtraBalance),
-		LastIssuedAt:               account.BillingLastIssuedAt,
-		NextIssueAt:                nextIssueAt,
-		EffectiveIssueAmount:       service.ToDisplayPoints(issueAmount),
-		EffectiveIssuePeriodMinute: periodMinutes,
+	cfg, err := billing.LoadIssueConfig(ctx)
+	if err != nil {
+		return resp, err
 	}
-	return resp, nil
+	return cfg.Summary(ua, account, user, time.Now()), nil
 }
 
 type UserAvatarUpdateReq struct {

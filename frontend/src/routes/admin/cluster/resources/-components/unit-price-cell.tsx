@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { apiAdminUpdateResourceUnitPrice } from '@/services/api/billing'
 import { invalidateResourceBillingPrices } from '@/services/query/pagination-cache'
 
-import { formatBillingPoints } from '@/utils/billing'
+import { formatBillingQuotePoints } from '@/utils/billing'
 
 interface UnitPriceCellProps {
   resourceId: number
@@ -79,7 +79,7 @@ const EditableUnitPriceCell: FC<{ resourceId: number; unitPrice: number }> = ({
             aria-label={t('resources.unitPrice.editTitle')}
             variant="secondary"
           >
-            {formatBillingPoints(unitPrice)}
+            {formatBillingQuotePoints(unitPrice)}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-72 space-y-3 p-4">

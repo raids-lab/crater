@@ -49,7 +49,7 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 			if err := db.Create(&configs).Error; err != nil {
 				t.Fatal(err)
 			}
-			resource := model.Resource{ResourceName: "cpu", Label: "CPU", UnitPrice: service.BillingPointScale}
+			resource := model.Resource{ResourceName: "cpu", Label: "CPU", UnitPrice: service.BillingPointScale / 1000}
 			if err := db.Create(&resource).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +61,10 @@ func TestResourceBillingPricesSeparateConfiguredAndEffectivePrices(t *testing.T)
 			}, middleware.AuthAdmin())
 			mgr.RegisterAdmin(admin)
 
-			assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 1)
+			assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", resource.ID, 0.001)
+			if tt.active {
+				assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", resource.ID, 0.001)
+			}
 			if err := db.Model(&resource).Update("unit_price", service.BillingPointScale*5/2).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -109,8 +112,18 @@ func TestResourceBillingPriceUpdateAndSyncThroughAdminRoutes(t *testing.T) {
 		util.SetJWTContext(c, util.JWTMessage{UserID: 1, RolePlatform: model.RoleAdmin})
 	}, middleware.AuthAdmin())
 	mgr.RegisterAdmin(admin)
-	requestResourceBillingWrite(t, router, http.MethodPut,
-		fmt.Sprintf("/v1/admin/resources/%d/billing/unit-price", cpu.ID), `{"unitPrice":2.50}`)
+	pricePath := fmt.Sprintf("/v1/admin/resources/%d/billing/unit-price", cpu.ID)
+	for _, body := range []string{`{}`, `{"unitPrice":null}`, `{"unitPrice":-1}`} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPut, pricePath, bytes.NewBufferString(body))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("PUT %s returned %d: %s", body, recorder.Code, recorder.Body.String())
+		}
+		assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 1)
+	}
+	requestResourceBillingWrite(t, router, http.MethodPut, pricePath, `{"unitPrice":2.50}`)
 	assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 2.5)
 	assertResourceBillingPrice(t, router, "/v1/resources/billing/prices", cpu.ID, 0)
 	var saved model.Resource
@@ -140,6 +153,8 @@ func TestResourceBillingPriceUpdateAndSyncThroughAdminRoutes(t *testing.T) {
 	if saved.Amount != 8 {
 		t.Fatalf("synced CPU amount = %d, want 8", saved.Amount)
 	}
+	requestResourceBillingWrite(t, router, http.MethodPut, pricePath, `{"unitPrice":0}`)
+	assertResourceBillingPrice(t, router, "/v1/admin/resources/billing/prices", cpu.ID, 0)
 }
 
 func requestResourceBillingWrite(t *testing.T, router http.Handler, method, path, body string) {

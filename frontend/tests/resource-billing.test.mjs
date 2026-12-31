@@ -57,7 +57,7 @@ async function cellHarness() {
     },
     '@/services/api/billing': {},
     '@/services/query/pagination-cache': {},
-    '@/utils/billing': { formatBillingPoints: (price) => price.toFixed(2) },
+    '@/utils/billing': { formatBillingQuotePoints: (price) => price.toFixed(2) },
   })
   return { UnitPriceCell, writes, controls }
 }

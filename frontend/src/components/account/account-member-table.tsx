@@ -114,7 +114,6 @@ import {
   apiGetAccountBillingMembers,
   apiUpdateAccountBillingMemberIssueAmount,
 } from '@/services/api/billing'
-import { apiGetBillingStatus } from '@/services/api/system-config'
 import { getAuthSession } from '@/services/auth-session'
 import { handleApiErrorByCode } from '@/services/client'
 import {
@@ -125,6 +124,7 @@ import {
 } from '@/services/error_code'
 import { queryAccountByID } from '@/services/query/account'
 import { accountListQueryOptions } from '@/services/query/account-list-scope'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 import { invalidateAccountMemberBilling } from '@/services/query/pagination-cache'
 import type { IPage } from '@/services/types'
 
@@ -185,8 +185,7 @@ export function AccountMemberTable({
     enabled: isAdminView && !!accountId,
   })
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
     enabled: editable,
   })
   const billingEnabled = editable && isBillingVisible(billingStatus, isAdminView ? 'admin' : 'user')

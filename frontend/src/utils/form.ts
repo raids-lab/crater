@@ -21,6 +21,7 @@ import { MetadataFormType } from '@/components/form/types'
 import { NodeSelectorRequirement } from '@/services/api/vcjob'
 
 import { V1ResourceList } from './resource'
+import { convertToResourceList } from './resource-request'
 
 export const jobNameSchema = z
   .string()
@@ -401,19 +402,7 @@ export function requestedAccelerators(resource: ResourceSchema) {
   }
 }
 
-export const convertToResourceList = (resource: ResourceSchema): Record<string, string> => {
-  const { gpu, rdma, vgpu } = requestedAccelerators(resource)
-  const k8sResource: Record<string, string> = {
-    cpu: `${resource.cpu}`,
-    memory: `${resource.memory}Gi`,
-  }
-  if (rdma) k8sResource[rdma] = '1'
-  vgpu?.forEach(({ label, value }) => {
-    k8sResource[label] = `${value}`
-  })
-  if (gpu?.model) k8sResource[gpu.model] = `${gpu.count}`
-  return k8sResource
-}
+export { convertToResourceList } from './resource-request'
 
 export function convertToTaskRequest(task: TaskSchema) {
   const { taskName, replicas, resource, image, command, workingDir, ports } = task

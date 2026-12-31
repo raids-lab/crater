@@ -37,15 +37,7 @@ export interface QuotaResp {
   gpus: ResourceResp[]
 }
 
-export interface BillingSummaryResp {
-  periodFreeBalance: number
-  extraBalance: number
-  totalAvailable: number
-  lastIssuedAt?: string
-  nextIssueAt?: string
-  effectiveIssueAmount: number
-  effectiveIssuePeriodMinutes: number
-}
+export { apiContextBillingSummary, type BillingSummaryResp } from './billing'
 
 export interface JobResourceSummaryUsage {
   used: string
@@ -69,9 +61,6 @@ export interface JobResourceSummaryResp {
   memory: JobResourceSummaryUsage
   accelerators: JobResourceSummaryAccelerator[]
 }
-
-export const apiContextBillingSummary = () =>
-  apiV1Get<IResponse<BillingSummaryResp>>('context/billing/summary')
 
 export const apiContextJobResourceSummary = () =>
   apiV1Get<IResponse<JobResourceSummaryResp>>('context/job-resource-summary')

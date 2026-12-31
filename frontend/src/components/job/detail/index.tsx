@@ -75,7 +75,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui-custom/alert-dialog'
 
-import { apiJobBillingDetail } from '@/services/api/billing'
 import { apiGetPodIngresses } from '@/services/api/tool'
 import {
   JobPhase,
@@ -83,7 +82,6 @@ import {
   JobType,
   apiJobDelete,
   apiJobDeleteForAdmin,
-  apiJobGetDetail,
   apiJobGetEvent,
   apiJobGetPods,
   apiJobGetYaml,
@@ -91,19 +89,19 @@ import {
   getJobStateType,
   isSingleJob,
 } from '@/services/api/vcjob'
-import { queryJobApprovalOrders } from '@/services/query/job'
+import { billingStatusQueryOptions } from '@/services/query/billing'
+import { queryJobApprovalOrders, queryJobDetail } from '@/services/query/job'
 
 import useIsAdmin from '@/hooks/use-admin'
 import useFixedLayout from '@/hooks/use-fixed-layout'
 import { useSnapshotDisabled } from '@/hooks/use-snapshot-disabled'
 
 import { formatBillingPoints } from '@/utils/billing'
+import { isBillingVisible } from '@/utils/billing-visibility'
 import { hasNvidiaGPU } from '@/utils/resource'
 import { atomAgentPageResourceContext, globalJobUrl } from '@/utils/store'
 import { configGrafanaJobAtom } from '@/utils/store/config'
 import { getDaysDifference } from '@/utils/time'
-
-import { REFETCH_INTERVAL } from '@/lib/constants'
 
 import { useNewJobLink } from '../new-job-button'
 import JobOrderList from './job-order-list'
@@ -121,20 +119,9 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
   const setAgentPageResourceContext = useSetAtom(atomAgentPageResourceContext)
   const { t } = useTranslation()
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false)
-
-  // 获取作业详情
-  const { data, isLoading } = useQuery({
-    queryKey: ['job', 'detail', jobName],
-    queryFn: () => apiJobGetDetail(jobName),
-    select: (res) => res.data,
-    refetchInterval: REFETCH_INTERVAL,
-  })
+  const { data: billingStatus } = useQuery(billingStatusQueryOptions(isAdmin))
+  const { data, isLoading } = useQuery(queryJobDetail(jobName, isAdmin))
   const cloneLink = useNewJobLink(data?.jobType)
-  const { data: billingDetail } = useQuery({
-    queryKey: ['job', 'detail', jobName, 'billing'],
-    queryFn: () => apiJobBillingDetail(jobName).then((res) => res.data),
-    refetchInterval: REFETCH_INTERVAL,
-  })
 
   // 获取工单列表以确定是否显示“相关工单”选项卡
   const { data: ordersData } = useQuery({
@@ -425,15 +412,21 @@ export default function BaseCore({ jobName, ...props }: DetailPageCoreProps & { 
               },
             ]
           : []),
-        {
-          title: '累计消耗',
-          icon: CoinsIcon,
-          value: (
-            <span className="font-mono text-sm">
-              {formatBillingPoints(billingDetail?.billedPointsTotal ?? 0)}
-            </span>
-          ),
-        },
+        ...(isBillingVisible(billingStatus, isAdmin ? 'admin' : 'user')
+          ? [
+              {
+                title: t('billing.cost.total'),
+                icon: CoinsIcon,
+                value: (
+                  <span className="font-mono text-sm">
+                    {data.billedPointsTotal === undefined
+                      ? t('billing.cost.unavailable')
+                      : formatBillingPoints(data.billedPointsTotal)}
+                  </span>
+                ),
+              },
+            ]
+          : []),
         {
           title: '创建于',
           icon: CalendarIcon,

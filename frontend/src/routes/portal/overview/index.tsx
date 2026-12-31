@@ -77,7 +77,6 @@ import { UserBanAlert } from '@/components/user/user-ban-alert'
 
 import { Role } from '@/services/api/auth'
 import { apiContextBillingSummary } from '@/services/api/context'
-import { apiGetBillingStatus } from '@/services/api/system-config'
 import {
   IJobInfo,
   JobPhase,
@@ -88,6 +87,7 @@ import {
   apiJobAllList,
   getDisplayJobPhase,
 } from '@/services/api/vcjob'
+import { billingStatusQueryOptions } from '@/services/query/billing'
 import { queryNodes } from '@/services/query/node'
 import { queryAcceleratorResources } from '@/services/query/resource'
 
@@ -147,8 +147,7 @@ function Overview() {
   const accountName = account ? (getNicknameByName(account.queue) ?? account.queue) : ''
 
   const { data: billingStatus } = useQuery({
-    queryKey: ['system-config', 'billing-status'],
-    queryFn: () => apiGetBillingStatus().then((res) => res.data),
+    ...billingStatusQueryOptions(),
   })
   const billingVisible = isBillingVisibleForUser(billingStatus)
   const tableState = useJobTableState('overview_joblist', {
@@ -269,7 +268,7 @@ function Overview() {
             {
               accessorKey: 'billedPointsTotal',
               header: ({ column }) => <DataTableColumnHeader column={column} title="累计点数" />,
-              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal ?? 0} />,
+              cell: ({ row }) => <BillingPointsBadge value={row.original.billedPointsTotal} />,
             } as ColumnDef<JobTableRow>,
           ]
         : []),

@@ -1004,6 +1004,7 @@ func convertJobResp(jobs []*model.Job) []JobResp {
 
 type (
 	JobDetailResp struct {
+		BilledPointsTotal       *float64                      `json:"billedPointsTotal,omitempty"`
 		Name                    string                        `json:"name"`
 		Namespace               string                        `json:"namespace"`
 		Username                string                        `json:"username"`
@@ -1087,7 +1088,8 @@ func (mgr *VolcanojobMgr) GetJobDetail(c *gin.Context) {
 		resputil.Error(c, err.Error(), resputil.NotSpecified)
 		return
 	}
-	writeJobDetail(c, job)
+	showBilling := mgr.billingService != nil && mgr.billingService.IsUserFacingEnabled(c.Request.Context())
+	writeJobDetail(c, job, showBilling)
 }
 
 // AdminGetJobDetail godoc
@@ -1121,10 +1123,11 @@ func (mgr *VolcanojobMgr) AdminGetJobDetail(c *gin.Context) {
 		}
 		return
 	}
-	writeJobDetail(c, job)
+	showBilling := mgr.billingService != nil && mgr.billingService.IsFeatureEnabled(c.Request.Context())
+	writeJobDetail(c, job, showBilling)
 }
 
-func writeJobDetail(c *gin.Context, job *model.Job) {
+func writeJobDetail(c *gin.Context, job *model.Job, showBilling bool) {
 	var profileData *monitor.ProfileData
 	if job.ProfileData != nil {
 		profileData = job.ProfileData.Data()
@@ -1169,6 +1172,11 @@ func writeJobDetail(c *gin.Context, job *model.Job) {
 		PermanentLocked:         utils.IsPermanentTime(job.LockedTimestamp),
 		LockedTimestamp:         metav1.NewTime(job.LockedTimestamp),
 	}
+	if showBilling {
+		total := service.ToDisplayPoints(job.BilledPointsTotal)
+		jobDetail.BilledPointsTotal = &total
+	}
+
 	resputil.Success(c, jobDetail)
 }
 
