@@ -50,8 +50,8 @@ func TestAdminJobExecContractVersion(t *testing.T) {
 }
 
 func TestCASContractVersion(t *testing.T) {
-	if APIVersion != 14 || MinSupportedCLIAPIVersion != 14 {
-		t.Fatalf("CAS and employee number contract = %d, minimum CLI = %d, want 14/14", APIVersion, MinSupportedCLIAPIVersion)
+	if APIVersion < 14 || MinSupportedCLIAPIVersion < 14 {
+		t.Fatalf("CAS and employee number contract = %d, minimum CLI = %d, want >=14/>=14", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
 
@@ -64,5 +64,11 @@ func TestCPUModelContractRemainsAvailable(t *testing.T) {
 func TestUserFieldsContractVersion(t *testing.T) {
 	if APIVersion < 12 {
 		t.Fatal("user field configuration requires backend API v12 or newer")
+	}
+}
+
+func TestHarborImageVersionContract(t *testing.T) {
+	if APIVersion != 15 || MinSupportedCLIAPIVersion != 14 {
+		t.Fatalf("Harbor image contract = %d, minimum CLI = %d, want 15/14", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }

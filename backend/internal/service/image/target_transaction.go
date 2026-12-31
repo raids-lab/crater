@@ -56,9 +56,10 @@ func isMissing(err error) bool { return errors.Is(err, gorm.ErrRecordNotFound) }
 
 // createImageRecord runs inside the caller's target transaction. Historical rows
 // remain untouched; every new image writer must use the same transaction lock.
-func createImageRecord(tx *gorm.DB, image *model.Image) error {
+func createImageRecord(tx *gorm.DB, image *model.Image, aliases ...string) error {
+	links := append([]string{image.ImageLink}, aliases...)
 	var count int64
-	if err := tx.Model(&model.Image{}).Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).Count(&count).Error; err != nil {
+	if err := tx.Model(&model.Image{}).Where("user_id = ? AND image_link IN ?", image.UserID, links).Count(&count).Error; err != nil {
 		return err
 	}
 	if count > 0 {

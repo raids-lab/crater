@@ -50,8 +50,8 @@ func TestImageClientRoutesMatchBackend(t *testing.T) {
 		{"create pip apt build", http.MethodPost, "/api/v1/images/kaniko", "", func(c *Client) error { _, err := c.CreatePipApt(PipAptBuildRequest{}); return err }},
 		{"create dockerfile build", http.MethodPost, "/api/v1/images/dockerfile", "", func(c *Client) error { _, err := c.CreateDockerfile(DockerfileBuildRequest{}); return err }},
 		{"create envd build", http.MethodPost, "/api/v1/images/envd", "", func(c *Client) error { _, err := c.CreateEnvd(EnvdBuildRequest{}); return err }},
-		{"remove user builds", http.MethodPost, "/api/v1/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, false); return err }},
-		{"remove admin builds", http.MethodPost, "/api/v1/admin/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, true); return err }},
+		{"remove user builds", http.MethodPost, "/api/v1/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, false, ""); return err }},
+		{"remove admin builds", http.MethodPost, "/api/v1/admin/images/remove", "", func(c *Client) error { _, err := c.RemoveKaniko([]uint{7}, true, ""); return err }},
 		{"list user images", http.MethodGet, "/api/v1/images/image", "page=1&page_size=200&sort=-createdAt", func(c *Client) error {
 			_, err := c.ListImageRecords(false, &ListOptions{PageSize: 200}, "")
 			return err

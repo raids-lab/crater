@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/dao/model"
@@ -25,7 +26,10 @@ import (
 )
 
 // ImportImage coordinates the current owner's imports with durable build admission.
-func ImportImage(ctx context.Context, db *gorm.DB, reader client.Reader, namespace string, image *model.Image) error {
+// Version aliases are supplied only after Harbor confirms the selected digest.
+func ImportImage(
+	ctx context.Context, db *gorm.DB, reader client.Reader, namespace string, image *model.Image, aliases ...string,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, buildSubmissionTimeout)
 	defer cancel()
 	if err := refreshBuildRecords(ctx, db, reader, namespace, image.ImageLink); err != nil {
@@ -37,6 +41,11 @@ func ImportImage(ctx context.Context, db *gorm.DB, reader client.Reader, namespa
 		return err
 	}
 	return WithTargetTransaction(ctx, db, image.ImageLink, func(tx *gorm.DB) error {
+		if len(aliases) > 0 {
+			if _, err := LockHarborOwner(tx, image.UserID); err != nil {
+				return err
+			}
+		}
 		var count int64
 		if err := tx.Model(&model.Kaniko{}).Where("user_id = ? AND image_link = ?", image.UserID, image.ImageLink).
 			Where("status NOT IN ?", []model.BuildStatus{model.BuildJobFinished, model.BuildJobFailed, model.BuildJobCanceled}).
@@ -46,8 +55,17 @@ func ImportImage(ctx context.Context, db *gorm.DB, reader client.Reader, namespa
 		if count > 0 {
 			return importBuildConflict()
 		}
-		return createImageRecord(tx, image)
+		return createImageRecord(tx, image, aliases...)
 	})
+}
+
+// LockHarborOwner serializes imports through different tags and deletes within a project.
+func LockHarborOwner(tx *gorm.DB, ownerID uint) (model.User, error) {
+	var owner model.User
+	if err := tx.Select("id", "name").Clauses(clause.Locking{Strength: "UPDATE"}).First(&owner, ownerID).Error; err != nil {
+		return owner, bizerr.Internal.DatabaseError.Wrap(err, "Unable to lock the Harbor project owner.")
+	}
+	return owner, nil
 }
 
 func importBuildConflict() error {

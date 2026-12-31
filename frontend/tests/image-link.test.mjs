@@ -3,7 +3,11 @@ import i18n from 'i18next'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { imageLinkSchema, parseImageLink } from '../src/components/image/image-link.ts'
+import {
+  imageImportLinkSchema,
+  imageLinkSchema,
+  parseImageLink,
+} from '../src/components/image/image-link.ts'
 
 await i18n.init({ lng: 'cimode' })
 
@@ -16,9 +20,22 @@ test('image links retain the registry address and extract the final name and tag
     '127.0.0.1:65535/team/sub/train:v1',
   ]) {
     const imageLink = imageLinkSchema.parse(link)
+    assert.equal(imageImportLinkSchema.parse(link), link)
     assert.equal(imageLink, link)
     assert.deepEqual(parseImageLink(imageLink), { imageName: 'train', imageTag: 'v1' })
   }
+})
+
+test('Harbor imports accept a digest with a registry port and validate both parts', () => {
+  const digest = 'sha256:' + 'a'.repeat(64)
+  const link = 'registry:8002/team/sub/train@' + digest
+  assert.equal(imageImportLinkSchema.parse(link), link)
+  assert.equal(imageLinkSchema.safeParse(link).success, false)
+  assert.equal(imageImportLinkSchema.safeParse(link.slice(0, -1)).success, false)
+  assert.equal(imageImportLinkSchema.safeParse('registry/team/train:v1@' + digest).success, false)
+  const result = imageImportLinkSchema.safeParse('registry:65536/team/train@' + digest)
+  assert.equal(result.success, false)
+  assert.equal(result.error.issues[0].message, 'imageLink.invalidPort')
 })
 
 test('invalid registry ports get a port-specific error', () => {

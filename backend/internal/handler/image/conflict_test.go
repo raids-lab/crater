@@ -41,25 +41,21 @@ import (
 	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
-	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/packer"
 )
 
 type stubImageRegistry struct {
-	imageregistry.ImageRegistryInterface
-	deletedLinks         []string
-	checkOrCreateCalled  int
-	deleteImageCallError error
+	harborDeletionRecorder
+	checkOrCreateCalled int
+}
+
+func (s *stubImageRegistry) GetHarborIP() string {
+	return "https://" + config.GetConfig().Registry.Harbor.Server
 }
 
 func (s *stubImageRegistry) CheckOrCreateProjectForUser(_ context.Context, _ string) error {
 	s.checkOrCreateCalled++
 	return nil
-}
-
-func (s *stubImageRegistry) DeleteImageFromProject(_ context.Context, fullImageURL string) error {
-	s.deletedLinks = append(s.deletedLinks, fullImageURL)
-	return s.deleteImageCallError
 }
 
 func setupImageConflictTestDB(t *testing.T) *gorm.DB {
@@ -70,7 +66,7 @@ func setupImageConflictTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Kaniko{}, &model.Image{}, &model.ImageUser{}, &model.ImageAccount{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)
 	}
 	query.SetDefault(db)
@@ -105,13 +101,15 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 			seedUploadTestUsers(t, db)
 			targetLink := fmt.Sprintf("%s/user-alice/myimg:v1", config.GetConfig().Registry.Harbor.Server)
+			digest := "sha256:" + strings.Repeat("a", 64)
 			build := model.Kaniko{
-				UserID:        1,
-				ImagePackName: "alice-original-build",
-				ImageLink:     targetLink,
-				NameSpace:     UserNameSpace,
-				Status:        model.BuildJobFinished,
-				BuildSource:   model.Dockerfile,
+				PublishedDigest: &digest,
+				UserID:          1,
+				ImagePackName:   "alice-original-build",
+				ImageLink:       targetLink,
+				NameSpace:       UserNameSpace,
+				Status:          model.BuildJobFinished,
+				BuildSource:     model.Dockerfile,
 			}
 			if err := db.Create(&build).Error; err != nil {
 				t.Fatalf("create original build: %v", err)
@@ -124,6 +122,7 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 			}
 
 			reg := &stubImageRegistry{}
+			reg.existing = map[string]bool{"v1": true}
 			kube := fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).Build()
 			pkr := packer.GetImagePackerMgr(kube, imageservice.NewBuildSubmissionService(db, kube, kube, reg))
 			mgr := &ImagePackMgr{imageRegistry: reg, imagePacker: pkr}
@@ -132,8 +131,9 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 				t.Fatalf("import another user's image: status=%d, body=%s", imported.Code, imported.Body.String())
 			}
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-			if ok, msg := mgr.deleteKaniko(ctx, &build); !ok || msg != "" {
-				t.Fatalf("delete original build: success=%t, message=%s", ok, msg)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/remove", http.NoBody)
+			if err := mgr.deleteKaniko(ctx, &build); err != nil {
+				t.Fatalf("delete original build: %v", err)
 			}
 			var importedCount int64
 			if err := db.Model(&model.Image{}).Where("user_id = ? AND image_link = ?", 2, targetLink).
@@ -447,28 +447,31 @@ func TestUserUploadImageRejectsBuiltImageConflict(t *testing.T) {
 }
 
 func TestDeleteKanikoSkipsHarborUntilLastFinishedReference(t *testing.T) {
-	db := setupImageConflictTestDB(t)
+	db := harborDeletionDB(t)
 	gin.SetMode(gin.TestMode)
 
-	const sharedLink = "registry.example/user-alice/legacy-dup:v1"
+	const sharedLink = "harbor.example/user-alice/legacy-dup:v1"
+	digest := "sha256:" + strings.Repeat("a", 64)
 	pack1 := "alice-dup-1"
 	pack2 := "alice-dup-2"
 
 	k1 := model.Kaniko{
-		UserID:        1,
-		ImagePackName: pack1,
-		ImageLink:     sharedLink,
-		NameSpace:     UserNameSpace,
-		Status:        model.BuildJobFinished,
-		BuildSource:   model.Dockerfile,
+		UserID:          1,
+		ImagePackName:   pack1,
+		ImageLink:       sharedLink,
+		PublishedDigest: &digest,
+		NameSpace:       UserNameSpace,
+		Status:          model.BuildJobFinished,
+		BuildSource:     model.Dockerfile,
 	}
 	k2 := model.Kaniko{
-		UserID:        1,
-		ImagePackName: pack2,
-		ImageLink:     sharedLink,
-		NameSpace:     UserNameSpace,
-		Status:        model.BuildJobFinished,
-		BuildSource:   model.Dockerfile,
+		UserID:          1,
+		ImagePackName:   pack2,
+		ImageLink:       sharedLink,
+		PublishedDigest: &digest,
+		NameSpace:       UserNameSpace,
+		Status:          model.BuildJobFinished,
+		BuildSource:     model.Dockerfile,
 	}
 	if err := db.Create(&k1).Error; err != nil {
 		t.Fatalf("create k1: %v", err)
@@ -489,27 +492,26 @@ func TestDeleteKanikoSkipsHarborUntilLastFinishedReference(t *testing.T) {
 		}
 	}
 
-	reg := &stubImageRegistry{}
+	reg := &harborDeletionRecorder{}
 	mgr := &ImagePackMgr{imageRegistry: reg}
-
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/remove", http.NoBody)
 
-	// Deleting the first duplicate must NOT delete the Harbor artifact.
-	ok, errMsg := mgr.deleteKaniko(ctx, &k1)
-	if !ok || errMsg != "" {
-		t.Fatalf("delete k1 failed: ok=%v errMsg=%q", ok, errMsg)
+	if err := mgr.deleteKaniko(ctx, &k1); err != nil {
+		t.Fatal(err)
 	}
-	if len(reg.deletedLinks) != 0 {
-		t.Fatalf("expected Harbor deletion to be skipped while k2 exists, got deletedLinks=%v", reg.deletedLinks)
+	if reg.calls != 0 {
+		t.Fatalf("Harbor received %d deletes while k2 still references the artifact", reg.calls)
 	}
-
-	// Deleting the last remaining finished build MUST delete the Harbor artifact once.
-	ok, errMsg = mgr.deleteKaniko(ctx, &k2)
-	if !ok || errMsg != "" {
-		t.Fatalf("delete k2 failed: ok=%v errMsg=%q", ok, errMsg)
+	var remaining []model.Image
+	if err := db.Find(&remaining).Error; err != nil || len(remaining) != 1 ||
+		remaining[0].ImagePackName == nil || *remaining[0].ImagePackName != pack2 {
+		t.Fatalf("expected only the second build's registration, got %+v: %v", remaining, err)
 	}
-	if len(reg.deletedLinks) != 1 || reg.deletedLinks[0] != sharedLink {
-		t.Fatalf("expected Harbor deletion once for %q, got deletedLinks=%v", sharedLink, reg.deletedLinks)
+	if err := mgr.deleteKaniko(ctx, &k2); err != nil {
+		t.Fatal(err)
+	}
+	if reg.calls != 1 || reg.args != [4]string{"alice", "legacy-dup", digest, ""} {
+		t.Fatalf("expected one digest deletion, got %d calls with %v", reg.calls, reg.args)
 	}
 }

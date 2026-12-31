@@ -14,12 +14,8 @@ You can access the image building page by clicking on the "Image Management" men
 After entering the page, you will see:
 
 ### Top Information Area
-- **Total Images**: The number of images successfully created using the image building feature
-- **Storage Usage**: The storage usage in your Harbor image repository
-
-## View Images 👀
-
-After clicking "Start Building," you will be able to see the images you have submitted for building in the list below the page. The initial status should be "Pending."
+- **Total Images**: The number of image versions in your Harbor project
+- **Storage Usage**: Actual usage and quota for your Harbor project. New personal projects default to 40 GiB.
 - **Harbor Project Name**: Your dedicated Harbor project, where all built images are stored
 - **Get Initial Credentials Button**: Used to retrieve access credentials for the Harbor repository
 
@@ -37,6 +33,14 @@ Clicking the "Get Initial Credentials" button retrieves the username and passwor
 <Callout type="warning">
 **Important Note**: The password will be shown only once, please save it securely. Clicking this button again will reset your password.
 </Callout>
+
+### Build, push, and import from your computer
+
+Click **Copy Agent Push Instructions** and send them to your local coding agent with your requirements, Dockerfile, or existing image. The agent uses your configuration and local Docker to build or reuse the image and push it. If Harbor requires authentication, enter the password in your terminal when running `docker login`. [Build guide](https://github.com/raids-lab/crater/blob/main/cli/skills/crater-cli-local-image/SKILL.md)
+
+After pushing, open **Registry Images**, expand the repository, and choose **Import to image list** from the version menu. Select the job type and review the architectures reported by Harbor. Select the verified architectures if Harbor has no architecture information for the version.
+
+To free storage, check whether jobs or builds still reference the version. From the version menu, choose **Delete image version**, then check your quota again. Deleting an image-list entry removes only its registration.
 
 ### Image Building Task List
 

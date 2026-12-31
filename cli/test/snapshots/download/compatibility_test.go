@@ -35,6 +35,7 @@ func TestDownloadPagingAndBackendVersionAreIndependent(t *testing.T) {
 		version int
 	}{
 		{"backend reports minimum supported API", version.MinSupportedBackendAPIVersion},
+		{"backend reports API V14", 14},
 		{"backend reports API V13", 13},
 		{"backend reports API V12", 12},
 		{"backend reports API V11", 11},

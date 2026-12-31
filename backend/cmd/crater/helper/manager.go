@@ -190,6 +190,7 @@ func (ms *ManagerSetup) setupImagePacker(mgr manager.Manager, registerConfig *ha
 	}
 	buildkitReconciler := reconciler.NewBuildKitReconciler(
 		mgr.GetClient(),
+		registerConfig.KubeClient,
 		mgr.GetScheme(),
 		imageRegistry,
 	)

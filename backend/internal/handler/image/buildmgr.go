@@ -3,6 +3,7 @@ package image
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gen/field"
@@ -22,7 +23,7 @@ import (
 // UserRemoveKanikoByID godoc
 //
 //	@Summary		删除或取消镜像制作任务（批量）
-//	@Description	Cancel active builds or delete terminal builds. Omit action to choose by status.
+//	@Description	Cancel active builds or delete terminal builds with or without their artifacts. Omit action to choose by status.
 //	@Tags			ImagePack
 //	@Accept			json
 //	@Produce		json
@@ -52,31 +53,23 @@ func (mgr *ImagePackMgr) AdminRemoveKanikoByIDList(c *gin.Context) {
 type imageBuildRemovalAction string
 
 const (
-	cancelImageBuild imageBuildRemovalAction = "cancel"
-	deleteImageBuild imageBuildRemovalAction = "delete"
+	cancelImageBuild       imageBuildRemovalAction = "cancel"
+	deleteImageBuild       imageBuildRemovalAction = "delete"
+	deleteImageBuildRecord imageBuildRemovalAction = "delete-record"
 )
 
 func (mgr *ImagePackMgr) handleImageBuildRemoval(c *gin.Context, isAdminMode bool) {
 	var req DeleteKanikoByIDListRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err, "Provide build IDs and an optional cancel or delete action."))
+		resputil.HandleError(c, bizerr.BadRequest.InvalidRequest.Wrap(err,
+			"Provide build IDs and an optional cancel, delete or delete-record action."))
 		return
 	}
-	if req.Action != "" {
-		if err := mgr.applyImageBuildRemoval(c, isAdminMode, req); err != nil {
-			resputil.HandleError(c, err)
-			return
-		}
-		resputil.Success(c, "")
+	if err := mgr.applyImageBuildRemoval(c, isAdminMode, req); err != nil {
+		resputil.HandleError(c, err)
 		return
 	}
-	if mgr.removeKanikoByIDList(c, isAdminMode, req.IDList) {
-		resputil.Success(c, "")
-	} else if isAdminMode {
-		resputil.Success(c, "remove kaniko encountered some errors")
-	} else {
-		resputil.HandleError(c, bizerr.Internal.ServiceError.New("Failed to remove image builds."))
-	}
+	resputil.Success(c, "")
 }
 
 func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool, req DeleteKanikoByIDListRequest) error {
@@ -98,40 +91,62 @@ func (mgr *ImagePackMgr) applyImageBuildRemoval(c *gin.Context, isAdminMode bool
 		if err != nil {
 			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to read image build.")
 		}
-		if err := validateImageBuildRemoval(req.Action, build.Status); err != nil {
+		if build.DeletedAt.Valid {
+			continue
+		}
+		if err := validateImageBuildRemoval(buildRemovalAction(req.Action, build.Status), build); err != nil {
 			return err
 		}
 		builds = append(builds, build)
 	}
 	for _, build := range builds {
-		if req.Action == cancelImageBuild {
-			if err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace); err != nil {
-				if _, ok := bizerr.FromError(err); ok {
-					return err
-				}
-				return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
+		switch buildRemovalAction(req.Action, build.Status) {
+		case cancelImageBuild:
+			if err := mgr.cancelBuild(c, build); err != nil {
+				return err
 			}
-			continue
-		}
-		if ok, msg := mgr.deleteKaniko(c, build); !ok || msg != "" {
-			return bizerr.Internal.ServiceError.New("Unable to complete image build deletion.")
+		case deleteImageBuildRecord:
+			k := query.Kaniko
+			if _, err := k.WithContext(c).Where(k.ID.Eq(build.ID)).Delete(); err != nil {
+				return bizerr.Internal.DatabaseError.Wrap(err, "Unable to delete the image build record.")
+			}
+		case deleteImageBuild:
+			if err := mgr.deleteKaniko(c, build); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func validateImageBuildRemoval(action imageBuildRemovalAction, status model.BuildStatus) error {
+func (mgr *ImagePackMgr) cancelBuild(c *gin.Context, build *model.Kaniko) error {
+	err := mgr.imagePacker.DeleteJob(c, build.ImagePackName, UserNameSpace)
+	if err == nil {
+		return nil
+	}
+	if _, ok := bizerr.FromError(err); ok {
+		return err
+	}
+	return bizerr.Internal.K8sServiceError.Wrap(err, "Unable to cancel image build.")
+}
+
+func validateImageBuildRemoval(action imageBuildRemovalAction, build *model.Kaniko) error {
+	status := build.Status
 	switch action {
 	case cancelImageBuild:
 		if isTerminalImageBuild(status) {
 			return bizerr.Conflict.ResourceStatusError.New("The image build has already ended and cannot be canceled.")
 		}
-	case deleteImageBuild:
+	case deleteImageBuild, deleteImageBuildRecord:
 		if !isTerminalImageBuild(status) {
 			return bizerr.Conflict.ResourceStatusError.New("Cancel the active image build before deleting it.")
 		}
+		if action == deleteImageBuild && status == model.BuildJobFinished && !hasPublishedDigest(build) {
+			return bizerr.Conflict.ResourceStatusError.New(
+				"The published digest is unknown. Delete the version from the Harbor inventory or remove only the build record.")
+		}
 	default:
-		return bizerr.BadRequest.InvalidRequest.New("Image build action must be cancel or delete.")
+		return bizerr.BadRequest.InvalidRequest.New("Unknown image build action.")
 	}
 	return nil
 }
@@ -142,101 +157,66 @@ func isTerminalImageBuild(status model.BuildStatus) bool {
 
 func findKanikoForRemoval(c *gin.Context, isAdminMode bool, kanikoID, userID uint) (*model.Kaniko, error) {
 	k := query.Kaniko
-	q := k.WithContext(c).Where(k.ID.Eq(kanikoID))
+	q := k.WithContext(c).Unscoped().Where(k.ID.Eq(kanikoID))
 	if !isAdminMode {
 		q = q.Where(k.UserID.Eq(userID))
 	}
 	return q.First()
 }
 
-func (mgr *ImagePackMgr) removeKanikoByIDList(c *gin.Context, isAdminMode bool, kanikoIDList []uint) (isSuccess bool) {
-	flag := true
-	userID := util.GetToken(c).UserID
-	for _, kanikoID := range kanikoIDList {
-		if isSuccess, errorMsg := mgr.removeKanikoByID(c, isAdminMode, kanikoID, userID); !isSuccess {
-			flag = false
-			klog.Errorf("remove kaniko failed, err:%v", errorMsg)
-		}
+func buildRemovalAction(action imageBuildRemovalAction, status model.BuildStatus) imageBuildRemovalAction {
+	if action != "" {
+		return action
 	}
-	return flag
+	if isTerminalImageBuild(status) {
+		return deleteImageBuild
+	}
+	return cancelImageBuild
 }
 
-// removeKanikoByID 统一的删除/取消接口：根据任务状态自动判断执行删除还是取消
-func (mgr *ImagePackMgr) removeKanikoByID(c *gin.Context, isAdminMode bool, kanikoID, userID uint) (isSuccess bool, msg string) {
-	kaniko, err := findKanikoForRemoval(c, isAdminMode, kanikoID, userID)
-	if err != nil || kaniko == nil {
-		msg := fmt.Sprintf("kaniko not exist or have no permission %+v", err)
-		klog.Error(msg)
-		return false, msg
-	}
-
-	// 根据状态判断执行删除还是取消
-	if isTerminalImageBuild(kaniko.Status) {
-		// 任务已结束，执行删除操作
-		return mgr.deleteKanikoByID(c, isAdminMode, kanikoID, userID)
-	}
-
-	// 任务进行中，执行取消操作
-	// 删除对应的 Job
-	if err := mgr.imagePacker.DeleteJob(c, kaniko.ImagePackName, UserNameSpace); err != nil {
-		klog.Errorf("delete kaniko job failed! err:%v", err)
-		return false, "Unable to cancel image build."
-	}
-
-	return true, ""
-}
-
-func (mgr *ImagePackMgr) deleteKanikoByID(c *gin.Context, isAdminMode bool, kanikoID, userID uint) (isSuccess bool, errMsg string) {
-	kaniko, err := findKanikoForRemoval(c, isAdminMode, kanikoID, userID)
-	if err != nil {
-		errorMsg := fmt.Sprintf("kaniko not exist or have no permission %+v", err)
-		klog.Error(errorMsg)
-		return false, errorMsg
-	}
-	return mgr.deleteKaniko(c, kaniko)
-}
-
-func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, kaniko *model.Kaniko) (isSuccess bool, errMsg string) {
-	var errorMsg string
-	k := query.Kaniko
-	// 2. if kaniko is finished, delete image entity
-	if kaniko.Status == model.BuildJobFinished {
-		if _, err := query.Image.WithContext(c).Where(query.Image.ImagePackName.Eq(kaniko.ImagePackName)).Delete(); err != nil {
-			errorMsg = fmt.Sprintf("delete image entity failed! err:%v", err)
-			klog.Error(errorMsg)
-		}
-	}
-	// 3. delete kaniko entity from database
-	if _, err := k.WithContext(c).Where(k.ID.Eq(kaniko.ID)).Delete(); err != nil {
-		errorMsg = fmt.Sprintf("delete kaniko entity failed! err:%v", err)
-		klog.Error(errorMsg)
-		return false, errorMsg
-	}
-	// 4. if buildkit finished, delete image from harbor only when no other finished build references the same link
-	if kaniko.Status == model.BuildJobFinished {
-		remainingCount, err := k.WithContext(c).
-			Where(
-				k.ImageLink.Eq(kaniko.ImageLink),
-				k.Status.Eq(string(model.BuildJobFinished)),
-			).
-			Count()
-		if err != nil {
-			errorMsg = fmt.Sprintf("check remaining finished builds failed! err:%+v", err)
-			klog.Error(errorMsg)
-		} else if remainingCount == 0 {
-			if err := mgr.imageRegistry.DeleteImageFromProject(c, kaniko.ImageLink); err != nil {
-				errorMsg = fmt.Sprintf("delete imagepack artifact failed! err:%+v", err)
-				klog.Error(errorMsg)
+func (mgr *ImagePackMgr) deleteKaniko(c *gin.Context, build *model.Kaniko) error {
+	return withHarborOwner(c.Request.Context(), build.UserID, func(tx *gorm.DB, owner model.User) error {
+		if build.Status == model.BuildJobFinished {
+			registry := strings.TrimPrefix(mgr.imageRegistry.GetHarborIP(), "https://")
+			username, repository, _, ok := personalHarborLink(registry, build.ImageLink)
+			if !ok || username != owner.Name {
+				return bizerr.Conflict.ResourceStatusError.New("The build does not point to its owner's Harbor project.")
 			}
-		} else {
-			klog.Infof(
-				"skip harbor artifact deletion for %s because %d finished build record(s) still reference it",
-				kaniko.ImageLink,
-				remainingCount,
-			)
+			if err := mgr.deleteBuildArtifact(tx, build, username, repository); err != nil {
+				return err
+			}
 		}
+		if err := tx.Delete(build).Error; err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to delete the image build record.")
+		}
+		return nil
+	})
+}
+
+// A second finished build may still reference this artifact. Legacy records
+// have no digest, so keep the artifact if they share the original link.
+func (mgr *ImagePackMgr) deleteBuildArtifact(tx *gorm.DB, build *model.Kaniko, username, repository string) error {
+	var remaining int64
+	err := tx.Model(&model.Kaniko{}).
+		Where("id <> ? AND status = ? AND image_link = ?", build.ID, model.BuildJobFinished, build.ImageLink).
+		Where("published_digest = ? OR published_digest IS NULL OR published_digest = ''", *build.PublishedDigest).
+		Count(&remaining).Error
+	if err != nil {
+		return bizerr.Internal.DatabaseError.Wrap(err, "Unable to check other builds for this artifact.")
 	}
-	return true, errorMsg
+	if remaining > 0 {
+		var ids []uint
+		if err := tx.Model(&model.Image{}).Where("image_pack_name = ?", build.ImagePackName).Pluck("id", &ids).Error; err != nil {
+			return bizerr.Internal.DatabaseError.Wrap(err, "Unable to read image registrations for the build.")
+		}
+		return removeImageRegistrations(tx, ids)
+	}
+	target := DeleteHarborImageRequest{Repository: repository, Digest: *build.PublishedDigest, Action: "version"}
+	return mgr.deleteHarborVersion(tx, username, target, build.ImagePackName)
+}
+
+func hasPublishedDigest(build *model.Kaniko) bool {
+	return build.PublishedDigest != nil && harborDigestPattern.MatchString(*build.PublishedDigest)
 }
 
 // UserGetKanikoByImagePackName godoc
@@ -300,6 +280,7 @@ func (mgr *ImagePackMgr) getKanikoByImagePackName(c *gin.Context, admin bool) {
 		response.Dockerfile = *kaniko.Dockerfile
 	}
 	if canManage {
+		response.PublishedDigest = kaniko.PublishedDigest
 		response.PodName, response.PodNameSpace, response.NodeName = mgr.getBuildPodName(c, kaniko.ImagePackName)
 	}
 	resputil.Success(c, response)
@@ -429,11 +410,12 @@ func (mgr *ImagePackMgr) generateKanikoInfos(kanikos []*model.Kaniko) []KanikoIn
 				Username: kaniko.User.Name,
 				Nickname: kaniko.User.Nickname,
 			},
-			Tags:          kaniko.Tags.Data(),
-			Archs:         archs,
-			ImagePackName: kaniko.ImagePackName,
-			BuildSource:   kaniko.BuildSource,
-			ClientInfo:    util.DecodeClientInfo(kaniko.ClientInfo),
+			Tags:            kaniko.Tags.Data(),
+			Archs:           archs,
+			ImagePackName:   kaniko.ImagePackName,
+			BuildSource:     kaniko.BuildSource,
+			ClientInfo:      util.DecodeClientInfo(kaniko.ClientInfo),
+			PublishedDigest: kaniko.PublishedDigest,
 		}
 		kanikoInfos = append(kanikoInfos, kanikoInfo)
 	}

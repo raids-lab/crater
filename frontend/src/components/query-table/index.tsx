@@ -21,9 +21,11 @@ import {
   ColumnFiltersState,
   OnChangeFn,
   SortingState,
+  TableOptions,
   Updater,
   VisibilityState,
   getCoreRowModel,
+  getExpandedRowModel,
   getFacetedRowModel,
   getFacetedUniqueValues,
   getFilteredRowModel,
@@ -63,6 +65,8 @@ interface DataTableProps<TData, TValue> extends React.HTMLAttributes<HTMLDivElem
   withI18n?: boolean
   className?: string
   initialColumnVisibility?: VisibilityState
+  getRowId?: TableOptions<TData>['getRowId']
+  getSubRows?: TableOptions<TData>['getSubRows']
 }
 
 export function LocalDataTable<TData, TValue>({
@@ -77,6 +81,8 @@ export function LocalDataTable<TData, TValue>({
   withI18n = false,
   className,
   initialColumnVisibility = {},
+  getRowId,
+  getSubRows,
 }: DataTableProps<TData, TValue>) {
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialColumnVisibility)
@@ -152,6 +158,11 @@ export function LocalDataTable<TData, TValue>({
   const table = useReactTable({
     data: data,
     columns: columnsWithSelection,
+    getRowId,
+    getSubRows,
+    getExpandedRowModel: getSubRows ? getExpandedRowModel() : undefined,
+    paginateExpandedRows: false,
+    autoResetExpanded: false,
     state: {
       sorting,
       columnVisibility,

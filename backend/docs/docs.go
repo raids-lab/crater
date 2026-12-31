@@ -9380,6 +9380,104 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/v1/images/harbor/images": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ImagePack"
+                ],
+                "summary": "List the current user's Harbor image versions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_HarborImageList"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ImagePack"
+                ],
+                "summary": "Delete a Harbor image version or tag",
+                "parameters": [
+                    {
+                        "description": "Image version or tag to delete",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler_image.DeleteHarborImageRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/images/harbor/images/tags": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ImagePack"
+                ],
+                "summary": "Create a tag for a Harbor image version",
+                "parameters": [
+                    {
+                        "description": "Harbor image digest and new tag",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler_image.CreateHarborImageTagRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/images/image": {
             "get": {
                 "security": [
@@ -9442,7 +9540,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "获取上传镜像的参数，生成变量，调用接口",
+                "description": "Register an image link. With harborVersion, verify the selected digest and use Harbor architecture data when available.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9504,6 +9602,51 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {}
+            }
+        },
+        "/v1/images/image/{id}/metadata": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ImagePack"
+                ],
+                "summary": "Update image list metadata",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Image list record ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Description and classification tags",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler_image.UpdateImageMetadataRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_raids-lab_crater_internal_resputil.Response-string"
+                        }
+                    }
+                }
             }
         },
         "/v1/images/kaniko": {
@@ -9695,7 +9838,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Cancel active builds or delete terminal builds. Omit action to choose by status.",
+                "description": "Cancel active builds or delete terminal builds with or without their artifacts. Omit action to choose by status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -18267,6 +18410,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_image_HarborImageList": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "依然保持 int (ErrorCode) 类型",
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/internal_handler_image.HarborImageList"
+                },
+                "msg": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_raids-lab_crater_internal_resputil.Response-internal_handler_operations_legacyCronJobRecordsResponse": {
             "type": "object",
             "properties": {
@@ -22737,6 +22895,27 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler_image.CreateHarborImageTagRequest": {
+            "type": "object",
+            "required": [
+                "digest",
+                "repository",
+                "tag"
+            ],
+            "properties": {
+                "digest": {
+                    "type": "string"
+                },
+                "repository": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "tag": {
+                    "type": "string",
+                    "maxLength": 128
+                }
+            }
+        },
         "internal_handler_image.CreateKanikoRequest": {
             "type": "object",
             "properties": {
@@ -22794,6 +22973,33 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler_image.DeleteHarborImageRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "digest",
+                "repository"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "version",
+                        "tag"
+                    ]
+                },
+                "digest": {
+                    "type": "string"
+                },
+                "repository": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "tag": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler_image.DeleteKanikoByIDListRequest": {
             "type": "object",
             "required": [
@@ -22803,7 +23009,8 @@ const docTemplate = `{
                 "action": {
                     "enum": [
                         "cancel",
-                        "delete"
+                        "delete",
+                        "delete-record"
                     ],
                     "allOf": [
                         {
@@ -22858,8 +23065,133 @@ const docTemplate = `{
                 "podNameSpace": {
                     "type": "string"
                 },
+                "publishedDigest": {
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/github_com_raids-lab_crater_dao_model.BuildStatus"
+                }
+            }
+        },
+        "internal_handler_image.HarborImage": {
+            "type": "object",
+            "properties": {
+                "architectures": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "build": {
+                    "$ref": "#/definitions/internal_handler_image.HarborImageBuild"
+                },
+                "digest": {
+                    "type": "string"
+                },
+                "pushedAt": {
+                    "type": "string"
+                },
+                "registrations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler_image.HarborImageRegistration"
+                    }
+                },
+                "repository": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "platform",
+                        "harbor",
+                        "unknown"
+                    ]
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_handler_image.HarborImageBuild": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler_image.HarborImageList": {
+            "type": "object",
+            "properties": {
+                "images": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler_image.HarborImage"
+                    }
+                },
+                "importTags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "project": {
+                    "type": "string"
+                },
+                "registry": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler_image.HarborImageRegistration": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "imageLink": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_handler_image.HarborVersionTarget": {
+            "type": "object",
+            "required": [
+                "digest",
+                "repository"
+            ],
+            "properties": {
+                "digest": {
+                    "type": "string"
+                },
+                "repository": {
+                    "type": "string",
+                    "maxLength": 255
                 }
             }
         },
@@ -22943,6 +23275,9 @@ const docTemplate = `{
                 "imagepackName": {
                     "type": "string"
                 },
+                "publishedDigest": {
+                    "type": "string"
+                },
                 "size": {
                     "type": "integer"
                 },
@@ -22978,6 +23313,24 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_handler_image.UpdateImageMetadataRequest": {
+            "type": "object",
+            "required": [
+                "tags"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "internal_handler_image.UpdateProjectQuotaRequest": {
             "type": "object",
             "required": [
@@ -22991,6 +23344,9 @@ const docTemplate = `{
         },
         "internal_handler_image.UploadImageRequest": {
             "type": "object",
+            "required": [
+                "imageLink"
+            ],
             "properties": {
                 "archs": {
                     "type": "array",
@@ -22999,10 +23355,15 @@ const docTemplate = `{
                     }
                 },
                 "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "harborVersion": {
+                    "$ref": "#/definitions/internal_handler_image.HarborVersionTarget"
                 },
                 "imageLink": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "tags": {
                     "type": "array",
@@ -23019,11 +23380,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "cancel",
-                "delete"
+                "delete",
+                "delete-record"
             ],
             "x-enum-varnames": [
                 "cancelImageBuild",
-                "deleteImageBuild"
+                "deleteImageBuild",
+                "deleteImageBuildRecord"
             ]
         },
         "internal_handler_operations.OperationLogResp": {

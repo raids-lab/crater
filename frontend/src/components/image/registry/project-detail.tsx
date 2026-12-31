@@ -16,6 +16,7 @@
 import { type UseQueryResult, useQuery } from '@tanstack/react-query'
 import { BoxIcon, HardDriveIcon, KeyIcon, UserRoundIcon } from 'lucide-react'
 import { type FC, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -23,21 +24,28 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import LoadingCircleIcon from '@/components/icon/loading-circle-icon'
 import { StatisticsQueryStatus } from '@/components/metrics/statistics-query-status'
 
-import { apiUserGetQuota } from '@/services/api/imagepack'
+import { type HarborImageList, apiUserGetQuota } from '@/services/api/imagepack'
 
 import { UserHarborCredentialsDialog } from './user-harbor-credentials-dialog'
 
 interface ProjectDetailProps {
-  imageCountQuery: UseQueryResult<number, Error>
+  inventory: UseQueryResult<HarborImageList, Error>
 }
 
-export const ProjectDetail: FC<ProjectDetailProps> = ({ imageCountQuery }) => {
+export const ProjectDetail: FC<ProjectDetailProps> = ({ inventory }) => {
+  const { t, i18n } = useTranslation()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const quotaQuery = useQuery({
     queryKey: ['imagepack', 'quota'],
     queryFn: () => apiUserGetQuota(),
     select: (res) => res.data,
   })
+  const gib = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 2 })
+  const quota = quotaQuery.data
+  const quotaText =
+    quota?.unlimited || (quota && quota.quota < 0)
+      ? t('imageBuild.harbor.unlimitedQuota')
+      : quota && `${gib.format(quota.quota)} GiB`
   return (
     <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -45,12 +53,14 @@ export const ProjectDetail: FC<ProjectDetailProps> = ({ imageCountQuery }) => {
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5 text-base">
               <BoxIcon className="text-primary size-5" />
-              镜像总数
+              {t('imageBuild.harbor.imageCount')}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{imageCountQuery.data ?? '—'}</p>
-            <StatisticsQueryStatus query={imageCountQuery} />
+            <p className="text-2xl font-bold">
+              {inventory.isError ? '—' : (inventory.data?.images.length ?? '—')}
+            </p>
+            <StatisticsQueryStatus query={inventory} />
           </CardContent>
         </Card>
         <Card className="shadow-xs">
@@ -64,13 +74,13 @@ export const ProjectDetail: FC<ProjectDetailProps> = ({ imageCountQuery }) => {
             <p className="text-2xl font-bold">
               {quotaQuery.isLoading ? (
                 <LoadingCircleIcon />
+              ) : quotaQuery.isSuccess ? (
+                `${gib.format(quotaQuery.data.used)} GiB / ${quotaText}`
               ) : (
-                <>
-                  {Number(quotaQuery.data?.used).toFixed(2)}GiB/
-                  {Number(quotaQuery.data?.quota).toFixed(0)}GiB
-                </>
+                '—'
               )}
             </p>
+            <StatisticsQueryStatus query={quotaQuery} />
           </CardContent>
         </Card>
 
@@ -83,7 +93,11 @@ export const ProjectDetail: FC<ProjectDetailProps> = ({ imageCountQuery }) => {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">
-              {quotaQuery.isLoading ? <LoadingCircleIcon /> : <>{quotaQuery.data?.project}</>}
+              {quotaQuery.isLoading ? (
+                <LoadingCircleIcon />
+              ) : (
+                (inventory.data?.project ?? quotaQuery.data?.project ?? '—')
+              )}
             </p>
           </CardContent>
         </Card>

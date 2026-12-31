@@ -27,9 +27,10 @@ const (
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
 	// v14 adds CAS login metadata, employee numbers and CLI device authorization.
-	APIVersion = 14
-	// Browser login requires the device authorization endpoints introduced in v14.
-	MinSupportedBackendAPIVersion    = 14
+	// v15 adds Harbor version listing, deletion, version-scoped imports and record-only removal.
+	APIVersion = 15
+	// Harbor version commands require the endpoints introduced in v15.
+	MinSupportedBackendAPIVersion    = 15
 	APIVersionHeader                 = "X-Crater-API-Version"
 	defaultDevelopmentProductVersion = "dev"
 	defaultDevelopmentBuildType      = "development"

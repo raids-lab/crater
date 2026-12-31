@@ -17,6 +17,7 @@ package image
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -109,6 +110,36 @@ func TestImportImageChecksLegacyJobOwner(t *testing.T) {
 				requireBuildNoError(t, err)
 			}
 		})
+	}
+}
+
+func TestPublishBuildStoresDigestUnlessCanceled(t *testing.T) {
+	db := buildTestDB(t)
+	targetTestUsers(t, db)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	build := model.Kaniko{UserID: 1, ImageLink: "registry.example/alice/demo:v1", ImagePackName: "demo", Status: model.BuildJobRunning}
+	requireBuildNoError(t, db.Create(&build).Error)
+	build.PublishedDigest = &digest
+	build.Size = 1024
+	requireBuildNoError(t, PublishBuild(context.Background(), db, &build))
+	var published model.Kaniko
+	requireBuildNoError(t, db.First(&published, build.ID).Error)
+	if published.Status != model.BuildJobFinished || published.Size != build.Size ||
+		published.PublishedDigest == nil || *published.PublishedDigest != digest {
+		t.Fatalf("missing build result: %+v", published)
+	}
+
+	canceled := model.Kaniko{UserID: 1, ImageLink: "registry.example/alice/demo:v2", ImagePackName: "canceled", Status: model.BuildJobRunning}
+	requireBuildNoError(t, db.Create(&canceled).Error)
+	requireBuildNoError(t, db.Model(&model.Kaniko{}).Where("id = ?", canceled.ID).Update("status", model.BuildJobCanceled).Error)
+	canceled.PublishedDigest = &digest
+	requireBuildNoError(t, PublishBuild(context.Background(), db, &canceled))
+	var stored model.Kaniko
+	requireBuildNoError(t, db.First(&stored, canceled.ID).Error)
+	var count int64
+	requireBuildNoError(t, db.Model(&model.Image{}).Where("image_pack_name = ?", canceled.ImagePackName).Count(&count).Error)
+	if stored.Status != model.BuildJobCanceled || stored.PublishedDigest != nil || count != 0 {
+		t.Fatal("a stale publication overwrote a cancellation")
 	}
 }
 

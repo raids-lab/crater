@@ -35,6 +35,14 @@ func PublishBuild(ctx context.Context, db *gorm.DB, build *model.Kaniko) error {
 			if current.Status == model.BuildJobCanceled {
 				return nil
 			}
+			// Commit the digest and finished status together with the registration.
+			if current.Status != model.BuildJobFinished {
+				if err := tx.Model(&current).Updates(map[string]any{
+					"size": build.Size, "status": model.BuildJobFinished, "published_digest": build.PublishedDigest,
+				}).Error; err != nil {
+					return err
+				}
+			}
 		}
 		var existing model.Image
 		err := tx.Unscoped().Where("image_pack_name = ?", build.ImagePackName).First(&existing).Error

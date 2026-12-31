@@ -61,6 +61,27 @@ func requireOneTargetWinner(t *testing.T, results []error) {
 	}
 }
 
+func TestImageTargetPostgresConcurrentHarborAliases(t *testing.T) {
+	first, second := postgresBuildTestDBs(t)
+	targetTestUsers(t, first)
+	const tag = "harbor.example/user-alice/demo:v1"
+	const alias = "harbor.example/user-alice/demo:latest"
+	results := targetRace(t,
+		func(ctx context.Context) error {
+			return ImportImage(ctx, first, nil, "builds", targetImport(1, tag), alias)
+		},
+		func(ctx context.Context) error {
+			return ImportImage(ctx, second, nil, "builds", targetImport(1, alias), tag)
+		},
+	)
+	requireOneTargetWinner(t, results)
+	var count int64
+	requireBuildNoError(t, first.Model(&model.Image{}).Count(&count).Error)
+	if count != 1 {
+		t.Fatalf("concurrent Harbor imports registered %d records, want 1", count)
+	}
+}
+
 func TestImageTargetPostgresConcurrentImports(t *testing.T) {
 	for _, sameOwner := range []bool{true, false} {
 		t.Run(fmt.Sprint(sameOwner), func(t *testing.T) {

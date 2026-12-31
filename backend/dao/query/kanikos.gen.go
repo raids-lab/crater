@@ -35,6 +35,7 @@ func newKaniko(db *gorm.DB, opts ...gen.DOOption) kaniko {
 	_kaniko.UserID = field.NewUint(tableName, "user_id")
 	_kaniko.ImagePackName = field.NewString(tableName, "image_pack_name")
 	_kaniko.ImageLink = field.NewString(tableName, "image_link")
+	_kaniko.PublishedDigest = field.NewString(tableName, "published_digest")
 	_kaniko.NameSpace = field.NewString(tableName, "name_space")
 	_kaniko.Status = field.NewString(tableName, "status")
 	_kaniko.Description = field.NewString(tableName, "description")
@@ -70,26 +71,27 @@ func newKaniko(db *gorm.DB, opts ...gen.DOOption) kaniko {
 type kaniko struct {
 	kanikoDo kanikoDo
 
-	ALL           field.Asterisk
-	ID            field.Uint
-	CreatedAt     field.Time
-	UpdatedAt     field.Time
-	DeletedAt     field.Field
-	UserID        field.Uint
-	ImagePackName field.String // ImagePack CRD 名称
-	ImageLink     field.String // 镜像链接
-	NameSpace     field.String // 命名空间
-	Status        field.String // 构建状态
-	Description   field.String // 描述
-	Size          field.Int64  // 镜像大小
-	Dockerfile    field.String // Dockerfile内容
-	BuildSource   field.String // 构建来源
-	Submission    field.Field  // Unconfirmed build submission
-	ClientInfo    field.Field  // 镜像构建创建客户端元数据
-	Tags          field.Field  // 镜像标签
-	Template      field.String // 镜像的模板配置
-	Archs         field.Field  // 镜像架构
-	User          kanikoBelongsToUser
+	ALL             field.Asterisk
+	ID              field.Uint
+	CreatedAt       field.Time
+	UpdatedAt       field.Time
+	DeletedAt       field.Field
+	UserID          field.Uint
+	ImagePackName   field.String // ImagePack CRD 名称
+	ImageLink       field.String // 镜像链接
+	PublishedDigest field.String // 构建产物的镜像 digest
+	NameSpace       field.String // 命名空间
+	Status          field.String // 构建状态
+	Description     field.String // 描述
+	Size            field.Int64  // 镜像大小
+	Dockerfile      field.String // Dockerfile内容
+	BuildSource     field.String // 构建来源
+	Submission      field.Field  // Unconfirmed build submission
+	ClientInfo      field.Field  // 镜像构建创建客户端元数据
+	Tags            field.Field  // 镜像标签
+	Template        field.String // 镜像的模板配置
+	Archs           field.Field  // 镜像架构
+	User            kanikoBelongsToUser
 
 	fieldMap map[string]field.Expr
 }
@@ -113,6 +115,7 @@ func (k *kaniko) updateTableName(table string) *kaniko {
 	k.UserID = field.NewUint(table, "user_id")
 	k.ImagePackName = field.NewString(table, "image_pack_name")
 	k.ImageLink = field.NewString(table, "image_link")
+	k.PublishedDigest = field.NewString(table, "published_digest")
 	k.NameSpace = field.NewString(table, "name_space")
 	k.Status = field.NewString(table, "status")
 	k.Description = field.NewString(table, "description")
@@ -148,7 +151,7 @@ func (k *kaniko) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (k *kaniko) fillFieldMap() {
-	k.fieldMap = make(map[string]field.Expr, 19)
+	k.fieldMap = make(map[string]field.Expr, 20)
 	k.fieldMap["id"] = k.ID
 	k.fieldMap["created_at"] = k.CreatedAt
 	k.fieldMap["updated_at"] = k.UpdatedAt
@@ -156,6 +159,7 @@ func (k *kaniko) fillFieldMap() {
 	k.fieldMap["user_id"] = k.UserID
 	k.fieldMap["image_pack_name"] = k.ImagePackName
 	k.fieldMap["image_link"] = k.ImageLink
+	k.fieldMap["published_digest"] = k.PublishedDigest
 	k.fieldMap["name_space"] = k.NameSpace
 	k.fieldMap["status"] = k.Status
 	k.fieldMap["description"] = k.Description

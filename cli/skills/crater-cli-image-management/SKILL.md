@@ -1,6 +1,6 @@
 ---
 name: crater-cli-image-management
-version: 1.1.0
+version: 1.2.0
 description: "Crater CLI 用户镜像与环境管理：指导 AI Agent 使用 crater image 构建、上传、删除、分享、更新自己可管理的镜像、查看 CUDA base image 和获取 Harbor 凭据。管理员镜像操作请使用 crater-cli-admin-image-management。"
 metadata:
   requires:
@@ -13,6 +13,8 @@ metadata:
 **CRITICAL — 开始前 MUST 先读取 `crater-cli-shared`（可能路径：[`../crater-cli-shared/SKILL.md`](../crater-cli-shared/SKILL.md)），其中包含全局选项、非交互调用、错误处理和敏感信息规则。**
 
 通过 `crater image` 管理当前用户可见/可操作的 Crater 镜像、镜像构建和 Harbor 项目时，遵守本规则。
+
+用本机 Docker 构建或推送镜像时，使用 [crater-cli-local-image](../crater-cli-local-image/SKILL.md)。
 
 ## 适用场景
 
@@ -58,6 +60,9 @@ crater image arch 1 --archs linux/amd64 --json --no-interactive
 crater image share add 1 --share-type user --ids 10,11 --json --no-interactive
 crater image share remove 1 --share-type user --target-id 10 --json --no-interactive
 crater image cuda ls --json --no-interactive
+crater image harbor ls --all-pages --json --no-interactive
+crater image harbor import team/demo v1 --type custom --json --no-interactive
+crater image quota get --json --no-interactive
 crater image harbor credential --yes --json --no-interactive
 ```
 
