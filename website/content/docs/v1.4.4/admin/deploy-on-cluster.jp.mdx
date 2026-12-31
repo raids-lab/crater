@@ -8,11 +8,15 @@ description: 本ガイドは、生産環境用 Kubernetes クラスタにおけ�
 | 項目 | 説明 |
 | ---- | ---- |
 | オペレーティングシステム | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
-| コンテナランタイム | containerd 1.7.x |
+| Kubernetes | Kubernetes 公式サポート対象の安定版を使用し、該当ブランチの最新パッチバージョンへ更新することを推奨 |
+| コンテナランタイム | containerd（Kubernetes バージョンに対応するサポート版は [containerd 公式サポート情報](https://containerd.io/releases/#kubernetes-support) を参照） |
 | Helm | v3.x |
 | ノード構成 | コントロールノード 1 台、ワーカーノード ≥ 2 台 |
 | ネットワーク要件 | ノード間は内部ネットワークで通信可能であること；少なくとも 1 台のノードが外部ネットワークにアクセス可能、またはプロキシを設定すること |
+
+<Callout title="Kubernetes セキュリティ更新の注意" type="warn">
+[CVE-2026-124275](https://github.com/kubernetes/kubernetes/issues/144789)（`kube-apiserver` に影響、公式アナウンス参照）への対策として、クラスタのコントロールプレーンを各サポートブランチの最小修正バージョン以上（`v1.35.12`、`v1.36.8`、`v1.37.4`）へ更新してください。
+</Callout>
 
 例：
 ```bash
@@ -23,9 +27,9 @@ kubectl get nodes -o wide
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---

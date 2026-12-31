@@ -8,11 +8,15 @@ description: 본 가이드는 프로덕션급 Kubernetes 클러스터에서 크�
 | 항목 | 설명 |
 | ---- | ---- |
 | 운영 체제 | Ubuntu 22.04 |
-| Kubernetes | v1.31.x |
-| 컨테이너 런타임 | containerd 1.7.x |
+| Kubernetes | Kubernetes 공식 지원 안정 버전을 사용하고 해당 브랜치의 최신 패치 버전으로 업데이트할 것을 권장 |
+| 컨테이너 런타임 | containerd(Kubernetes 버전에 맞는 지원 버전은 [containerd 공식 지원 안내](https://containerd.io/releases/#kubernetes-support) 참고) |
 | Helm | v3.x |
 | 노드 구성 | 컨트롤 노드 1 개, 워크 노드 ≥ 2 개 |
 | 네트워크 요구 사항 | 노드 간 내부 네트워크 통신 가능; 최소 1 대의 노드는 외부 인터넷 접근 또는 프록시 설정 가능 |
+
+<Callout title="Kubernetes 보안 업데이트 안내" type="warn">
+[CVE-2026-124275](https://github.com/kubernetes/kubernetes/issues/144789)(`kube-apiserver` 영향, 공식 공지 참조) 대응을 위해 클러스터 컨트롤 플레인을 각 지원 브랜치의 최소 수정 버전 이상(`v1.35.12`, `v1.36.8`, `v1.37.4`)으로 업데이트하세요.
+</Callout>
 
 예시:
 ```bash
@@ -23,9 +27,9 @@ kubectl get nodes -o wide
 
 ```
 NAME       STATUS   ROLES           VERSION   INTERNAL-IP     OS-IMAGE
-node-1     Ready    control-plane   v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-2     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
-node-3     Ready    <none>          v1.31.2   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-1     Ready    control-plane   v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-2     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
+node-3     Ready    <none>          v1.37.4   <your-node-ip>  Ubuntu 22.04.5 LTS
 ```
 
 ---
