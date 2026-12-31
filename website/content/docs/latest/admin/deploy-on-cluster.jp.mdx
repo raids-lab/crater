@@ -481,11 +481,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 統合の設定例：
 
+プロキシを有効にする場合は、`grafanaProxy.token` に読み取り専用の認証ヘッダー値（例：`Bearer <token>`）を末尾の改行なしで設定します。Chart は Secret を作成し、Helm のアップグレードでトークンが変わるとプロキシをローリング更新します。values ファイルと Helm のリリース履歴に認証情報が残る場合があります。
+
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana Service 名
-  token: <MASKED>                                # Grafana の読み取り専用 API トークン
+  token: "Bearer <token>"                        # Grafana の読み取り専用 API トークン
   host: gpu-grafana.example.com                  # 外部アクセス用ドメイン
 ```
 

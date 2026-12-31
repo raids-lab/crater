@@ -482,11 +482,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 集成配置示例：
 
+启用代理时，请在 `grafanaProxy.token` 中填写完整的只读认证头值（例如 `Bearer <token>`），末尾不要加换行。Chart 会生成 Secret，更换 Token 并执行 Helm 升级后，代理会滚动更新。values 文件和 Helm 发布历史可能包含凭据。
+
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana Service 名称
-  token: <MASKED>                                # Grafana 只读 API Token
+  token: "Bearer <token>"                        # Grafana 只读 API Token
   host: gpu-grafana.example.com                  # 外部访问域名
 ```
 

@@ -482,11 +482,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana 통합 설정 예시:
 
+프록시를 활성화할 때 `grafanaProxy.token`에 전체 읽기 전용 인증 헤더 값(예: `Bearer <token>`)을 끝 줄바꿈 없이 입력하세요. Chart는 Secret을 생성하며 Helm 업그레이드 시 토큰이 변경되면 프록시를 롤링 업데이트합니다. values 파일과 Helm 릴리스 기록에 인증 정보가 남을 수 있습니다.
+
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana 서비스 이름
-  token: <MASKED>                                # Grafana 읽기 전용 API 토큰
+  token: "Bearer <token>"                        # Grafana 읽기 전용 API 토큰
   host: gpu-grafana.example.com                  # 외부 접근 도메인
 ```
 

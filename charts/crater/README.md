@@ -16,6 +16,10 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 
 * <https://github.com/raids-lab/crater/tree/main/charts/crater>
 
+## Grafana proxy credentials
+
+When the proxy is enabled, supply the full Authorization value in `grafanaProxy.token` without a trailing newline on install and upgrade. Helm renders a Secret and rolls the proxy when the token changes. The Nginx entrypoint substitutes the value at startup. Values files and Helm release history can contain credentials. Rotate previously exposed tokens.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -207,7 +211,7 @@ A comprehensive AI development platform for Kubernetes that provides GPU resourc
 | grafanaProxy.address | string | `"http://prometheus-grafana.monitoring"` | Grafana service address in cluster |
 | grafanaProxy.enable | bool | `false` | Whether to enable Grafana proxy |
 | grafanaProxy.host | string | `"gpu-grafana.example.com"` | Domain name for exposing Grafana via Ingress Also used in frontend config even if grafanaProxy.enable is false |
-| grafanaProxy.token | string | `"<MASKED>"` | Grafana access token (masked, please apply for read-only token in Grafana) |
+| grafanaProxy.token | string | `"<MASKED>"` | Full read-only Grafana Authorization header (e.g. Bearer <token>) for the chart-managed Secret. |
 | host | string | `"crater.example.com"` | Domain name or IP address that the server will bind to (Required) Must be specified for the server to start |
 | imagePullPolicy | string | `"Always"` | Image pull policy for chart workloads and dynamically created TensorBoard panels Allowed values: "Always", "IfNotPresent", or "Never" |
 | imagePullSecrets | list | `[]` | Image pull secrets for chart workloads and dynamically created TensorBoard panels TensorBoard secrets must also exist in namespaces.job |

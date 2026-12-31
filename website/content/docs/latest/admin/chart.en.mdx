@@ -68,7 +68,7 @@ The Crater Chart itself does not deploy Prometheus or Grafana; install them sepa
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | Documentation base URL in frontend |
 | `frontendConfig.grafana.*` | string | Relative paths | Combined with `grafanaProxy.host` to form embedded Grafana dashboard URLs |
 
-Before setting `grafanaProxy.enable=true`, create a read-only Service Account token in your existing Grafana instance to replace `grafanaProxy.token`, and route `grafanaProxy.host` to the cluster Ingress controller.
+When enabling the proxy, set `grafanaProxy.token` to the full read-only Authorization value (e.g. `Bearer <token>`) without a trailing newline. The chart creates a Secret and rolls out the proxy when a Helm upgrade changes the token. Values files and Helm release history may contain credentials. Route `grafanaProxy.host` to the cluster Ingress controller.
 
 ## 3. Storage, CephFS Quota, and Data Reclaim
 

@@ -68,7 +68,7 @@ Crater Chart 自体は Prometheus や Grafana をデプロイしません。事�
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | フロントエンド内ドキュメントリンクのベース URL |
 | `frontendConfig.grafana.*` | string | 各ダッシュボードの相対パス | `grafanaProxy.host` と結合してフロントエンド埋め込み URL を生成 |
 
-`grafanaProxy.enable=true` を有効化する前に、既存 Grafana で読み取り専用の Service Account Token を発行して `grafanaProxy.token` を置き換え、`grafanaProxy.host` をクラスタの Ingress に向けてください。
+プロキシを有効にする場合は、`grafanaProxy.token` に読み取り専用の認証ヘッダー値（例：`Bearer <token>`）を末尾の改行なしで設定します。Chart は Secret を作成し、Helm のアップグレードでトークンが変わるとプロキシをローリング更新します。values ファイルと Helm のリリース履歴に認証情報が残る場合があります。 `grafanaProxy.host` をクラスタの Ingress に向けてください。
 
 ## 3. ストレージ・CephFS クオータ・データ回収
 

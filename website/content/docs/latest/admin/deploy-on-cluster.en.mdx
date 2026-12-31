@@ -481,11 +481,13 @@ kubectl get svc -n monitoring | grep prometheus
 
 Grafana integration example:
 
+When enabling the proxy, set `grafanaProxy.token` to the full read-only Authorization value (e.g. `Bearer <token>`) without a trailing newline. The chart creates a Secret and rolls out the proxy when a Helm upgrade changes the token. Values files and Helm release history may contain credentials.
+
 ```yaml
 grafanaProxy:
   enable: true
   address: http://prometheus-grafana.monitoring  # Grafana service name
-  token: <MASKED>                                # Read-only Grafana API token
+  token: "Bearer <token>"                        # Read-only Grafana API token
   host: gpu-grafana.example.com                  # External access domain name
 ```
 

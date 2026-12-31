@@ -68,7 +68,7 @@ Crater Chart 本身不部署 Prometheus 或 Grafana 实例，两者需提前在�
 | `frontendConfig.url.document` | string | `"https://raids-lab.github.io/crater/zh"` | 前端文档链接前缀 |
 | `frontendConfig.grafana.*` | string | 各面板相对路径 | 与 `grafanaProxy.host` 拼接生成前端内嵌面板 URL，详见 `values.yaml` |
 
-启用 `grafanaProxy.enable=true` 前，需在既有 Grafana 中申请只读 Service Account Token 并替换 `grafanaProxy.token` 的占位值，同时确保 `grafanaProxy.host` 解析到集群 Ingress 入口。
+启用代理时，请在 `grafanaProxy.token` 中填写完整的只读认证头值（例如 `Bearer <token>`），末尾不要加换行。Chart 会生成 Secret，更换 Token 并执行 Helm 升级后，代理会滚动更新。values 文件和 Helm 发布历史可能包含凭据。 请确保 `grafanaProxy.host` 解析到集群 Ingress 入口。
 
 ## 3. 存储、CephFS 配额与数据回收
 
