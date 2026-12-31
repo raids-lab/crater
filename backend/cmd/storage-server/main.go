@@ -64,7 +64,7 @@ func normalizePort(port string) string {
 func main() {
 	initVersionInfo()
 
-	if gin.IsDebugging() {
+	if config.IsDebugMode() {
 		if err := godotenv.Load(".debug.env"); err != nil {
 			klog.Infof("skip loading .debug.env: %v", err)
 			if fallbackErr := godotenv.Load(".env"); fallbackErr != nil {
@@ -85,10 +85,13 @@ func main() {
 	if mode == storageModeFull || !hasInternalCredential {
 		_ = config.GetConfig()
 	}
+	disableBackgroundWorkers := false
 	if mode == storageModeFull {
 		reclaim.Configure(config.GetConfig())
 		query.SetDefault(query.GetDB())
+		disableBackgroundWorkers = config.GetConfig().DisableBackgroundWorkers
 	}
+	config.LogDebugModeStatus("storage-server", disableBackgroundWorkers)
 
 	port := firstNonEmptyEnv("CRATER_STORAGE_PORT", "PORT")
 	if port == "" {

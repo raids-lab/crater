@@ -32,6 +32,7 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	tensorboardservice "github.com/raids-lab/crater/internal/service/tensorboard"
 	interutil "github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 const (
@@ -48,10 +49,10 @@ func init() {
 	handler.Registers = append(handler.Registers, NewTensorboardMgr)
 }
 
-func NewTensorboardMgr(config *handler.RegisterConfig) handler.Manager {
+func NewTensorboardMgr(conf *handler.RegisterConfig) handler.Manager {
 	tensorboardService := tensorboardservice.NewTensorboardService(
-		config.Client,
-		config.ServiceManager,
+		conf.Client,
+		conf.ServiceManager,
 	)
 	return &TensorboardMgr{service: tensorboardService}
 }
@@ -102,7 +103,7 @@ func (mgr *TensorboardMgr) UserCreateAccessSession(c *gin.Context) {
 		Name:     tensorboardAccessCookie,
 		Value:    authToken,
 		Path:     "/ingress/" + token.Username + "-" + c.Param("id"),
-		Secure:   true,
+		Secure:   config.ShouldUseSecureCookie(c.Request),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})

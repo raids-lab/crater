@@ -25,6 +25,7 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/config"
 	"github.com/raids-lab/crater/pkg/constants"
 	"github.com/raids-lab/crater/pkg/jobexec"
 	"github.com/raids-lab/crater/pkg/jobsession"
@@ -106,7 +107,10 @@ func (mgr *VolcanojobMgr) serveExec(c *gin.Context, kind vcjobservice.SessionKin
 		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("exec requires WebSocket subprotocol crater.exec.v1"))
 		return
 	}
-	upgrader := websocket.Upgrader{Subprotocols: []string{jobexec.Subprotocol}}
+	upgrader := websocket.Upgrader{
+		Subprotocols: []string{jobexec.Subprotocol},
+		CheckOrigin:  config.AllowWebSocketOrigin,
+	}
 	var headers http.Header
 	if kind == vcjobservice.AdminExecSession {
 		headers = http.Header{execScopeHeader: {execAdminScope}}

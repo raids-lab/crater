@@ -22,6 +22,7 @@ import (
 
 	"github.com/raids-lab/crater/cmd/crater/helper"
 	"github.com/raids-lab/crater/internal/handler"
+	"github.com/raids-lab/crater/pkg/config"
 )
 
 // Version information injected at build time via ldflags
@@ -66,6 +67,7 @@ func main() {
 	if err := configInit.LoadDebugEnvironment(); err != nil {
 		klog.Fatalf("Failed to load env: %s", err)
 	}
+	config.LogDebugModeStatus("crater-backend", backendConfig.DisableBackgroundWorkers)
 
 	// Initialize register config and dependencies
 	registerConfig, err := configInit.InitializeRegisterConfig()

@@ -22,6 +22,7 @@ func Register(registerConfig *handler.RegisterConfig) *Backend {
 	s.Use(
 		gin.LoggerWithFormatter(middleware.FormatAccessLog),
 		gin.Recovery(),
+		middleware.DebugCORS(),
 	)
 
 	// Kubernetes health check

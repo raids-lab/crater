@@ -260,3 +260,70 @@ func ingressUserFixture(t *testing.T) (*gorm.DB, model.User) {
 	}
 	return db, user
 }
+
+func TestUserCreateAccessSessionCookieSecurity(t *testing.T) {
+	previousMode := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(previousMode) })
+	t.Setenv("CRATER_DEBUG_CONFIG_PATH", "testdata/config.yaml")
+	gin.SetMode(gin.DebugMode)
+	jobNamespace := config.GetConfig().Namespaces.Job
+
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatalf("add Kubernetes scheme: %v", err)
+	}
+	if err := batch.AddToScheme(scheme); err != nil {
+		t.Fatalf("add Volcano scheme: %v", err)
+	}
+	panel := &batch.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "tb-12ab34cd",
+			Namespace: jobNamespace,
+			Labels: map[string]string{
+				crclient.LabelKeyTaskUser: "alice",
+			},
+		},
+		Status: batch.JobStatus{State: batch.JobState{Phase: batch.Running}},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(panel).Build()
+	mgr := &TensorboardMgr{service: tensorboardservice.NewTensorboardService(client, nil)}
+
+	tests := []struct {
+		name       string
+		mode       string
+		xfp        string
+		wantSecure bool
+	}{
+		{name: "debug plain http allows insecure cookie", mode: gin.DebugMode, wantSecure: false},
+		{name: "debug https keeps secure cookie", mode: gin.DebugMode, xfp: "https", wantSecure: true},
+		{name: "release always requires secure cookie", mode: gin.ReleaseMode, wantSecure: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gin.SetMode(tt.mode)
+			recorder := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(recorder)
+			context.Params = gin.Params{{Key: "id", Value: "12ab34cd"}}
+			interutil.SetJWTContext(context, interutil.JWTMessage{Username: "alice"})
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/tensorboard/12ab34cd/access", http.NoBody)
+			request.Header.Set("Authorization", "Bearer signed-token")
+			if tt.xfp != "" {
+				request.Header.Set("X-Forwarded-Proto", tt.xfp)
+			}
+			context.Request = request
+
+			mgr.UserCreateAccessSession(context)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", recorder.Code)
+			}
+			cookies := recorder.Result().Cookies()
+			if len(cookies) != 1 {
+				t.Fatalf("expected 1 cookie, got %d", len(cookies))
+			}
+			if cookies[0].Secure != tt.wantSecure {
+				t.Fatalf("cookie.Secure = %v, want %v", cookies[0].Secure, tt.wantSecure)
+			}
+		})
+	}
+}

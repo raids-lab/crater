@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -37,7 +36,7 @@ func (ci *ConfigInitializer) GetBackendConfig() *config.Config {
 
 // LoadDebugEnvironment 加载调试环境变量
 func (ci *ConfigInitializer) LoadDebugEnvironment() error {
-	if !gin.IsDebugging() {
+	if !config.IsDebugMode() {
 		return nil
 	}
 
