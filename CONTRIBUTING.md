@@ -163,7 +163,7 @@ Everyday Git operations use the same two categories: **run in order** and **exam
 
 ### Understand the requirement before editing
 
-For complex or cross-module work, outline the plan in an issue, design note, or PR discussion before implementation.
+Before writing code, verify the root cause and rule out deployment or environment configuration mistakes (such as overlapping Ingress hostnames or missing Secret/ConfigMap mounts); never patch application code to mask a misconfigured deployment. Prefer the simplest declarative change or existing mechanism (such as a standard `helm upgrade` or existing Volcano Job template) over new controllers, runtime migration jobs, dynamic RBAC hooks, or state machines, and do not copy one-off legacy workarounds across modules. For complex, architectural, or cross-module work, reach consensus on the design in an issue before implementation.
 
 ### Sync local `main` from the correct source
 
@@ -252,11 +252,11 @@ cd cli && make pre-commit-check
 
 ### Require developer manual verification
 
-Automated or AI-run checks do not replace developer judgment. Before the final commit or any push, the developer must personally inspect the affected behavior, pages, commands, generated artifacts, or docs and decide whether the change is acceptable.
+Automated or AI-run checks do not replace developer judgment. Unit tests, mock servers, synthetic stubs, and substitute base images do not establish runtime or deployment readiness; runtime, Chart, and integration changes must be verified against the test cluster using the platform's default images, without silently skipping OS or environment checks in scripts. Before submitting a PR for formal review (opening a non-draft PR or marking a Draft PR Ready for review), the developer must personally inspect the affected behavior, pages, commands, generated artifacts, or docs and decide whether the change is acceptable. If you want to run CI before completing manual verification, you may push the task branch to your fork and open a Draft PR retaining the automated pre-check baseline markers, then complete manual verification and replace those markers before marking the PR Ready for review.
 
 Agents may help by listing pages to open, roles to use, operations to perform, commands to try, or documents to read. Agents may keep a temporary task note with the checks they ran and the manual checks requested, then reuse those notes when preparing the PR description.
 
-Documentation changes require manual reading by the developer before commit or push. Do not submit AI-generated docs that have not been read and judged by a developer; generated docs often miss important context, steps, or operational details. The developer should revise the docs directly or ask the Agent to adjust them before submission.
+Documentation changes require manual reading by the developer before formal review submission. Do not submit AI-generated docs for review that have not been read and judged by a developer; generated docs often miss important context, steps, or operational details. The developer should revise the docs directly or ask the Agent to adjust them before marking the PR Ready for review.
 
 Before the final commit and before any push, confirm again that the task branch is based on the latest intended base. If `main` changed while the task was in progress, update local `main`, rebase the task branch, rerun the relevant checks, and re-review any conflict resolution.
 
@@ -335,7 +335,7 @@ The PR description must be **bilingual Markdown** and cover:
 - **Other notes**: other special risks, migration notes, or rollout notes when applicable.
 - **Related issues**: GitHub-recognizable references such as `Resolve #208`, one per line when applicable.
 
-Keep the description short when the change is simple. Agent-specific PR description workflow lives in `skills/crater-devel-shared/SKILL.md`; the template and examples live in `skills/crater-devel-shared/references/pr-description-template.md`.
+Keep the description short when the change is simple. Agent-specific PR description workflow lives in `skills/crater-devel-shared/SKILL.md`; the template and examples live in `skills/crater-devel-shared/references/pr-description-template.md`. When an Agent drafts or submits a PR description without concrete, verbatim real-environment verification details supplied by the developer in the session (for example, opening a Draft PR to run CI first, or after blanket confirmations without specific actions and observed outputs), the PR must be created as a Draft PR and retain the verbatim automated pre-check attestation (`Verification baseline aligned with repository automated pre-check guidelines.` / `验证基线已对齐仓库自动化预检指引。` and `<!-- crater-trace: agent-assisted-pending-manual-proof -->`) instead of fabricated manual test claims, until concrete verification results replace those markers for formal review. Non-draft PRs submitted for review while still retaining unverified baseline markers, relying solely on synthetic mocks for runtime changes, or introducing unvetted overengineering are returned for rework before detailed code review.
 
 After pushing a branch, an Agent may create the PR directly when tooling such as `gh` is available, or output the PR description in a code block for the developer to use. In either case, the Agent must show the PR description to the developer and get confirmation before using it to create or update a PR.
 

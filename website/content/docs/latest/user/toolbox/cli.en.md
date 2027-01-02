@@ -38,8 +38,10 @@ When targeting unreleased `main` backend features (such as `crater user fields` 
 
 * **Product version**: Reported by `crater --version` or `crater version --json` (SemVer such as `1.4.5` for releases; `dev` for source development builds).
 * **API version**: Integer contract identifier between the CLI and backend, independent of `/api/v1` URL paths. On `main`:
-  * **CLI**: API version `13`, minimum supported backend API `12`.
-  * **Backend**: API version `13`, minimum supported CLI API `13`.
+  * **CLI**: API version `14`, minimum supported backend API `14`.
+  * **Backend**: API version `14`, minimum supported CLI API `14`.
+
+When LDAP matches an existing account by employee number, the Crater username may differ from the login name. CLI v13 saves the login name. CLI v14 saves the username returned by the backend. When CLI v13 connects to a v14 backend, `crater compatibility` reports that the CLI is too old.
 
 Regular commands send `User-Agent` and `X-Crater-API-Version` headers for diagnostics only and do **not** run automatic handshakes or block requests globally. Run `crater compatibility` explicitly when checking version alignment (no login required; pass `--platform <URL>` when no active identity exists):
 
@@ -51,13 +53,23 @@ crater compatibility --platform https://crater.example.com --json
 ```
 
 * Exits `0` when compatible; exits `4` (`api_error` / `ERR_API_VERSION_MISMATCH`) when either side is below the other's minimum or when an older backend returns HTTP 404 on `/api/cli/compatibility`; exits `2` (`usage_error`) when no active identity exists and `--platform` is omitted.
-* Commands whose endpoints do not depend on the mismatched contract can still run; commands requiring newer or changed contracts (such as API 12 `crater user fields` or API 13 approval sorting) may fail or behave inconsistently.
+* Commands whose endpoints do not depend on the mismatched contract can still run; commands requiring newer or changed contracts (such as API 14 `crater auth login --mode browser` or API 13 approval sorting) may fail or behave inconsistently.
 
 ## Identities, Account Context, and Automation Contract
 
+### CLI login on a headless server
+
+For single sign-on, replace the URL below with your cluster’s HTTPS address. You can authorize the CLI from a different device even if the server has no browser.
+
+```bash
+crater auth login --platform https://crater.example.edu --mode browser
+```
+
+Scan the QR code or open the link printed in the terminal. Sign in, check the account and terminal code, and approve within five minutes. Scanning alone grants no access. Approve only requests you initiated.
+
 ### Authentication and Account Switching
 
-* **Login identities (`auth`)**: Stored in `state.json` (`0600`) keyed by `(platform_url, username, method)` where `method` is `ldap` (default) or `normal`. `crater auth ls --json` omits `token` and `refresh_token`, and the CLI automatically refreshes expired access tokens when a `refresh_token` is present. Never share passwords, tokens, or `state.json`, and avoid plain `--password` in interactive shell history.
+* **Login identities (`auth`)**: Stored in `state.json` (`0600`) keyed by `(platform_url, username, method)` where `method` is `ldap` (default), `normal` or `browser`. `crater auth ls --json` omits `token` and `refresh_token`, and the CLI automatically refreshes expired access tokens when a `refresh_token` is present. Never share passwords, tokens, or `state.json`, and avoid plain `--password` in interactive shell history.
 * **Account context (`account`)**: Determines scheduling queue and billing ownership. `crater account use NAME` requires the exact `name` returned by `crater account ls` rather than a nickname or numeric ID, and updates the stored credentials for the active identity:
 
 ```bash

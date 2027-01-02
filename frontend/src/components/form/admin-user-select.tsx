@@ -7,17 +7,28 @@ import { ListQueryField } from '@/components/form/list-query-field'
 
 import { apiAdminUserListAll } from '@/services/api/admin/user'
 
-export function AdminUserSelect(props: Omit<ComponentProps<typeof SelectBox>, 'options'>) {
-  const users = useQuery({
+export interface AdminUserOption {
+  value: string
+  label: string
+  labelNote: string
+}
+
+export function useAdminUserOptions(enabled = true) {
+  return useQuery({
     queryKey: ['admin', 'userlist'],
     queryFn: ({ signal }) => apiAdminUserListAll(signal),
-    select: (res) =>
+    enabled,
+    select: (res): AdminUserOption[] =>
       res.data.map((user) => ({
         value: String(user.id),
         label: user.attributes.nickname || user.name,
         labelNote: user.name,
       })),
   })
+}
+
+export function AdminUserSelect(props: Omit<ComponentProps<typeof SelectBox>, 'options'>) {
+  const users = useAdminUserOptions()
   return (
     <ListQueryField query={users}>
       {users.isSuccess && <SelectBox {...props} options={users.data} />}

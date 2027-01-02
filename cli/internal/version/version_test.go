@@ -211,18 +211,36 @@ func TestUserFieldsContractCompatibility(t *testing.T) {
 			t.Fatalf("backend API %d: got %s, want backend too old", backendVersion, got)
 		}
 	}
-	if got := EvaluateCompatibility(12, 8); got != CompatibilityCompatible {
-		t.Fatalf("backend API 12: got %s, want compatible", got)
+	if got := EvaluateCompatibility(12, 8); got != CompatibilityBackendTooOld {
+		t.Fatalf("backend API 12: got %s, want backend too old", got)
 	}
 }
 
 func TestImagePlatformContractCompatibility(t *testing.T) {
-	if APIVersion != 14 || MinSupportedBackendAPIVersion != 12 {
-		t.Fatalf("image platform contract = %d, minimum backend = %d, want 14/12", APIVersion, MinSupportedBackendAPIVersion)
+	if APIVersion != 15 || MinSupportedBackendAPIVersion != 14 {
+		t.Fatalf("image platform contract = %d, minimum backend = %d, want 15/14", APIVersion, MinSupportedBackendAPIVersion)
 	}
-	if got := EvaluateCompatibility(13, 13); got != CompatibilityCompatible {
-		t.Fatalf("backend API 13: got %s, want compatible", got)
+	if got := evaluateCompatibility(14, 14, APIVersion, 14); got != CompatibilityCompatible {
+		t.Fatalf("CLI API 14 with backend API %d: got %s, want compatible", APIVersion, got)
 	}
+}
+
+func TestCASContractCompatibility(t *testing.T) {
+	if APIVersion < 14 || MinSupportedBackendAPIVersion < 14 {
+		t.Fatalf("CAS and employee number contract = %d, minimum backend = %d, want >=14/>=14", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := EvaluateCompatibility(13, 13); got != CompatibilityBackendTooOld {
+		t.Fatalf("backend API 13: got %s, want backend too old", got)
+	}
+	if got := EvaluateCompatibility(14, 14); got != CompatibilityCompatible {
+		t.Fatalf("CLI API %d with backend API 14: got %s, want compatible", APIVersion, got)
+	}
+	if got := evaluateCompatibility(13, 12, 14, 14); got != CompatibilityCLITooOld {
+		t.Fatalf("CLI API 13 with backend API 14: got %s, want CLI too old", got)
+	}
+}
+
+func TestApprovalOrderingContractV13(t *testing.T) {
 	for _, client := range []struct{ api, minimumBackend int }{{8, 8}, {9, 8}, {10, 10}, {11, 11}, {12, 12}} {
 		if got := evaluateCompatibility(client.api, client.minimumBackend, 13, 13); got != CompatibilityCLITooOld {
 			t.Fatalf("CLI API %d with backend API 13: got %s, want CLI too old", client.api, got)

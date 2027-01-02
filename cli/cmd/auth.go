@@ -36,13 +36,14 @@ func roleForActiveContext(st session.State, ac session.ActiveContext) string {
 }
 
 const (
+	authModeBrowser = "browser"
 	authModeLDAP    = "ldap"
 	authModeNormal  = "normal"
 	authModeDefault = authModeLDAP
 )
 
 // authLoginModes 为 login / 补全 / 校验共用的认证方式 token 有序列表（唯一来源）。
-var authLoginModes = []string{authModeLDAP, authModeNormal}
+var authLoginModes = []string{authModeLDAP, authModeNormal, authModeBrowser}
 
 func authModeOrdered() []string {
 	return slices.Clone(authLoginModes)

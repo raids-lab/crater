@@ -39,6 +39,8 @@ export interface ISignup {
  * Login
  */
 export interface ILogin {
+  ticket?: string
+  state?: string
   auth: string
   token?: string
   username?: string
@@ -85,6 +87,7 @@ export enum AuthMode {
 }
 
 export interface IAuthModeResponse {
+  sso?: { alias?: string; loginURL: string; serviceURL: string }
   enableLdap: boolean
   ldapAlias?: string
   ldapHelp?: string

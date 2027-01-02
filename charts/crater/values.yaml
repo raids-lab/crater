@@ -319,7 +319,7 @@ frontendConfig:
 
 # -- Backend configuration
 backendConfig:
-  # -- Enabled user fields; absent fields are disabled, disclosure is opt-in. See website/content/docs/admin/more/user-fields.mdx.
+  # -- Enabled user fields; absent fields are disabled, disclosure is opt-in. See website/content/docs/latest/admin/more/external-authentication.mdx.
   userFields: {}
   # Example: explicitly list every field to enable. Omitted fields stay disabled.
   # userFields:
@@ -329,6 +329,7 @@ backendConfig:
   #   group: {}
   #   phone: {}
   #   expiredAt: {}
+  #   employeeNumber: {}
   #   identity:
   #     showToAll: false
   #     labels:
@@ -548,6 +549,8 @@ backendConfig:
 
   # -- Configuration for authentication methods and tokens
   auth:
+    # -- Empty disables matching by employee number. CAS uses its own login identifier and LDAP uses the Crater username. With employeeNumber, CAS also requires a matching number and can link an unbound account. LDAP tries the number after a username miss. Numbers must be unique after ASCII lowercasing.
+    accountMatching: ""
     # -- Authentication token configuration for JWT-based authentication (Required)
     # Both token secrets must be specified for secure authentication
     token:
@@ -557,6 +560,32 @@ backendConfig:
       # -- Secret key used to sign JWT refresh tokens (Required)
       # Must be a private, randomly generated string; public example values are rejected
       refreshTokenSecret: ""
+
+    # -- Optional CAS browser login. Use HTTPS and allow the state query parameter if the provider requires callback registration.
+    sso:
+      enable: false
+      alias: ""
+      provider: cas
+      cas:
+        serverURL: ""
+        # -- Optional override for the public HTTPS login URL. When SSO is enabled, Helm defaults to {protocol}://{host}/auth/ if left empty.
+        serviceURL: ""
+        version: "3.0"
+      attributeMapping:
+        # -- Stable, unique, case-sensitive CAS identifier. New Crater usernames are derived from it and get a numeric suffix on collision.
+        username: user
+        displayName: ""
+        employeeNumber: ""
+        email: ""
+        identity: ""
+        teacher: ""
+        group: ""
+        phone: ""
+      registration:
+        # -- Applies only to new CAS users. One of disabled, open, allowlist, denylist.
+        policy: disabled
+        # -- Match the exact CAS identifier, or the employee number ignoring ASCII letter case when accountMatching is employeeNumber. Quote numeric IDs.
+        list: []
 
     # -- LDAP authentication settings
     ldap:
@@ -584,10 +613,12 @@ backendConfig:
         username: "uid"
         # -- LDAP attribute for display name (Required)
         displayName: "cn"
-        # -- LDAP attribute for email
+        # -- LDAP attribute for email; enable userFields.email before mapping.
         email: ""
         # -- LDAP attribute for profile identity/position (empty disables synchronization; independent of permission role)
         identity: ""
+        # -- Enable userFields.employeeNumber first. Missing or invalid LDAP numbers preserve the stored value. With employeeNumber matching, multiple values block login and conflicting updates are skipped.
+        employeeNumber: ""
       # -- UID/GID acquisition settings
       uid:
         # -- Source of UID/GID ("default", "ldap", "rid", "external")

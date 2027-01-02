@@ -37,6 +37,7 @@ export interface IUserAttributes {
   name: string
   nickname: string
   email?: string
+  employeeNumber?: string
   identity?: string // Profile identity or position; independent of permission role
   teacher?: string
   group?: string

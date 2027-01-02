@@ -8,55 +8,37 @@ export interface AcceleratorVendorStyle {
   fillColor: string
 }
 
-const vendorStyles: Record<string, AcceleratorVendorStyle> = {
-  'nvidia.com': {
-    badgeClassName: 'bg-[#4d7c0f] ring-[#4d7c0f] text-[#4d7c0f]',
-    fillColor: '#4d7c0f',
-  },
-  'huawei.com': {
-    badgeClassName: 'bg-[#be2a34] ring-[#be2a34] text-[#be2a34]',
-    fillColor: '#be2a34',
-  },
-  'cambricon.com': {
-    badgeClassName: 'bg-[#0052D9] ring-[#0052D9] text-[#0052D9]',
-    fillColor: '#0052D9',
-  },
-  'iluvatar.com': {
-    badgeClassName: 'bg-[#0f766e] ring-[#0f766e] text-[#0f766e]',
-    fillColor: '#0f766e',
-  },
-  'metax-tech.com': {
-    badgeClassName: 'bg-[#6d28d9] ring-[#6d28d9] text-[#6d28d9]',
-    fillColor: '#6d28d9',
-  },
-  'mthreads.com': {
-    badgeClassName: 'bg-[#9a4a08] ring-[#9a4a08] text-[#9a4a08]',
-    fillColor: '#9a4a08',
-  },
-  'amd.com': {
-    badgeClassName: 'bg-red-500 ring-red-500 text-white',
-    fillColor: '#ef4444',
-  },
-  'intel.com': {
-    badgeClassName: 'bg-blue-600 ring-blue-600 text-white',
-    fillColor: '#2563eb',
-  },
-  'qualcomm.com': {
-    badgeClassName: 'bg-blue-500 ring-blue-500 text-white',
-    fillColor: '#3b82f6',
-  },
-  'broadcom.com': {
-    badgeClassName: 'bg-orange-600 ring-orange-600 text-white',
-    fillColor: '#ea580c',
-  },
-  'xilinx.com': {
-    badgeClassName: 'bg-purple-600 ring-purple-600 text-purple-600',
-    fillColor: '#9333ea',
-  },
-  default: {
-    badgeClassName: 'bg-gray-600 ring-gray-600 text-gray-600',
-    fillColor: '#4b5563',
-  },
+// Slot order, palette size and hash multiplier together define the public vendor colors.
+// Parentheses mark vendors absent from the cluster when this palette was checked.
+const vendorColors = [
+  '#3f6212',
+  '#4d7c0f', // nvidia.com
+  '#2563eb', // (intel.com)
+  '#4338ca',
+  '#9a4a08', // mthreads.com
+  '#831843', // (vastaitech.com)
+  '#9d174d', // hygon.com
+  '#0052D9', // cambricon.com
+  '#ef4444', // (amd.com)
+  '#3b82f6', // (qualcomm.com)
+  '#155e75', // (tecorigin.com)
+  '#9333ea', // (xilinx.com)
+  '#0369a1', // (aws.amazon.com)
+  '#3730a3', // (enflame.com)
+  '#6d28d9', // metax-tech.com
+  '#7c2d12', // (kunlunxin.com)
+  '#854d0e', // (birentech.com)
+  '#047857', // (google.com)
+  '#a21caf', // (habana.ai)
+  '#ea580c', // (broadcom.com)
+  '#be2a34', // huawei.com
+  '#0f766e', // iluvatar.com
+  '#57534e',
+]
+
+const defaultVendorStyle: AcceleratorVendorStyle = {
+  badgeClassName: 'bg-gray-600 ring-gray-600 text-gray-600',
+  fillColor: '#4b5563',
 }
 
 export function parseAcceleratorString(input: string): AcceleratorInfo {
@@ -73,7 +55,20 @@ export function parseAcceleratorString(input: string): AcceleratorInfo {
 }
 
 export function getAcceleratorVendorStyle(vendor: string): AcceleratorVendorStyle {
-  return vendorStyles[vendor] || vendorStyles.default
+  const domain = vendor.trim().toLowerCase()
+  if (!domain) return defaultVendorStyle
+
+  let hash = 0
+  for (let i = 0; i < domain.length; i++) {
+    hash = (Math.imul(hash, 127) + domain.charCodeAt(i)) >>> 0
+  }
+
+  return {
+    badgeClassName:
+      'bg-[var(--accelerator-color)] ring-[color:var(--accelerator-color)] text-[color:var(--accelerator-color)]',
+    // Calibrated on device-plugin resource domains, including Intel and Iluvatar aliases.
+    fillColor: vendorColors[(Math.imul(hash, 641295751) >>> 0) % vendorColors.length],
+  }
 }
 
 export function getAcceleratorVendorLabel(vendor: string): string {

@@ -50,8 +50,14 @@ func TestAdminJobExecContractVersion(t *testing.T) {
 }
 
 func TestImagePlatformContractVersion(t *testing.T) {
-	if APIVersion != 14 || MinSupportedCLIAPIVersion != 13 {
-		t.Fatalf("image platform contract = %d, minimum CLI = %d, want 14/13", APIVersion, MinSupportedCLIAPIVersion)
+	if APIVersion != 15 || MinSupportedCLIAPIVersion != 14 {
+		t.Fatalf("image platform contract = %d, minimum CLI = %d, want 15/14", APIVersion, MinSupportedCLIAPIVersion)
+	}
+}
+
+func TestCASContractVersion(t *testing.T) {
+	if APIVersion < 14 || MinSupportedCLIAPIVersion < 14 {
+		t.Fatalf("CAS and employee number contract = %d, minimum CLI = %d, want >=14/>=14", APIVersion, MinSupportedCLIAPIVersion)
 	}
 }
 
