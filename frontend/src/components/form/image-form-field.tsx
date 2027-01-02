@@ -106,25 +106,35 @@ export function ImageFormField<T extends FieldValues>({
               items={images ?? []}
               current={field.value?.imageLink || ''}
               handleSelect={(value) => {
-                // 找到选中的镜像对象
-                const selectedImage = images?.find((img) => img.value === value)
-                if (selectedImage?.detail) {
-                  field.onChange({
-                    imageLink: selectedImage.detail.imageLink,
-                    archs: selectedImage.detail.archs || [],
-                  })
-                } else {
-                  field.onChange({
-                    imageLink: value,
-                    archs: [],
-                  })
-                }
+                const selected = images?.find((img) => img.value === value)
+                field.onChange({ imageLink: value, archs: selected?.detail.archs ?? [] })
               }}
               renderLabel={(item) => <ImageItem item={item} />}
               formTitle={t('imageFormField.comboboxFormTitle')}
               filters={filters}
             />
           </FormControl>
+          {field.value?.imageLink &&
+            !images?.find((img) => img.value === field.value.imageLink)?.detail.archs.length && (
+              <label className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                {t('imageImport.privateHint')}
+                <select
+                  className="bg-background text-foreground rounded border px-2 py-1"
+                  value={field.value.archs?.join(',') ?? ''}
+                  onChange={(event) =>
+                    field.onChange({
+                      ...field.value,
+                      archs: event.target.value ? event.target.value.split(',') : [],
+                    })
+                  }
+                >
+                  <option value="">{t('imageImport.autoHint')}</option>
+                  <option value="linux/amd64">AMD64</option>
+                  <option value="linux/arm64">ARM64</option>
+                  <option value="linux/amd64,linux/arm64">AMD64 + ARM64</option>
+                </select>
+              </label>
+            )}
           <FormMessage />
         </FormItem>
       )}

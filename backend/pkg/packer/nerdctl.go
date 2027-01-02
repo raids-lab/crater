@@ -2,16 +2,17 @@ package packer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/raids-lab/crater/pkg/config"
-
-	"k8s.io/utils/ptr"
 )
 
 func (b *imagePacker) CreateFromSnapshot(c context.Context, data *SnapshotReq) error {
@@ -34,6 +35,20 @@ func (b *imagePacker) CreateFromSnapshot(c context.Context, data *SnapshotReq) e
 			AnnotationKeySource:      string(data.BuildSource),
 			AnnotationKeyTemplate:    "",
 		},
+	}
+
+	// A snapshot captures the running container, not every platform in its
+	// parent image index. Keep a node hint for registries that deny reads.
+	var node corev1.Node
+	if err := b.client.Get(c, client.ObjectKey{Name: data.NodeName}, &node); err == nil {
+		info := node.Status.NodeInfo
+		if info.OperatingSystem == "linux" && (info.Architecture == "amd64" || info.Architecture == "arm64") {
+			archs, err := json.Marshal([]string{"linux/" + info.Architecture})
+			if err != nil {
+				return err
+			}
+			jobMeta.Annotations[AnnotationKeyArchs] = string(archs)
+		}
 	}
 
 	jobSpec := batchv1.JobSpec{

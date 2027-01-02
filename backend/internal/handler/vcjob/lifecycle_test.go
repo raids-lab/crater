@@ -62,7 +62,9 @@ func TestJobCreationRestrictions(t *testing.T) {
 		settings := handler.NewSystemConfigMgr(conf)
 		settings.RegisterAdmin(router.Group("/v1/admin/system-config"))
 		settings.RegisterProtected(router.Group("/v1/system-config"))
-		NewVolcanojobMgr(conf).RegisterProtected(router.Group("/v1/vcjobs"))
+		jobsMgr := NewVolcanojobMgr(conf).(*VolcanojobMgr)
+		jobsMgr.resolveImage = resolveTestJobImage
+		jobsMgr.RegisterProtected(router.Group("/v1/vcjobs"))
 		tool.NewAPIServerMgr(conf).RegisterProtected(router.Group("/v1/namespaces"))
 
 		request := func(method, path, body string, status int) []byte {

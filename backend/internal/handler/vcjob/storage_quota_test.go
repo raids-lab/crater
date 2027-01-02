@@ -25,6 +25,7 @@ import (
 
 	"github.com/bytedance/mockey"
 	"github.com/gin-gonic/gin"
+	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -81,7 +82,7 @@ func TestCreateJobsPassStorageMountsToQuotaCheck(t *testing.T) {
 				t.Cleanup(func() { quotaMock.UnPatch() })
 				continued := false
 				nextMock := mockey.Mock((*VolcanojobMgr).preCheckCreateJob).
-					To(func(_ *VolcanojobMgr, _ *gin.Context, _ util.JWTMessage, _ bool) bool {
+					To(func(_ *VolcanojobMgr, _ *gin.Context, _ util.JWTMessage, _ bool, _ []v1.NodeSelectorRequirement, _ ...*ImageBaseInfo) bool {
 						continued = true
 						// Stop at the next validation boundary to avoid cluster side effects.
 						return false

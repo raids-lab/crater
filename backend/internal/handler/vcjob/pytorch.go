@@ -46,7 +46,7 @@ func (mgr *VolcanojobMgr) CreatePytorchJob(c *gin.Context) {
 		return
 	}
 
-	if !mgr.preCheckCreateJob(c, token, false) {
+	if !mgr.preCheckCreateJob(c, token, false, req.Selectors, taskImages(req.Tasks)...) {
 		return
 	}
 	waitingToleranceSeconds, err := mgr.resolveWaitingTolerance(c)

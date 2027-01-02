@@ -18,7 +18,6 @@ package vcjob
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,36 +27,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 
-	"github.com/raids-lab/crater/dao/query"
-	"github.com/raids-lab/crater/internal/bizerr"
 	"github.com/raids-lab/crater/internal/service"
 	vcjobservice "github.com/raids-lab/crater/internal/service/vcjob"
-	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/config"
-	"github.com/raids-lab/crater/pkg/crclient"
 )
-
-type testJobIngressFailure struct {
-	crclient.ServiceManagerInterface
-	called bool
-}
-
-func (f *testJobIngressFailure) CreateIngressWithPrefix(
-	_ context.Context, _ []metav1.OwnerReference, _ map[string]string, _ *corev1.ServicePort,
-	_, _ string, _ ...crclient.IngressOptions,
-) (string, error) {
-	f.called = true
-	return "", bizerr.Internal.ServiceError.New("test ingress API failure")
-}
 
 // The real Portal create routes and Agent service run against a test DB and
 // a fake Kubernetes client. No Volcano or Ingress objects leave this test.
@@ -77,15 +56,15 @@ func TestAgentConfirmationThroughCreateHandler(t *testing.T) {
 		{"ingress rolled back", jupyterCreateRoute, `{"name":"clone","workingDir":"/tmp","image":{"imageLink":"example.invalid/ubuntu:22.04"},"resource":{"cpu":"1","memory":"1Gi"}}`, "failed", "request_failed", 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db, userID, router, kube, ingress := newConfirmedCreateFixture(t, tc.name)
-			reference, save := confirmHandlerClone(t, db, userID, tc.route, tc.body)
+			fixture := newConfirmedCreateFixture(t, tc.name, nil)
+			reference, save := confirmHandlerClone(t, fixture.db, fixture.userID, tc.route, tc.body)
 			if tc.status == 200 {
-				invalid := invokeConfirmedCreate(router, tc.route, tc.body+" ", reference)
+				invalid := invokeConfirmedCreate(fixture.router, tc.route, tc.body+" ", reference)
 				if invalid.Code != http.StatusConflict {
 					t.Fatalf("altered confirmed create returned %d", invalid.Code)
 				}
 			}
-			response := invokeConfirmedCreate(router, tc.route, tc.body, reference)
+			response := invokeConfirmedCreate(fixture.router, tc.route, tc.body, reference)
 			if response.Code != tc.status {
 				t.Fatalf("create status = %d, want %d: %s", response.Code, tc.status, response.Body.String())
 			}
@@ -94,7 +73,7 @@ func TestAgentConfirmationThroughCreateHandler(t *testing.T) {
 				t.Fatalf("unexpected saved receipt %+v", receipt)
 			}
 			var job batch.Job
-			err := kube.Get(t.Context(), client.ObjectKey{Name: receipt.JobName, Namespace: config.GetConfig().Namespaces.Job}, &job)
+			err := fixture.kube.Get(t.Context(), client.ObjectKey{Name: receipt.JobName, Namespace: config.GetConfig().Namespaces.Job}, &job)
 			if tc.phase == "submitted" {
 				if err != nil || job.Annotations[vcjobservice.AnnotationKeyAgentJobCompleted] != reference.Revision {
 					t.Fatalf("missing completed Volcano job: %v", err)
@@ -102,30 +81,14 @@ func TestAgentConfirmationThroughCreateHandler(t *testing.T) {
 			} else if !apierrors.IsNotFound(err) {
 				t.Fatalf("rejected or rolled-back job should be absent: %v", err)
 			}
-			if tc.route == jupyterCreateRoute && !ingress.called {
+			if tc.route == jupyterCreateRoute && !fixture.ingress.called {
 				t.Fatalf("Jupyter never attempted to create its ingress: %s", response.Body.String())
 			}
-			if replay := invokeConfirmedCreate(router, tc.route, tc.body, reference); replay.Code != http.StatusConflict {
+			if replay := invokeConfirmedCreate(fixture.router, tc.route, tc.body, reference); replay.Code != http.StatusConflict {
 				t.Fatalf("replayed confirmation returned %d", replay.Code)
 			}
 		})
 	}
-}
-
-func newConfirmedCreateFixture(t *testing.T, scenario string) (*gorm.DB, uint, http.Handler, client.Client, *testJobIngressFailure) {
-	t.Helper()
-	db, user, kube := newJobCreateDependencies(t, scenario)
-	ingress := &testJobIngressFailure{}
-	mgr := &VolcanojobMgr{
-		client: kube, serviceManager: ingress, configService: service.NewConfigService(query.Use(db)),
-		billingService: &service.BillingService{},
-	}
-	router := gin.New()
-	routes := router.Group("/jobs", func(c *gin.Context) {
-		util.SetJWTContext(c, util.JWTMessage{UserID: user.ID, Username: user.Name, AccountID: 7})
-	})
-	mgr.RegisterProtected(routes)
-	return db, user.ID, router, kube, ingress
 }
 
 func confirmHandlerClone(t *testing.T, db *gorm.DB, userID uint, route, body string) (ref service.AgentJobSubmissionRef, save func(service.AgentJobSubmission) service.AgentJobSubmission) {

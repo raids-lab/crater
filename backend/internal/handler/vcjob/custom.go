@@ -62,7 +62,7 @@ func (mgr *VolcanojobMgr) CreateTrainingJob(c *gin.Context) {
 		return
 	}
 
-	if !mgr.preCheckCreateJob(c, token, false) {
+	if !mgr.preCheckCreateJob(c, token, false, req.Selectors, &req.Image) {
 		return
 	}
 

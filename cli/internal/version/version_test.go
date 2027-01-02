@@ -216,15 +216,24 @@ func TestUserFieldsContractCompatibility(t *testing.T) {
 	}
 }
 
+func TestImagePlatformContractCompatibility(t *testing.T) {
+	if APIVersion != 15 || MinSupportedBackendAPIVersion != 14 {
+		t.Fatalf("image platform contract = %d, minimum backend = %d, want 15/14", APIVersion, MinSupportedBackendAPIVersion)
+	}
+	if got := evaluateCompatibility(14, 14, APIVersion, 14); got != CompatibilityCompatible {
+		t.Fatalf("CLI API 14 with backend API %d: got %s, want compatible", APIVersion, got)
+	}
+}
+
 func TestCASContractCompatibility(t *testing.T) {
-	if APIVersion != 14 || MinSupportedBackendAPIVersion != 14 {
-		t.Fatalf("CAS and employee number contract = %d, minimum backend = %d, want 14/14", APIVersion, MinSupportedBackendAPIVersion)
+	if APIVersion < 14 || MinSupportedBackendAPIVersion < 14 {
+		t.Fatalf("CAS and employee number contract = %d, minimum backend = %d, want >=14/>=14", APIVersion, MinSupportedBackendAPIVersion)
 	}
 	if got := EvaluateCompatibility(13, 13); got != CompatibilityBackendTooOld {
 		t.Fatalf("backend API 13: got %s, want backend too old", got)
 	}
 	if got := EvaluateCompatibility(14, 14); got != CompatibilityCompatible {
-		t.Fatalf("CLI and backend API 14: got %s, want compatible", got)
+		t.Fatalf("CLI API %d with backend API 14: got %s, want compatible", APIVersion, got)
 	}
 	if got := evaluateCompatibility(13, 12, 14, 14); got != CompatibilityCLITooOld {
 		t.Fatalf("CLI API 13 with backend API 14: got %s, want CLI too old", got)

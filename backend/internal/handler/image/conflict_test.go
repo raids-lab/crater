@@ -126,7 +126,7 @@ func TestBuildHandlersRebuildWithOtherUserUpload(t *testing.T) {
 			reg := &stubImageRegistry{}
 			kube := fake.NewClientBuilder().WithScheme(newTestBatchScheme(t)).Build()
 			pkr := packer.GetImagePackerMgr(kube, imageservice.NewBuildSubmissionService(db, kube, kube, reg))
-			mgr := &ImagePackMgr{imageRegistry: reg, imagePacker: pkr}
+			mgr := &ImagePackMgr{imageRegistry: reg, imagePacker: pkr, resolvePlatforms: resolveConflictTestImage}
 			imported := postUploadImageForTest(t, mgr, 2, "bob", &UploadImageRequest{ImageLink: targetLink})
 			if imported.Code != http.StatusOK {
 				t.Fatalf("import another user's image: status=%d, body=%s", imported.Code, imported.Body.String())
@@ -294,12 +294,16 @@ func seedUploadTestUsers(t *testing.T, db *gorm.DB) {
 	}
 }
 
+func resolveConflictTestImage(_ context.Context, ref string) (imageregistry.ResolvedImage, error) {
+	return imageregistry.ResolvedImage{ImageLink: ref, Archs: []string{"linux/amd64"}}, nil
+}
+
 func TestUserUploadImageRejectsDuplicatesAndPreservesTenantIsolation(t *testing.T) {
 	db := setupImageConflictTestDB(t)
 	gin.SetMode(gin.TestMode)
 	seedUploadTestUsers(t, db)
 
-	mgr := &ImagePackMgr{}
+	mgr := &ImagePackMgr{resolvePlatforms: resolveConflictTestImage}
 	const sharedUploadLink = "docker.io/pytorch/pytorch:2.4.0"
 
 	// 1. Alice uploads image for the first time.
@@ -383,7 +387,7 @@ func TestUserUploadImageAllowsReimportAfterSoftDelete(t *testing.T) {
 	db := setupImageConflictTestDB(t)
 	gin.SetMode(gin.TestMode)
 	seedUploadTestUsers(t, db)
-	mgr := &ImagePackMgr{}
+	mgr := &ImagePackMgr{resolvePlatforms: resolveConflictTestImage}
 	const imageLink = "registry.example/user-alice/reimport:v1"
 	original := model.Image{UserID: 1, ImageLink: imageLink, ImageSource: model.ImageUploadType, TaskType: model.JobTypeCustom}
 	if err := db.Create(&original).Error; err != nil {
@@ -412,7 +416,7 @@ func TestUserUploadImageRejectsBuiltImageConflict(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	seedUploadTestUsers(t, db)
 
-	mgr := &ImagePackMgr{}
+	mgr := &ImagePackMgr{resolvePlatforms: resolveConflictTestImage}
 	builtPackName := "alice-abc12"
 	const builtLink = "registry.example/user-alice/custom:v1"
 	if err := db.Create(&model.Image{

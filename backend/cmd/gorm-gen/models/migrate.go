@@ -1832,6 +1832,7 @@ func main() {
 		buildDownloadClientInfoMigration(),
 		noticeMigration(),
 		noticeCapabilityMigration(),
+		imageLinkLengthMigration(),
 		imageBuildRecoveryMigration(),
 		userSSOMigration(),
 		{
@@ -2394,6 +2395,27 @@ func userLastLoginMigration() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error {
 			return dropColumnIfPresent(tx, "users", &User{}, "LastLoginAt")
 		},
+	}
+}
+
+func imageLinkLengthMigration() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "202612220001",
+		Migrate: func(tx *gorm.DB) error {
+			// Never narrow a custom installation's text or wider varchar column.
+			var length int
+			if err := tx.Raw(`SELECT COALESCE(character_maximum_length, 0)
+				FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'images' AND column_name = 'image_link'`).Row().Scan(&length); err != nil {
+				return err
+			}
+			if length == 0 || length >= 512 {
+				return nil
+			}
+			return tx.Exec("ALTER TABLE images ALTER COLUMN image_link TYPE varchar(512)").Error
+		},
+		// Old binaries accept the wider column. Shrinking would risk losing saved digests.
+		Rollback: func(_ *gorm.DB) error { return nil },
 	}
 }
 

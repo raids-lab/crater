@@ -23,7 +23,8 @@ const (
 	// v12 adds user field configuration and configurable profile visibility.
 	// v13 orders approval lists by descending creation time, then descending ID.
 	// v14 adds CAS login metadata, employee numbers and CLI device authorization.
-	APIVersion = 14
+	// v15 verifies image platforms at import and job submission.
+	APIVersion = 15
 
 	// MinSupportedCLIAPIVersion is the oldest CLI API contract the backend supports.
 	// LDAP employee number matching can resolve a different Crater username.

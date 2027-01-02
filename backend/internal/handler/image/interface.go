@@ -2,6 +2,7 @@
 package image
 
 import (
+	"context"
 	"math"
 
 	"github.com/gin-gonic/gin"
@@ -22,13 +23,21 @@ func init() {
 }
 
 type ImagePackMgr struct {
-	imageReader     client.Reader
-	name            string
-	imagepackClient *crclient.ImagePackController
-	imagePacker     packer.ImagePackerInterface
-	imageRegistry   imageregistry.ImageRegistryInterface
-	req             *imrocreq.Client
-	userBanService  *service.UserBanService
+	name             string
+	imagepackClient  *crclient.ImagePackController
+	imagePacker      packer.ImagePackerInterface
+	imageRegistry    imageregistry.ImageRegistryInterface
+	resolvePlatforms func(context.Context, string) (imageregistry.ResolvedImage, error)
+	req              *imrocreq.Client
+	userBanService   *service.UserBanService
+	imageReader      client.Reader
+}
+
+func (mgr *ImagePackMgr) importReader() client.Reader {
+	if mgr.imageReader == nil && mgr.imagepackClient != nil {
+		return mgr.imagepackClient.Client
+	}
+	return mgr.imageReader
 }
 
 func (mgr *ImagePackMgr) GetName() string { return mgr.name }
@@ -87,13 +96,14 @@ func (mgr *ImagePackMgr) RegisterAdmin(g *gin.RouterGroup) {
 
 func NewImagePackMgr(conf *handler.RegisterConfig) handler.Manager {
 	return &ImagePackMgr{
-		name:            "images",
-		imageReader:     conf.ImageReader,
-		imagepackClient: &crclient.ImagePackController{Client: conf.Client},
-		imagePacker:     conf.ImagePacker,
-		imageRegistry:   conf.ImageRegistry,
-		req:             imrocreq.C(),
-		userBanService:  conf.UserBanService,
+		name:             "images",
+		imagepackClient:  &crclient.ImagePackController{Client: conf.Client},
+		imagePacker:      conf.ImagePacker,
+		imageRegistry:    conf.ImageRegistry,
+		resolvePlatforms: imageregistry.ResolvePlatforms,
+		req:              imrocreq.C(),
+		userBanService:   conf.UserBanService,
+		imageReader:      conf.ImageReader,
 	}
 }
 

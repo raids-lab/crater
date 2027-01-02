@@ -3,6 +3,7 @@ package image
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
@@ -17,18 +18,24 @@ import (
 	"github.com/raids-lab/crater/internal/resputil"
 	imageservice "github.com/raids-lab/crater/internal/service/image"
 	"github.com/raids-lab/crater/internal/util"
+	"github.com/raids-lab/crater/pkg/imageregistry"
 )
 
 // UserUploadImage godoc
 //
 //	@Summary		用户上传镜像链接
-//	@Description	获取上传镜像的参数，生成变量，调用接口
+//	@Description	Detect the platforms of an image. Private images requiring authentication can be registered with unknown architecture.
 //	@Tags			ImagePack
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			data	body	UploadImageRequest	true	"创建Image entity"
-//	@Failure		409		{object}	resputil.Response[any]
+//	@Param			data	body	UploadImageRequest	true	"Image registration"
+//	@Success		200	{object}	resputil.Response[string]
+//	@Failure		400	{object}	resputil.Response[any]
+//	@Failure		404	{object}	resputil.Response[any]
+//	@Failure		409	{object}	resputil.Response[any]
+//	@Failure		500	{object}	resputil.Response[any]
+//	@Failure		503	{object}	resputil.Response[any]
 //	@Router			/v1/images/image [POST]
 func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 	req := &UploadImageRequest{}
@@ -38,34 +45,60 @@ func (mgr *ImagePackMgr) UserUploadImage(c *gin.Context) {
 		resputil.BadRequestError(c, msg)
 		return
 	}
+	ctx := c.Request.Context()
 	userQuery := query.User
-	user, err := userQuery.WithContext(c).Where(userQuery.ID.Eq(token.UserID)).First()
+	user, err := userQuery.WithContext(ctx).Where(userQuery.ID.Eq(token.UserID)).First()
 	if err != nil {
-		klog.Errorf("fetch user failed, params: %+v err:%v", req, err)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("User not found."))
-			return
+			resputil.HandleError(c, bizerr.NotFound.DataBaseNotFound.New("The current user could not be found. Sign in again."))
+		} else {
+			resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Could not load the current user. Try again."))
 		}
-		resputil.HandleError(c, bizerr.Internal.DatabaseError.Wrap(err, "Failed to fetch user."))
+		return
+	}
+
+	imageLink := strings.TrimSpace(req.ImageLink)
+	// Registry references are ASCII. Reject oversized input before probing the registry.
+	if len(imageLink) > model.MaxImageLinkLength {
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New(
+			fmt.Sprintf("Image references may contain at most %d characters.", model.MaxImageLinkLength)))
+		return
+	}
+	resolved, err := mgr.resolvePlatforms(ctx, imageLink)
+	archs := resolved.Archs
+	switch {
+	case errors.Is(err, imageregistry.ErrRegistryUnauthorized):
+		// The job may have pull credentials that the resolver cannot access.
+		archs = []string{}
+	case errors.Is(err, imageregistry.ErrInvalidImageReference):
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Enter a valid image reference, for example registry.example/repo:tag."))
+		return
+	case errors.Is(err, imageregistry.ErrImageNotFound):
+		resputil.HandleError(c, bizerr.NotFound.Base.Code.New("The registry could not find the image. Check the repository and tag or digest."))
+		return
+	case (err == nil && len(archs) == 0) || errors.Is(err, imageregistry.ErrNoSupportedPlatforms):
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("Choose an image that supports linux/amd64 or linux/arm64."))
+		return
+	case errors.Is(err, imageregistry.ErrAmbiguousPlatforms):
+		resputil.HandleError(c, bizerr.BadRequest.ParameterError.New("The image manifest does not identify a usable platform unambiguously."))
+		return
+	case err != nil:
+		resputil.HandleError(c, bizerr.ServiceError.ServiceUnavailable.Wrap(err, "Could not reach the image registry. Try again later."))
 		return
 	}
 
 	imageEntity := &model.Image{
 		UserID:      token.UserID,
 		User:        *user,
-		ImageLink:   req.ImageLink,
+		ImageLink:   imageLink,
 		TaskType:    req.TaskType,
 		IsPublic:    false,
 		Description: &req.Description,
 		Tags:        datatypes.NewJSONType(req.Tags),
-		Archs:       datatypes.NewJSONType(req.Archs),
+		Archs:       datatypes.NewJSONType(archs),
 		ImageSource: model.ImageUploadType,
 	}
-	reader := mgr.imageReader
-	if reader == nil && mgr.imagepackClient != nil {
-		reader = mgr.imagepackClient.Client
-	}
-	if err := imageservice.ImportImage(c.Request.Context(), query.Q.DB(), reader, UserNameSpace, imageEntity); err != nil {
+	if err := imageservice.ImportImage(ctx, query.Q.DB(), mgr.importReader(), UserNameSpace, imageEntity); err != nil {
 		resputil.HandleError(c, err)
 		return
 	}
@@ -371,9 +404,8 @@ func (mgr *ImagePackMgr) changeImageTaskType(c *gin.Context, isAdminMode bool, i
 
 func (mgr *ImagePackMgr) imageInfoFromModel(image *model.Image, status model.ImageShareType) *ImageInfo {
 	archs := image.Archs.Data()
-	// TODO: remove temporary fix for empty archs
 	if archs == nil {
-		archs = []string{"linux/amd64"}
+		archs = []string{}
 	}
 	userInfo := model.UserInfo{}
 	if image.User.ID != 0 {

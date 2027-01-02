@@ -16,9 +16,12 @@ package vcjob
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/bytedance/mockey"
+	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	corev1 "k8s.io/api/core/v1"
@@ -35,6 +38,8 @@ import (
 	"github.com/raids-lab/crater/internal/service"
 	"github.com/raids-lab/crater/internal/util"
 	"github.com/raids-lab/crater/pkg/aitaskctl"
+	"github.com/raids-lab/crater/pkg/crclient"
+	"github.com/raids-lab/crater/pkg/imageregistry"
 	"github.com/raids-lab/crater/pkg/vcqueue"
 )
 
@@ -97,9 +102,54 @@ func newJobCreateDependencies(t *testing.T, scenario string) (*gorm.DB, model.Us
 	capacity := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("8"),
 		corev1.ResourceMemory: resource.MustParse("16Gi"), corev1.ResourcePods: resource.MustParse("100")}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: "node", Labels: map[string]string{"kubernetes.io/arch": "amd64"}},
+		ObjectMeta: metav1.ObjectMeta{Name: "node", Labels: map[string]string{corev1.LabelArchStable: "amd64", corev1.LabelOSStable: "linux"}},
 		Status: corev1.NodeStatus{Capacity: capacity, Allocatable: capacity,
 			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
 	}).Build()
 	return db, user, kube
+}
+
+func resolveTestJobImage(_ context.Context, ref string) (imageregistry.ResolvedImage, error) {
+	return imageregistry.ResolvedImage{ImageLink: ref[:strings.LastIndex(ref, ":")] + "@sha256:" + strings.Repeat("1", 64), Archs: []string{"linux/amd64"}}, nil
+}
+
+type testJobIngressFailure struct {
+	crclient.ServiceManagerInterface
+	called bool
+}
+
+func (f *testJobIngressFailure) CreateIngressWithPrefix(
+	_ context.Context, _ []metav1.OwnerReference, _ map[string]string, _ *corev1.ServicePort,
+	_, _ string, _ ...crclient.IngressOptions,
+) (string, error) {
+	f.called = true
+	return "", bizerr.Internal.ServiceError.New("test ingress API failure")
+}
+
+type confirmedCreateFixture struct {
+	db      *gorm.DB
+	userID  uint
+	router  http.Handler
+	kube    client.Client
+	ingress *testJobIngressFailure
+}
+
+func newConfirmedCreateFixture(t *testing.T, scenario string, configure func(*VolcanojobMgr)) *confirmedCreateFixture {
+	t.Helper()
+	db, user, kube := newJobCreateDependencies(t, scenario)
+	ingress := &testJobIngressFailure{}
+	mgr := &VolcanojobMgr{
+		client: kube, serviceManager: ingress, configService: service.NewConfigService(query.Use(db)),
+		resolveImage:   resolveTestJobImage,
+		billingService: &service.BillingService{},
+	}
+	if configure != nil {
+		configure(mgr)
+	}
+	router := gin.New()
+	routes := router.Group("/jobs", func(c *gin.Context) {
+		util.SetJWTContext(c, util.JWTMessage{UserID: user.ID, Username: user.Name, AccountID: 7})
+	})
+	mgr.RegisterProtected(routes)
+	return &confirmedCreateFixture{db: db, userID: user.ID, router: router, kube: kube, ingress: ingress}
 }

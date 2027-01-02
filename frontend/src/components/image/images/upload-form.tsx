@@ -17,12 +17,14 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PackagePlusIcon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -39,7 +41,7 @@ import {
 import LoadableButton from '@/components/button/loadable-button'
 import FormLabelMust from '@/components/form/form-label-must'
 import { handleImageUploadSubmitError } from '@/components/image/image-conflict-error'
-import { imageLinkSchema, parseImageLink } from '@/components/image/image-link'
+import { imageImportSchema } from '@/components/image/image-link'
 import { ImageTagsInput } from '@/components/image/image-tags-input'
 import SandwichSheet, {
   SandwichLayout,
@@ -50,7 +52,7 @@ import { apiUserUploadImage } from '@/services/api/imagepack'
 import { invalidateImageLists } from '@/services/query/pagination-cache'
 
 const formSchema = z.object({
-  imageLink: imageLinkSchema,
+  imageLink: imageImportSchema,
   description: z.string().min(1, { message: '镜像描述不能为空' }),
   tags: z
     .array(
@@ -85,21 +87,18 @@ interface ImageUploadSheetContentProps {
 
 function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
   const queryClient = useQueryClient()
+  const { t } = useTranslation()
 
   const { mutate: uploadImagePack, isPending } = useMutation({
-    mutationFn: (values: FormSchema) => {
-      const { imageName, imageTag } = parseImageLink(values.imageLink)
-      return apiUserUploadImage({
+    mutationFn: (values: FormSchema) =>
+      apiUserUploadImage({
         imageLink: values.imageLink,
-        imageName: imageName,
-        imageTag: imageTag,
         description: values.description,
         tags: values.tags?.map((item) => item.value) ?? [],
-      })
-    },
+      }),
     onSuccess: async (_, { imageLink }) => {
       await invalidateImageLists(queryClient)
-      toast.success(`镜像 ${imageLink} 上传成功`)
+      toast.success(t('imageImport.success', { imageLink }))
       closeSheet()
     },
     onError: (error) => {
@@ -162,8 +161,13 @@ function ImageUploadSheetContent({ closeSheet }: ImageUploadSheetContentProps) {
                   <FormLabelMust />
                 </FormLabel>
                 <FormControl>
-                  <Input {...field} className="font-mono" />
+                  <Input
+                    {...field}
+                    className="font-mono"
+                    placeholder="registry.example.org/team/image:tag"
+                  />
                 </FormControl>
+                <FormDescription>{t('imageImport.architectureHelp')}</FormDescription>
                 <FormMessage />
               </FormItem>
             )}

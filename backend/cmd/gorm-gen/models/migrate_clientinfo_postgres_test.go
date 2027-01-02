@@ -35,12 +35,12 @@ import (
 
 // TestImageBuildRecoveryMigrationPostgres verifies the nullable recovery column and rollback.
 func TestImageBuildRecoveryMigrationPostgres(t *testing.T) {
-	db, _ := openClientInfoMigrationDB(t)
+	db, _ := openMigrationPostgresDB(t)
 	assertImageBuildRecoveryMigration(t, db)
 }
 
 func TestJobClientInfoMigrationPostgres(t *testing.T) {
-	db, schema := openClientInfoMigrationDB(t)
+	db, schema := openMigrationPostgresDB(t)
 	createClientInfoLegacyJobs(t, db)
 
 	testClientInfoMigrationUp(t, db, schema)
@@ -50,7 +50,7 @@ func TestJobClientInfoMigrationPostgres(t *testing.T) {
 // TestJobClientInfoPersistencePostgres verifies that the reconciler helper
 // carries both CLI and Web metadata from annotations into the JSONB column.
 func TestJobClientInfoPersistencePostgres(t *testing.T) {
-	db, _ := openClientInfoMigrationDB(t)
+	db, _ := openMigrationPostgresDB(t)
 	createClientInfoLegacyJobs(t, db)
 	if err := jobClientInfoMigration().Migrate(db); err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -109,7 +109,7 @@ func TestJobClientInfoPersistencePostgres(t *testing.T) {
 	}
 }
 
-func openClientInfoMigrationDB(t *testing.T) (db *gorm.DB, schema string) {
+func openMigrationPostgresDB(t *testing.T) (db *gorm.DB, schema string) {
 	t.Helper()
 
 	dsn := os.Getenv("CRATER_TEST_POSTGRES_DSN")
@@ -131,7 +131,7 @@ func openClientInfoMigrationDB(t *testing.T) (db *gorm.DB, schema string) {
 		_ = adminSQL.Close()
 	})
 
-	schema = fmt.Sprintf("job_client_info_%d", time.Now().UnixNano())
+	schema = fmt.Sprintf("crater_migration_%d", time.Now().UnixNano())
 	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatalf("create schema: %v", err)
 	}
@@ -231,6 +231,6 @@ func assertClientInfoColumn(t *testing.T, db *gorm.DB, schema string, want int64
 }
 
 func TestImageTargetMigrationPostgres(t *testing.T) {
-	db, _ := openClientInfoMigrationDB(t)
+	db, _ := openMigrationPostgresDB(t)
 	assertImageHistorySurvivesMigration(t, db)
 }

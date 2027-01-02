@@ -3,7 +3,11 @@ import i18n from 'i18next'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { imageLinkSchema, parseImageLink } from '../src/components/image/image-link.ts'
+import {
+  imageImportSchema,
+  imageLinkSchema,
+  parseImageLink,
+} from '../src/components/image/image-link.ts'
 
 await i18n.init({ lng: 'cimode' })
 
@@ -39,5 +43,22 @@ test('a registry port cannot replace a tag or introduce extra separators', () =>
     const result = imageLinkSchema.safeParse(link)
     assert.equal(result.success, false, link)
     assert.equal(result.error.issues[0].message, 'imageLink.invalidFormat')
+  }
+})
+
+test('imports support digests and short names while checking explicit registry ports', () => {
+  const digest = '@sha256:' + 'a'.repeat(64)
+  for (const link of [
+    'alpine',
+    'team/train:v1',
+    'registry.lab:5000/team/train' + digest,
+    '[fd00::1]:5000/train:v1',
+  ]) {
+    assert.equal(imageImportSchema.parse(' ' + link + ' '), link)
+  }
+  for (const port of ['0', '65536', 'abc', '']) {
+    const result = imageImportSchema.safeParse('registry.lab:' + port + '/team/train' + digest)
+    assert.equal(result.success, false)
+    assert.equal(result.error.issues[0].message, 'imageLink.invalidPort')
   }
 })
